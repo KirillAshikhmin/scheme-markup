@@ -318,8 +318,8 @@ export function volumeMeshLamps(scene, light, live = null) {
     // Лента и трек (источник на каждом метре): конусами они светили бы
     // пятнами через метр-полтора (дефект заказчика: «почему ленты светят
     // пятнами?»), да и конусов у видеокарты восемь. Куски ленты помечаются
-    // `line`: в конусы они не идут, а светят отражённым светом комнаты и
-    // полосой свечения вдоль себя (`volumeMeshGlowStrips`).
+    // `line`: в конусы они не идут, а светят отрезками в шейдере поверхностей
+    // (`volumeMeshRibbonSegments`) и отражённым светом комнаты.
     const sources = volumeLampSourcesOf(scene, markId, item ? item.roomId : undefined);
     const line = sources.length >= 3 ? String(markId) : null;
     for (const source of sources) {
@@ -475,59 +475,6 @@ export function volumeMeshArtLift(baseMm = 1) {
     count += 1;
     return baseMm + count * 0.3;
   };
-}
-
-/** Полоса свечения ленты: на сколько она расходится в каждую сторону, мм. */
-export const VOLUME_MESH_GLOW_WIDTH_MM = 520;
-
-/**
- * Полосы свечения вдоль горящих лент и треков: `{pos, col}` — треугольники с
- * цветом и прозрачностью в вершинах (у ленты ярко, к краю — ноль). Кладутся на
- * ту поверхность, по которой идёт лента, чуть ниже неё; рисуются сложением.
- * Это не источник света, а его след: ровная светлая полоса вместо пятен.
- */
-export function volumeMeshGlowStrips(lamps) {
-  const S = VOLUME_MESH_SCALE;
-  const pos = [];
-  const col = [];
-  const byLine = new Map();
-  for (const item of lamps || []) {
-    if (!item.line) continue;
-    if (!byLine.has(item.line)) byLine.set(item.line, []);
-    byLine.get(item.line).push(item);
-  }
-  const W = VOLUME_MESH_GLOW_WIDTH_MM;
-  for (const list of byLine.values()) {
-    for (let at = 0; at + 1 < list.length; at += 1) {
-      const a = list[at];
-      const b = list[at + 1];
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const flat = Math.hypot(dx, dy);
-      // Разрыв (другой отрезок той же метки) и отвесный кусок — без полосы.
-      if (!(flat > 50) || Math.hypot(dx, dy, b.z - a.z) > 1700) continue;
-      const px = (-dy / flat) * W;
-      const py = (dx / flat) * W;
-      const c = [volumeMeshLinear(a.rgb[0] / 255), volumeMeshLinear(a.rgb[1] / 255), volumeMeshLinear(a.rgb[2] / 255)];
-      const glow = Math.max(0.12, Math.min(0.34, 0.14 + ((a.power + b.power) / 2) * 0.4));
-      const za = a.z - 14;
-      const zb = b.z - 14;
-      for (const side of [1, -1]) {
-        const quad = [
-          [a.x, a.y, za, glow],
-          [b.x, b.y, zb, glow],
-          [b.x + px * side, b.y + py * side, zb, 0],
-          [a.x + px * side, a.y + py * side, za, 0],
-        ];
-        for (const index of [0, 1, 2, 0, 2, 3]) {
-          const q = quad[index];
-          pos.push(q[0] * S, q[2] * S, q[1] * S);
-          col.push(c[0], c[1], c[2], q[3]);
-        }
-      }
-    }
-  }
-  return { pos: new Float32Array(pos), col: new Float32Array(col) };
 }
 
 /**

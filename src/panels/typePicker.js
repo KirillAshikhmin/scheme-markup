@@ -34,7 +34,7 @@ import { typeIcon } from "../render.js";
 import { catalogPreferenceKey, createCatalogPreferences } from "../catalogPreferences.js";
 
 // Общие быстрые секции: основной каталог и его поисковый порядок не меняются.
-export function createCatalogBrowser({ catalog, projectId, onPick }) {
+export function createCatalogBrowser({ catalog, projectId, onPick, favorites = true }) {
   let entries = [];
   let searching = false;
   const stars = new Map();
@@ -48,7 +48,7 @@ export function createCatalogBrowser({ catalog, projectId, onPick }) {
     quick.replaceChildren();
     quick.hidden = searching;
     if (!searching) {
-      for (const field of ["favorites", "recent"]) {
+      for (const field of favorites ? ["favorites", "recent"] : ["recent"]) {
         if (!shown[field].length) continue;
         quick.append(uiEl("div", { class: "catalogBrowser__section" }, [
           uiEl("span", { class: "catalogBrowser__label", text: strings.catalogBrowser[field] }),
@@ -85,6 +85,7 @@ export function createCatalogBrowser({ catalog, projectId, onPick }) {
       refresh();
     },
     favorite(id) {
+      if (!favorites) return null;
       const active = preferences.entries(entries.map((entry) => entry.id)).favorites.includes(id);
       const title = active ? strings.catalogBrowser.removeFavorite : strings.catalogBrowser.addFavorite;
       const node = uiButton(active ? "★" : "☆", {
@@ -286,6 +287,7 @@ export function openTypePicker(project, options = {}) {
 
     const browser = createCatalogBrowser({
       catalog: "types", projectId: project.id,
+      favorites: false,
       onPick: (typeId) => done({ typeId, project: current }),
     });
     const box = uiEl("div", { class: "picker__columns" });
