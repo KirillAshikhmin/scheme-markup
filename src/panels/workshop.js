@@ -186,6 +186,7 @@ import {
   markOfObject,
 } from "../model.js";
 import { slopeArea, slopeCovers } from "../slopes.js";
+import { slopeContourPatch, slopeContourSimple } from "../slopeEditing.js";
 import {
   CANVAS_FRESH_VERTEX_MS,
   CANVAS_WALL_PICK_PX,
@@ -242,6 +243,7 @@ import {
   hitPathHandle,
   pathEditHandles,
   pathVertexHandles,
+  samePathHandle,
   planToScreen,
   screenToPlan,
   snapToCorners,
@@ -990,7 +992,7 @@ export function workshopVertexEnds(walls, pointMm) {
  *   постановка точки; заказчик про неё не говорил, и приклеивать угол к
  *   растягиванию габарита без его слова нельзя (открытый вопрос таска 271).
  */
-export const WORKSHOP_CORNER_DRAGS = ["vertex", "wall", "object"];
+export const WORKSHOP_CORNER_DRAGS = ["vertex", "wall", "object", "slopeHandle"];
 
 /**
  * Чьи углы магнит **не** предлагает тому, что ведут рукой: углы стен, которые
@@ -1007,7 +1009,8 @@ export const WORKSHOP_CORNER_DRAGS = ["vertex", "wall", "object"];
  *   каждая едущая стена целиком, а не «свой угол»;
  * - **стена** — она сама: оба её конца стоят там, откуда она уезжает, и
  *   предлагать их значило бы держать стену на месте;
- * - **вещь** — никто: вещь не стена, и углы чертежа ей все чужие.
+ * - **вещь и вершина ската** — никто: они не меняют стены, поэтому могут
+ *   притягиваться ко всем углам чертежа.
  *
  * Стены, которые остались на месте, из целей не убираются никогда — ради них
  * магнит и заведён («подтяни конец стены к углу соседней»).
@@ -2301,6 +2304,8 @@ function createWorkshop({ api, hosts }) {
   // как деление стены: `tool` не трогается, и «Готово» возвращает человека туда,
   // где он был.
   let slopeMode = null;
+  let slopeHover = null;
+  let freshSlopeVertex = null;
   let drag = null;
   let pan = null;
   // Нажатие, которое ещё не решило, чем станет: клик занятия или панорама.
@@ -3392,10 +3397,15 @@ function createWorkshop({ api, hosts }) {
   function toggleSlopes(on) {
     const want = on === undefined ? !slopeMode : on;
     if (want === Boolean(slopeMode)) return;
+    cancelSlopeDrag();
+    slopeHover = null;
     if (want) {
       settleDraft();
       splitPick = null;
       anchorPick = null;
+      selected = null;
+      hover = null;
+      hoverHandle = null;
       slopeMode = { draft: null, chosen: null };
     } else slopeMode = null;
     sync();
@@ -3403,8 +3413,75 @@ function createWorkshop({ api, hosts }) {
 
   function startSlopeDraft() {
     if (!slopeMode) return;
+    cancelSlopeDrag();
+    slopeHover = null;
     slopeMode = { draft: { points: [], cursor: null }, chosen: null };
     sync();
+  }
+
+  function slopeHandles(slope) {
+    return pathEditHandles(WORKSHOP_UNIT, { points: slope.pointsMm, closed: true }, view);
+  }
+
+  function slopeShown(item) {
+    if (!drag || drag.kind !== "slopeHandle" || drag.outlineId !== item.outline.id || drag.index !== item.index) return item.slope;
+    const patch = slopeContourPatch(drag.slope, drag.handle, drag.toMm);
+    return patch ? { ...item.slope, ...patch } : item.slope;
+  }
+
+  function cancelSlopeDrag() {
+    if (!drag || drag.kind !== "slopeHandle") return false;
+    drag = null;
+    press = null;
+    slopeHover = null;
+    markCorner(null);
+    syncCursor();
+    redraw();
+    return true;
+  }
+
+  function grabSlopeHandle(event) {
+    const chosen = slopeChosen();
+    if (!chosen || !layerOn("drawingShown")) return false;
+    const handle = hitPathHandle(slopeHandles(chosen.slope), pointOf(event));
+    if (!handle) return false;
+    press = null;
+    drag = {
+      kind: "slopeHandle", outlineId: chosen.outline.id, index: chosen.index,
+      slope: chosen.slope, baseProject: project(), handle,
+      toMm: workshopRoundMm(screenToPlan(handle, WORKSHOP_UNIT, view)),
+      start: { x: event.clientX, y: event.clientY, touch: event.pointerType === "touch" },
+      moved: false,
+    };
+    slopeHover = handle;
+    syncCursor();
+    return true;
+  }
+
+  function applySlopeHandle(current) {
+    // Отмена, другая схема или обновление объекта во время жеста не должны
+    // записать устаревший контур поверх новых данных.
+    const chosen = slopeChosen();
+    if (!active() || project() !== current.baseProject || !chosen ||
+        chosen.outline.id !== current.outlineId || chosen.index !== current.index) return;
+    const patch = slopeContourPatch(current.slope, current.handle, current.toMm);
+    if (!patch) return;
+    patchSlope(patch);
+    if (current.handle.kind === "insert" && project() !== current.baseProject) {
+      freshSlopeVertex = { outlineId: current.outlineId, slopeIndex: current.index, index: current.handle.index + 1, at: panNow() };
+    }
+  }
+
+  function dropSlopeVertex(event) {
+    const chosen = slopeChosen();
+    if (!active() || measuring() || !chosen || !layerOn("drawingShown")) return;
+    const handle = hitPathHandle(slopeHandles(chosen.slope), pointOf(event));
+    if (!handle || handle.kind !== "vertex") return;
+    if (freshSlopeVertex && freshSlopeVertex.outlineId === chosen.outline.id &&
+        freshSlopeVertex.slopeIndex === chosen.index && freshSlopeVertex.index === handle.index &&
+        panNow() - freshSlopeVertex.at < CANVAS_FRESH_VERTEX_MS) return;
+    const patch = slopeContourPatch(chosen.slope, { kind: "remove", index: handle.index });
+    if (patch) patchSlope(patch);
   }
 
   /** Куда сядет точка участка: углы стен, сетка и ровный угол — как у стены. */
@@ -3583,7 +3660,8 @@ function createWorkshop({ api, hosts }) {
     ctx.font = drawFont(11, 600);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    for (const item of list) {
+    for (const saved of list) {
+      const item = { ...saved, slope: slopeShown(saved) };
       const mine = Boolean(chosen && chosen.outline.id === item.outline.id && chosen.index === item.index);
       const points = item.slope.pointsMm.map(screenOf);
       ctx.beginPath();
@@ -3593,7 +3671,7 @@ function createWorkshop({ api, hosts }) {
       ctx.fillStyle = WORKSHOP_ANCHOR;
       ctx.fill();
       ctx.globalAlpha = 1;
-      ctx.strokeStyle = WORKSHOP_ANCHOR;
+      ctx.strokeStyle = mine && !slopeContourSimple(item.slope.pointsMm) ? DRAWING_BAD : WORKSHOP_ANCHOR;
       ctx.lineWidth = mine ? 1.5 : 1;
       ctx.setLineDash([6, 4]);
       ctx.stroke();
@@ -4435,6 +4513,7 @@ function createWorkshop({ api, hosts }) {
       syncCursor();
       return;
     }
+    if (slopeMode && !slopeMode.draft && !measuring() && grabSlopeHandle(event)) return;
     // Правка: если под рукой что-то есть — берём его, и дальше это
     // перетаскивание, а не панорама. Пусто — жест решится по отпусканию.
     //
@@ -4580,7 +4659,9 @@ function createWorkshop({ api, hosts }) {
   stage.addEventListener("dblclick", (event) => {
     event.preventDefault();
     if (slopeMode) {
+      if (!active() || measuring()) return;
       if (slopeMode.draft) finishSlopeDraft();
+      else dropSlopeVertex(event);
       return;
     }
     if (tool === "walls") {
@@ -4718,6 +4799,14 @@ function createWorkshop({ api, hosts }) {
         slopeMode = { ...slopeMode, draft: { ...slopeMode.draft, cursor: snap ? snap.point : null } };
         markCorner(snap ? snap.corner : null);
         redraw();
+      } else {
+        const chosen = slopeChosen();
+        const next = chosen && onField(event) && layerOn("drawingShown") ? hitPathHandle(slopeHandles(chosen.slope), pointOf(event)) : null;
+        if (!samePathHandle(next, slopeHover) && (next || slopeHover)) {
+          slopeHover = next;
+          syncCursor();
+          redraw();
+        }
       }
       return;
     }
@@ -4807,6 +4896,19 @@ function createWorkshop({ api, hosts }) {
   // из предпросмотра, а в объект уходит только то место, где руку отпустили.
   // Иначе стек отмены набивался бы сотней шагов за одно движение мыши.
   function dragTo(event) {
+    if (drag.kind === "slopeHandle") {
+      const points = drag.slope.pointsMm;
+      const index = drag.handle.index;
+      const vertex = drag.handle.kind === "vertex";
+      const anchor = vertex ? (index + points.length - 1) % points.length : index;
+      const snap = workshopSnapMm(workshopPathSources(points, anchor, vertex ? index : -1), mmOf(event), view, {
+        free: event.altKey, gridMm: gridMm(), gridSnap: gridSnap(), corners: cornersMm(),
+      });
+      drag.toMm = snap.point;
+      markCorner(snap.corner);
+      redraw();
+      return;
+    }
     // Проём ездит **вдоль своей стены** и никуда больше: из стены он не
     // выходит, а поперёк её у него нет свободы — он в ней и живёт.
     if (drag.kind === "opening") {
@@ -4985,6 +5087,12 @@ function createWorkshop({ api, hosts }) {
     // бы притяжку там, где её уже нет. Кадр закажут ветки ниже — `paint` или
     // `sync` зовётся на каждом пути.
     markCorner(null);
+    if (current.kind === "slopeHandle") {
+      slopeHover = null;
+      if (event.type !== "pointercancel" && (current.moved || current.handle.kind === "insert")) applySlopeHandle(current);
+      sync();
+      return;
+    }
     if (!current.moved) {
       // Ручка разбивки и ручка продолжения срабатывают и без движения: клик по
       // ним ставит вершину туда, где они нарисованы. Вершину, наоборот,
@@ -5061,6 +5169,7 @@ function createWorkshop({ api, hosts }) {
     if (control && event.code === "KeyZ" && !typing) {
       event.preventDefault();
       event.stopPropagation();
+      cancelSlopeDrag();
       if (event.shiftKey) canvasRedoStep();
       else canvasUndoStep();
       return;
@@ -5068,6 +5177,7 @@ function createWorkshop({ api, hosts }) {
     if (control && event.code === "KeyY" && !typing) {
       event.preventDefault();
       event.stopPropagation();
+      cancelSlopeDrag();
       canvasRedoStep();
       return;
     }
@@ -5103,6 +5213,7 @@ function createWorkshop({ api, hosts }) {
       if (slopeMode) {
         event.preventDefault();
         event.stopPropagation();
+        if (cancelSlopeDrag()) { sync(); return; }
         if (slopeMode.draft) slopeMode = { draft: null, chosen: null };
         else if (slopeMode.chosen) slopeMode = { draft: null, chosen: null };
         else slopeMode = null;
@@ -5362,6 +5473,7 @@ function createWorkshop({ api, hosts }) {
     paintAnchor();
     paintSplit();
     paintObjectHandles();
+    paintSlopeHandles();
     paintDraft();
     paintGuides(box);
     // Кольцо пойманного угла — поверх чертежа и шкалы, как и мерка: это ответ
@@ -5877,8 +5989,14 @@ function createWorkshop({ api, hosts }) {
   // общий слой чертежа своим кружком — тем же, каким в этом окне показаны
   // вершины стен и ручки двери. У прямоугольника ручка одна — поворот
   // (таск 164): углы его габарита рисует тот же общий слой.
+  function paintSlopeHandles() {
+    const chosen = slopeChosen();
+    if (!chosen || !layerOn("drawingShown")) return;
+    drawPathHandles(ctx, slopeHandles(slopeShown(chosen)), WORKSHOP_ANCHOR, slopeHover);
+  }
+
   function paintObjectHandles() {
-    if (tool !== "edit") return;
+    if (tool !== "edit" || slopeMode) return;
     const object = selectedObject();
     if (!object) return;
     const shown = shiftObject(object);
@@ -5929,6 +6047,7 @@ function createWorkshop({ api, hosts }) {
 
   function sync() {
     const current = project();
+    if (drag && drag.kind === "slopeHandle" && (!active() || current !== drag.baseProject || !slopeMode)) cancelSlopeDrag();
     // Стену, которую ждали разделить, убрали отменой или удалением.
     if (splitPick && !findWall(current, splitPick.wallId)) splitPick = null;
     const spot = placement();
@@ -5976,6 +6095,8 @@ function createWorkshop({ api, hosts }) {
   function syncCursor() {
     node.style.cursor = cursorFor({
       pan: Boolean(pan),
+      pull: Boolean(slopeHover && slopeHover.kind === "vertex"),
+      press: Boolean(slopeHover && slopeHover.kind === "insert"),
       place: Boolean(anchorPick) || Boolean(splitPick) || Boolean(slopeMode && slopeMode.draft) || tool !== "edit",
     });
   }
@@ -6435,7 +6556,11 @@ function createWorkshop({ api, hosts }) {
       // истории вернул бы её в кадр (`commit` зовёт `canvasCommit` с её
       // `schemeId`) и спорил бы с кликом человека по списку. Поэтому слово, а
       // не молчание: работа была, и человек должен знать, что её не стало.
-      if (draft) notify(strings.workshop.draftScheme);
+      if (draft || (slopeMode && slopeMode.draft)) notify(strings.workshop.draftScheme);
+      cancelSlopeDrag();
+      slopeMode = null;
+      slopeHover = null;
+      freshSlopeVertex = null;
       schemeId = state.schemeId;
       draft = null;
       ghost = null;
@@ -6479,7 +6604,10 @@ function createWorkshop({ api, hosts }) {
     //
     // Сбрасывается на **уходе**, а не на возвращении: уходя, человек ещё здесь,
     // и слово о дочерченном он прочтёт на том поле, где эту работу начал.
-    if ("screen" in changed && state.screen !== "drawing") setMode("select");
+    if ("screen" in changed && state.screen !== "drawing") {
+      cancelSlopeDrag();
+      setMode("select");
+    }
     // **Выделенная стена — одна на план и на чертёж** (находка 13 разбора
     // механик). Связь была односторонней: чертёж писал `selectedWallId`
     // наружу, а обратно не читал. Выделил стену на плане, перешёл в «Чертёж» —

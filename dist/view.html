@@ -6742,7 +6742,7 @@ display: none;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 3241280;
+    var PAGE_BYTES = 3247987;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -7946,6 +7946,7 @@ wallSplitOpening: "Здесь проём: стену делят между пр�
 paintColorInvalid: "Цвет краски — код вида #RRGGBB",
 paintPartInvalid: "Красятся стороны стены, пол и потолок помещения",
 slopeShort: "Участок ската — не меньше трёх точек",
+slopeContourInvalid: "Контур ската не должен пересекать себя, повторять вершины или иметь наложенные рёбра",
 slopeEdgeUnknown: "У ската не отмечена кромка, от которой считается высота",
 slopeDegenerate: "Участок ската слишком мал или вытянут в линию",
 slopeNotFound: "Скат не найден",
@@ -8520,7 +8521,7 @@ slopeOpenHint: "Наклонный потолок мансарды: обвест
 slopeTitle: "Скаты потолка",
 slopeIdle: "Выберите скат на плане или в списке — или начертите новый.",
 slopeDrafting: "Щёлкайте по углам участка потолка. Замкнуть — щелчок по первой точке, Enter или двойной щелчок; Esc — отменить.",
-slopeChosen: "Жирная кромка — та, от которой считается высота (обычно нижняя). Щёлкните по другой кромке участка, чтобы отсчитывать от неё.",
+slopeChosen: "Тяните квадратные ручки, чтобы менять контур. «+» на ребре добавляет вершину, двойной щелчок по вершине удаляет её. Esc отменяет перетаскивание. Щелчок по ребру вне ручек выбирает кромку отсчёта — она выделена жирным.",
 slopeDraw: "Начертить скат",
 slopeDone: "Готово",
 slopeEdgeHeight: "Высота у кромки, мм",
@@ -11109,6 +11110,54 @@ value = value.split("{" + name + "}").join(String(replacement));
 }
 }
 return value;
+}
+
+// src/slopeEditing.js
+function slopeContourPatch(slope, handle, pointMm) {
+if (!slope || !handle || !Array.isArray(slope.pointsMm)) return null;
+const pointsMm = slope.pointsMm.map((point) => ({ x: point.x, y: point.y }));
+const index = handle.index;
+if (!Number.isInteger(index) || index < 0 || index >= pointsMm.length) return null;
+let edge = slope.edge;
+if (handle.kind === "remove") {
+pointsMm.splice(index, 1);
+if (index === edge) edge = (index - 1 + pointsMm.length) % pointsMm.length;
+else if (index < edge) edge -= 1;
+} else if (pointMm && handle.kind === "vertex") {
+pointsMm[index] = { x: pointMm.x, y: pointMm.y };
+} else if (pointMm && handle.kind === "insert") {
+pointsMm.splice(index + 1, 0, { x: pointMm.x, y: pointMm.y });
+if (index < edge) edge += 1;
+} else return null;
+return { pointsMm, edge };
+}
+function slopeContourSimple(points) {
+if (!Array.isArray(points) || points.length < 3) return false;
+if (points.some((p) => !p || !Number.isFinite(p.x) || !Number.isFinite(p.y))) return false;
+const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+const on = (a, b, c) => cross(a, b, c) === 0 &&
+c.x >= Math.min(a.x, b.x) && c.x <= Math.max(a.x, b.x) &&
+c.y >= Math.min(a.y, b.y) && c.y <= Math.max(a.y, b.y);
+const count = points.length;
+for (let i = 0; i < count; i += 1) {
+const a = points[i];
+const b = points[(i + 1) % count];
+if (a.x === b.x && a.y === b.y) return false;
+const before = points[(i + count - 1) % count];
+if (cross(before, a, b) === 0 && (before.x - a.x) * (b.x - a.x) + (before.y - a.y) * (b.y - a.y) > 0) return false;
+for (let j = i + 1; j < count; j += 1) {
+if (j === i + 1 || (i === 0 && j === count - 1)) continue;
+const c = points[j];
+const d = points[(j + 1) % count];
+const abC = cross(a, b, c);
+const abD = cross(a, b, d);
+const cdA = cross(c, d, a);
+const cdB = cross(c, d, b);
+if ((Math.sign(abC) * Math.sign(abD) < 0 && Math.sign(cdA) * Math.sign(cdB) < 0) ||
+on(a, b, c) || on(a, b, d) || on(c, d, a) || on(c, d, b)) return false;
+}
+}
+return true;
 }
 
 // src/objectCatalog.js
@@ -20748,6 +20797,7 @@ return mm;
 };
 const slope = { pointsMm, edge, lowMm: height(source.lowMm), highMm: height(source.highMm) };
 if (!(slopeArea(pointsMm) >= SLOPE_PLOT_MIN_MM2) || !slopePlane(slope)) throw modelError("slopeDegenerate");
+if (!slopeContourSimple(pointsMm)) throw modelError("slopeContourInvalid");
 return slope;
 }
 function slopeReadable(item) {
@@ -20862,8 +20912,8 @@ if (!held.sloped) return null;
 const vectors = wallVectors(wall);
 if (!vectors) return null;
 const { len } = vectors;
-const left = wallSideCeiling(wall, vectors, held, 1, true);
-const right = wallSideCeiling(wall, vectors, held, -1, true);
+const left = wallSideCeiling(wall, vectors, held, 1);
+const right = wallSideCeiling(wall, vectors, held, -1);
 if (!left.spoke && !right.spoke) return null;
 const top = slopeProfileMax(left.parts, right.parts);
 const rest = wallHeightInheritedMm(project, wallId);
@@ -20884,10 +20934,10 @@ const held = slopeSchemeOutlines(project, wall.schemeId);
 if (!held.sloped) return null;
 const vectors = wallVectors(wall);
 if (!vectors) return null;
-const answer = wallSideCeiling(wall, vectors, held, side === "right" ? -1 : 1, false);
+const answer = wallSideCeiling(wall, vectors, held, side === "right" ? -1 : 1);
 return answer.spoke ? answer.parts : null;
 }
-function wallSideCeiling(wall, vectors, held, sign, quiet) {
+function wallSideCeiling(wall, vectors, held, sign) {
 const { u, n, len } = vectors;
 const half = Number(wall.thicknessMm) / 2;
 const at = (along, across) => ({
@@ -20937,7 +20987,6 @@ continue;
 }
 for (const part of slopeProfile(item.slopes, at(from, half * sign), at(to, half * sign), -1)) {
 const flat = part.fromZ < 0 || part.toZ < 0;
-if (flat && quiet) continue;
 if (!flat) spoke = true;
 parts.push({
 fromMm: from + part.fromMm,
@@ -77981,7 +78030,7 @@ if (wall.bMm.x === pointMm.x && wall.bMm.y === pointMm.y) ends.push({ wallId: wa
 }
 return ends;
 }
-const WORKSHOP_CORNER_DRAGS = ["vertex", "wall", "object"];
+const WORKSHOP_CORNER_DRAGS = ["vertex", "wall", "object", "slopeHandle"];
 function workshopDragSkipWallIds(walls, drag) {
 if (!drag || !WORKSHOP_CORNER_DRAGS.includes(drag.kind)) return [];
 if (drag.kind === "vertex") {
@@ -78608,6 +78657,8 @@ let objectGhost = null;
 let anchorPick = null;
 let splitPick = null;
 let slopeMode = null;
+let slopeHover = null;
+let freshSlopeVertex = null;
 let drag = null;
 let pan = null;
 let press = null;
@@ -79330,18 +79381,82 @@ return slopesHere().find((item) => item.outline.id === outlineId && item.index =
 function toggleSlopes(on) {
 const want = on === undefined ? !slopeMode : on;
 if (want === Boolean(slopeMode)) return;
+cancelSlopeDrag();
+slopeHover = null;
 if (want) {
 settleDraft();
 splitPick = null;
 anchorPick = null;
+selected = null;
+hover = null;
+hoverHandle = null;
 slopeMode = { draft: null, chosen: null };
 } else slopeMode = null;
 sync();
 }
 function startSlopeDraft() {
 if (!slopeMode) return;
+cancelSlopeDrag();
+slopeHover = null;
 slopeMode = { draft: { points: [], cursor: null }, chosen: null };
 sync();
+}
+function slopeHandles(slope) {
+return pathEditHandles(WORKSHOP_UNIT, { points: slope.pointsMm, closed: true }, view);
+}
+function slopeShown(item) {
+if (!drag || drag.kind !== "slopeHandle" || drag.outlineId !== item.outline.id || drag.index !== item.index) return item.slope;
+const patch = slopeContourPatch(drag.slope, drag.handle, drag.toMm);
+return patch ? { ...item.slope, ...patch } : item.slope;
+}
+function cancelSlopeDrag() {
+if (!drag || drag.kind !== "slopeHandle") return false;
+drag = null;
+press = null;
+slopeHover = null;
+markCorner(null);
+syncCursor();
+redraw();
+return true;
+}
+function grabSlopeHandle(event) {
+const chosen = slopeChosen();
+if (!chosen || !layerOn("drawingShown")) return false;
+const handle = hitPathHandle(slopeHandles(chosen.slope), pointOf(event));
+if (!handle) return false;
+press = null;
+drag = {
+kind: "slopeHandle", outlineId: chosen.outline.id, index: chosen.index,
+slope: chosen.slope, baseProject: project(), handle,
+toMm: workshopRoundMm(screenToPlan(handle, WORKSHOP_UNIT, view)),
+start: { x: event.clientX, y: event.clientY, touch: event.pointerType === "touch" },
+moved: false,
+};
+slopeHover = handle;
+syncCursor();
+return true;
+}
+function applySlopeHandle(current) {
+const chosen = slopeChosen();
+if (!active() || project() !== current.baseProject || !chosen ||
+chosen.outline.id !== current.outlineId || chosen.index !== current.index) return;
+const patch = slopeContourPatch(current.slope, current.handle, current.toMm);
+if (!patch) return;
+patchSlope(patch);
+if (current.handle.kind === "insert" && project() !== current.baseProject) {
+freshSlopeVertex = { outlineId: current.outlineId, slopeIndex: current.index, index: current.handle.index + 1, at: panNow() };
+}
+}
+function dropSlopeVertex(event) {
+const chosen = slopeChosen();
+if (!active() || measuring() || !chosen || !layerOn("drawingShown")) return;
+const handle = hitPathHandle(slopeHandles(chosen.slope), pointOf(event));
+if (!handle || handle.kind !== "vertex") return;
+if (freshSlopeVertex && freshSlopeVertex.outlineId === chosen.outline.id &&
+freshSlopeVertex.slopeIndex === chosen.index && freshSlopeVertex.index === handle.index &&
+panNow() - freshSlopeVertex.at < CANVAS_FRESH_VERTEX_MS) return;
+const patch = slopeContourPatch(chosen.slope, { kind: "remove", index: handle.index });
+if (patch) patchSlope(patch);
 }
 function slopeSnap(event) {
 const points = slopeMode && slopeMode.draft ? slopeMode.draft.points : [];
@@ -79504,7 +79619,8 @@ ctx.save();
 ctx.font = drawFont(11, 600);
 ctx.textAlign = "center";
 ctx.textBaseline = "middle";
-for (const item of list) {
+for (const saved of list) {
+const item = { ...saved, slope: slopeShown(saved) };
 const mine = Boolean(chosen && chosen.outline.id === item.outline.id && chosen.index === item.index);
 const points = item.slope.pointsMm.map(screenOf);
 ctx.beginPath();
@@ -79514,7 +79630,7 @@ ctx.globalAlpha = mine ? 0.16 : 0.07;
 ctx.fillStyle = WORKSHOP_ANCHOR;
 ctx.fill();
 ctx.globalAlpha = 1;
-ctx.strokeStyle = WORKSHOP_ANCHOR;
+ctx.strokeStyle = mine && !slopeContourSimple(item.slope.pointsMm) ? DRAWING_BAD : WORKSHOP_ANCHOR;
 ctx.lineWidth = mine ? 1.5 : 1;
 ctx.setLineDash([6, 4]);
 ctx.stroke();
@@ -80063,6 +80179,7 @@ pan = { x: event.clientX, y: event.clientY };
 syncCursor();
 return;
 }
+if (slopeMode && !slopeMode.draft && !measuring() && grabSlopeHandle(event)) return;
 if (tool === "edit" && !anchorPick && !splitPick && !slopeMode && !measuring()) {
 const pick = workshopPick(project(), schemeId, mmOf(event), view, selected, hiddenObjects());
 if (pick) {
@@ -80151,7 +80268,9 @@ paint();
 stage.addEventListener("dblclick", (event) => {
 event.preventDefault();
 if (slopeMode) {
+if (!active() || measuring()) return;
 if (slopeMode.draft) finishSlopeDraft();
+else dropSlopeVertex(event);
 return;
 }
 if (tool === "walls") {
@@ -80248,6 +80367,14 @@ const snap = onField(event) ? slopeSnap(event) : null;
 slopeMode = { ...slopeMode, draft: { ...slopeMode.draft, cursor: snap ? snap.point : null } };
 markCorner(snap ? snap.corner : null);
 redraw();
+} else {
+const chosen = slopeChosen();
+const next = chosen && onField(event) && layerOn("drawingShown") ? hitPathHandle(slopeHandles(chosen.slope), pointOf(event)) : null;
+if (!samePathHandle(next, slopeHover) && (next || slopeHover)) {
+slopeHover = next;
+syncCursor();
+redraw();
+}
 }
 return;
 }
@@ -80313,6 +80440,19 @@ redraw();
 }
 }
 function dragTo(event) {
+if (drag.kind === "slopeHandle") {
+const points = drag.slope.pointsMm;
+const index = drag.handle.index;
+const vertex = drag.handle.kind === "vertex";
+const anchor = vertex ? (index + points.length - 1) % points.length : index;
+const snap = workshopSnapMm(workshopPathSources(points, anchor, vertex ? index : -1), mmOf(event), view, {
+free: event.altKey, gridMm: gridMm(), gridSnap: gridSnap(), corners: cornersMm(),
+});
+drag.toMm = snap.point;
+markCorner(snap.corner);
+redraw();
+return;
+}
 if (drag.kind === "opening") {
 const opening = findOpening(project(), drag.id);
 const wall = opening ? findWall(project(), opening.wallId) : null;
@@ -80436,6 +80576,12 @@ if (!drag) return;
 const current = drag;
 drag = null;
 markCorner(null);
+if (current.kind === "slopeHandle") {
+slopeHover = null;
+if (event.type !== "pointercancel" && (current.moved || current.handle.kind === "insert")) applySlopeHandle(current);
+sync();
+return;
+}
 if (!current.moved) {
 const adds = current.kind === "objectHandle" && (current.handle.kind === "insert" || current.handle.kind === "extend");
 if (adds) applyObjectHandle(current);
@@ -80482,6 +80628,7 @@ const control = event.ctrlKey || event.metaKey;
 if (control && event.code === "KeyZ" && !typing) {
 event.preventDefault();
 event.stopPropagation();
+cancelSlopeDrag();
 if (event.shiftKey) canvasRedoStep();
 else canvasUndoStep();
 return;
@@ -80489,6 +80636,7 @@ return;
 if (control && event.code === "KeyY" && !typing) {
 event.preventDefault();
 event.stopPropagation();
+cancelSlopeDrag();
 canvasRedoStep();
 return;
 }
@@ -80514,6 +80662,7 @@ return;
 if (slopeMode) {
 event.preventDefault();
 event.stopPropagation();
+if (cancelSlopeDrag()) { sync(); return; }
 if (slopeMode.draft) slopeMode = { draft: null, chosen: null };
 else if (slopeMode.chosen) slopeMode = { draft: null, chosen: null };
 else slopeMode = null;
@@ -80674,6 +80823,7 @@ paintSlopes();
 paintAnchor();
 paintSplit();
 paintObjectHandles();
+paintSlopeHandles();
 paintDraft();
 paintGuides(box);
 paintCorner();
@@ -80983,8 +81133,13 @@ ctx.closePath();
 ctx.fillStyle = DRAWING_OBJECT;
 ctx.fill();
 }
+function paintSlopeHandles() {
+const chosen = slopeChosen();
+if (!chosen || !layerOn("drawingShown")) return;
+drawPathHandles(ctx, slopeHandles(slopeShown(chosen)), WORKSHOP_ANCHOR, slopeHover);
+}
 function paintObjectHandles() {
-if (tool !== "edit") return;
+if (tool !== "edit" || slopeMode) return;
 const object = selectedObject();
 if (!object) return;
 const shown = shiftObject(object);
@@ -81016,6 +81171,7 @@ return Number(objectSizes(null).depthMm) || 600;
 }
 function sync() {
 const current = project();
+if (drag && drag.kind === "slopeHandle" && (!active() || current !== drag.baseProject || !slopeMode)) cancelSlopeDrag();
 if (splitPick && !findWall(current, splitPick.wallId)) splitPick = null;
 const spot = placement();
 const wall = selectedWall();
@@ -81039,6 +81195,8 @@ redraw();
 function syncCursor() {
 node.style.cursor = cursorFor({
 pan: Boolean(pan),
+pull: Boolean(slopeHover && slopeHover.kind === "vertex"),
+press: Boolean(slopeHover && slopeHover.kind === "insert"),
 place: Boolean(anchorPick) || Boolean(splitPick) || Boolean(slopeMode && slopeMode.draft) || tool !== "edit",
 });
 }
@@ -81345,7 +81503,11 @@ destroy();
 return;
 }
 if (state.schemeId !== schemeId) {
-if (draft) notify(strings.workshop.draftScheme);
+if (draft || (slopeMode && slopeMode.draft)) notify(strings.workshop.draftScheme);
+cancelSlopeDrag();
+slopeMode = null;
+slopeHover = null;
+freshSlopeVertex = null;
 schemeId = state.schemeId;
 draft = null;
 ghost = null;
@@ -81368,7 +81530,10 @@ pullPlace();
 sync();
 if (typeof stage.focus === "function") stage.focus({ preventScroll: true });
 }
-if ("screen" in changed && state.screen !== "drawing") setMode("select");
+if ("screen" in changed && state.screen !== "drawing") {
+cancelSlopeDrag();
+setMode("select");
+}
 if ("selectedWallId" in changed) adoptWall(state);
 if ("wallSide" in changed || "elevationViews" in changed || "elevationGrow" in changed || "elevationShown" in changed)
 sync();

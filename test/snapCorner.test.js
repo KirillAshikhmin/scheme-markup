@@ -391,7 +391,8 @@ test("кто едет с рукой, тот своих углов магниту
   assert.deepEqual(workshopDragSkipWallIds(walls, { kind: "wall", wallId: scene.looseId }), [scene.looseId]);
   assert.deepEqual(workshopDragSkipWallIds(walls, { kind: "object", id: "вещь" }), []);
   // Кого магнит не касается вовсе — назван списком, а не веткой по месту.
-  assert.deepEqual(WORKSHOP_CORNER_DRAGS, ["vertex", "wall", "object"]);
+  assert.deepEqual(WORKSHOP_CORNER_DRAGS, ["vertex", "wall", "object", "slopeHandle"]);
+  assert.deepEqual(workshopDragSkipWallIds(walls, { kind: "slopeHandle" }), []);
   for (const kind of ["opening", "objectHandle"]) {
     assert.equal(WORKSHOP_CORNER_DRAGS.includes(kind), false, kind);
     assert.deepEqual(workshopDragSkipWallIds(walls, { kind, wallId: scene.looseId, fromMm: at(1230, 870) }), []);

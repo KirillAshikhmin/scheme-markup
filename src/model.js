@@ -2,6 +2,7 @@
 // Чистый модуль: ни DOM, ни хранилища. Все функции возвращают новый объект,
 // исходный не меняется.
 import { strings, text } from "./strings.js";
+import { slopeContourSimple } from "./slopeEditing.js";
 // Встроенный каталог вещей чертежа (таск 154): ключи, имена, габариты и место
 // установки. Данные сборки, а не справочник объекта, — поэтому модель их
 // читает, но никогда не правит.
@@ -9405,6 +9406,7 @@ function slopeValue(input) {
   };
   const slope = { pointsMm, edge, lowMm: height(source.lowMm), highMm: height(source.highMm) };
   if (!(slopeArea(pointsMm) >= SLOPE_PLOT_MIN_MM2) || !slopePlane(slope)) throw modelError("slopeDegenerate");
+  if (!slopeContourSimple(pointsMm)) throw modelError("slopeContourInvalid");
   return slope;
 }
 
@@ -9563,8 +9565,8 @@ export function wallTopProfile(project, wallId) {
   const vectors = wallVectors(wall);
   if (!vectors) return null;
   const { len } = vectors;
-  const left = wallSideCeiling(wall, vectors, held, 1, true);
-  const right = wallSideCeiling(wall, vectors, held, -1, true);
+  const left = wallSideCeiling(wall, vectors, held, 1);
+  const right = wallSideCeiling(wall, vectors, held, -1);
   if (!left.spoke && !right.spoke) return null;
   const top = slopeProfileMax(left.parts, right.parts);
   const rest = wallHeightInheritedMm(project, wallId);
@@ -9592,14 +9594,13 @@ export function wallSideProfile(project, wallId, side) {
   if (!held.sloped) return null;
   const vectors = wallVectors(wall);
   if (!vectors) return null;
-  const answer = wallSideCeiling(wall, vectors, held, side === "right" ? -1 : 1, false);
+  const answer = wallSideCeiling(wall, vectors, held, side === "right" ? -1 : 1);
   return answer.spoke ? answer.parts : null;
 }
 
-// Потолок над гранью стены со стороны `sign`. `quiet` — плоская часть
-// помещения со скатами молчит (так считается верх самой стены: там её держит
-// прежнее правило высоты); без него она идёт высотой помещения.
-function wallSideCeiling(wall, vectors, held, sign, quiet) {
+// Потолок над гранью стены со стороны `sign`: под скатом — его профиль,
+// вне ската — плоская высота найденного помещения. Только улица молчит.
+function wallSideCeiling(wall, vectors, held, sign) {
   const { u, n, len } = vectors;
   const half = Number(wall.thicknessMm) / 2;
   const at = (along, across) => ({
@@ -9649,11 +9650,10 @@ function wallSideCeiling(wall, vectors, held, sign, quiet) {
         parts.push({ fromMm: from, toMm: to, fromZ: item.flatMm, toZ: item.flatMm });
         continue;
       }
-      // Плоская часть помещения со скатами помечена минус единицей и молчит:
-      // там стену держит прежнее правило.
+      // Минус единица отличает плоскую часть от ската. Она тоже держит
+      // общую стену: скат напротив не должен срезать её ниже этого потолка.
       for (const part of slopeProfile(item.slopes, at(from, half * sign), at(to, half * sign), -1)) {
         const flat = part.fromZ < 0 || part.toZ < 0;
-        if (flat && quiet) continue;
         if (!flat) spoke = true;
         parts.push({
           fromMm: from + part.fromMm,
