@@ -78,7 +78,23 @@
            он нарисован у кромки колонки: там он указатель, а не кнопка
            («нажал — прыгнуло туда»). Решает это `panels/rail.js` — разметка о
            прокрутке не знает ничего. -->
+      <nav id="workspace-nav" data-title="screens.label">
+        <div id="canvas-modes" class="mount"></div>
+        <div id="sim-bar" class="mount"></div>
+      </nav>
       <aside id="panel-left" class="panel">
+        <section class="panel__section panel__section--grow" data-section-id="schemes">
+          <h2 class="panel__head">
+            <button class="panel__fold" type="button" data-section-fold="schemes" aria-expanded="true">
+              <span class="panel__chevron" aria-hidden="true"></span>
+            </button>
+            <button class="panel__title" type="button" data-section="schemes">
+              <span class="panel__name" data-text="panels.schemes"></span>
+              <span class="panel__badge"></span>
+            </button>
+          </h2>
+          <div id="panel-schemes" class="panel__body mount"></div>
+        </section>
         <!-- Верхний блок левой колонки свой в каждом режиме (таск 153): в Схеме
              «Метки», в Чертеже инструменты, в Объёме вид и этаж. Три раздела
              стоят рядом, а виден ровно один — тот, чей режим включён. Ниже
@@ -131,18 +147,7 @@
           </h2>
           <div id="panel-rooms" class="panel__body mount"></div>
         </section>
-        <section class="panel__section panel__section--grow" data-section-id="schemes">
-          <h2 class="panel__head">
-            <button class="panel__fold" type="button" data-section-fold="schemes" aria-expanded="true">
-              <span class="panel__chevron" aria-hidden="true"></span>
-            </button>
-            <button class="panel__title" type="button" data-section="schemes">
-              <span class="panel__name" data-text="panels.schemes"></span>
-              <span class="panel__badge"></span>
-            </button>
-          </h2>
-          <div id="panel-schemes" class="panel__body mount"></div>
-        </section>
+
         <section class="panel__section" data-section-id="sizes">
           <h2 class="panel__head">
             <button class="panel__fold" type="button" data-section-fold="sizes" aria-expanded="true">
@@ -174,19 +179,24 @@
              слева подсказка, а справа полный экран. Своя точка монтирования —
              наложение собирает canvas.js, а переключатель лежит в панелях,
              которые его импортируют. -->
-        <div id="canvas-modes" class="mount"></div>
         <!-- Карточка выделенной метки в просмотре: снизу, поверх плана.
              Верхние углы заняты подсказкой и полным экраном, и драться с ними
              ей незачем. -->
         <div id="canvas-card" class="mount"></div>
         <!-- Имитация умного дома (таск 08): полоса запуска и часов сверху
              плана, журнал в нижнем углу. Видны только в «Схеме». -->
-        <div id="sim-bar" class="mount"></div>
         <div id="sim-journal" class="mount"></div>
         <p id="canvas-empty" data-text="panels.canvasEmpty"></p>
       </main>
 
       <aside id="panel-right" class="panel">
+        <section id="workspace-inspector" class="workspace-inspector mount">
+          <h2 class="workspace__title" data-text="workspace.properties"></h2>
+          <p class="workspace__empty" data-text="workspace.empty"></p>
+          <div id="workspace-room-properties"></div>
+          <div id="workspace-mark-properties"></div>
+          <div id="workspace-card"></div>
+        </section>
         <!-- Правая колонка своя в каждом режиме (таск 153): в Чертеже — три
              списка элементов, в Схеме и в Объёме — тот же список меток
              (выделение у них общее).

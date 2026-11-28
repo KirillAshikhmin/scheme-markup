@@ -61,7 +61,7 @@ import { GOST_FORMATS } from "../gostSheet.js";
 import { monoSameShapes, monoSameText } from "../mono.js";
 import { canvasStartScale } from "../canvas.js";
 import { projectPropsDialog } from "./projectProps.js";
-import { uiButton, uiDialogDepth, uiEl, uiIconButton, uiModal } from "./ui.js";
+import { uiButton, uiDialogDepth, uiEl, uiIconLabelButton, uiModal } from "./ui.js";
 
 // Выбор пользователя живёт между открытиями диалога: разбивку и множитель
 // выставляют один раз на объект, а выгружают много раз.
@@ -1457,9 +1457,8 @@ function mountExportPanel(host, api) {
     link: () => exportLinkDialog(api),
   };
 
-  const toggle = uiIconButton("printer", {
+  const toggle = uiIconLabelButton("printer", strings.workflowUi.documentation, {
     class: "ui-btn export__menu",
-    label: strings.exportPanel.menu,
     title: strings.exportPanel.menuHint,
     on: { click: () => setOpen(!open) },
   });
@@ -1471,7 +1470,7 @@ function mountExportPanel(host, api) {
   function setOpen(value) {
     open = Boolean(value);
     toggle.setAttribute("aria-expanded", open ? "true" : "false");
-    toggle.setAttribute("aria-label", open ? strings.exportPanel.menuClose : strings.exportPanel.menu);
+    toggle.setAttribute("aria-label", open ? strings.exportPanel.menuClose : strings.workflowUi.documentation);
     drop.hidden = !open;
     if (!open) {
       drop.replaceChildren();
@@ -1512,7 +1511,7 @@ function mountExportPanel(host, api) {
     // сам пункт: `exportMenuItems` чистая и о роде страницы не знает.
     drop.replaceChildren(
       ...exportMenuItems(state)
-        .filter((item) => item.id !== "table" || appAllows("tables", state))
+        .filter((item) => item.id !== "link" && (item.id !== "table" || appAllows("tables", state)))
         .map((item) => {
           const row = uiButton(item.label, {
             class: "ui-btn export__item",

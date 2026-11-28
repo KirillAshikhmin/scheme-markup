@@ -22,6 +22,7 @@ import {
   setScreen,
 } from "./app.js";
 import { strings, text } from "./strings.js";
+import { markSelectionInRect, markSelectionToggle, markSelectionBox } from "./markSelection.js";
 import { gestureDraftClick, gestureDraftEnd } from "./gestures.js";
 import {
   PLAN_NAV_PAN_FRAME_MS,
@@ -127,6 +128,7 @@ import {
   roomTraceAt,
 } from "./roomTrace.js";
 import {
+  drawMarkSelectionRect,
   drawHandles,
   drawMarkSign,
   cursorFor,
@@ -552,7 +554,7 @@ function canvasHandlesShown(state) {
   // на шаге блока, то есть накрывает соседа — как раз ту метку, по которой
   // человек и целится.
   if (state.mode === CANVAS_MODE_BLOCK_JOIN) return false;
-  return state.mode !== CANVAS_MODE_SCALE && state.mode !== CANVAS_MODE_ROOM_TRACE;
+  return state.mode !== "marquee" && state.mode !== CANVAS_MODE_SCALE && state.mode !== CANVAS_MODE_ROOM_TRACE;
 }
 
 /**
@@ -623,6 +625,7 @@ export function canvasHintText(state) {
   }
   // Правка ломаной — это режим руки, и подсказка обязана сказать, что сейчас
   // делает двойной клик: он здесь занят вершинами, а не выделением.
+  if (state.mode === "marquee") return strings.selection.hint;
   if (state.editPathId && state.project) {
     if (findMark(state.project, state.editPathId)) return canvasHintSnap(strings.canvas.hintLineEdit);
     if (findOutline(state.project, state.editPathId)) return canvasHintSnap(strings.canvas.hintOutlineEdit);
@@ -821,7 +824,11 @@ export function canvasFullscreenToggle(doc, element) {
 const CANVAS_HINT_SETTING = "canvasHintCollapsed";
 // Свёрнутость сводки — своя (G228): свернул сводку, а подсказка осталась.
 const CANVAS_SUMMARY_SETTING = "canvasSummaryCollapsed";
-let canvasHintCollapsed = false;
+/** Первый запуск компактный, явный выбор пользователя имеет приоритет. */
+export function canvasHintCollapsedFrom(saved) {
+  return typeof saved === "boolean" ? saved : true;
+}
+let canvasHintCollapsed = canvasHintCollapsedFrom();
 let canvasHintSeen = null;
 
 // Запас к радиусу метки, по которому клик считается попавшим в концевую вершину
@@ -1186,6 +1193,20 @@ function canvasSimEnd(sim, moved) {
   deviceGestureEnd(sim, moved, quiet ? CANVAS_SIM_TOUCH_IO : CANVAS_SIM_IO);
 }
 
+/** Отмена обязательно отпускает начатое нажатие устройства, включая таймер. */
+export function canvasAbortGesture(drag) {
+  if (drag && drag.sim) canvasSimEnd(drag.sim, true);
+}
+
+function canvasCancelPointer() {
+  canvasAbortGesture(canvasDrag);
+  canvasDrag = null;
+  canvasPreview = null;
+  canvasPressCancel();
+  canvasSnapCornerSet(null);
+  canvasRedraw();
+}
+
 function canvasResize() {
   if (!canvasNode || !canvasHost) return;
   const ratio = window.devicePixelRatio || 1;
@@ -1268,6 +1289,9 @@ function canvasPaint() {
     // аргумента не получают, и их кадр не меняется (G68).
     ...(live ? { live, liveFx } : {}),
   });
+  if (canvasDrag && canvasDrag.kind === "marquee" && canvasDrag.moved) {
+    drawMarkSelectionRect(canvasCtx, markSelectionBox(canvasDrag));
+  }
   canvasPaintLinkable(state, project, scheme, view);
   if (canvasHighlightPaint(project, scheme, view, now)) animate = true;
   if (animate) canvasRedraw();
@@ -1801,15 +1825,13 @@ function canvasFraction(value) {
   return Math.min(1, Math.max(0, value));
 }
 
-// Метка, с которой работают жесты: первая из выделения. Выделен блок — берётся
-// его первая метка, и уведомление называет её по имени: буфер и правда получил
-// одну метку, обещать блок было бы враньём.
+// Копирование и пипетка адресованы одной метке; выборка не отдаёт первую молча.
 function canvasGestureMark(state) {
   if (!canvasEditAllowed(state)) {
     canvasViewOnly();
     return null;
   }
-  const markId = state.selectedMarkIds[0];
+  const markId = state.selectedMarkIds.length === 1 ? state.selectedMarkIds[0] : null;
   const mark = markId && state.project ? findMark(state.project, markId) : null;
   if (!mark) {
     canvasApi.notify(strings.canvas.needMark);
@@ -2292,7 +2314,7 @@ function canvasBox() {
 function canvasGridLayer(state, project) {
   if (!state || state.gridShown === false) return null;
   const step = gridStepOf(project);
-  return step > 0 ? { stepMm: step, box: canvasBox() } : null;
+  return step > 0 ? { stepMm: step, minPx: 16, box: canvasBox() } : null;
 }
 
 // Полоса шкалы: клик по ней вытягивает новую направляющую, а не идёт в план.
@@ -3723,31 +3745,33 @@ async function canvasDeleteOutline() {
   }
 }
 
-async function canvasDeleteSelected() {
+export async function canvasDeleteSelected() {
   const state = canvasState();
   // Отказ до диалога: спрашивать «удалить метку?» там, где удалить нельзя, —
   // обещание, которого холст не выполнит.
   if (!canvasEditAllowed(state)) return canvasViewOnly();
-  const markId = state.selectedMarkIds[0];
+  const selected = [...new Set(state.selectedMarkIds)];
+  const markId = selected[0];
   const mark = markId ? findMark(state.project, markId) : null;
   if (!mark) return;
   const group = mark.groupId ? findGroup(state.project, mark.groupId) : null;
-  if (group) {
+  if (selected.length > 1 || group) {
     const agreed = await uiConfirm({
-      title: strings.canvas.deleteBlockTitle,
-      message: text("canvas.deleteBlockMessage", {
+      title: selected.length > 1 ? strings.selection.deleteTitle : strings.canvas.deleteBlockTitle,
+      message: selected.length > 1 ? text("selection.deleteMessage", { count: selected.length }) : text("canvas.deleteBlockMessage", {
         label: labelOf(state.project, mark.id),
         count: group.markIds.length,
       }),
-      confirmLabel: strings.canvas.deleteConfirm,
+      confirmLabel: selected.length > 1 ? strings.selection.remove : strings.canvas.deleteConfirm,
     });
     if (!agreed) return;
   }
-  const fresh = canvasState().project;
-  if (!findMark(fresh, markId)) return;
+  const freshState = canvasState();
+  const fresh = freshState.project;
+  if (!canvasEditAllowed(freshState) || fresh !== state.project || freshState.schemeId !== state.schemeId) return;
   try {
-    const result = deleteMark(fresh, markId);
-    canvasCommit(fresh, result.project, strings.history.remove, { selection: [] });
+    const after = canvasDeleteMarks(fresh, selected);
+    if (after !== fresh) canvasCommit(fresh, after, selected.length > 1 ? strings.selection.deleteHistory : strings.history.remove, { selection: [] });
   } catch (error) {
     canvasFail(error);
   }
@@ -4320,8 +4344,7 @@ function canvasPointerDown(event) {
   if (event.pointerType === "touch") {
     if (canvasPointers.size === 2) {
       canvasNav.pinchStart(canvasPointers.values());
-      canvasPressCancel();
-      canvasDrag = null;
+      canvasCancelPointer();
       return;
     }
     const at = canvasPointOf(event);
@@ -4381,6 +4404,15 @@ function canvasPointerDown(event) {
   // Ручки спрашиваются отдельно: в калибровке их не видно, и ловить клик они
   // не должны — иначе поворот подписи отобрал бы точку отрезка.
   const handles = canvasHandlesShown(state);
+
+  if (editable && state.mode === "marquee" && !state.measuring && !(canvasGuidesShown(state) && guideStripAxis(point))) {
+    const hit = hitTest(state.project, scheme, point, view, state.filter);
+    if (canvasMarqueeStarts(state.selectedMarkIds, hit && hit.markId, canvasDragSolo(event))) {
+      canvasDrag = { kind: "marquee", start: point, end: point, before: state.project,
+        schemeId: state.schemeId, selected: [...state.selectedMarkIds], toggle: canvasDragSolo(event), moved: false};
+      return;
+    }
+  }
 
   if (handles && state.selectedMarkIds.length === 1) {
     const target = labelTargetOf(state.project, scheme, state.selectedMarkIds[0], state.filter);
@@ -4559,7 +4591,7 @@ function canvasPointerDown(event) {
     const sim = !editable && canvasSimLocked(state) ? canvasSimBegin(state, hit.markId) : null;
     // Выделили метку — выделение контура снимается: две пары ручек рядом
     // означали бы, что непонятно, чью вершину сейчас потащат.
-    if (!sim && (state.selectedMarkIds[0] !== hit.markId || state.selectedOutlineId)) {
+    if (!sim && !(editable && canvasDragSolo(event)) && (!state.selectedMarkIds.includes(hit.markId) || state.selectedOutlineId)) {
       // Выбрали другой объект — правка прежней линии закончена.
       canvasApi.setState({
         selectedMarkIds: [hit.markId],
@@ -4585,20 +4617,24 @@ function canvasPointerDown(event) {
       };
       return;
     }
-    const kind = hit.part === "label" ? "label" : "mark";
+    const multi = !canvasDragSolo(event) && state.selectedMarkIds.length > 1 && state.selectedMarkIds.includes(hit.markId);
+    const kind = hit.part === "label" && !multi ? "label" : "mark";
     canvasDrag = {
       kind,
       markId: hit.markId,
       groupId: hit.groupId,
+      selection: multi && !canvasDragSolo(event) ? [...state.selectedMarkIds] : [hit.markId],
+      toggleSelection: canvasDragSolo(event),
+      selectionBefore: [...state.selectedMarkIds],
       // Точка комментария едет без плашки (G199). Решается здесь же, где и
       // состав группы, и по той же причине: жест, у которого смысл меняется
       // посреди ведения, нельзя ни показать, ни отменить одним шагом.
-      commentPoint: canvasDragsCommentPoint(state.project, hit.markId, hit.part),
+      commentPoint: !multi && canvasDragsCommentPoint(state.project, hit.markId, hit.part),
       // Кого везёт жест (G189). Решается **на нажатии**, один раз: жест, у
       // которого смысл меняется посреди ведения, нельзя ни показать, ни
       // отменить одним шагом. Ctrl/Cmd, нажатый после того как метку уже
       // повезли, эту группу не разнимает — отпустите и возьмите снова.
-      moving: kind === "mark" ? canvasMoveIds(state.project, hit.markId, hit.groupId, canvasDragSolo(event)) : null,
+      moving: kind === "mark" ? canvasSelectionMoveIds(state.project, state.selectedMarkIds, hit.markId, hit.groupId, canvasDragSolo(event)) : null,
       anchor: canvasNearestVertex(state.project, findMark(state.project, hit.markId), point, scheme, view),
       start: point,
       before: state.project,
@@ -4709,6 +4745,37 @@ export function canvasMoveIds(project, markId, groupId, solo) {
   return ids.length > 1 ? ids : [markId];
 }
 
+/** Выборка сохраняет блоки, Ctrl/Cmd по-прежнему везёт только взятый знак. */
+export function canvasSelectionMoveIds(project, selected, markId, groupId, solo) {
+  if (solo || !(selected || []).includes(markId) || selected.length < 2) return canvasMoveIds(project, markId, groupId, solo);
+  const ids = new Set();
+  for (const id of selected) {
+    const mark = findMark(project, id);
+    if (mark) for (const member of canvasMoveIds(project, id, mark.groupId, false)) ids.add(member);
+  }
+  return [...ids];
+}
+
+/** Составляет один снимок после удаления; историю пишет вызывающая команда. */
+export function canvasDeleteMarks(project, ids) {
+  let after = project;
+  for (const id of new Set(ids || [])) if (findMark(after, id)) after = deleteMark(after, id).project;
+  return after;
+}
+
+/** Модификатор по знаку сохраняет одиночный жест; выбранный знак везёт выборку. */
+export function canvasMarqueeStarts(selected, hitId, solo) {
+  return !hitId || (!solo && !(selected || []).includes(hitId));
+}
+
+/** null — жест отменён/не завершён; [] — законченная пустая рамка. */
+export function canvasMarqueeSelection(state, drag, { cancelled = false } = {}) {
+  if (!drag || drag.kind !== "marquee" || cancelled || !drag.moved || state.mode !== "marquee" ||
+      state.project !== drag.before || state.schemeId !== drag.schemeId) return null;
+  const ids = markSelectionInRect(state.project, state.schemeId, canvasViewOf(state), drag, state.filter);
+  return drag.toggle ? markSelectionToggle(drag.selected, ids) : ids;
+}
+
 /**
  * Сдвинуть прибор каждой метки на один и тот же вектор в долях плана.
  *
@@ -4726,11 +4793,31 @@ export function canvasMoveIds(project, markId, groupId, solo) {
  * списка «кого везти нельзя» у холста больше нет — везти можно всех.
  */
 export function canvasMoveMarks(project, ids, shift) {
-  let next = project;
+  const moved = new Set();
+  const holders = [];
   for (const id of ids || []) {
-    if (!findMark(next, id)) continue;
-    next = moveMarkPlace(next, id, shift).project;
+    const mark = findMark(project, id);
+    if (!mark) continue;
+    const held = markPlaceHolder(project, mark);
+    const key = held.object ? "object:" + held.object.id : "mark:" + id;
+    if (moved.has(key)) continue;
+    moved.add(key);
+    holders.push({ id, points: held.points });
   }
+  // Зажим один для всей выборки: индивидуальный зажим модели иначе сжал бы
+  // расстояние между знаками, когда первый из них дошёл до края плана.
+  let fitted = shift;
+  if (holders.length > 1) {
+    const bounds = { x: { low: -Infinity, high: Infinity }, y: { low: -Infinity, high: Infinity } };
+    for (const held of holders) for (const point of held.points) for (const axis of ["x", "y"]) {
+      bounds[axis].low = Math.max(bounds[axis].low, Math.min(0, -point[axis]));
+      bounds[axis].high = Math.min(bounds[axis].high, Math.max(0, 1 - point[axis]));
+    }
+    fitted = {};
+    for (const axis of ["x", "y"]) fitted[axis] = Math.min(bounds[axis].high, Math.max(bounds[axis].low, shift[axis]));
+  }
+  let next = project;
+  for (const held of holders) next = moveMarkPlace(next, held.id, fitted).project;
   return next;
 }
 
@@ -4813,6 +4900,7 @@ export function canvasMoveStepLabel(project, drag) {
   const mark = drag.markId ? findMark(project, drag.markId) : null;
   if (drag.kind === "label") return markIsComment(mark) ? strings.history.moveCommentPlate : strings.history.moveLabel;
   if (drag.commentPoint) return strings.history.moveCommentPoint;
+  if ((drag.selection || []).length > 1) return strings.selection.moveHistory;
   if ((drag.moving || []).length > 1) return strings.history.moveBlock;
   return markPlaceHolder(project, mark).object ? strings.history.moveDevice : strings.history.move;
 }
@@ -4995,6 +5083,11 @@ function canvasPointerMove(event) {
     }
   }
   if (!canvasDrag.moved) return;
+  if (canvasDrag.kind === "marquee") {
+    canvasDrag.end = point;
+    canvasRedraw();
+    return;
+  }
 
   if (canvasDrag.kind === "guideNew" || canvasDrag.kind === "guideMove") {
     const scheme = canvasScheme(state);
@@ -5041,6 +5134,24 @@ function canvasPointerUp(event) {
   const point = canvasPointOf(event);
   const state = canvasState();
 
+  if (event.type === "pointercancel") {
+    canvasPreview = null;
+    canvasRedraw();
+    return;
+  }
+  if (drag.kind === "marquee") {
+    drag.end = point;
+    const selected = canvasMarqueeSelection(state, drag);
+    if (selected !== null) canvasApi.setState({ selectedMarkIds: selected, selectedOutlineId: null, editPathId: null });
+    canvasRedraw();
+    return;
+  }
+  if (!drag.moved && drag.toggleSelection) {
+    canvasApi.setState({ selectedMarkIds: markSelectionToggle(drag.selectionBefore, [drag.markId]), selectedOutlineId: null, editPathId: null });
+    canvasRedraw();
+    return;
+  }
+
   if (drag.kind === "guideNew") {
     // Не вытянули со шкалы — направляющей и не было: клик по самой шкале
     // ничего не создаёт.
@@ -5078,13 +5189,12 @@ function canvasPointerUp(event) {
       // «перемещение метки», которому нечего вернуть, в списке отмены был бы
       // ложью. Такое бывает только если возить было некого — метки списка
       // исчезли между нажатием и отпусканием.
-      // Выделение остаётся на взятой метке: панель свойств и карточка говорят
-      // об одной метке, и после переноса блока человек правит ту, за которую
-      // взялся, а не получает пустую панель «выделено три».
-      if (after !== drag.before) canvasCommit(drag.before, after, label, { selection: [drag.markId] });
+      // Блок оставляет взятую метку; явная выборка остаётся целиком, чтобы
+      // карточка и следующая команда адресовали те же метки.
+      if (after !== drag.before) canvasCommit(drag.before, after, label, { selection: drag.selection || [drag.markId] });
       // Метку перенесли на вещь — то же предложение связать, что и при
       // постановке (R04.1): решает человек, отказ ничего не меняет.
-      if (drag.kind === "mark") canvasOfferLink(drag.markId);
+      if (drag.kind === "mark" && (drag.selection || []).length < 2) canvasOfferLink(drag.markId);
     }
     if (drag.kind === "pathVertex" && canvasPreview) {
       const after = canvasPreview;
@@ -5296,7 +5406,7 @@ function canvasDoubleAt(at, slack = 0) {
   // Двойной клик по подписи возвращает её на место — там же, где её и таскают:
   // в рисовании линии и контура двойной клик занят завершением ломаной.
   const drawing = state.mode === "room" || canvasAddKind(state) === "line";
-  if (!drawing && canvasResetLabel(at)) return true;
+  if (!drawing && state.mode !== "marquee" && canvasResetLabel(at)) return true;
   if ((canvasAddKind(state) !== "line" && state.mode !== "room") || !canvasDraft) return false;
   const points = canvasDraft.points;
   // Что значит двойной клик — общий разбор (`gestureDraftEnd`, таск 167): по
@@ -5447,6 +5557,10 @@ function canvasKeyDown(event) {
     return;
   }
   if (event.key === "Escape") {
+    if (canvasDrag) {
+      canvasCancelPointer();
+      return;
+    }
     // Линейка снимается первой — она включена поверх всего остального, и
     // чужого черновика под ней не бывает: её клик не доходит ни до линии, ни до
     // контура (`canvasTapKind`, `canvasPointerDown`).
@@ -5543,6 +5657,7 @@ function canvasPointerLeave() {
 // уехать куда угодно, и его последняя точка больше ничего не значит.
 function canvasWindowBlur() {
   canvasPanRelease(null);
+  canvasCancelPointer();
   canvasSpace = false;
   canvasCursor = null;
   canvasGhostDrop();
@@ -5663,6 +5778,9 @@ function mountCanvas(host, api) {
   }
 
   api.subscribe((state, changed) => {
+    if (canvasDrag && ["project", "schemeId", "mode", "screen", "layout", "simRunning", "filter", "measuring"].some(key => key in changed)) {
+      canvasCancelPointer();
+    }
     if ("project" in changed) {
       const id = state.project ? state.project.id : null;
       // Стек отмены живёт в пределах объекта: сменили объект — история пуста.
@@ -5779,6 +5897,7 @@ export function canvasFitDrawing(project, scheme, box) {
 // в одну кнопку со значком — текст её читают один раз, а место она занимает всё
 // время работы.
 function mountCanvasHint(host, api) {
+  let hintTouched = false;
   const hint = document.createElement("div");
   hint.className = "canvas-hint";
   const body = uiEl("p", { class: "canvas-hint__text" });
@@ -5789,6 +5908,7 @@ function mountCanvasHint(host, api) {
       type: "button",
       on: {
         click: () => {
+          hintTouched = true;
           canvasHintCollapsed = !canvasHintCollapsed;
           setSetting(CANVAS_HINT_SETTING, canvasHintCollapsed);
           render();
@@ -5858,12 +5978,11 @@ function mountCanvasHint(host, api) {
     }
   });
   render();
-  // Настройка читается асинхронно: подсказка стартует развёрнутой и
-  // схлопывается, когда хранилище ответит. Ждать его с пустым углом хуже.
+  // Первый запуск — компактная справка; явный сохранённый выбор раскрывает её.
   Promise.resolve(getSetting(CANVAS_HINT_SETTING))
     .then((saved) => {
-      if (saved !== true) return;
-      canvasHintCollapsed = true;
+      if (hintTouched || typeof saved !== "boolean") return;
+      canvasHintCollapsed = canvasHintCollapsedFrom(saved);
       // То, что пользователь успел увидеть до ответа хранилища, прочитанным не
       // считается: он на подсказку не смотрел, она мигнула сама.
       canvasHintSeen = null;
@@ -6070,7 +6189,7 @@ function mountCanvasSummary(host, api) {
   const plate = createFieldPlate({
     side: "right",
     setting: CANVAS_SUMMARY_SETTING,
-    collapsed: appKind() === "view",
+    collapsed: true,
   });
   host.append(plate.node);
   const render = () => {

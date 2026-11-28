@@ -25,9 +25,92 @@ import {
   queryNeedle,
   searchTypes,
   typeKindOf,
+  typeSizes,
+  typeAxisSeat,
   CODE_MAX_LENGTH,
 } from "../model.js";
+import { markSizesSummary } from "./markSizes.js";
 import { typeIcon } from "../render.js";
+import { catalogPreferenceKey, createCatalogPreferences } from "../catalogPreferences.js";
+
+// Общие быстрые секции: основной каталог и его поисковый порядок не меняются.
+export function createCatalogBrowser({ catalog, projectId, onPick }) {
+  let entries = [];
+  let searching = false;
+  const stars = new Map();
+  const quick = uiEl("div", { class: "catalogBrowser__quick" });
+  const preview = uiEl("div", { class: "catalogBrowser__preview", text: strings.catalogBrowser.previewHint });
+  uiPickKeys(quick, { cell: "catalogBrowser__quickPick" });
+  const preferences = createCatalogPreferences(catalogPreferenceKey(catalog, projectId), { onChange: refresh });
+  function refresh() {
+    const available = entries.map((entry) => entry.id);
+    const shown = preferences.entries(available);
+    quick.replaceChildren();
+    quick.hidden = searching;
+    if (!searching) {
+      for (const field of ["favorites", "recent"]) {
+        if (!shown[field].length) continue;
+        quick.append(uiEl("div", { class: "catalogBrowser__section" }, [
+          uiEl("span", { class: "catalogBrowser__label", text: strings.catalogBrowser[field] }),
+          ...shown[field].map((id) => {
+            const entry = entries.find((item) => item.id === id);
+            return uiButton(entry.name, { class: "ui-btn catalogBrowser__quickPick", on: { click: () => pick(id) } });
+          }),
+        ]));
+      }
+    }
+    for (const [id, nodes] of stars) {
+      const favorite = shown.favorites.includes(id);
+      for (const node of nodes) {
+        node.textContent = favorite ? "★" : "☆";
+        node.title = favorite ? strings.catalogBrowser.removeFavorite : strings.catalogBrowser.addFavorite;
+        node.setAttribute("aria-label", node.title);
+        node.setAttribute("aria-pressed", String(favorite));
+      }
+    }
+  }
+  function pick(id) {
+    preferences.update({ type: "pick", id });
+    onPick(id);
+  }
+  return {
+    quick, preview, pick,
+    remember: (id) => preferences.update({ type: "pick", id }),
+    setEntries(next, query) {
+      entries = next;
+      preview.hidden = entries.length === 0;
+      preview.textContent = strings.catalogBrowser.previewHint;
+      searching = Boolean(String(query || "").trim());
+      stars.clear();
+      refresh();
+    },
+    favorite(id) {
+      const active = preferences.entries(entries.map((entry) => entry.id)).favorites.includes(id);
+      const title = active ? strings.catalogBrowser.removeFavorite : strings.catalogBrowser.addFavorite;
+      const node = uiButton(active ? "★" : "☆", {
+        class: "ui-btn catalogBrowser__favorite",
+        title,
+        attrs: { "aria-label": title, "aria-pressed": String(active) },
+        on: { click: () => preferences.update({ type: "favorite", id }) },
+      });
+      uiPickKeys(node, { cell: "catalogBrowser__favorite" });
+      if (!stars.has(id)) stars.set(id, []);
+      stars.get(id).push(node);
+      return node;
+    },
+    show(name, detail, icon) {
+      preview.replaceChildren(...[icon, uiEl("div", {}, [
+        uiEl("strong", { text: name }),
+        uiEl("div", { class: "catalogBrowser__detail", text: detail || "" }),
+      ])].filter(Boolean));
+    },
+  };
+}
+
+export function catalogDimensions(entry) {
+  const values = [entry.widthMm || entry.lengthMm, entry.depthMm, entry.heightMm].filter((value) => Number.isFinite(value) && value > 0);
+  return values.length ? text("catalogBrowser.dimensions", { value: values.join(" × ") }) : "";
+}
 
 // Клетка знака в строке: одна мера на оба вида. Образец линии шире фигуры —
 // сплющить его до её ширины нельзя (точечную линию от штрихпунктирной в 22px
@@ -201,6 +284,10 @@ export function openTypePicker(project, options = {}) {
       resolve(result || null);
     };
 
+    const browser = createCatalogBrowser({
+      catalog: "types", projectId: project.id,
+      onPick: (typeId) => done({ typeId, project: current }),
+    });
     const box = uiEl("div", { class: "picker__columns" });
     const builtin = uiEl("div", { class: "picker__builtin" });
     const body = uiEl("div", { class: "picker picker--types" });
@@ -240,6 +327,7 @@ export function openTypePicker(project, options = {}) {
           // же вида, иначе его нечем будет выбрать в этом же окне.
           ...(options.kind ? { kind: options.kind } : {}),
         });
+        browser.remember(result.type.id);
         done({ typeId: result.type.id, project: result.project, created: true });
       } catch (failure) {
         error.textContent = failure.message;
@@ -288,6 +376,7 @@ export function openTypePicker(project, options = {}) {
     }
 
     function typeRow(type) {
+      const show = () => browser.show(type.code + " — " + type.name, markSizesSummary(typeSizes(type), typeAxisSeat(type)), pickerIcon(current, type.id, 34));
       const row = uiEl(
         "button",
         {
@@ -296,7 +385,11 @@ export function openTypePicker(project, options = {}) {
           // Длинный код не даёт названию места, и оно ужимается многоточием —
           // подсказка возвращает его целиком.
           title: type.code + " — " + type.name,
-          on: { click: () => done({ typeId: type.id, project: current }) },
+          on: {
+            click: () => browser.pick(type.id),
+            focus: show,
+            pointerenter: show,
+          },
         },
         [
           pickerIcon(current, type.id),
@@ -304,7 +397,7 @@ export function openTypePicker(project, options = {}) {
           uiEl("span", { class: "picker__name", text: type.name }),
         ],
       );
-      return row;
+      return uiEl("div", { class: "catalogBrowser__entry" }, [row, browser.favorite(type.id)]);
     }
 
     // Категория — заголовок в её цвете и строки типов. Блок целиком, потому
@@ -313,7 +406,7 @@ export function openTypePicker(project, options = {}) {
     function categoryBlock(group) {
       const head = uiEl("div", { class: "picker__group", text: group.category.name });
       head.style.borderColor = group.category.color;
-      head.style.color = group.category.color;
+      head.style.color = "var(--panel-text)";
       return uiEl("div", { class: "picker__category" }, [head, ...group.types.map(typeRow)]);
     }
 
@@ -370,6 +463,7 @@ export function openTypePicker(project, options = {}) {
       // Что за чем показывать, решает модель: поиск по коду и названию,
       // точное совпадение кода первым. Своей сортировки здесь нет.
       const groups = pickerGroupsOfKind(current, searchTypes(current, query), options.kind);
+      browser.setEntries(groups.flatMap((group) => group.types.map((type) => ({ id: type.id, name: type.code + " — " + type.name }))), query);
       const width = typeof window === "undefined" ? 0 : window.innerWidth;
       const columns = pickerLayout(groups, pickerColumnLimit(width));
       box.replaceChildren(
@@ -396,7 +490,7 @@ export function openTypePicker(project, options = {}) {
     const note = PICKER_KINDS.includes(options.kind)
       ? uiEl("p", { class: "picker__note", text: pickerKindNote(options.kind) })
       : null;
-    body.replaceChildren(...[search, note, box, builtin, createBox, error].filter(Boolean));
+    body.replaceChildren(...[search, note, browser.quick, browser.preview, box, builtin, createBox, error].filter(Boolean));
     modal = uiPickCard({
       title: options.title || strings.picker.title,
       body,

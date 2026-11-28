@@ -39,6 +39,7 @@ import {
   styleOf,
 } from "../model.js";
 import {
+  canvasDeleteSelected,
   canvasBlockJoining,
   canvasBlockLeave,
   canvasEditAllowed,
@@ -105,9 +106,9 @@ export const MARK_CARD_MINI = "mini";
 export function markCardState(state, collapsed = false) {
   const source = state || {};
   const selected = source.selectedMarkIds || [];
-  // Карточка про одну метку: у выделенных пачкой общих полей нет, а
-  // показывать первую попавшуюся — врать.
-  if (!source.project || selected.length !== 1) return MARK_CARD_NONE;
+  if (!source.project || selected.length === 0) return MARK_CARD_NONE;
+  // У выборки своя общая карточка, без полей первой метки.
+  if (selected.length > 1) return MARK_CARD_FULL;
   if (!appAllows("editMarks", source)) return MARK_CARD_FULL;
   // Пока дом запущен, карточка — пульт устройства (таск 08): ярлычком его не
   // свернуть, иначе клавиши и ползунки пропали бы из-под руки.
@@ -220,8 +221,9 @@ export function markCardModel(project, markId, { viewer = false } = {}) {
  * переноса в нём нет, а карточка-пульт поверх метки забирала бы следующий
  * щелчок — второй щелчок двойного уходил в карточку.
  */
-export function markCardLifts(state) {
+export function markCardLifts(state, docked = false) {
   const source = state || {};
+  if (docked) return false;
   return !appAllows("editMarks", source) || source.simRunning === true;
 }
 
@@ -487,6 +489,21 @@ function mountMarkCard(host, api) {
   const render = () => {
     const state = getState();
     const mode = markCardState(state, collapsed);
+    if (state.project && state.selectedMarkIds.length > 1 && canvasOnScreen(state)) {
+      dropDevice();
+      dropLogic();
+      shownFor = null;
+      card.hidden = false;
+      card.classList.toggle("mark-card--compact", appAllows("editMarks", state));
+      card.classList.remove("mark-card--mini");
+      card.replaceChildren(
+        uiEl("strong", {class:"mark-card__label",text:text("selection.count",{count:state.selectedMarkIds.length})}),
+        ...(canvasEditAllowed(state) ? [uiEl("p", {class:"tools__note",text:strings.selection.groupHint})] : []),
+        ...(canvasEditAllowed(state) ? [uiButton(strings.selection.remove, {class:"ui-btn",on:{click:()=>canvasDeleteSelected()}})] : []),
+        uiButton(strings.selection.clear, {class:"ui-btn",on:{click:()=>setState({selectedMarkIds:[]})}}),
+      );
+      return;
+    }
     // Карточка стоит поверх плана — в чужом режиме плана под ней нет (таск
     // 153). У объёма своя такая же карточка в своём поле, собранная тем же
     // `markCardParts`: две сразу были бы две правды об одной метке.
@@ -607,7 +624,7 @@ function mountMarkCard(host, api) {
     // карточка высокая и метка действительно уходит под неё. На компьютере
     // без дома выделение случается на каждый клик по метке, и сдвиг плана
     // из-под руки — прямая дорога к промаху при переносе.
-    if (markCardLifts(state) && shownFor !== model.id) {
+    if (markCardLifts(state, Boolean(host.closest("#workspace-inspector"))) && shownFor !== model.id) {
       shownFor = model.id;
       liftMark(state, model.id);
     }

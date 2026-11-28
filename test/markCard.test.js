@@ -28,6 +28,7 @@ import {
 import {
   MARK_CARD_FULL,
   MARK_CARD_MINI,
+  markCardLifts,
   MARK_CARD_NONE,
   markCardModel,
   markCardShift,
@@ -143,11 +144,11 @@ test("карточка есть во всех раскладках, а свор�
   // выделения.
   assert.equal(markCardState(desktop, true), MARK_CARD_MINI);
   assert.equal(markCardState(mobile, true), MARK_CARD_FULL);
-  // Карточка про одну метку: пачка и пустое выделение её не поднимают.
+  // Пустого выбора нет, у пачки теперь своя общая карточка.
   assert.equal(markCardState({ ...desktop, selectedMarkIds: [] }), MARK_CARD_NONE);
   assert.equal(
     markCardState({ ...desktop, selectedMarkIds: [made.lamp.id, made.switch.id] }),
-    MARK_CARD_NONE,
+    MARK_CARD_FULL,
   );
   assert.equal(markCardState({ ...desktop, project: null }), MARK_CARD_NONE);
   assert.equal(markCardState(null), MARK_CARD_NONE);
@@ -235,4 +236,8 @@ test("карточка для страницы просмотра: рабоче�
   assert.ok(!viewer.rows.some((row) => row.value.includes("Проверить кабель")));
   assert.ok(names(viewer).includes(strings.marks.room));
   assert.ok(names(viewer).includes(strings.markSizes.open), "размеры и высота остаются");
+});
+
+test("карточка в колонке свойств не сдвигает план даже при запущенном доме", () => {
+  assert.equal(markCardLifts({ layout: "desktop", simRunning: true }, true), false);
 });

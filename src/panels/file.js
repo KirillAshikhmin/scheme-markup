@@ -60,6 +60,16 @@ const FILE_EXPORT_STATE = {
   never: "file.exportStateNever",
 };
 
+/** Статус записи файла: локальная память не обещает запись на диск. */
+export function fileSaveState({ dirty = false, pending = false, busy = false, error = null, folder = null, permission = null, downloaded = false, folderSaved = false, project = null, exportFailure = null } = {}) {
+  // Ошибка относится к снимку упаковки, а не ко всем объектам с тем же id.
+  // Подтверждённая запись этого снимка уже обеспечила сохранность данных.
+  const exportError = exportFailure && exportFailure.project === project && !folderSaved ? exportFailure.error : null;
+  const failure = error || exportError;
+  const state = failure ? "error" : pending || busy ? "pending" : !dirty && folderSaved && folder && permission === "granted" ? "saved" : "local";
+  return { state, label: downloaded && state === "local" && !dirty ? strings.workflowUi.download : strings.workflowUi[state] };
+}
+
 // Выбор при загрузке: по умолчанию новый объект, перезапись — отдельной
 // кнопкой и с подтверждением. Возвращает "new" | "replace" | null.
 function fileAskMode(project, hasCurrent) {
@@ -116,6 +126,9 @@ function mountFilePanel(host, api) {
   // Ссылка на объект, который целиком уехал в файл: сравнение по ссылке
   // честнее флага — правка, пришедшая во время упаковки, оставит dirty.
   let fileSavedProject = null;
+  let fileFolderProject = null;
+  let fileDownloadProject = null;
+  let fileExportFailure = null;
   let fileFailReported = false;
   // Опрос общей папки заводится один раз на выбранную папку.
   let fileWatching = false;
@@ -132,71 +145,29 @@ function mountFilePanel(host, api) {
   // Файловые кнопки — значок и слово рядом: на планшете слово прячется стилями,
   // и три кнопки перестают выдавливать шапку на вторую строку. Слово при этом
   // остаётся в подсказке и в `aria-label`.
-  const saveButton = uiIconLabelButton("fileSave", strings.file.save, {
+  const saveButton = uiIconLabelButton("fileSave", strings.workflowUi.save, {
     class: "ui-btn ui-btn--accent",
     title: strings.file.saveHint,
-    on: { click: () => setSaveMenu(!saveMenuOpen) },
+    on: { click: () => saveToFile() },
   });
-  saveButton.setAttribute("aria-haspopup", "menu");
-  saveButton.setAttribute("aria-expanded", "false");
-  // Список у кнопки: «В файл» или «Ссылкой» (слова заказчика). Ctrl+S идёт
-  // мимо списка, прямо в файл.
-  let saveMenuOpen = false;
-  const saveMenu = uiEl("div", { class: "file__drop", attrs: { role: "menu" } });
-  saveMenu.hidden = true;
-  const saveToFileItem = uiButton(strings.file.saveToFile, {
-    class: "ui-btn file__dropItem",
-    title: strings.file.saveToFileHint,
-    attrs: { role: "menuitem" },
-    on: {
-      click: () => {
-        setSaveMenu(false);
-        saveToFile();
-      },
-    },
-  });
-  const saveLinkItem = uiButton(strings.file.saveLink, {
-    class: "ui-btn file__dropItem",
+  const saveLinkItem = uiIconLabelButton("link", strings.workflowUi.share, {
     title: strings.file.saveLinkHint,
-    attrs: { role: "menuitem" },
-    on: {
-      click: () => {
-        if (saveLinkItem.disabled) return;
-        setSaveMenu(false);
-        exportLinkDialog(api);
-      },
-    },
+    on: { click: () => { if (!saveLinkItem.disabled) exportLinkDialog(api); } },
   });
-  saveMenu.append(saveToFileItem, saveLinkItem);
-  const saveBox = uiEl("div", { class: "file__save" }, [saveButton, saveMenu]);
-  function setSaveMenu(value) {
-    saveMenuOpen = Boolean(value);
-    saveButton.setAttribute("aria-expanded", saveMenuOpen ? "true" : "false");
-    saveMenu.hidden = !saveMenuOpen;
-    if (!saveMenuOpen) return;
-    const reason = exportLinkAvailability(getState());
-    saveLinkItem.disabled = Boolean(reason);
-    saveLinkItem.title = reason || strings.file.saveLinkHint;
-  }
-  document.addEventListener("pointerdown", (event) => {
-    if (saveMenuOpen && !saveBox.contains(event.target)) setSaveMenu(false);
-  });
-  document.addEventListener("keydown", (event) => {
-    if (!saveMenuOpen || event.key !== "Escape" || uiDialogDepth() > 0) return;
-    event.preventDefault();
-    setSaveMenu(false);
-    saveButton.focus();
-  });
+  const saveBox = uiEl("div", { class: "file__save" }, [saveButton]);
+  const saveStatus = uiEl("span", { class: "file__status", attrs: { role: "status", "aria-live": "polite" } });
   // Состояние выгрузки — не кнопка, и кричать громче кнопок ему нечего: раньше
   // жёлтая строка занимала полшапки, теперь это точка на самой кнопке
   // экспорта, а словами состояние названо в её подсказке.
   const exportDot = uiEl("span", { class: "file__dot", attrs: { "aria-hidden": "true" } });
   saveButton.prepend(exportDot);
   const openButton = uiIconLabelButton("fileOpen", strings.file.open, {
+    class: "ui-btn file__utility",
     title: strings.file.openHint,
     on: { click: () => picker.click() },
   });
   const folderButton = uiIconLabelButton("folder", strings.autosave.pick, {
+    class: "ui-btn file__utility",
     title: strings.autosave.pickHint,
     on: { click: () => folderClick() },
   });
@@ -213,7 +184,7 @@ function mountFilePanel(host, api) {
     },
   });
 
-  const row = uiEl("div", { class: "file" }, [folderButton, openButton, saveBox, picker]);
+  const row = uiEl("div", { class: "file" }, [folderButton, openButton, saveBox, saveLinkItem, saveStatus, picker]);
   host.replaceChildren(row);
   // Тот же выбор файла, что по кнопке в шапке: стартовое окно нажимает её же.
   fileOpenDialog = () => picker.click();
@@ -245,11 +216,16 @@ function mountFilePanel(host, api) {
         },
       });
       exportDownload(packedFile.blob, packedFile.name);
+      fileDownloadProject = project;
+      fileExportFailure = null;
       await autosaveNoteExport(project.id);
       markSaved(project);
       notify(text("file.saved", { name: packedFile.name }), "success");
     } catch (error) {
-      notify((error && error.message) || strings.file.saveFailed, "error");
+      fileExportFailure = { project, error };
+      if (getState().project === project && fileFolderProject !== project) {
+        notify((error && error.message) || strings.file.saveFailed, "error");
+      }
     } finally {
       modal.close();
       renderStatus();
@@ -437,7 +413,11 @@ function mountFilePanel(host, api) {
   function onFolderWritten(result) {
     if (result && result.ok) {
       fileFailReported = false;
-      if (result.project) markSaved(result.project);
+      if (result.project) {
+        fileFolderProject = result.project;
+        if (fileExportFailure && fileExportFailure.project === result.project) fileExportFailure = null;
+        markSaved(result.project);
+      }
       // Имя снимка идёт за именем объекта: переименовали — записался новый
       // файл, а прежний остался лежать. Молчать об этом нельзя, он ведь
       // выглядит как рабочий.
@@ -689,7 +669,17 @@ function mountFilePanel(host, api) {
     // объект не менялся, — поэтому на узком экране остаётся одна кнопка.
     const saving = appAllows("saveFile", state);
     saveBox.hidden = !saving;
-    if (!saving && saveMenuOpen) setSaveMenu(false);
+    saveLinkItem.hidden = !appAllows("exportFiles", state);
+    const linkReason = exportLinkAvailability(state);
+    saveLinkItem.disabled = Boolean(linkReason);
+    saveLinkItem.title = linkReason || strings.file.saveLinkHint;
+    const written = fileSaveState({ ...status, dirty: state.dirty, pending: autosavePendingWrite(),
+      folderSaved: fileFolderProject === state.project, downloaded: fileDownloadProject === state.project,
+      project: state.project, exportFailure: fileExportFailure });
+    saveStatus.textContent = written.label;
+    saveStatus.title = written.label;
+    saveStatus.dataset.state = written.state;
+    saveStatus.hidden = !saving;
     // Открыть файл — своё умение (`openFile`): страница просмотра на нём и
     // стоит, а страница, которой файл открывать нечем, кнопку не показывает.
     openButton.hidden = !appAllows("openFile", state);
@@ -706,7 +696,7 @@ function mountFilePanel(host, api) {
     // сказать об этом больше негде: кнопки папки в этом случае нет вовсе.
     uiButtonLabel(
       saveButton,
-      strings.file.save,
+      strings.workflowUi.save,
       strings.file.saveHint + " · " + said + (status.supported ? "" : " · " + strings.autosave.unsupported),
     );
     row.classList.toggle("is-busy", Boolean(status.busy));

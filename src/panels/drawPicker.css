@@ -35,7 +35,7 @@
   margin: 0;
   padding: 8px 10px;
   border: 0;
-  background: #1c2129;
+  background: var(--panel-bg);
   color: var(--panel-text);
   font: inherit;
   text-align: left;
@@ -44,7 +44,7 @@
 
 .drawPicker__head:hover,
 .drawPicker__head:focus-visible {
-  background: #21262d;
+  background: var(--panel-bg);
 }
 
 /* Галочка та же, что у разделов колонки: вниз — раскрыт, влево — свёрнут. */
@@ -120,3 +120,6 @@
 .drawPicker__body .picker--objects .picker__columns {
   max-height: 42vh;
 }
+
+.drawPicker__body .catalogBrowser__preview { min-height: 64px; margin: 4px 0; }
+.drawPicker__body .catalogBrowser__quick { max-height: 110px; overflow: auto; }

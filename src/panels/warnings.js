@@ -32,6 +32,8 @@ import {
   findScheme,
   findType,
   problemAccepted,
+  markPlaceHolder,
+  markIsComment,
   typeKindOf,
   typeKindReview,
   typeViewReview,
@@ -39,6 +41,7 @@ import {
   updateType,
   validate,
 } from "../model.js";
+import { PROJECT_CHECK_CODES, createProjectCheckSession } from "../projectChecks.js";
 import { strings, text } from "../strings.js";
 import { canvasCommit } from "../canvas.js";
 import { uiButton, uiDialogDepth, uiEl, uiIcon, uiIconButton } from "./ui.js";
@@ -48,7 +51,7 @@ import { marksCenteredView } from "./marks.js";
 import { typesKindSwitch } from "./types.js";
 // Картинка изображения в клетке — тот же кирпич, которым рисуются плитки
 // выбора: второго рисовальщика изображений в сборке быть не должно.
-import { objectTileIcon, TILE_INK } from "./objectPicker.js";
+import { catalogTileInk, objectTileIcon } from "./objectPicker.js";
 
 // Картинка в строке предложения: мера меньше плитки выбора — в строке их две
 // рядом со стрелкой, и сорок точек развалили бы список на два этажа.
@@ -83,6 +86,10 @@ export const WARNING_TARGETS = {
   repeatedNumber: "mark",
   // Метка в проёме ведёт к самой метке: смотреть надо на план, где она стоит.
   markInOpening: "mark",
+  checkMissingHeight: "mark",
+  checkMissingEquipment: "mark",
+  checkMissingLightControl: "mark",
+  checkFurnitureOverlap: "mark",
   outlineWithoutScheme: "outline",
   outlineWithoutRoom: "outline",
   shortOutline: "outline",
@@ -116,14 +123,35 @@ export const WARNING_LEVELS = ["error", "warning", "ask"];
  * надо.
  */
 export function warningScreenPatch(place) {
-  if (!place || !place.scenarioId) return null;
+  if (!place) return null;
+  if (place.recommendation) return { screen: "scheme" };
+  if (!place.scenarioId) return null;
   return { screen: "scenarios", scenarioId: place.scenarioId };
+}
+
+// Переход — явное намерение увидеть адресат. Раскрываем его тип/категорию,
+// снимаем исключающие помещение/поиск; остальные скрытые типы сохраняются.
+export function warningRevealFilter(project, place, filter) {
+  const mark = project && place && place.markId ? findMark(project, place.markId) : null;
+  if (!mark) return filter;
+  const next = { ...(filter || {}), roomId: null, query: "" };
+  const add = (values, id) => Array.isArray(values) ? [...new Set([...values, id])] : values;
+  if (markIsComment(mark)) next.comments = true;
+  else {
+    const type = findType(project, mark.typeId);
+    next.typeIds = add(next.typeIds, mark.typeId);
+    // Если сломан сам тип, категориальный фильтр не может его раскрыть.
+    next.categoryIds = type ? add(next.categoryIds, type.categoryId) : null;
+  }
+  if (next.markIds instanceof Set) next.markIds = new Set([...next.markIds, mark.id]);
+  return next;
 }
 
 function warningMarkPlace(project, markId) {
   const mark = markId ? findMark(project, markId) : null;
   if (!mark) return null;
-  const point = Array.isArray(mark.points) && mark.points.length > 0 ? mark.points[0] : null;
+  const holder = markPlaceHolder(project, mark);
+  const point = Array.isArray(holder.points) && holder.points.length > 0 ? holder.points[0] : null;
   return { markId: mark.id, schemeId: mark.schemeId || null, typeId: mark.typeId || null, point };
 }
 
@@ -147,7 +175,10 @@ function warningTypePlace(project, typeId, code) {
 export function warningPlace(project, problem) {
   if (!project || !problem || !problem.ref) return null;
   const target = WARNING_TARGETS[problem.code];
-  if (target === "mark") return warningMarkPlace(project, problem.ref);
+  if (target === "mark") {
+    const place = warningMarkPlace(project, problem.ref);
+    return place && PROJECT_CHECK_CODES.includes(problem.code) ? { ...place, recommendation: true } : place;
+  }
   if (target === "type") return warningTypePlace(project, problem.ref, problem.code);
   if (target === "group") {
     const group = findGroup(project, problem.ref);
@@ -215,21 +246,21 @@ export function warningWhere(project, place) {
  * счётчик в шапке показывает то, что ещё ждёт ответа. Сами ответы — списком
  * `accepted`, из него их и возвращают в работу.
  */
-export function warningsModel(project) {
+export function warningsModel(project, recommendations = []) {
   if (!project) return { total: 0, level: "ok", groups: [], accepted: [] };
   const byCode = new Map();
   // Что общая база предлагает типу (таск 218): строке мало текста — ей нужны
   // имя изображения, чтобы нарисовать картинки «нынешнее → предложенное», и
   // сам тип, чтобы применить. Спрашивается это один раз на весь список.
   const offers = new Map(typeViewReview(project).map((row) => [row.typeId, row]));
-  for (const problem of validate(project)) {
+  for (const problem of [...validate(project), ...recommendations]) {
     // Принятое не показывается вовсе — и не пересчитывается заново: ключ
     // принятия нарочно не знает, сколько меток под предупреждением, иначе
     // четвёртый светильник в группе вернул бы уже закрытую строку.
     if (problemAccepted(project, problem.key)) continue;
-    const level = problem.kind === "warning" ? "warning" : "error";
+    const level = problem.recommendation ? "ask" : problem.kind === "warning" ? "warning" : "error";
     const key = level + ":" + problem.code;
-    if (!byCode.has(key)) byCode.set(key, { key, code: problem.code, level, items: [] });
+    if (!byCode.has(key)) byCode.set(key, { key, code: problem.code, level, recommendation: Boolean(problem.recommendation), items: [] });
     const group = byCode.get(key);
     const place = warningPlace(project, problem);
     group.items.push({
@@ -284,7 +315,7 @@ export function warningsModel(project) {
   // забыл» не должно навсегда спрятать порванную связь.
   const accepted = acceptedProblems(project).map((record) => ({
     ...record,
-    level: record.kind === "warning" ? "warning" : "error",
+    level: PROJECT_CHECK_CODES.includes(record.code) ? "ask" : record.kind === "warning" ? "warning" : "error",
   }));
   return { total, level: total === 0 ? "ok" : groups[0].level, groups, accepted };
 }
@@ -292,6 +323,7 @@ export function warningsModel(project) {
 function mountWarningsPanel(host, api) {
   const { getState, setState, subscribe } = api;
   let model = warningsModel(null);
+  const checks = createProjectCheckSession();
   let open = false;
   // Раскрытые группы помнятся по ключу: правка объекта не должна схлопывать
   // список, который пользователь только что раскрыл.
@@ -341,10 +373,12 @@ function mountWarningsPanel(host, api) {
       // Сценарий: режим «Сценарии», на нём открыт этот сценарий. Правка
       // сценария на узком экране закрыта, но просмотр доступен везде.
       setScreen(screenPatch.screen);
-      patch.scenarioId = screenPatch.scenarioId;
-    } else if (place.markId) {
+      if (screenPatch.scenarioId) patch.scenarioId = screenPatch.scenarioId;
+    }
+    if (place.markId) {
       patch.selectedMarkIds = [place.markId];
       patch.selectedOutlineId = null;
+      patch.filter = warningRevealFilter(state.project, place, state.filter);
     } else if (place.outlineId) {
       patch.selectedOutlineId = place.outlineId;
       patch.selectedMarkIds = [];
@@ -616,7 +650,7 @@ function mountWarningsPanel(host, api) {
     const project = getState().project;
     const type = project && item.offer ? findType(project, item.offer.typeId) : null;
     const category = type ? (project.categories || []).find((row) => row.id === type.categoryId) : null;
-    return category ? category.color : TILE_INK;
+    return category ? category.color : catalogTileInk();
   }
 
   function groupNode(group) {
@@ -655,7 +689,7 @@ function mountWarningsPanel(host, api) {
     // Вопросы о виде можно закрыть разом — тем же, чем их закрывала кнопка
     // «Понятно» в прежнем окне. Кнопка живёт внутри раскрытой группы: закрыть
     // разом то, чего не видел, — не ответ.
-    if (group.level === "ask") {
+    if (group.code === "typeKind") {
       body.prepend(uiEl("p", { class: "warnings__why warnings__kindHint", text: strings.warnings.kindHint }));
       body.append(
         uiEl("div", { class: "warnings__foot" }, [
@@ -697,10 +731,21 @@ function mountWarningsPanel(host, api) {
     // Принятое показывается и тогда, когда смотреть больше нечего: иначе
     // ответы «так и задумано» стали бы невидимыми, а вернуть их было бы нечем.
     const accepted = model.accepted.length > 0 ? acceptedNode() : null;
+    const state = getState();
+    const status = checks.status(state.project);
+    const analysis = uiEl("div", { class: "warnings__section" }, [
+      uiButton(status === "idle" ? strings.projectChecks.run : strings.projectChecks.rerun, {
+        class: "ui-btn ui-btn--wide",
+        title: strings.projectChecks.hint,
+        on: { click: () => { checks.run(getState().project); refresh(getState()); } },
+      }),
+      uiEl("p", { class: "warnings__why", text: strings.projectChecks[status] }),
+    ]);
     if (model.total === 0) {
       const icon = uiIcon("ok");
       icon.classList.add("warnings__okIcon");
       drop.replaceChildren(
+        analysis,
         uiEl("div", { class: "warnings__ok" }, [
           icon,
           uiEl("p", { class: "warnings__okTitle", text: strings.warnings.okTitle }),
@@ -710,9 +755,12 @@ function mountWarningsPanel(host, api) {
       );
       return;
     }
+    const recommendations = model.groups.filter((group) => group.recommendation);
     drop.replaceChildren(
+      analysis,
       uiEl("p", { class: "warnings__head", text: strings.warnings.title }),
-      ...model.groups.map((group) => groupNode(group)),
+      ...model.groups.filter((group) => !group.recommendation).map((group) => groupNode(group)),
+      ...(recommendations.length ? [uiEl("p", { class: "warnings__head", text: strings.projectChecks.recommendations }), ...recommendations.map((group) => groupNode(group))] : []),
       ...(accepted ? [accepted] : []),
       uiEl("p", { class: "warnings__why warnings__hint", text: strings.warnings.hint }),
     );
@@ -735,7 +783,7 @@ function mountWarningsPanel(host, api) {
   // Пересчёт — только на смену объекта: на кадр отрисовки и на движение мыши
   // счётчик не реагирует, иначе он мигал бы на каждый ход.
   function refresh(state) {
-    model = warningsModel(state.project);
+    model = warningsModel(state.project, checks.issues(state.project));
     const shown = Boolean(state.project) && appAllows("warnings", state);
     host.hidden = !shown;
     if (!shown && open) setOpen(false);

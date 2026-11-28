@@ -16,6 +16,11 @@ import {
   addMark,
   addRoom,
   addScheme,
+  addSchemeObject,
+  markPlaceHolder,
+  setMarkObject,
+  setPlanOrigin,
+  setPlanScale,
   closeTypeKindReview,
   compactAllNumbers,
   createProject,
@@ -27,7 +32,7 @@ import {
   validate,
 } from "../src/model.js";
 import { strings } from "../src/strings.js";
-import { WARNING_TARGETS, warningPlace, warningWhere, warningsModel } from "../src/panels/warnings.js";
+import { WARNING_TARGETS, warningPlace, warningScreenPatch, warningWhere, warningsModel } from "../src/panels/warnings.js";
 
 const LINE = [
   { x: 0.2, y: 0.4 },
@@ -444,4 +449,58 @@ test("принятая ошибка видна в списке принятых 
     ],
     "принятая ошибка обязана отличаться от принятого предупреждения",
   );
+});
+
+// Рекомендации появляются только после отдельного запуска анализа; повторный
+// обычный расчёт панели не запускает геометрию и не выдаёт их за ошибки данных.
+test("расширенная проверка подключается явно и группируется как рекомендации", async () => {
+  const { projectChecks } = await import("../src/projectChecks.js");
+  const box = house();
+  assert.ok(!warningsModel(box.project).groups.some((group) => group.recommendation));
+  const issues = projectChecks(box.project);
+  assert.ok(issues.length > 0);
+  const model = warningsModel(box.project, issues);
+  const recommendations = model.groups.filter((group) => group.recommendation);
+  assert.ok(recommendations.length > 0);
+  assert.ok(recommendations.every((group) => group.level === "ask"));
+  const row = recommendations[0].items[0];
+  assert.equal(row.place.markId, row.problem.markId);
+  assert.equal(row.place.schemeId, box.schemeId);
+  const accepted = acceptProblem(box.project, row.problem).project;
+  assert.ok(!warningsModel(accepted, projectChecks(accepted)).groups.flatMap((group) => group.items).some((item) => item.problem?.key === row.problem.key));
+  assert.equal(warningsModel(accepted).accepted.find((record) => record.key === row.problem.key).level, "ask");
+});
+
+
+test("переход рекомендации ведёт к фактическому месту связанной метки на Схеме", () => {
+  const box = house();
+  let project = setPlanScale(box.project, box.schemeId, { a: { x: 0, y: 0 }, b: { x: 1, y: 0 }, meters: 10 }).project;
+  project = setPlanOrigin(project, box.schemeId, { at: { x: 0, y: 0 }, turn: 0 }).project;
+  const object = addSchemeObject(project, { schemeId: box.schemeId, catalogKey: "table", atMm: { x: 7000, y: 4000 }, widthMm: 1000, depthMm: 500, heightMm: 800, heightAboveFloorMm: 0 });
+  project = setMarkObject(object.project, box.lamps[0], object.schemeObject.id).project;
+  const mark = project.marks.find((item) => item.id === box.lamps[0]);
+  const place = warningPlace(project, { code: "checkMissingEquipment", ref: mark.id });
+  assert.deepEqual(place.point, markPlaceHolder(project, mark).points[0]);
+  assert.notDeepEqual(place.point, mark.points[0]);
+  assert.deepEqual(warningScreenPatch(place), { screen: "scheme" });
+});
+
+
+// Переход должен раскрыть адресат и в списке, и на плане, сохранив остальные
+// выключенные типы. Проверка через настоящую дверь visibleMarks.
+test("переход к рекомендации раскрывает скрытую фильтром метку", async () => {
+  const warnings = await import("../src/panels/warnings.js");
+  const { visibleMarks } = await import("../src/render.js");
+  const box = house();
+  const scheme = box.project.schemes.find((item) => item.id === box.schemeId);
+  const mark = box.project.marks.find((item) => item.id === box.lamps[0]);
+  const place = warningPlace(box.project, { code: "checkMissingEquipment", ref: mark.id });
+  const filter = { typeIds: [], categoryIds: [], roomId: "другое", query: "ничегонет", markIds: new Set(), comments: false };
+  assert.deepEqual(visibleMarks(box.project, scheme, filter), []);
+  const revealed = warnings.warningRevealFilter(box.project, place, filter);
+  assert.ok(visibleMarks(box.project, scheme, revealed).some((item) => item.id === mark.id));
+  assert.deepEqual(revealed.typeIds, [mark.typeId]);
+  assert.deepEqual(filter.typeIds, []);
+  assert.equal(filter.query, "ничегонет");
+  assert.equal(warnings.warningRevealFilter(box.project, null, filter), filter);
 });

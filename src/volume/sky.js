@@ -679,6 +679,12 @@ export function volumeMood(options = {}) {
   };
 }
 
+/** Только изображение: нейтральный свет не переставляет часы, погоду и состояние дома. */
+export function volumeEngineeringMood(mood, engineering = false) {
+  if (!engineering) return mood;
+  return { ...mood, engineering: true, tint: { rgb: [255, 255, 255], share: 0 }, shadow: null, moonLight: null };
+}
+
 // ——— погода в кадре (правка после сборки сценариев) ————————————————————————
 //
 // Слова заказчика: «Зимой снег, осенью жёлтые листья и т.д. а так же небо —

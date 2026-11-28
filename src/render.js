@@ -333,6 +333,19 @@ export function cursorFor(what = {}) {
   return CURSOR_IDLE;
 }
 
+/** Экранная рамка выбора. В drawScheme не входит: в выгрузках её нет. */
+export function drawMarkSelectionRect(ctx, rect) {
+  if (!ctx || !rect) return;
+  ctx.save();
+  ctx.fillStyle = "rgba(9, 105, 218, 0.10)";
+  ctx.strokeStyle = "#0969da";
+  ctx.lineWidth = 1;
+  ctx.setLineDash([5, 3]);
+  ctx.fillRect(rect.x,rect.y,rect.width,rect.height);
+  ctx.strokeRect(rect.x,rect.y,rect.width,rect.height);
+  ctx.restore();
+}
+
 // Направляющая: мелкий пунктир в волос толщиной и вполсилы. Узор мельче любого
 // начертания метки — на пунктирной линии подсказку иначе не отличить от самого
 // черновика.
@@ -5806,12 +5819,12 @@ const GRID_MAJOR = "#aeb7c0";
  * выбранный на этом масштабе слился бы в заливку. `0` — не рисуется вовсе
  * (нет шага или «Без сетки»).
  */
-export function gridDrawStepMm(gridMm, pxPerMm) {
+export function gridDrawStepMm(gridMm, pxPerMm, minPx = GRID_MIN_PX) {
   const step = Number(gridMm) || 0;
   const scale = Number(pxPerMm) > 0 ? Number(pxPerMm) : 1;
   if (!(step > 0)) return 0;
   for (const multiple of GRID_MULTIPLES) {
-    if (step * multiple * scale >= GRID_MIN_PX) return step * multiple;
+    if (step * multiple * scale >= minPx) return step * multiple;
   }
   return 0;
 }
@@ -5823,9 +5836,9 @@ export function gridDrawStepMm(gridMm, pxPerMm) {
  *
  * Шаг `0` и отсутствие моста — молчание: кадр не меняется ни на пиксель.
  */
-export function drawDrawingGrid(ctx, bridge, box, gridMm) {
+export function drawDrawingGrid(ctx, bridge, box, gridMm, minPx = GRID_MIN_PX) {
   if (!ctx || !bridge || !box) return 0;
-  const step = gridDrawStepMm(gridMm, bridge.pxPerMm);
+  const step = gridDrawStepMm(gridMm, bridge.pxPerMm, minPx);
   if (!(step > 0)) return 0;
   // Край кадра в миллиметрах: все четыре угла, потому что при повороте
   // подложки угол «слева сверху» на листе может оказаться любым.
@@ -7914,7 +7927,7 @@ export function drawScheme(ctx, {
   // нет калибровки или привязки — нет и сетки, потому что миллиметра на этом
   // плане не существует.
   if (grid && grid.stepMm > 0 && grid.box) {
-    drawDrawingGrid(ctx, drawingBridge(project, scheme, state), grid.box, grid.stepMm);
+    drawDrawingGrid(ctx, drawingBridge(project, scheme, state), grid.box, grid.stepMm, grid.minPx);
   }
   if (drawing !== false && (project.walls || project.schemeObjects)) {
     drawDrawing(ctx, {

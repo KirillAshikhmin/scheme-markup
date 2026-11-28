@@ -30,12 +30,12 @@ import { strings } from "../strings.js";
 import { uiEl, uiPickCard, uiPickKeys, uiPickSearch } from "./ui.js";
 import { objectTilesForQuery } from "./objectPicker.js";
 import {
-  TILE_INK,
+  catalogTileInk,
   objectPickerColumnLimit,
   objectPickerStep,
   objectPickerWeight,
 } from "./objectPicker.js";
-import { pickerLayout } from "./typePicker.js";
+import { catalogDimensions, createCatalogBrowser, pickerLayout } from "./typePicker.js";
 
 // Клетка картинки на плитке — та же сорокаточечная, что у вещи чертежа: две
 // сетки плиток стоят рядом в одном окне «Что добавить», и разного размера
@@ -86,7 +86,7 @@ export function openingTileIcon(kind, size = OPENING_TILE_ICON) {
       // состояние двери — состояние крутят `Q` и `E` уже на чертеже.
       hinge: "start",
     },
-    { unit: ratio, scale, ink: TILE_INK, paper: null },
+    { unit: ratio, scale, ink: catalogTileInk(), paper: null },
   );
   return canvas;
 }
@@ -139,9 +139,11 @@ export function createOpeningTiles(options = {}) {
   // одном окне «Что добавить», разъехались бы шириной клетки.
   const box = uiEl("div", { class: "picker__columns picker__columns--objects" });
   const node = uiEl("div", { class: "picker picker--objects" });
-  const pick = (next) => {
-    if (next && typeof options.onPick === "function") options.onPick(next);
-  };
+  const browser = createCatalogBrowser({
+    catalog: "openings",
+    onPick: (next) => { if (typeof options.onPick === "function") options.onPick(next); },
+  });
+  const pick = (next) => { if (next) browser.pick(next); };
   const firstKey = () => {
     const first = box.querySelector(".objectTile");
     return first ? first.dataset.key : null;
@@ -160,20 +162,24 @@ export function createOpeningTiles(options = {}) {
     // Рисунок про это врать не может — у сдвижной и портальной стрелка одна и
     // та же, — а подсказка отвечает словом.
     const motion = entry.motion ? strings.openingMotions[entry.motion] || "" : "";
-    return uiEl(
+    const detail = [motion, catalogDimensions(entry)].filter(Boolean).join(" · ");
+    const show = () => browser.show(entry.name, detail, openingTileIcon(entry.kind, 64));
+    const button = uiEl(
       "button",
       {
         class: "objectTile" + (entry.kind === kind ? " is-on" : ""),
         type: "button",
         title: motion ? entry.name + " · " + motion : entry.name,
         attrs: { "data-key": entry.kind, "aria-pressed": entry.kind === kind ? "true" : "false" },
-        on: { click: () => pick(entry.kind) },
+        on: { click: () => pick(entry.kind), focus: show, pointerenter: show },
       },
       [
         openingTileIcon(entry.kind),
         uiEl("span", { class: "objectTile__name", text: entry.name, attrs: { lang: "ru" } }),
+        uiEl("span", { class: "catalogBrowser__dimensions", text: catalogDimensions(entry) }),
       ],
     );
+    return uiEl("div", { class: "catalogBrowser__tile" }, [button, browser.favorite(entry.kind)]);
   }
 
   function categoryBlock(group) {
@@ -185,6 +191,7 @@ export function createOpeningTiles(options = {}) {
 
   function render() {
     const groups = openingPickerGroups(search.value, { kind });
+    browser.setEntries(groups.flatMap((group) => group.entries.map((entry) => ({ id: entry.kind, name: entry.name }))), search.value);
     const width = typeof window === "undefined" ? 0 : window.innerWidth;
     columns = pickerLayout(groups, objectPickerColumnLimit(width), objectPickerWeight);
     box.replaceChildren(
@@ -205,7 +212,7 @@ export function createOpeningTiles(options = {}) {
   });
 
   render();
-  node.replaceChildren(search, box);
+  node.replaceChildren(search, browser.quick, browser.preview, box);
   return {
     node,
     focus: () => search.focus(),

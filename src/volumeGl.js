@@ -398,6 +398,13 @@ export function volumeGlMake(THREE) {
   }
 
   function look(mood, scene) {
+    if (mood && mood.engineering) {
+      hemi.intensity = 2.1;
+      linearRgb(hemi.color, [255, 255, 255]);
+      linearRgb(hemi.groundColor, [210, 210, 210]);
+      sun.intensity = 0;
+      return;
+    }
     const tint = mood && mood.tint;
     const night = Math.max(0, Math.min(1, (Number(tint && tint.share) || 0) / VOLUME_NIGHT_SHARE));
     const day = 1 - night;

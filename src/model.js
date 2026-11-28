@@ -12547,6 +12547,11 @@ const ID_KEY_SUBJECTS = Object.freeze({
   controlsChannelMissing: ["marks"],
   controlsChannelBeyond: ["marks"],
   markInOpening: ["marks"],
+  // Рекомендации расширенной проверки: метка; у конфликта — ещё вещь.
+  checkMissingHeight: ["marks"],
+  checkMissingEquipment: ["marks"],
+  checkMissingLightControl: ["marks"],
+  checkFurnitureOverlap: ["marks", "schemeObjects"],
   // Тип справочника.
   duplicateCode: ["markTypes"],
   typeWithoutCategory: ["markTypes"],

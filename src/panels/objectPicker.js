@@ -36,7 +36,7 @@ import { queryHit } from "../model.js";
 import { drawObjectView, objectViewByName } from "../objectViews/registry.js";
 import { strings } from "../strings.js";
 import { uiEl, uiPickCard, uiPickKeys, uiPickSearch } from "./ui.js";
-import { pickerColumnLimit, pickerLayout } from "./typePicker.js";
+import { catalogDimensions, createCatalogBrowser, pickerColumnLimit, pickerLayout } from "./typePicker.js";
 
 // Клетка картинки на плитке. Сорок точек — столько же, сколько у крупного
 // знака типа метки в разделе «Метки»: мельче у кровати не разобрать подушек.
@@ -50,6 +50,13 @@ export const OBJECT_TILE_ICON = 40;
 // окне «Что добавить», и разойдись краски, одна из них читалась бы погасшей.
 export const TILE_INK = "#e6edf3";
 
+export function catalogTileInk() {
+  if (typeof getComputedStyle === "function" && typeof document !== "undefined") {
+    return getComputedStyle(document.documentElement).getPropertyValue("--panel-text").trim() || TILE_INK;
+  }
+  return TILE_INK;
+}
+
 /**
  * Картинка вещи в клетке. Рисуется в точках устройства, а показывается в
  * точках страницы: на экране с удвоенной плотностью контур иначе размылся бы.
@@ -58,7 +65,7 @@ export const TILE_INK = "#e6edf3";
  * Справочник типов (таск 218) просит цвет категории: там изображение стоит в
  * строке типа, и красится оно так же, как встанет на развёртку.
  */
-export function objectTileIcon(key, size = OBJECT_TILE_ICON, color = TILE_INK) {
+export function objectTileIcon(key, size = OBJECT_TILE_ICON, color = catalogTileInk()) {
   const canvas = uiEl("canvas", { class: "objectTile__icon" });
   const ratio = typeof devicePixelRatio === "number" && devicePixelRatio > 0 ? Math.min(3, devicePixelRatio) : 1;
   canvas.width = Math.round(size * ratio);
@@ -235,9 +242,11 @@ export function createObjectTiles(options = {}) {
   const node = uiEl("div", { class: "picker picker--objects" });
   const groupsOf = typeof options.groups === "function" ? options.groups : objectPickerGroups;
   const words = options.strings || strings.objectPicker;
-  const pick = (next) => {
-    if (next && typeof options.onPick === "function") options.onPick(next);
-  };
+  const browser = createCatalogBrowser({
+    catalog: options.groups ? "images" : "objects",
+    onPick: (next) => { if (typeof options.onPick === "function") options.onPick(next); },
+  });
+  const pick = (next) => { if (next) browser.pick(next); };
   const firstKey = () => {
     const first = box.querySelector(".objectTile");
     return first ? first.dataset.key : null;
@@ -254,22 +263,26 @@ export function createObjectTiles(options = {}) {
   });
 
   function tile(entry) {
-    return uiEl(
+    const detail = catalogDimensions(entry);
+    const show = () => browser.show(entry.name, detail, objectTileIcon(entry.key, 64, options.color));
+    const button = uiEl(
       "button",
       {
         class: "objectTile" + (entry.key === key ? " is-on" : "") + (entry.offer ? " is-offer" : ""),
         type: "button",
         title: entry.title || entry.name,
         attrs: { "data-key": entry.key, "aria-pressed": entry.key === key ? "true" : "false" },
-        on: { click: () => pick(entry.key) },
+        on: { click: () => pick(entry.key), focus: show, pointerenter: show },
       },
       [
         objectTileIcon(entry.key, OBJECT_TILE_ICON, options.color),
         // Язык подписи назван в самой подписи: перенос по слогам
         // (`hyphens: auto`) работает только когда браузер знает язык.
         uiEl("span", { class: "objectTile__name", text: entry.name, attrs: { lang: "ru" } }),
+        ...(detail ? [uiEl("span", { class: "catalogBrowser__dimensions", text: detail })] : []),
       ],
     );
+    return uiEl("div", { class: "catalogBrowser__tile" }, [button, browser.favorite(entry.key)]);
   }
 
   // Категория — заголовок и сетка её плиток. Блок целиком, потому что в
@@ -284,6 +297,7 @@ export function createObjectTiles(options = {}) {
 
   function render() {
     const groups = groupsOf(search.value, { key });
+    browser.setEntries(groups.flatMap((group) => group.entries.map((entry) => ({ id: entry.key, name: entry.name }))), search.value);
     const width = typeof window === "undefined" ? 0 : window.innerWidth;
     columns = pickerLayout(groups, objectPickerColumnLimit(width), objectPickerWeight);
     box.replaceChildren(
@@ -308,7 +322,7 @@ export function createObjectTiles(options = {}) {
   });
 
   render();
-  node.replaceChildren(search, box);
+  node.replaceChildren(search, browser.quick, browser.preview, box);
   return {
     node,
     focus: () => search.focus(),

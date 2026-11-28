@@ -13,7 +13,7 @@ import {
   sectionStartList,
   sectionsAfterToggle,
 } from "../src/app.js";
-import { roomsAddAction, roomsOutlineAction, roomsRows } from "../src/panels/rooms.js";
+import { roomsAddAction, roomsOutlineAction, roomsRows, roomsSelection } from "../src/panels/rooms.js";
 import { addMark, addOutline, addRoom, addScheme, createProject, updateMark } from "../src/model.js";
 
 const SQUARE = [
@@ -98,6 +98,16 @@ test("строка помещения знает число меток и кон
   assert.equal(other[0].outlineId, null);
   // Схема не выбрана — обводить негде, контуров не показываем.
   assert.equal(roomsRows(project, null)[0].outlineId, null);
+});
+
+test("выбор помещения с другого этажа открывает его существующий контур", () => {
+  const { project, first, second, bedroom, kitchen } = roomsFixture();
+  const target = roomsSelection(project, second, bedroom.id);
+  assert.equal(target.schemeId, first);
+  assert.equal(target.selectedOutlineId, project.outlines[0].id);
+  assert.equal(target.inspectorRoomId, bedroom.id);
+  assert.deepEqual(target.selectedMarkIds, []);
+  assert.equal(roomsSelection(project, second, kitchen.id).schemeId, second);
 });
 
 test("кнопка контура ведёт в правку, когда контур уже есть, иначе в обводку", () => {

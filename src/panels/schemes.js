@@ -809,7 +809,11 @@ function mountSchemesPanel(host, api) {
     on: { click: () => addBlankScheme() },
   });
   const hint = uiEl("p", { class: "panel__empty", text: strings.schemes.addHint });
-  host.replaceChildren(addButton, blankButton, fileInput, replaceInput, list, hint);
+  const addMenu = uiEl("details", { class: "workspace-scheme-add" }, [
+    uiEl("summary", { class: "ui-btn", text: strings.workspace.addScheme }),
+    uiEl("div", { class: "workspace-scheme-add__body" }, [addButton, blankButton]),
+  ]);
+  host.replaceChildren(list, addMenu, fileInput, replaceInput, hint);
 
   function render() {
     const state = getState();
@@ -969,6 +973,14 @@ function mountSchemesPanel(host, api) {
         );
       }
       if (planRow.length > 0) row.append(uiEl("div", { class: "scheme-row__plan" }, planRow));
+      if (editable) {
+        const actions = [row.querySelector(".scheme-row__tools"), row.querySelector(".scheme-row__plan")].filter(Boolean);
+        row.append(uiEl("details", { class: "workspace-scheme-menu" }, [
+          uiEl("summary", { class: "ui-btn", text: "⋯", title: strings.workspace.schemeActions,
+            attrs: { "aria-label": strings.workspace.schemeActions + ": " + scheme.name } }),
+          uiEl("div", { class: "workspace-scheme-menu__body" }, actions),
+        ]));
+      }
       list.append(row);
     });
   }

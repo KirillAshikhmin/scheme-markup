@@ -3,9 +3,8 @@
 // меток, — поэтому главное здесь не список, а `roomsEnsure`: одно и то же
 // название не должно плодить двойников.
 //
-// Дом у помещений один — этот раздел. Ни окна, ни кнопки в правой колонке
-// больше нет: заводить, переименовывать, красить, считать метки и удалять
-// можно только здесь.
+// Список слева выбирает помещение; его параметры живут в инспекторе справа.
+// Команды и история остаются у этой панели.
 import {
   PANEL_IDS,
   appAllows,
@@ -30,6 +29,7 @@ import {
   roomPaintOf,
   roomWallsPaint,
   roomsInOrder,
+  schemesInOrder,
   setRoomCeiling,
   setRoomFloor,
   setRoomPaint,
@@ -37,7 +37,8 @@ import {
   updateRoom,
 } from "../model.js";
 import { strings, text } from "../strings.js";
-import { uiButton, uiConfirm, uiEl, uiIconButton, uiModal } from "./ui.js";
+import { workspaceContext } from "../workspace.js";
+import { uiButton, uiConfirm, uiEl, uiIconButton, uiIconLabelButton, uiModal } from "./ui.js";
 import { colorPaintField, colorPickerButton } from "./colorPicker.js";
 import { VOLUME_CEILING_RGB, VOLUME_FLOOR_RGB, VOLUME_WALL_RGB } from "../volume.js";
 import { CANVAS_MODE_ROOM_TRACE, canvasCommit, canvasRoomTraceSaid, canvasStartRoomTrace } from "../canvas.js";
@@ -119,6 +120,21 @@ export function roomsRows(project, schemeId) {
   });
 }
 
+// Комната может быть на другом этаже. Сначала остаёмся на текущей схеме,
+// если её контур уже здесь, иначе открываем существующее место помещения.
+export function roomsSelection(project, schemeId, roomId) {
+  const outlines = schemesInOrder(project).flatMap((scheme) => outlinesInOrder(project, scheme.id));
+  const outline = outlines.find((item) => item.schemeId === schemeId && item.roomId === roomId) ||
+    outlines.find((item) => item.roomId === roomId);
+  const marks = project.marks.filter((mark) => mark.roomId === roomId);
+  const mark = marks.find((item) => item.schemeId === schemeId) || marks[0];
+  return {
+    schemeId: outline ? outline.schemeId : mark ? mark.schemeId : schemeId,
+    inspectorRoomId: roomId, activeRoomId: roomId,
+    selectedOutlineId: outline ? outline.id : null, selectedMarkIds: [], mode: "select",
+  };
+}
+
 // Что делает поле добавления: завести комнату или — если такая уже есть —
 // сразу обвести её заново. Вторая ветка и заменяет прежний выбор помещения
 // из раздела «Метки»: там можно было взять комнату с контуром и обвести ещё раз.
@@ -160,6 +176,7 @@ export function roomsOutlineAction(row) {
 function mountRoomsPanel(host, api) {
   const { getState, setState, subscribe, notify } = api;
   const list = uiEl("div", { class: "rooms" });
+  const inspector = document.getElementById("workspace-room-properties");
   const input = uiEl("input", {
     class: "ui-input",
     type: "text",
@@ -484,6 +501,38 @@ function mountRoomsPanel(host, api) {
     canvasCommit(fresh, deleteRoom(fresh, roomId).project, strings.history.removeRoom);
   }
 
+  function roomEditor(state, row) {
+    const action = roomsOutlineAction(row);
+    const name = uiEl("input", { class: "ui-input", type: "text", value: row.room.name,
+      attrs: { "aria-label": strings.workspace.roomName },
+      on: { change: (event) => rename(row.room.id, event.target.value) } });
+    return uiEl("div", { class: "workspace-room" }, [
+      uiEl("label", { class: "workspace__field" }, [
+        uiEl("span", { text: strings.workspace.roomName }), name,
+      ]),
+      uiEl("div", { class: "workspace-room__color" }, [
+        roomColorField(state.project, row.room, (color) => recolor(row.room.id, color)),
+        uiEl("span", { text: text("rooms.marks", { count: row.marks }) }),
+      ]),
+      uiEl("p", { class: "workspace__label", text: strings.workspace.roomActions }),
+      uiEl("div", { class: "workspace-room__actions" }, [
+        uiIconLabelButton("outline", action === "edit" ? strings.rooms.outlineEdit : strings.rooms.outlineDraw, {
+          class: "ui-btn", on: { click: () => startOutline(row.room.id) },
+        }),
+        uiIconLabelButton("floorSlab", row.hasFloor ? strings.rooms.floorOn : strings.rooms.floorOff, {
+          class: "ui-btn" + (row.hasFloor ? " is-on" : ""), title: strings.rooms.floorHint,
+          attrs: { "aria-pressed": String(row.hasFloor) }, on: { click: () => toggleFloor(row.room.id) },
+        }),
+        uiIconLabelButton("ceilingSlab", row.hasCeiling ? strings.rooms.ceilingOn : strings.rooms.ceilingOff, {
+          class: "ui-btn" + (row.hasCeiling ? " is-on" : ""), title: strings.rooms.ceilingHint,
+          attrs: { "aria-pressed": String(row.hasCeiling) }, on: { click: () => toggleCeiling(row.room.id) },
+        }),
+        uiIconLabelButton("paint", strings.rooms.paint, { class: "ui-btn", title: strings.rooms.paintHint, on: { click: () => openPaint(row.room.id) } }),
+        uiButton(strings.rooms.remove, { class: "ui-btn ui-btn--danger", on: { click: () => remove(row.room.id) } }),
+      ]),
+    ]);
+  }
+
   function render() {
     const state = getState();
     // Помещения заводят и правят по своему умению (`editRooms`): на странице
@@ -516,72 +565,26 @@ function mountRoomsPanel(host, api) {
       list.replaceChildren(uiEl("p", { class: "panel__empty", text: strings.rooms.empty }));
       return;
     }
-    list.replaceChildren(
-      ...rows.map((row) => {
-        const drawing =
-          (state.mode === "room" || state.mode === CANVAS_MODE_ROOM_TRACE) && state.activeRoomId === row.room.id;
-        const editing = Boolean(row.outlineId) && state.selectedOutlineId === row.outlineId;
-        const action = roomsOutlineAction(row);
-        return uiEl("div", { class: "rooms__row" + (drawing || editing ? " is-active" : "") }, [
-          roomColorField(state.project, row.room, (color) => recolor(row.room.id, color)),
-          uiEl("input", {
-            class: "ui-input rooms__name",
-            type: "text",
-            value: row.room.name,
-            on: { change: (event) => rename(row.room.id, event.target.value) },
-          }),
-          // Счётчик числом: в узкой колонке «меток: 3» съедало имя комнаты,
-          // а пояснение живёт в подсказке.
-          uiEl("span", {
-            class: "rooms__count",
-            text: String(row.marks),
-            title: text("rooms.marks", { count: row.marks }),
-          }),
-          uiIconButton("outline", {
-            class: "ui-btn" + (action === "edit" ? " rooms__outline--set" : ""),
-            title: action === "edit" ? strings.rooms.outlineEdit : strings.rooms.outlineDraw,
-            on: { click: () => startOutline(row.room.id) },
-          }),
-          // Пол — рядом с контуром: обе кнопки про одно и то же замкнутое
-          // помещение. Нажатая значит «пол есть», отжатая — «двусветное
-          // пространство», и то же самое видно на плане штриховкой.
-          uiIconButton("floorSlab", {
-            // Состояние видно и цветом, и перечёркнутым значком (D64): класс
-            // `is-on` у значковых кнопок раздела ничего не красил, и человек
-            // жал в пустоту.
-            class: "ui-btn " + (row.hasFloor ? "rooms__floor--on" : "rooms__floor--off"),
-            title: (row.hasFloor ? strings.rooms.floorOn : strings.rooms.floorOff) + ". " + strings.rooms.floorHint,
-            attrs: { "aria-pressed": row.hasFloor ? "true" : "false" },
-            on: { click: () => toggleFloor(row.room.id) },
-          }),
-          // Потолок — рядом с полом и тем же рисунком: нажатая — потолок есть,
-          // отжатая и перечёркнутая — помещение под открытым небом.
-          uiIconButton("ceilingSlab", {
-            class: "ui-btn " + (row.hasCeiling ? "rooms__floor--on" : "rooms__floor--off"),
-            title:
-              (row.hasCeiling ? strings.rooms.ceilingOn : strings.rooms.ceilingOff) +
-              " (" +
-              (row.ceilingChosen ? strings.rooms.ceilingChosen : strings.rooms.ceilingAuto) +
-              "). " +
-              strings.rooms.ceilingHint,
-            attrs: { "aria-pressed": row.hasCeiling ? "true" : "false" },
-            on: { click: () => toggleCeiling(row.room.id) },
-          }),
-          // Покраска (правка без автопилота): пол, потолок и стены помещения в
-          // «Объёме». Крашеное помечено цветом кнопки, как поставленный контур.
-          uiIconButton("paint", {
-            class: "ui-btn" + (row.painted ? " rooms__outline--set" : ""),
-            title: (row.painted ? strings.rooms.paintSet : strings.rooms.paint) + ". " + strings.rooms.paintHint,
-            on: { click: () => openPaint(row.room.id) },
-          }),
-          uiIconButton("trash", {
-            class: "ui-btn ui-btn--danger",
-            title: strings.rooms.remove,
-            on: { click: () => remove(row.room.id) },
-          }),
-        ]);
+    const context = workspaceContext(state);
+    const selectedRoom = context.kind === "room" ? context.roomId : null;
+    list.replaceChildren(...rows.map((row) => uiEl("div", {
+      class: "rooms__row rooms__treeRow" + (selectedRoom === row.room.id ? " is-active" : ""),
+    }, [
+      uiEl("span", { class: "rooms__dot", attrs: { style: "background:" + row.room.color } }),
+      uiButton(row.room.name, {
+        class: "rooms__select", title: strings.workspace.selectedRoom + ": " + row.room.name,
+        attrs: { "aria-pressed": selectedRoom === row.room.id ? "true" : "false" },
+        on: { click: () => {
+          setScreen(SCREEN_DEFAULT);
+          const fresh = getState();
+          if (fresh.project) setState(roomsSelection(fresh.project, fresh.schemeId, row.room.id));
+        } },
       }),
-    );
+      uiEl("span", { class: "rooms__count", text: String(row.marks), title: text("rooms.marks", { count: row.marks }) }),
+    ])));
+    const chosen = rows.find((row) => row.room.id === selectedRoom);
+    if (inspector) inspector.replaceChildren(...(chosen ? [roomEditor(state, chosen)] : []));
+
   }
 
   subscribe((state, changed) => {
@@ -590,7 +593,11 @@ function mountRoomsPanel(host, api) {
       "schemeId" in changed ||
       "mode" in changed ||
       "activeRoomId" in changed ||
-      "selectedOutlineId" in changed
+      "selectedOutlineId" in changed ||
+      "selectedMarkIds" in changed ||
+      "inspectorRoomId" in changed ||
+      "screen" in changed ||
+      "layout" in changed
     ) {
       render();
     }

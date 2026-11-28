@@ -883,7 +883,7 @@ width: 100%;
 margin: 0;
 padding: 8px 10px;
 border: 0;
-background: #1c2129;
+background: var(--panel-bg);
 color: var(--panel-text);
 font: inherit;
 text-align: left;
@@ -891,7 +891,7 @@ cursor: pointer;
 }
 .drawPicker__head:hover,
 .drawPicker__head:focus-visible {
-background: #21262d;
+background: var(--panel-bg);
 }
 .drawPicker__chevron::before {
 content: "▾";
@@ -946,6 +946,8 @@ min-width: 0;
 .drawPicker__body .picker--objects .picker__columns {
 max-height: 42vh;
 }
+.drawPicker__body .catalogBrowser__preview { min-height: 64px; margin: 4px 0; }
+.drawPicker__body .catalogBrowser__quick { max-height: 110px; overflow: auto; }
 .elev {
 pointer-events: auto;
 position: absolute;
@@ -1140,6 +1142,14 @@ text-align: left;
 background: #21262d;
 border-color: var(--panel-line);
 }
+.file__status { font-size: 11px; color: var(--muted); max-width: 165px; line-height: 1.3; }
+.file__status[data-state="error"] { color: var(--danger); }
+.file__status[data-state="saved"] { color: var(--ok); }
+.file__projectMenu { position: relative; }
+.file__projectMenu > summary { list-style: none; cursor: pointer; white-space: nowrap; }
+.file__projectMenu > summary::-webkit-details-marker { display: none; }
+.file__projectDrop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 50; padding: 8px; border: 1px solid var(--panel-line); border-radius: 8px; background: var(--panel-bg); box-shadow: 0 8px 24px #0003; }
+@media (max-width: 1100px) { .file__status { max-width: 110px; font-size: 10px; } }
 .filters {
 display: flex;
 flex-direction: column;
@@ -2170,6 +2180,11 @@ display: block;
 hyphens: auto;
 overflow-wrap: anywhere;
 }
+.catalogBrowser__tile { position: relative; display: flex; min-width: 0; }
+.catalogBrowser__tile > .objectTile { width: 100%; min-width: 0; padding-top: 34px; }
+.catalogBrowser__tile > .catalogBrowser__favorite { position: absolute; top: 1px; right: 1px; }
+.catalogBrowser__tile .objectTile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.catalogBrowser__tile .objectTile.is-on { background: var(--panel-bg); box-shadow: inset 0 0 0 1px var(--accent); }
 .ui-btn {
 font: inherit;
 padding: 4px 8px;
@@ -4236,7 +4251,7 @@ overflow: auto;
 .scn-templates__head {
 margin: 6px 0 0;
 font-size: 12px;
-color: #57606a;
+color: var(--panel-muted);
 text-transform: uppercase;
 }
 .scn-templates__item {
@@ -4244,7 +4259,7 @@ display: flex;
 align-items: center;
 gap: 6px;
 padding: 6px 8px;
-border: 1px solid var(--canvas-line);
+border: 1px solid var(--panel-line);
 border-radius: 6px;
 }
 .scn-templates__text {
@@ -4257,11 +4272,11 @@ gap: 2px;
 .scn-templates__desc,
 .scn-templates__slots,
 .scn-templates__empty {
-color: #57606a;
+color: var(--panel-muted);
 font-size: 12px;
 }
 .scn-templates__slots {
-color: #82071e;
+color: var(--panel-muted);
 }
 @container (max-width: 1000px) {
 .scn__grid {
@@ -4328,6 +4343,10 @@ display: none;
 .scn.is-view-only .scn-list__creates {
 display: none;
 }
+.scn-prepare { display: grid; gap: 14px; }
+.scn-prepare__slot { display: grid; gap: 6px; }
+.scn-prepare__slot > select { width: 100%; min-height: 36px; }
+.scn-prepare__slot > small { color: var(--panel-muted); }
 #sim-bar,
 #sim-journal {
 position: absolute;
@@ -4746,6 +4765,29 @@ border-color: var(--panel-line);
 margin: 0;
 font-size: 11px;
 color: var(--panel-muted);
+}
+.catalogBrowser__quick { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.catalogBrowser__quick[hidden], .catalogBrowser__quick:empty { display: none; }
+.catalogBrowser__section { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.catalogBrowser__label { width: 100%; font-size: 11px; color: var(--panel-muted); }
+.catalogBrowser__quickPick { white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.catalogBrowser__preview[hidden] { display: none; }
+.catalogBrowser__preview { display: flex; align-items: center; gap: 12px; min-height: 76px; margin: 8px 0; padding: 10px; border: 1px solid var(--panel-line); border-radius: 6px; color: var(--panel-text); font-size: 12px; overflow-wrap: anywhere; }
+.catalogBrowser__detail, .catalogBrowser__dimensions { font-size: 11px; color: var(--panel-muted); line-height: 1.4; }
+.catalogBrowser__entry { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.catalogBrowser__entry > .picker__row { flex: 1; min-width: 0; }
+.catalogBrowser__entry .picker__name, .catalogBrowser__entry .picker__code { white-space: normal; overflow: visible; overflow-wrap: anywhere; text-overflow: clip; }
+.catalogBrowser__entry .picker__row { flex-wrap: wrap; }
+.catalogBrowser__entry .picker__name { flex: 1 1 90px; }
+.catalogBrowser__favorite { flex: none; min-width: 32px; min-height: 32px; padding: 3px; color: var(--panel-muted); }
+.catalogBrowser__favorite[aria-pressed="true"] { color: var(--accent); }
+.catalogBrowser__entry > .picker__row:focus-visible, .catalogBrowser__favorite:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dict__browse { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--panel-line); }
+.dict__browseInfo { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dict__browseInfo strong { display: block; }
+@media (pointer: coarse) {
+.catalogBrowser__favorite { min-width: 44px; min-height: 44px; }
+.catalogBrowser__tile > .objectTile { padding-top: 46px; }
 }
 #app[data-app="view"] #file-actions,
 #app[data-app="view"] #canvas-empty {
@@ -6091,18 +6133,19 @@ font-display: swap;
 :root {
 --font-gost: "GOST type A drawn", system-ui, -apple-system, Arial, sans-serif;
 --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
---panel-bg: #161b22;
---panel-bg-deep: #0d1117;
---panel-line: #30363d;
+--panel-bg: #1b2330;
+--panel-bg-deep: #131b27;
+--panel-line: #344153;
 --panel-text: #e6edf3;
---panel-muted: #8b949e;
+--panel-muted: #a6b2c3;
 --canvas-bg: #f6f8fa;
 --canvas-line: #d0d7de;
 --canvas-text: #1f2328;
---accent: #1f6feb;
+--accent: #357de2;
 --danger: #d1242f;
 --ok: #2da44e;
---panel-width: 264px;
+--panel-width: 244px;
+--right-column: 288px;
 --handle-width: 18px;
 --header-height: 48px;
 }
@@ -6651,6 +6694,170 @@ display: none;
 #app.is-mobile[data-screen="scenarios"] [data-sheet-button="marks"] {
 display: none;
 }
+#app:not([data-app="view"]):not(.is-field-bare) {
+grid-template-rows: minmax(var(--header-height), auto) auto minmax(0, 1fr);
+grid-template-areas: "header header header" "nav nav nav" "left canvas right";
+}
+#workspace-nav {
+grid-area: nav;
+display: flex;
+align-items: center;
+gap: 12px;
+min-height: 44px;
+padding: 5px 14px;
+color: var(--panel-text);
+background: var(--panel-bg-deep);
+border-bottom: 1px solid var(--panel-line);
+z-index: 7;
+}
+#workspace-nav #canvas-modes { position: static; flex: none; }
+#workspace-nav .canvas-modes {
+position: static; transform: none; border: 0; padding: 0;
+gap: 4px; background: transparent;
+}
+#workspace-nav .canvas-modes__btn {
+padding: 7px 16px; color: var(--panel-muted); font-size: 13px;
+}
+#workspace-nav .canvas-modes__btn.is-on { background: #243d60; color: #c3ddff; }
+#workspace-nav #sim-bar {
+position: static; margin-left: auto; flex: 0 1 auto; align-items: flex-end;
+}
+#workspace-nav .sim-bar__row, #workspace-nav .sim-bar__group {
+padding: 0; border: 0; box-shadow: none; background: transparent; color: var(--panel-text);
+}
+#workspace-nav .sim-bar__status { color: var(--panel-muted); }
+#workspace-nav .sim-bar__status.is-running { color: #91d7ab; }
+#app:not([data-app="view"]) #sim-journal { top: auto; bottom: 12px; max-height: 42%; }
+#app:not([data-app="view"]) #screen-scenarios { padding-top: 10px; }
+#app[data-screen="scenarios"]:not(.is-mobile) { --left-column: 0px; }
+#app[data-screen="scenarios"]:not(.is-mobile) #panel-left,
+#app[data-screen="scenarios"]:not(.is-mobile) .panel-handle--left { display: none; }
+#app.is-field-bare #workspace-nav { display: none; }
+#panel-left [data-section-id="schemes"] { flex: none; min-height: 0; }
+#app .panel__title { font-size: 12px; letter-spacing: 0.02em; text-transform: none; }
+#app .panel__head { background: var(--panel-bg); border-bottom-color: var(--panel-line); }
+#app .panel__body { padding: 12px; }
+#app .ui-input, #app .ui-select { border-color: var(--panel-line); border-radius: 6px; }
+#app .ui-btn { border-radius: 6px; }
+#app .ui-btn:focus-visible, #app .ui-input:focus-visible, #app .ui-select:focus-visible,
+#app .rooms__select:focus-visible { outline: 2px solid #83b6fa; outline-offset: 2px; }
+#panel-rooms .rooms__treeRow {
+display: flex; align-items: center; gap: 9px; padding: 5px 7px;
+border-radius: 6px; border: 1px solid transparent; min-height: 38px;
+}
+#panel-rooms .rooms__treeRow:hover { background: #253145; }
+#panel-rooms .rooms__treeRow.is-active { background: #243d60; border-color: #527da7; }
+.rooms__dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.rooms__select {
+flex: 1; min-width: 0; padding: 0; border: 0; background: transparent;
+color: var(--panel-text); text-align: left; font: inherit; line-height: 1.4;
+overflow-wrap: anywhere; cursor: pointer;
+}
+#panel-rooms .rooms__count { min-width: 22px; color: var(--panel-muted); }
+.workspace-inspector { flex: none; padding: 14px 12px; border-bottom: 1px solid var(--panel-line); }
+.workspace__title { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--panel-text); }
+.workspace__empty { margin: 0; line-height: 1.6; color: var(--panel-muted); }
+.workspace__field { display: flex; flex-direction: column; gap: 6px; color: var(--panel-muted); font-size: 12px; }
+.workspace__field input { width: 100%; font-size: 14px; }
+.workspace__label { margin: 14px 0 6px; color: var(--panel-muted); font-size: 12px; }
+.workspace-room__color { display: flex; align-items: center; gap: 9px; margin-top: 10px; color: var(--panel-muted); font-size: 12px; }
+.workspace-room__actions { display: grid; gap: 7px; }
+.workspace-room__actions .ui-btn { white-space: normal; text-align: left; justify-content: flex-start; }
+#workspace-mark-properties .mark-row { margin: 0; border: 0; padding: 0; background: transparent; }
+#workspace-mark-properties .mark-row__toggle { display: none; }
+#workspace-card #canvas-card { position: static; display: block; pointer-events: auto; }
+#workspace-card .mark-card {
+width: 100%; max-height: none; margin: 0; padding: 0; border: 0;
+background: transparent; color: var(--panel-text); box-shadow: none; pointer-events: auto;
+}
+#workspace-card .mark-card__body { flex-direction: column; }
+#workspace-card .mark-card__name, #workspace-card .mark-card__number,
+#workspace-card .mark-card__type, #workspace-card .mark-card__empty { color: var(--panel-muted); }
+#workspace-card .mark-card__type { white-space: normal; }
+#workspace-card .mark-card__head { border-color: var(--panel-line); }
+#workspace-card .mark-card__close { color: var(--panel-text); border-color: var(--panel-line); }
+#workspace-card .mark-card__row { display: flex; flex-wrap: wrap; }
+#app .workspace-inspector[hidden], #app #workspace-card[hidden],
+#app #workspace-mark-properties[hidden], #app #workspace-room-properties[hidden] { display: none; }
+@media (max-width: 1140px) {
+:root { --panel-width: 214px; --right-column: 260px; }
+#workspace-nav { gap: 8px; padding-inline: 10px; }
+#workspace-nav .canvas-modes__btn { padding-inline: 11px; }
+}
+#app.is-mobile:not([data-app="view"]):not(.is-field-bare) {
+grid-template-columns: 1fr;
+grid-template-rows: auto auto minmax(0, 1fr) auto;
+grid-template-areas: "header" "nav" "canvas" "bar";
+}
+#app.is-mobile #workspace-nav { flex-wrap: wrap; gap: 5px; padding: 5px 10px; justify-content: center; }
+#app.is-mobile #workspace-nav .canvas-modes__btn { min-height: 38px; font-size: 13px; padding: 7px 17px; }
+#app.is-mobile #workspace-nav #sim-bar { flex-basis: 100%; margin-left: 0; align-items: center; }
+#app.is-mobile #workspace-nav .sim-bar__row { font-size: 12px; }
+#app.is-mobile:not([data-app="view"]) #sim-journal {
+top: 50px; bottom: auto; max-height: 33%;
+}
+#app.is-mobile:not([data-app="view"]) #sim-journal.is-collapsed {
+top: 12px; right: 96px; max-width: calc(100% - 152px);
+}
+#app.is-mobile:not([data-app="view"]) #canvas-card { max-height: 38%; }
+#app.is-mobile:not([data-app="view"]) .mark-card { max-height: 100%; }
+#app-header .file__utility .ui-btn__word { display: none; }
+#app-header .file__utility { gap: 0; }
+#app-header .file__projectMenu > summary { min-width: 30px; text-align: center; font-size: 18px; line-height: 1.05; }
+#app-header .file__status { color: var(--panel-muted); max-width: 130px; font-size: 11px; }
+#app-header .file__status[data-state="saved"] { color: #91d7ab; }
+#app-header .file__status[data-state="error"] { color: #ff9c9c; }
+#app-header #project-actions { gap: 6px; }
+#app-header #project-actions > .ui-select { max-width: 180px; }
+#app-header #file-actions { margin-left: 0; }
+#panel-schemes .scheme-list { margin-top: 0; }
+#panel-schemes .scheme-row { position: relative; padding-right: 38px; min-height: 49px; }
+#panel-schemes .scheme-row__meta { max-width: 100%; }
+.workspace-scheme-menu { position: static; }
+.workspace-scheme-menu > summary { position: absolute; top: 7px; right: 5px; list-style: none; padding: 1px 7px; font-size: 18px; }
+.workspace-scheme-menu > summary::-webkit-details-marker { display: none; }
+.workspace-scheme-menu__body { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }
+#panel-schemes .workspace-scheme-menu__body .scheme-row__tools { position: static; justify-content: flex-start; }
+.workspace-scheme-add { margin-top: 10px; }
+.workspace-scheme-add > summary { list-style: none; cursor: pointer; text-align: center; }
+.workspace-scheme-add > summary::-webkit-details-marker { display: none; }
+.workspace-scheme-add__body { display: grid; gap: 7px; padding-top: 8px; }
+#panel-tools .tools__label { margin-top: 10px; margin-bottom: 5px; }
+#panel-tools .tools__label:first-child { margin-top: 0; }
+#panel-tools .tools__label--off, #panel-tools .tools__label--off + select { display: none; }
+#panel-tools .tools__note { margin: 5px 0 0; }
+@media (max-width: 1400px) {
+#app-header .file__save .ui-btn__word, #app-header .file__save + .ui-btn--label .ui-btn__word { display: inline; }
+}
+@media (max-width: 1140px) {
+#app-header { gap: 6px; padding-inline: 8px; }
+#app-header .file { gap: 5px; }
+#app-header #project-actions > .ui-select { max-width: 140px; }
+#app-header .file__status { max-width: 100px; font-size: 10px; }
+}
+#app.is-mobile #app-header .file__save .ui-btn__word,
+#app.is-mobile #app-header .file__save + .ui-btn--label .ui-btn__word { display: none; }
+#app.is-mobile #app-header .file__status { max-width: 95px; font-size: 10px; }
+#workspace-card.is-details { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--panel-line); }
+#workspace-card.is-details .mark-card:not(.mark-card--mini) .mark-card__head,
+#workspace-card.is-details .mark-card__body > .mark-card__row:not(.mark-card__row--act),
+#workspace-card.is-details .mark-card__empty { display: none; }
+#workspace-card.is-details .mark-card__body { gap: 8px; padding-top: 0; }
+.workspace-room__actions .ui-btn__word { white-space: normal; overflow: visible; text-overflow: clip; }
+#app.is-mobile:not([data-app="view"]) #sim-journal.is-collapsed { left: 58px; right: 96px; width: auto; }
+#app.is-mobile:not([data-app="view"]) #sim-journal.is-collapsed .sim-journal__toggle { padding-inline: 6px; font-size: 11px; min-width: 0; }
+#app.is-mobile:not([data-app="view"]) #sim-journal:not(.is-collapsed) { left: 12px; right: 12px; width: auto; }
+#screen-scenarios .ui-input, #screen-scenarios .ui-select {
+color: var(--canvas-text); background: #fff; border-color: #cad3df;
+}
+#screen-scenarios .ui-input::placeholder { color: #607086; }
+#screen-scenarios .ui-btn { color: #33445c; background: #f3f6fa; border-color: #cad3df; }
+#screen-scenarios .ui-btn.is-on, #screen-scenarios .ui-btn.is-active,
+#screen-scenarios .ui-btn--accent, #screen-scenarios .ui-btn--primary { color: #fff; background: var(--accent); border-color: var(--accent); }
+#screen-scenarios .ui-btn--danger { color: #a62323; }
+#screen-scenarios .ui-btn:hover:not(:disabled) { background: #e3ecf8; color: #233957; }
+.scn-prepare__slot > select.ui-select { width: 100%; max-width: none; }
+#app.is-mobile:not([data-app="view"]) #sim-journal.is-collapsed { left: 68px; right: 100px; }
 
     </style>
 </head>
@@ -6742,7 +6949,7 @@ display: none;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 3247987;
+    var PAGE_BYTES = 3301619;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -7130,6 +7337,66 @@ display: none;
 (function () {
 // src/strings.js
 const strings = {
+workspace: {
+properties: "Свойства",
+empty: "Выберите метку на плане или помещение слева. Здесь появятся его свойства.",
+roomName: "Название помещения",
+roomActions: "Геометрия и отделка",
+selectedRoom: "Открыть свойства помещения",
+schemeActions: "Действия схемы",
+addScheme: "+ Добавить схему",
+},
+selection: {
+tool: "Рамка",
+hint: "Протяните рамку по видимым меткам. Ctrl/Cmd — добавить или исключить; Shift/Space — двигать план; Esc — отменить рамку или снять выбор.",
+count: "Выбрано меток: {count}",
+groupHint: "Перетащите выбранную метку, чтобы перенести всю выборку. Ctrl/Cmd с перетаскиванием — только взятую метку. Соседи блока перемещаются вместе.",
+clear: "Снять выделение",
+remove: "Удалить выбранные",
+deleteTitle: "Удалить выбранные метки?",
+deleteMessage: "Будут удалены метки: {count}. Действие можно отменить.",
+deleteHistory: "удаление выбранных меток",
+moveHistory: "перемещение выбранных меток",
+},
+workflowUi: {
+templatePrepare: "Назначьте устройства перед созданием сценария. Можно явно оставить места незаполненными и вернуться к ним позже.",
+templateCreate: "Создать сценарий",
+templateIncomplete: "Создать незаполненным",
+templateUnassigned: "Не назначено",
+templateNoDevices: "Совместимых устройств пока нет",
+engineering: "Инженерный вид",
+engineeringHint: "Нейтральное освещение для проверки геометрии. Часы и работа дома продолжаются без изменений.",
+save: "Сохранить",
+share: "Поделиться",
+documentation: "Документация",
+projectMenu: "Меню объекта",
+local: "Локальная копия · файл не записан",
+pending: "Запись в папку…",
+saved: "Сохранено в папку",
+error: "Не удалось сохранить",
+download: "Файл передан браузеру для скачивания",
+},
+projectChecks: {
+run: "Расширенная проверка",
+rerun: "Проверить заново",
+hint: "Проверить высоты, оборудование, управление светом и возможные пересечения с мебелью. Ничего не меняет автоматически.",
+idle: "Полнота проекта ещё не проверена. Запустите расширенную проверку отдельно.",
+ready: "Расширенная проверка завершена для текущего состояния проекта.",
+stale: "Объект изменён. Результаты расширенной проверки устарели — запустите её заново.",
+recommendations: "Рекомендации инженеру",
+},
+catalogBrowser: {
+favorites: "Избранное",
+recent: "Недавние",
+addFavorite: "Добавить в избранное",
+removeFavorite: "Убрать из избранного",
+previewHint: "Наведите на позицию или перейдите к ней клавишами, чтобы посмотреть подробнее.",
+dimensions: "{value} мм",
+edit: "Редактировать",
+finishEditing: "Готово",
+browseHint: "Сначала просмотр. Для изменения типа или категории нажмите «Редактировать» рядом с нужной строкой.",
+marks: "Меток: {count}",
+},
 splash: {
 steps: [
 "Расставляем розетки…",
@@ -8014,6 +8281,10 @@ opening: "Проём",
 schemeObject: "Объект схемы",
 },
 problems: {
+checkMissingHeight: "{label}: не задана высота установки. Уточните её у метки, типа или связанной вещи.",
+checkMissingEquipment: "{label}: оборудование не назначено. Проверьте, нужно ли добавить модель для этой технической точки.",
+checkMissingLightControl: "{label}: не указано управление светом. Уточните связь с выключателем или примите отдельное управление как намеренное.",
+checkFurnitureOverlap: "{label}: возможное пересечение с мебелью «{object}» на высоте установки. Проверьте размещение на чертеже.",
 controlsMissing: "{label} — управляет меткой, которой больше нет",
 controlsChannelMissing: "{label} — нагрузок {count}, канал не указан",
 controlsChannelBeyond: "{label} — связь на канале {over}, а у типа {code} каналов {channels}",
@@ -8081,6 +8352,10 @@ acceptedHint:
 acceptedReturn: "Вернуть в список",
 acceptedError: "принята ошибка, а не предупреждение: связь так и осталась порванной",
 groups: {
+checkMissingHeight: "Проверить высоту установки: {count}",
+checkMissingEquipment: "Проверить назначение оборудования: {count}",
+checkMissingLightControl: "Проверить управление светом: {count}",
+checkFurnitureOverlap: "Возможные пересечения с мебелью: {count}",
 controlsMissing: "Меток с потерянной связью: {count}",
 controlsChannelMissing: "Меток, где канал связи не указан: {count}",
 controlsChannelBeyond: "Меток со связью на канале сверх числа каналов типа: {count}",
@@ -10093,13 +10368,13 @@ templateTitle: "Создать из заготовки",
 templateBuiltin: "Типовые",
 templateOwn: "Мои заготовки",
 templateOwnEmpty: "Своих заготовок пока нет: в сценарии нажмите «Сохранить как заготовку» — она появится здесь и в других объектах",
-templateCreate: "Создать",
+templateCreate: "Настроить",
 templateRename: "Переименовать",
 templateRemove: "Удалить",
 templateRemoveTitle: "Удалить заготовку",
 templateRemoveMessage: "Заготовка «{name}» будет удалена из браузера — в других объектах её тоже не станет.",
 templateRenameTitle: "Название заготовки",
-templateSlots: "Пустые места: {list}",
+templateSlots: "Назначить устройства: {list}",
 templateClose: "Закрыть",
 saveTemplateTitle: "Сохранить как заготовку",
 saveTemplateName: "Название заготовки",
@@ -22463,6 +22738,10 @@ controlsMissing: ["marks"],
 controlsChannelMissing: ["marks"],
 controlsChannelBeyond: ["marks"],
 markInOpening: ["marks"],
+checkMissingHeight: ["marks"],
+checkMissingEquipment: ["marks"],
+checkMissingLightControl: ["marks"],
+checkFurnitureOverlap: ["marks", "schemeObjects"],
 duplicateCode: ["markTypes"],
 typeWithoutCategory: ["markTypes"],
 counterBehind: ["markTypes"],
@@ -27080,6 +27359,33 @@ return false;
 return true;
 }
 
+// src/workspace.js
+function workspaceContext(state) {
+const project = state.project;
+if (!project || state.layout !== "desktop" || state.app === "view" || state.screen !== "scheme") {
+return { kind: "hidden" };
+}
+const selected = new Set(state.selectedMarkIds || []);
+const ids = (project.marks || []).filter((mark) => mark.schemeId === state.schemeId && selected.has(mark.id)).map((mark) => mark.id);
+if (ids.length) return { kind: ids.length === 1 ? "mark" : "group", ids };
+const outline = (project.outlines || []).find((item) => item.id === state.selectedOutlineId && item.schemeId === state.schemeId);
+const roomId = outline ? outline.roomId : state.inspectorRoomId;
+if (roomId && project.rooms.some((room) => room.id === roomId)) return { kind: "room", roomId };
+return { kind: "empty" };
+}
+function workspaceRoomSelection(state, patch) {
+if ("inspectorRoomId" in patch) return patch.inspectorRoomId;
+if (("schemeId" in patch && patch.schemeId !== state.schemeId) ||
+("project" in patch && patch.project?.id !== state.project?.id)) return null;
+if ("selectedMarkIds" in patch) {
+const before = state.selectedMarkIds || [];
+const after = patch.selectedMarkIds || [];
+if (!("project" in patch) || before.length !== after.length || before.some((id, index) => id !== after[index])) return null;
+}
+if ("selectedOutlineId" in patch && (!("project" in patch) || patch.selectedOutlineId !== state.selectedOutlineId)) return null;
+return state.inspectorRoomId || null;
+}
+
 // src/markBox.js
 const MARK_BOX_FRAME_MM = 80;
 const MARK_BOX_FRAME_DEPTH_MM = 10;
@@ -27302,6 +27608,17 @@ if (what.pull) return CURSOR_PULL;
 if (what.press) return CURSOR_PRESS;
 if (what.move) return CURSOR_MOVE;
 return CURSOR_IDLE;
+}
+function drawMarkSelectionRect(ctx, rect) {
+if (!ctx || !rect) return;
+ctx.save();
+ctx.fillStyle = "rgba(9, 105, 218, 0.10)";
+ctx.strokeStyle = "#0969da";
+ctx.lineWidth = 1;
+ctx.setLineDash([5, 3]);
+ctx.fillRect(rect.x,rect.y,rect.width,rect.height);
+ctx.strokeRect(rect.x,rect.y,rect.width,rect.height);
+ctx.restore();
 }
 const GUIDE_DASH = [2, 5];
 const GUIDE_LINE = "rgba(9, 105, 218, 0.38)";
@@ -30811,18 +31128,18 @@ const GRID_MULTIPLES = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
 const GRID_MAJOR_EVERY = 5;
 const GRID_LINE = "#d0d7de";
 const GRID_MAJOR = "#aeb7c0";
-function gridDrawStepMm(gridMm, pxPerMm) {
+function gridDrawStepMm(gridMm, pxPerMm, minPx = GRID_MIN_PX) {
 const step = Number(gridMm) || 0;
 const scale = Number(pxPerMm) > 0 ? Number(pxPerMm) : 1;
 if (!(step > 0)) return 0;
 for (const multiple of GRID_MULTIPLES) {
-if (step * multiple * scale >= GRID_MIN_PX) return step * multiple;
+if (step * multiple * scale >= minPx) return step * multiple;
 }
 return 0;
 }
-function drawDrawingGrid(ctx, bridge, box, gridMm) {
+function drawDrawingGrid(ctx, bridge, box, gridMm, minPx = GRID_MIN_PX) {
 if (!ctx || !bridge || !box) return 0;
-const step = gridDrawStepMm(gridMm, bridge.pxPerMm);
+const step = gridDrawStepMm(gridMm, bridge.pxPerMm, minPx);
 if (!(step > 0)) return 0;
 const corners = [
 bridge.toMm({ x: 0, y: 0 }),
@@ -32027,7 +32344,7 @@ ctx.restore();
 }
 if (!project || !scheme) return;
 if (grid && grid.stepMm > 0 && grid.box) {
-drawDrawingGrid(ctx, drawingBridge(project, scheme, state), grid.box, grid.stepMm);
+drawDrawingGrid(ctx, drawingBridge(project, scheme, state), grid.box, grid.stepMm, grid.minPx);
 }
 if (drawing !== false && (project.walls || project.schemeObjects)) {
 drawDrawing(ctx, {
@@ -39875,6 +40192,10 @@ palette: volumeBackdropPalette(tint, season, volumeShare(sun.height, 14, 2) * vo
 weather,
 season,
 };
+}
+function volumeEngineeringMood(mood, engineering = false) {
+if (!engineering) return mood;
+return { ...mood, engineering: true, tint: { rgb: [255, 255, 255], share: 0 }, shadow: null, moonLight: null };
 }
 const VOLUME_OVERCAST_DIM = 0.16;
 const VOLUME_OVERCAST_RGB = [92, 98, 108];
@@ -50671,6 +50992,7 @@ syncPanelRail();
 // src/app.js
 const PANEL_IDS = {
 tools: "panel-tools",
+workspace: "workspace-inspector",
 rooms: "panel-rooms",
 sizes: "panel-sizes",
 schemes: "panel-schemes",
@@ -50718,6 +51040,7 @@ measuring: false,
 project: null,
 schemeId: null,
 selectedMarkIds: [],
+inspectorRoomId: null,
 editPathId: null,
 selectedWallId: null,
 wallSide: "left",
@@ -51036,6 +51359,7 @@ Promise.resolve(setSetting(VIEW_SETTING, next)).catch(() => {});
 }
 function setState(patch) {
 if (!patch) return getState();
+patch = { ...patch, inspectorRoomId: workspaceRoomSelection(appState, patch) };
 const schemeBefore = appState.schemeId;
 const projectBefore = appState.project ? appState.project.id : null;
 const changed = {};
@@ -51447,6 +51771,60 @@ document.addEventListener("DOMContentLoaded", startApp, { once: true });
 } else {
 setTimeout(startApp, 0);
 }
+}
+
+// src/markSelection.js
+function markSelectionBox(box) {
+const a = box && box.start;
+const b = box && box.end;
+if (!a || !b || ![a.x, a.y, b.x, b.y].every(Number.isFinite)) return null;
+return {
+x: Math.min(a.x, b.x), y: Math.min(a.y, b.y),
+width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y),
+};
+}
+function markSelectionSegment(a, b, rect) {
+let enter = 0;
+let leave = 1;
+const dx = b.x - a.x;
+const dy = b.y - a.y;
+const clips = [
+[-dx, a.x - rect.x], [dx, rect.x + rect.width - a.x],
+[-dy, a.y - rect.y], [dy, rect.y + rect.height - a.y],
+];
+for (const [p, q] of clips) {
+if (p === 0) {
+if (q < 0) return false;
+continue;
+}
+const at = q / p;
+if (p < 0) enter = Math.max(enter, at);
+else leave = Math.min(leave, at);
+if (enter > leave) return false;
+}
+return true;
+}
+function markSelectionInRect(project, schemeId, view, box, filter) {
+const scheme = project && findScheme(project, schemeId);
+const rect = markSelectionBox(box);
+if (!scheme || !rect || !rect.width || !rect.height) return [];
+const stacks = markStacks(project, scheme, filter, view);
+const inside = (p) => p.x >= rect.x && p.x <= rect.x + rect.width && p.y >= rect.y && p.y <= rect.y + rect.height;
+return visibleMarks(project, scheme, filter).filter((mark) => {
+const points = markStackPoints(mark, stacks).map((p) => planToScreen(p, scheme, view));
+if (points.some(inside)) return true;
+if (mark.kind !== "line") return false;
+if (points.some((p, i) => i > 0 && markSelectionSegment(points[i - 1], p, rect))) return true;
+return Boolean(mark.closed && points.length > 2 && markSelectionSegment(points[points.length - 1], points[0], rect));
+}).map((mark) => mark.id);
+}
+function markSelectionToggle(selected, hits) {
+const result = new Set(selected || []);
+for (const id of new Set(hits || [])) {
+if (result.has(id)) result.delete(id);
+else result.add(id);
+}
+return [...result];
 }
 
 // src/gestures.js
@@ -57354,7 +57732,7 @@ function canvasHandlesShown(state) {
 if (state && state.measuring) return false;
 if (!canvasEditAllowed(state)) return false;
 if (state.mode === CANVAS_MODE_BLOCK_JOIN) return false;
-return state.mode !== CANVAS_MODE_SCALE && state.mode !== CANVAS_MODE_ROOM_TRACE;
+return state.mode !== "marquee" && state.mode !== CANVAS_MODE_SCALE && state.mode !== CANVAS_MODE_ROOM_TRACE;
 }
 function canvasMeasuring(state) {
 return Boolean(state && state.measuring) && canvasOnScreen(state);
@@ -57380,6 +57758,7 @@ if (!canvasEditAllowed(state)) {
 if (!appAllows("editHints", state)) return null;
 return canvasSimLocked(state) ? strings.sim.bar.editLocked : strings.mobile.viewOnly;
 }
+if (state.mode === "marquee") return strings.selection.hint;
 if (state.editPathId && state.project) {
 if (findMark(state.project, state.editPathId)) return canvasHintSnap(strings.canvas.hintLineEdit);
 if (findOutline(state.project, state.editPathId)) return canvasHintSnap(strings.canvas.hintOutlineEdit);
@@ -57479,7 +57858,10 @@ return enter ? Promise.resolve(element[enter]()) : Promise.reject(new Error("no 
 }
 const CANVAS_HINT_SETTING = "canvasHintCollapsed";
 const CANVAS_SUMMARY_SETTING = "canvasSummaryCollapsed";
-let canvasHintCollapsed = false;
+function canvasHintCollapsedFrom(saved) {
+return typeof saved === "boolean" ? saved : true;
+}
+let canvasHintCollapsed = canvasHintCollapsedFrom();
 let canvasHintSeen = null;
 const CANVAS_DRAFT_END_PAD_PX = 6;
 const CANVAS_TOUCH_HIT_PX = 8;
@@ -57652,6 +58034,17 @@ function canvasSimEnd(sim, moved) {
 const quiet = Boolean(sim && sim.touch && sim.plan && CANVAS_SIM_QUIET.has(sim.plan.kind));
 deviceGestureEnd(sim, moved, quiet ? CANVAS_SIM_TOUCH_IO : CANVAS_SIM_IO);
 }
+function canvasAbortGesture(drag) {
+if (drag && drag.sim) canvasSimEnd(drag.sim, true);
+}
+function canvasCancelPointer() {
+canvasAbortGesture(canvasDrag);
+canvasDrag = null;
+canvasPreview = null;
+canvasPressCancel();
+canvasSnapCornerSet(null);
+canvasRedraw();
+}
 function canvasResize() {
 if (!canvasNode || !canvasHost) return;
 const ratio = window.devicePixelRatio || 1;
@@ -57706,6 +58099,9 @@ draftLineStyle:
 state.activeTypeId && state.mode !== CANVAS_MODE_SCALE ? styleOf(project, state.activeTypeId).lineStyle : "solid",
 ...(live ? { live, liveFx } : {}),
 });
+if (canvasDrag && canvasDrag.kind === "marquee" && canvasDrag.moved) {
+drawMarkSelectionRect(canvasCtx, markSelectionBox(canvasDrag));
+}
 canvasPaintLinkable(state, project, scheme, view);
 if (canvasHighlightPaint(project, scheme, view, now)) animate = true;
 if (animate) canvasRedraw();
@@ -57992,7 +58388,7 @@ if (!canvasEditAllowed(state)) {
 canvasViewOnly();
 return null;
 }
-const markId = state.selectedMarkIds[0];
+const markId = state.selectedMarkIds.length === 1 ? state.selectedMarkIds[0] : null;
 const mark = markId && state.project ? findMark(state.project, markId) : null;
 if (!mark) {
 canvasApi.notify(strings.canvas.needMark);
@@ -58268,7 +58664,7 @@ return canvasNode
 function canvasGridLayer(state, project) {
 if (!state || state.gridShown === false) return null;
 const step = gridStepOf(project);
-return step > 0 ? { stepMm: step, box: canvasBox() } : null;
+return step > 0 ? { stepMm: step, minPx: 16, box: canvasBox() } : null;
 }
 function canvasOnGuideStrip(point) {
 return guideStripAxis(point) !== null;
@@ -59165,26 +59561,28 @@ canvasFail(error);
 async function canvasDeleteSelected() {
 const state = canvasState();
 if (!canvasEditAllowed(state)) return canvasViewOnly();
-const markId = state.selectedMarkIds[0];
+const selected = [...new Set(state.selectedMarkIds)];
+const markId = selected[0];
 const mark = markId ? findMark(state.project, markId) : null;
 if (!mark) return;
 const group = mark.groupId ? findGroup(state.project, mark.groupId) : null;
-if (group) {
+if (selected.length > 1 || group) {
 const agreed = await uiConfirm({
-title: strings.canvas.deleteBlockTitle,
-message: text("canvas.deleteBlockMessage", {
+title: selected.length > 1 ? strings.selection.deleteTitle : strings.canvas.deleteBlockTitle,
+message: selected.length > 1 ? text("selection.deleteMessage", { count: selected.length }) : text("canvas.deleteBlockMessage", {
 label: labelOf(state.project, mark.id),
 count: group.markIds.length,
 }),
-confirmLabel: strings.canvas.deleteConfirm,
+confirmLabel: selected.length > 1 ? strings.selection.remove : strings.canvas.deleteConfirm,
 });
 if (!agreed) return;
 }
-const fresh = canvasState().project;
-if (!findMark(fresh, markId)) return;
+const freshState = canvasState();
+const fresh = freshState.project;
+if (!canvasEditAllowed(freshState) || fresh !== state.project || freshState.schemeId !== state.schemeId) return;
 try {
-const result = deleteMark(fresh, markId);
-canvasCommit(fresh, result.project, strings.history.remove, { selection: [] });
+const after = canvasDeleteMarks(fresh, selected);
+if (after !== fresh) canvasCommit(fresh, after, selected.length > 1 ? strings.selection.deleteHistory : strings.history.remove, { selection: [] });
 } catch (error) {
 canvasFail(error);
 }
@@ -59524,8 +59922,7 @@ canvasGhostUpdate(canvasState());
 if (event.pointerType === "touch") {
 if (canvasPointers.size === 2) {
 canvasNav.pinchStart(canvasPointers.values());
-canvasPressCancel();
-canvasDrag = null;
+canvasCancelPointer();
 return;
 }
 const at = canvasPointOf(event);
@@ -59568,6 +59965,14 @@ const scheme = canvasScheme(state);
 const view = canvasViewOf(state);
 const editable = canvasEditAllowed(state);
 const handles = canvasHandlesShown(state);
+if (editable && state.mode === "marquee" && !state.measuring && !(canvasGuidesShown(state) && guideStripAxis(point))) {
+const hit = hitTest(state.project, scheme, point, view, state.filter);
+if (canvasMarqueeStarts(state.selectedMarkIds, hit && hit.markId, canvasDragSolo(event))) {
+canvasDrag = { kind: "marquee", start: point, end: point, before: state.project,
+schemeId: state.schemeId, selected: [...state.selectedMarkIds], toggle: canvasDragSolo(event), moved: false};
+return;
+}
+}
 if (handles && state.selectedMarkIds.length === 1) {
 const target = labelTargetOf(state.project, scheme, state.selectedMarkIds[0], state.filter);
 if (target && hitLabelTurn(state.project, scheme, target, point, view, state.filter)) {
@@ -59692,7 +60097,7 @@ return;
 }
 if (hit) {
 const sim = !editable && canvasSimLocked(state) ? canvasSimBegin(state, hit.markId) : null;
-if (!sim && (state.selectedMarkIds[0] !== hit.markId || state.selectedOutlineId)) {
+if (!sim && !(editable && canvasDragSolo(event)) && (!state.selectedMarkIds.includes(hit.markId) || state.selectedOutlineId)) {
 canvasApi.setState({
 selectedMarkIds: [hit.markId],
 selectedOutlineId: null,
@@ -59710,13 +60115,17 @@ sim,
 };
 return;
 }
-const kind = hit.part === "label" ? "label" : "mark";
+const multi = !canvasDragSolo(event) && state.selectedMarkIds.length > 1 && state.selectedMarkIds.includes(hit.markId);
+const kind = hit.part === "label" && !multi ? "label" : "mark";
 canvasDrag = {
 kind,
 markId: hit.markId,
 groupId: hit.groupId,
-commentPoint: canvasDragsCommentPoint(state.project, hit.markId, hit.part),
-moving: kind === "mark" ? canvasMoveIds(state.project, hit.markId, hit.groupId, canvasDragSolo(event)) : null,
+selection: multi && !canvasDragSolo(event) ? [...state.selectedMarkIds] : [hit.markId],
+toggleSelection: canvasDragSolo(event),
+selectionBefore: [...state.selectedMarkIds],
+commentPoint: !multi && canvasDragsCommentPoint(state.project, hit.markId, hit.part),
+moving: kind === "mark" ? canvasSelectionMoveIds(state.project, state.selectedMarkIds, hit.markId, hit.groupId, canvasDragSolo(event)) : null,
 anchor: canvasNearestVertex(state.project, findMark(state.project, hit.markId), point, scheme, view),
 start: point,
 before: state.project,
@@ -59778,12 +60187,53 @@ const ids = blockMembers(project, group.markIds).map((mark) => mark.id);
 if (!ids.includes(markId)) ids.push(markId);
 return ids.length > 1 ? ids : [markId];
 }
-function canvasMoveMarks(project, ids, shift) {
-let next = project;
-for (const id of ids || []) {
-if (!findMark(next, id)) continue;
-next = moveMarkPlace(next, id, shift).project;
+function canvasSelectionMoveIds(project, selected, markId, groupId, solo) {
+if (solo || !(selected || []).includes(markId) || selected.length < 2) return canvasMoveIds(project, markId, groupId, solo);
+const ids = new Set();
+for (const id of selected) {
+const mark = findMark(project, id);
+if (mark) for (const member of canvasMoveIds(project, id, mark.groupId, false)) ids.add(member);
 }
+return [...ids];
+}
+function canvasDeleteMarks(project, ids) {
+let after = project;
+for (const id of new Set(ids || [])) if (findMark(after, id)) after = deleteMark(after, id).project;
+return after;
+}
+function canvasMarqueeStarts(selected, hitId, solo) {
+return !hitId || (!solo && !(selected || []).includes(hitId));
+}
+function canvasMarqueeSelection(state, drag, { cancelled = false } = {}) {
+if (!drag || drag.kind !== "marquee" || cancelled || !drag.moved || state.mode !== "marquee" ||
+state.project !== drag.before || state.schemeId !== drag.schemeId) return null;
+const ids = markSelectionInRect(state.project, state.schemeId, canvasViewOf(state), drag, state.filter);
+return drag.toggle ? markSelectionToggle(drag.selected, ids) : ids;
+}
+function canvasMoveMarks(project, ids, shift) {
+const moved = new Set();
+const holders = [];
+for (const id of ids || []) {
+const mark = findMark(project, id);
+if (!mark) continue;
+const held = markPlaceHolder(project, mark);
+const key = held.object ? "object:" + held.object.id : "mark:" + id;
+if (moved.has(key)) continue;
+moved.add(key);
+holders.push({ id, points: held.points });
+}
+let fitted = shift;
+if (holders.length > 1) {
+const bounds = { x: { low: -Infinity, high: Infinity }, y: { low: -Infinity, high: Infinity } };
+for (const held of holders) for (const point of held.points) for (const axis of ["x", "y"]) {
+bounds[axis].low = Math.max(bounds[axis].low, Math.min(0, -point[axis]));
+bounds[axis].high = Math.min(bounds[axis].high, Math.max(0, 1 - point[axis]));
+}
+fitted = {};
+for (const axis of ["x", "y"]) fitted[axis] = Math.min(bounds[axis].high, Math.max(bounds[axis].low, shift[axis]));
+}
+let next = project;
+for (const held of holders) next = moveMarkPlace(next, held.id, fitted).project;
 return next;
 }
 function canvasDragsCommentPoint(project, markId, part) {
@@ -59808,6 +60258,7 @@ if (!drag) return strings.history.move;
 const mark = drag.markId ? findMark(project, drag.markId) : null;
 if (drag.kind === "label") return markIsComment(mark) ? strings.history.moveCommentPlate : strings.history.moveLabel;
 if (drag.commentPoint) return strings.history.moveCommentPoint;
+if ((drag.selection || []).length > 1) return strings.selection.moveHistory;
 if ((drag.moving || []).length > 1) return strings.history.moveBlock;
 return markPlaceHolder(project, mark).object ? strings.history.moveDevice : strings.history.move;
 }
@@ -59916,6 +60367,11 @@ canvasDrag.sim = null;
 }
 }
 if (!canvasDrag.moved) return;
+if (canvasDrag.kind === "marquee") {
+canvasDrag.end = point;
+canvasRedraw();
+return;
+}
 if (canvasDrag.kind === "guideNew" || canvasDrag.kind === "guideMove") {
 const scheme = canvasScheme(state);
 const view = canvasViewOf(state);
@@ -59952,6 +60408,23 @@ if (drag.kind === "pathVertex" || drag.kind === "pathAdd") canvasSnapCornerSet(n
 if (drag.sim) canvasSimEnd(drag.sim, drag.moved || event.type === "pointercancel");
 const point = canvasPointOf(event);
 const state = canvasState();
+if (event.type === "pointercancel") {
+canvasPreview = null;
+canvasRedraw();
+return;
+}
+if (drag.kind === "marquee") {
+drag.end = point;
+const selected = canvasMarqueeSelection(state, drag);
+if (selected !== null) canvasApi.setState({ selectedMarkIds: selected, selectedOutlineId: null, editPathId: null });
+canvasRedraw();
+return;
+}
+if (!drag.moved && drag.toggleSelection) {
+canvasApi.setState({ selectedMarkIds: markSelectionToggle(drag.selectionBefore, [drag.markId]), selectedOutlineId: null, editPathId: null });
+canvasRedraw();
+return;
+}
 if (drag.kind === "guideNew") {
 if (drag.moved && !canvasOnGuideStrip(point)) canvasGuideAdd(drag.axis, drag.at);
 canvasRedraw();
@@ -59976,8 +60449,8 @@ if ((drag.kind === "mark" || drag.kind === "label") && canvasPreview) {
 const label = canvasMoveStepLabel(drag.before, drag);
 const after = canvasPreview;
 canvasPreview = null;
-if (after !== drag.before) canvasCommit(drag.before, after, label, { selection: [drag.markId] });
-if (drag.kind === "mark") canvasOfferLink(drag.markId);
+if (after !== drag.before) canvasCommit(drag.before, after, label, { selection: drag.selection || [drag.markId] });
+if (drag.kind === "mark" && (drag.selection || []).length < 2) canvasOfferLink(drag.markId);
 }
 if (drag.kind === "pathVertex" && canvasPreview) {
 const after = canvasPreview;
@@ -60110,7 +60583,7 @@ return true;
 }
 }
 const drawing = state.mode === "room" || canvasAddKind(state) === "line";
-if (!drawing && canvasResetLabel(at)) return true;
+if (!drawing && state.mode !== "marquee" && canvasResetLabel(at)) return true;
 if ((canvasAddKind(state) !== "line" && state.mode !== "room") || !canvasDraft) return false;
 const points = canvasDraft.points;
 const end = gestureDraftEnd(canvasDraftScreen(points, scheme, view), at, canvasDraftEndPx(view, slack));
@@ -60196,6 +60669,10 @@ canvasSyncCursor();
 return;
 }
 if (event.key === "Escape") {
+if (canvasDrag) {
+canvasCancelPointer();
+return;
+}
 if (canvasMeasuring(state)) {
 measureDropAll();
 canvasSnapCornerSet(null);
@@ -60262,6 +60739,7 @@ canvasSyncCursor();
 }
 function canvasWindowBlur() {
 canvasPanRelease(null);
+canvasCancelPointer();
 canvasSpace = false;
 canvasCursor = null;
 canvasGhostDrop();
@@ -60340,6 +60818,9 @@ new ResizeObserver(() => canvasResize()).observe(host);
 window.addEventListener("resize", canvasResize);
 }
 api.subscribe((state, changed) => {
+if (canvasDrag && ["project", "schemeId", "mode", "screen", "layout", "simRunning", "filter", "measuring"].some(key => key in changed)) {
+canvasCancelPointer();
+}
 if ("project" in changed) {
 const id = state.project ? state.project.id : null;
 if (id !== canvasProjectId) {
@@ -60405,6 +60886,7 @@ function canvasFitDrawing(project, scheme, box) {
 return planNavFitDrawing(project, scheme, box);
 }
 function mountCanvasHint(host, api) {
+let hintTouched = false;
 const hint = document.createElement("div");
 hint.className = "canvas-hint";
 const body = uiEl("p", { class: "canvas-hint__text" });
@@ -60415,6 +60897,7 @@ class: "canvas-hint__toggle",
 type: "button",
 on: {
 click: () => {
+hintTouched = true;
 canvasHintCollapsed = !canvasHintCollapsed;
 setSetting(CANVAS_HINT_SETTING, canvasHintCollapsed);
 render();
@@ -60472,8 +60955,8 @@ render();
 render();
 Promise.resolve(getSetting(CANVAS_HINT_SETTING))
 .then((saved) => {
-if (saved !== true) return;
-canvasHintCollapsed = true;
+if (hintTouched || typeof saved !== "boolean") return;
+canvasHintCollapsed = canvasHintCollapsedFrom(saved);
 canvasHintSeen = null;
 render();
 })
@@ -60605,7 +61088,7 @@ function mountCanvasSummary(host, api) {
 const plate = createFieldPlate({
 side: "right",
 setting: CANVAS_SUMMARY_SETTING,
-collapsed: appKind() === "view",
+collapsed: true,
 });
 host.append(plate.node);
 const render = () => {
@@ -60636,6 +61119,75 @@ mountCanvasElevation(host, api);
 }
 registerPanel(PANEL_IDS.canvas, mountCanvas);
 registerPanel(PANEL_IDS.overlay, mountCanvasOverlay);
+
+// src/catalogPreferences.js
+const CATALOG_RECENT_LIMIT = 8;
+function catalogIds(value) {
+return Array.isArray(value) ? [...new Set(value.filter((id) => typeof id === "string" && id.length > 0))] : [];
+}
+function catalogPreferencesClean(value) {
+return {
+recent: catalogIds(value && value.recent).slice(0, CATALOG_RECENT_LIMIT),
+favorites: catalogIds(value && value.favorites),
+};
+}
+function catalogPreferenceUpdate(previous, action) {
+const value = catalogPreferencesClean(previous);
+if (!action || typeof action.id !== "string" || !action.id) return value;
+if (action.type === "pick") value.recent = [action.id, ...value.recent.filter((id) => id !== action.id)].slice(0, CATALOG_RECENT_LIMIT);
+if (action.type === "favorite") {
+const on = typeof action.on === "boolean" ? action.on : !value.favorites.includes(action.id);
+value.favorites = on
+? catalogIds([...value.favorites, action.id])
+: value.favorites.filter((id) => id !== action.id);
+}
+return value;
+}
+function catalogPreferenceEntries(preferences, availableIds) {
+const value = catalogPreferencesClean(preferences);
+const available = new Set(catalogIds(availableIds));
+return {
+recent: value.recent.filter((id) => available.has(id)),
+favorites: value.favorites.filter((id) => available.has(id)),
+};
+}
+function catalogPreferenceKey(catalog, projectId) {
+const scope = catalog === "types" || catalog === "equipment" ? String(projectId || "") : "shared";
+return "catalogBrowser:" + catalog + ":" + scope;
+}
+function createCatalogPreferences(key, options = {}) {
+const load = options.load || getSetting;
+const save = options.save || setSetting;
+let value = catalogPreferencesClean(null);
+let pending = [];
+let loaded = false;
+let writing = Promise.resolve();
+const changed = () => { if (options.onChange) options.onChange(); };
+const persist = () => {
+const snapshot = catalogPreferencesClean(value);
+writing = writing.then(() => save(key, snapshot)).catch(() => {});
+};
+const ready = Promise.resolve(load(key)).catch(() => null).then((stored) => {
+value = pending.reduce(catalogPreferenceUpdate, catalogPreferencesClean(stored));
+loaded = true;
+if (pending.length) persist();
+pending = [];
+changed();
+});
+return {
+ready,
+entries: (ids) => catalogPreferenceEntries(value, ids),
+update(action) {
+value = catalogPreferenceUpdate(value, action);
+if (loaded) persist();
+else pending.push(action && action.type === "favorite"
+? { ...action, on: value.favorites.includes(action.id) }
+: action);
+changed();
+},
+flush: async () => { await ready; await writing; },
+};
+}
 
 // src/fpsMeter.js
 const FPS_WINDOW_MS = 1000;
@@ -61321,7 +61873,277 @@ set(null);
 return { node, set };
 }
 
+// src/panels/markSizes.js
+const MARK_SIZES_SEATED = [axisUpField(MARK_AXIS_UPRIGHT), axisUpField(MARK_AXIS_FLAT)];
+function markSizesKey(field, seat, suffix = "") {
+const flat = seat === MARK_AXIS_FLAT && MARK_SIZES_SEATED.includes(field);
+return "markSizes." + (flat ? "flat." : "") + field + suffix;
+}
+function markSizesLabel(field, seat = MARK_AXIS_UPRIGHT) {
+return text(markSizesKey(field, seat), { unit: strings.markSizes.unit });
+}
+function markSizesOrder(seat = MARK_AXIS_UPRIGHT) {
+const up = axisUpField(seat);
+const across = MARK_SIZES_SEATED.find((field) => field !== up);
+return ["length", across, up, "heightAboveFloor"];
+}
+function markSizesNumber(value) {
+return String(value).replace(".", ",");
+}
+function markSizesOriginOf(source, field) {
+const from = source ? source[field + "From"] : null;
+return from === "group" || from === "type" ? from : null;
+}
+function markSizesFromWord(origins) {
+if (origins.has("group")) return origins.has("type") ? strings.markSizes.fromBoth : strings.markSizes.fromGroup;
+return strings.markSizes.fromType;
+}
+function markSizesSummary(mark, seat = MARK_AXIS_UPRIGHT) {
+const values = markDimensions(mark);
+const parts = [];
+const origins = new Set();
+for (const field of markSizesOrder(seat)) {
+if (values[field] === null) continue;
+const origin = markSizesOriginOf(mark, field);
+const number = markSizesNumber(values[field]);
+if (origin) origins.add(origin);
+parts.push(
+text(markSizesKey(field, seat, "Short")) +
+" " +
+(origin ? text("markSizes.inheritedValue", { value: number }) : number),
+);
+}
+if (parts.length === 0) return "";
+const summary = text("markSizes.summary", { values: parts.join(" · "), unit: strings.markSizes.unit });
+if (origins.size === 0) return summary;
+return text("markSizes.summaryFrom", { summary, from: markSizesFromWord(origins) });
+}
+function markSizesInherited(project, mark) {
+if (!mark) return null;
+const bare = { ...mark };
+for (const field of MARK_DIMENSION_FIELDS) bare[field] = null;
+const sizes = markSizes(project, bare);
+return MARK_DIMENSION_FIELDS.some((field) => sizes[field] !== null) ? sizes : null;
+}
+function markSizesParse(raw) {
+const values = {};
+const invalid = [];
+for (const field of MARK_DIMENSION_FIELDS) {
+try {
+values[field] = markDimensionValue(raw ? raw[field] : null, field);
+} catch (error) {
+values[field] = null;
+invalid.push({ field, message: error && error.message ? error.message : String(error) });
+}
+}
+return { values, invalid };
+}
+function openTypeSizesPicker(project, typeId) {
+const type = findType(project, typeId);
+return openSizesPicker({
+title: text("markSizes.typeTitle", { label: type ? type.code + " — " + type.name : "" }),
+hints: { [MARK_AXIS_UPRIGHT]: strings.markSizes.typeHint, [MARK_AXIS_FLAT]: strings.markSizes.flat.typeHint },
+current: typeSizes(type),
+onWall: false,
+inherited: null,
+});
+}
+function openMarkSizesPicker(project, markId) {
+const mark = findMark(project, markId);
+return openSizesPicker({
+title: text("markSizes.title", { label: labelOf(project, markId) }),
+hints: { [MARK_AXIS_UPRIGHT]: strings.markSizes.hint, [MARK_AXIS_FLAT]: strings.markSizes.flat.hint },
+current: markDimensions(mark),
+onWall: markOnWall(project, mark),
+inherited: markSizesInherited(project, mark),
+});
+}
+function openSizesPicker({ title, hints, current, onWall, inherited }) {
+return new Promise((resolve) => {
+const inputs = new Map();
+const labels = new Map();
+const error = uiBadLine();
+const inheritedOf = (field) => (inherited ? inherited[field] : null);
+let seat = axisSeatOf(current.heightAboveFloor === null ? inheritedOf("heightAboveFloor") : current.heightAboveFloor, onWall);
+const hintNode = uiEl("p", { class: "modal__hint", text: hints[seat] });
+const seatNow = (raw) => {
+let own = null;
+try {
+own = markDimensionValue(raw, "heightAboveFloor");
+} catch (ignored) {
+return seat;
+}
+return axisSeatOf(own === null ? inheritedOf("heightAboveFloor") : own, onWall);
+};
+const cell = (field, cellClass) => {
+const label = markSizesLabel(field, seat);
+const fallback = inheritedOf(field);
+const input = uiEl("input", {
+class: "ui-input sizes__input",
+type: "number",
+value: current[field] === null ? "" : String(current[field]),
+placeholder: fallback === null ? "" : markSizesNumber(fallback),
+title: label,
+attrs: {
+min: String(MARK_DIMENSION_SIGNED.includes(field) ? -MARK_DIMENSION_MAX : 0),
+max: String(MARK_DIMENSION_MAX),
+step: "1",
+inputmode: "decimal",
+},
+});
+inputs.set(field, input);
+const caption = uiEl("span", { class: "sizes__label", text: label });
+labels.set(field, caption);
+return uiEl("label", { class: cellClass }, [caption, input]);
+};
+const applySeat = (next) => {
+if (next === seat) return;
+seat = next;
+for (const [field, caption] of labels) {
+const label = markSizesLabel(field, seat);
+caption.textContent = label;
+inputs.get(field).title = label;
+}
+hintNode.textContent = hints[seat];
+};
+const trio = markSizesOrder(seat).filter((field) => field !== "heightAboveFloor");
+const floorCell = cell("heightAboveFloor", "sizes__row");
+const rows = [
+uiEl("div", { class: "sizes__trio" }, trio.map((field) => cell(field, "sizes__cell"))),
+floorCell,
+];
+const inheritedNode = uiEl("div", { class: "sizes__inherited" });
+const paintInherited = () => {
+inheritedNode.replaceChildren();
+if (!inherited) return;
+for (const origin of ["type", "group"]) {
+const values = {};
+let any = false;
+for (const field of MARK_DIMENSION_FIELDS) {
+const empty = String(inputs.get(field).value).trim() === "";
+const mine = empty && inherited[field + "From"] === origin && inherited[field] !== null;
+values[field] = mine ? inherited[field] : null;
+if (mine) any = true;
+}
+if (!any) continue;
+const line = text("markSizes.inherited", {
+from: origin === "group" ? strings.markSizes.fromGroup : strings.markSizes.fromType,
+values: markSizesSummary(values, seat),
+});
+inheritedNode.append(uiEl("span", { text: line }));
+}
+};
+inputs.get("heightAboveFloor").addEventListener("input", (event) => {
+applySeat(seatNow(event.target.value));
+});
+for (const input of inputs.values()) input.addEventListener("input", () => paintInherited());
+paintInherited();
+let modal;
+const done = (value) => {
+modal.close();
+resolve(value);
+};
+const save = () => {
+const raw = {};
+for (const [field, input] of inputs) raw[field] = input.value;
+const parsed = markSizesParse(raw);
+const bad = parsed.invalid.map((item) => ({ input: inputs.get(item.field), message: item.message }));
+if (uiMarkBad(error, [...inputs.values()], bad)) {
+bad[0].input.focus();
+return;
+}
+done(parsed.values);
+};
+modal = uiModal({
+title,
+body: uiEl("div", { class: "sizes" }, [hintNode, ...rows, inheritedNode, error]),
+actions: [
+uiButton(strings.dialog.cancel, { on: { click: () => done(null) } }),
+uiButton(strings.markSizes.save, { class: "ui-btn ui-btn--accent", on: { click: () => save() } }),
+],
+onCancel: () => resolve(null),
+});
+if (modal.card) modal.card.classList.add("modal--fit");
+});
+}
+
 // src/panels/typePicker.js
+function createCatalogBrowser({ catalog, projectId, onPick }) {
+let entries = [];
+let searching = false;
+const stars = new Map();
+const quick = uiEl("div", { class: "catalogBrowser__quick" });
+const preview = uiEl("div", { class: "catalogBrowser__preview", text: strings.catalogBrowser.previewHint });
+uiPickKeys(quick, { cell: "catalogBrowser__quickPick" });
+const preferences = createCatalogPreferences(catalogPreferenceKey(catalog, projectId), { onChange: refresh });
+function refresh() {
+const available = entries.map((entry) => entry.id);
+const shown = preferences.entries(available);
+quick.replaceChildren();
+quick.hidden = searching;
+if (!searching) {
+for (const field of ["favorites", "recent"]) {
+if (!shown[field].length) continue;
+quick.append(uiEl("div", { class: "catalogBrowser__section" }, [
+uiEl("span", { class: "catalogBrowser__label", text: strings.catalogBrowser[field] }),
+...shown[field].map((id) => {
+const entry = entries.find((item) => item.id === id);
+return uiButton(entry.name, { class: "ui-btn catalogBrowser__quickPick", on: { click: () => pick(id) } });
+}),
+]));
+}
+}
+for (const [id, nodes] of stars) {
+const favorite = shown.favorites.includes(id);
+for (const node of nodes) {
+node.textContent = favorite ? "★" : "☆";
+node.title = favorite ? strings.catalogBrowser.removeFavorite : strings.catalogBrowser.addFavorite;
+node.setAttribute("aria-label", node.title);
+node.setAttribute("aria-pressed", String(favorite));
+}
+}
+}
+function pick(id) {
+preferences.update({ type: "pick", id });
+onPick(id);
+}
+return {
+quick, preview, pick,
+remember: (id) => preferences.update({ type: "pick", id }),
+setEntries(next, query) {
+entries = next;
+preview.hidden = entries.length === 0;
+preview.textContent = strings.catalogBrowser.previewHint;
+searching = Boolean(String(query || "").trim());
+stars.clear();
+refresh();
+},
+favorite(id) {
+const active = preferences.entries(entries.map((entry) => entry.id)).favorites.includes(id);
+const title = active ? strings.catalogBrowser.removeFavorite : strings.catalogBrowser.addFavorite;
+const node = uiButton(active ? "★" : "☆", {
+class: "ui-btn catalogBrowser__favorite",
+title,
+attrs: { "aria-label": title, "aria-pressed": String(active) },
+on: { click: () => preferences.update({ type: "favorite", id }) },
+});
+uiPickKeys(node, { cell: "catalogBrowser__favorite" });
+if (!stars.has(id)) stars.set(id, []);
+stars.get(id).push(node);
+return node;
+},
+show(name, detail, icon) {
+preview.replaceChildren(...[icon, uiEl("div", {}, [
+uiEl("strong", { text: name }),
+uiEl("div", { class: "catalogBrowser__detail", text: detail || "" }),
+])].filter(Boolean));
+},
+};
+}
+function catalogDimensions(entry) {
+const values = [entry.widthMm || entry.lengthMm, entry.depthMm, entry.heightMm].filter((value) => Number.isFinite(value) && value > 0);
+return values.length ? text("catalogBrowser.dimensions", { value: values.join(" × ") }) : "";
+}
 const PICKER_ICON = { size: 22, length: 44 };
 function pickerIcon(project, typeId, size = PICKER_ICON.size) {
 return uiSignCell(typeIcon(project, typeId, size, PICKER_ICON.length), { length: PICKER_ICON.length });
@@ -61405,6 +62227,10 @@ const done = (result) => {
 modal.close();
 resolve(result || null);
 };
+const browser = createCatalogBrowser({
+catalog: "types", projectId: project.id,
+onPick: (typeId) => done({ typeId, project: current }),
+});
 const box = uiEl("div", { class: "picker__columns" });
 const builtin = uiEl("div", { class: "picker__builtin" });
 const body = uiEl("div", { class: "picker picker--types" });
@@ -61434,6 +62260,7 @@ name: createName.value.trim() || code,
 categoryId: createCategory.value,
 ...(options.kind ? { kind: options.kind } : {}),
 });
+browser.remember(result.type.id);
 done({ typeId: result.type.id, project: result.project, created: true });
 } catch (failure) {
 error.textContent = failure.message;
@@ -61474,13 +62301,18 @@ on: { click: createType },
 );
 }
 function typeRow(type) {
+const show = () => browser.show(type.code + " — " + type.name, markSizesSummary(typeSizes(type), typeAxisSeat(type)), pickerIcon(current, type.id, 34));
 const row = uiEl(
 "button",
 {
 class: "picker__row" + (type.id === options.activeTypeId ? " is-active" : ""),
 type: "button",
 title: type.code + " — " + type.name,
-on: { click: () => done({ typeId: type.id, project: current }) },
+on: {
+click: () => browser.pick(type.id),
+focus: show,
+pointerenter: show,
+},
 },
 [
 pickerIcon(current, type.id),
@@ -61488,12 +62320,12 @@ uiEl("span", { class: "picker__code", text: type.code }),
 uiEl("span", { class: "picker__name", text: type.name }),
 ],
 );
-return row;
+return uiEl("div", { class: "catalogBrowser__entry" }, [row, browser.favorite(type.id)]);
 }
 function categoryBlock(group) {
 const head = uiEl("div", { class: "picker__group", text: group.category.name });
 head.style.borderColor = group.category.color;
-head.style.color = group.category.color;
+head.style.color = "var(--panel-text)";
 return uiEl("div", { class: "picker__category" }, [head, ...group.types.map(typeRow)]);
 }
 function renderBuiltin(query) {
@@ -61527,6 +62359,7 @@ return builtin.hidden ? null : builtin.querySelector(".picker__row");
 function renderList() {
 const query = search.value.trim();
 const groups = pickerGroupsOfKind(current, searchTypes(current, query), options.kind);
+browser.setEntries(groups.flatMap((group) => group.types.map((type) => ({ id: type.id, name: type.code + " — " + type.name }))), query);
 const width = typeof window === "undefined" ? 0 : window.innerWidth;
 const columns = pickerLayout(groups, pickerColumnLimit(width));
 box.replaceChildren(
@@ -61546,7 +62379,7 @@ renderList();
 const note = PICKER_KINDS.includes(options.kind)
 ? uiEl("p", { class: "picker__note", text: pickerKindNote(options.kind) })
 : null;
-body.replaceChildren(...[search, note, box, builtin, createBox, error].filter(Boolean));
+body.replaceChildren(...[search, note, browser.quick, browser.preview, box, builtin, createBox, error].filter(Boolean));
 modal = uiPickCard({
 title: options.title || strings.picker.title,
 body,
@@ -61560,7 +62393,13 @@ focus: search,
 // src/panels/objectPicker.js
 const OBJECT_TILE_ICON = 40;
 const TILE_INK = "#e6edf3";
-function objectTileIcon(key, size = OBJECT_TILE_ICON, color = TILE_INK) {
+function catalogTileInk() {
+if (typeof getComputedStyle === "function" && typeof document !== "undefined") {
+return getComputedStyle(document.documentElement).getPropertyValue("--panel-text").trim() || TILE_INK;
+}
+return TILE_INK;
+}
+function objectTileIcon(key, size = OBJECT_TILE_ICON, color = catalogTileInk()) {
 const canvas = uiEl("canvas", { class: "objectTile__icon" });
 const ratio = typeof devicePixelRatio === "number" && devicePixelRatio > 0 ? Math.min(3, devicePixelRatio) : 1;
 canvas.width = Math.round(size * ratio);
@@ -61646,9 +62485,11 @@ const box = uiEl("div", { class: "picker__columns picker__columns--objects" });
 const node = uiEl("div", { class: "picker picker--objects" });
 const groupsOf = typeof options.groups === "function" ? options.groups : objectPickerGroups;
 const words = options.strings || strings.objectPicker;
-const pick = (next) => {
-if (next && typeof options.onPick === "function") options.onPick(next);
-};
+const browser = createCatalogBrowser({
+catalog: options.groups ? "images" : "objects",
+onPick: (next) => { if (typeof options.onPick === "function") options.onPick(next); },
+});
+const pick = (next) => { if (next) browser.pick(next); };
 const firstKey = () => {
 const first = box.querySelector(".objectTile");
 return first ? first.dataset.key : null;
@@ -61661,20 +62502,24 @@ first: () => box.querySelector(".objectTile"),
 onEnter: () => pick(firstKey()),
 });
 function tile(entry) {
-return uiEl(
+const detail = catalogDimensions(entry);
+const show = () => browser.show(entry.name, detail, objectTileIcon(entry.key, 64, options.color));
+const button = uiEl(
 "button",
 {
 class: "objectTile" + (entry.key === key ? " is-on" : "") + (entry.offer ? " is-offer" : ""),
 type: "button",
 title: entry.title || entry.name,
 attrs: { "data-key": entry.key, "aria-pressed": entry.key === key ? "true" : "false" },
-on: { click: () => pick(entry.key) },
+on: { click: () => pick(entry.key), focus: show, pointerenter: show },
 },
 [
 objectTileIcon(entry.key, OBJECT_TILE_ICON, options.color),
 uiEl("span", { class: "objectTile__name", text: entry.name, attrs: { lang: "ru" } }),
+...(detail ? [uiEl("span", { class: "catalogBrowser__dimensions", text: detail })] : []),
 ],
 );
+return uiEl("div", { class: "catalogBrowser__tile" }, [button, browser.favorite(entry.key)]);
 }
 function categoryBlock(group) {
 return uiEl("div", { class: "picker__category" }, [
@@ -61684,6 +62529,7 @@ uiEl("div", { class: "objectTiles__grid" }, group.entries.map(tile)),
 }
 function render() {
 const groups = groupsOf(search.value, { key });
+browser.setEntries(groups.flatMap((group) => group.entries.map((entry) => ({ id: entry.key, name: entry.name }))), search.value);
 const width = typeof window === "undefined" ? 0 : window.innerWidth;
 columns = pickerLayout(groups, objectPickerColumnLimit(width), objectPickerWeight);
 box.replaceChildren(
@@ -61702,7 +62548,7 @@ if (target) target.focus();
 },
 });
 render();
-node.replaceChildren(search, box);
+node.replaceChildren(search, browser.quick, browser.preview, box);
 return {
 node,
 focus: () => search.focus(),
@@ -61769,7 +62615,7 @@ grid: openingFaceGrid({ kind: entry.kind, heightMm: entry.heightMm }),
 arch: openingArchGeometry({ kind: entry.kind, widthMm: entry.widthMm, heightMm: entry.heightMm }),
 hinge: "start",
 },
-{ unit: ratio, scale, ink: TILE_INK, paper: null },
+{ unit: ratio, scale, ink: catalogTileInk(), paper: null },
 );
 return canvas;
 }
@@ -61789,9 +62635,11 @@ let kind = options.kind || null;
 let columns = [];
 const box = uiEl("div", { class: "picker__columns picker__columns--objects" });
 const node = uiEl("div", { class: "picker picker--objects" });
-const pick = (next) => {
-if (next && typeof options.onPick === "function") options.onPick(next);
-};
+const browser = createCatalogBrowser({
+catalog: "openings",
+onPick: (next) => { if (typeof options.onPick === "function") options.onPick(next); },
+});
+const pick = (next) => { if (next) browser.pick(next); };
 const firstKey = () => {
 const first = box.querySelector(".objectTile");
 return first ? first.dataset.key : null;
@@ -61805,20 +62653,24 @@ onEnter: () => pick(firstKey()),
 });
 function tile(entry) {
 const motion = entry.motion ? strings.openingMotions[entry.motion] || "" : "";
-return uiEl(
+const detail = [motion, catalogDimensions(entry)].filter(Boolean).join(" · ");
+const show = () => browser.show(entry.name, detail, openingTileIcon(entry.kind, 64));
+const button = uiEl(
 "button",
 {
 class: "objectTile" + (entry.kind === kind ? " is-on" : ""),
 type: "button",
 title: motion ? entry.name + " · " + motion : entry.name,
 attrs: { "data-key": entry.kind, "aria-pressed": entry.kind === kind ? "true" : "false" },
-on: { click: () => pick(entry.kind) },
+on: { click: () => pick(entry.kind), focus: show, pointerenter: show },
 },
 [
 openingTileIcon(entry.kind),
 uiEl("span", { class: "objectTile__name", text: entry.name, attrs: { lang: "ru" } }),
+uiEl("span", { class: "catalogBrowser__dimensions", text: catalogDimensions(entry) }),
 ],
 );
+return uiEl("div", { class: "catalogBrowser__tile" }, [button, browser.favorite(entry.kind)]);
 }
 function categoryBlock(group) {
 return uiEl("div", { class: "picker__category" }, [
@@ -61828,6 +62680,7 @@ uiEl("div", { class: "objectTiles__grid" }, group.entries.map(tile)),
 }
 function render() {
 const groups = openingPickerGroups(search.value, { kind });
+browser.setEntries(groups.flatMap((group) => group.entries.map((entry) => ({ id: entry.kind, name: entry.name }))), search.value);
 const width = typeof window === "undefined" ? 0 : window.innerWidth;
 columns = pickerLayout(groups, objectPickerColumnLimit(width), objectPickerWeight);
 box.replaceChildren(
@@ -61846,7 +62699,7 @@ if (target) target.focus();
 },
 });
 render();
-node.replaceChildren(search, box);
+node.replaceChildren(search, browser.quick, browser.preview, box);
 return {
 node,
 focus: () => search.focus(),
@@ -62779,6 +63632,10 @@ const done = (result) => {
 modal.close();
 resolve(result || null);
 };
+const browser = createCatalogBrowser({
+catalog: "equipment", projectId: project.id,
+onPick: (equipmentId) => done({ equipmentId, project: current }),
+});
 const list = uiEl("div", { class: "picker__list" });
 const body = uiEl("div", { class: "picker" });
 const error = uiEl("p", { class: "picker__error" });
@@ -62830,6 +63687,7 @@ vendor: createVendor ? createVendor.value : "",
 code: createCode ? createCode.value : "",
 typeId: createType ? createType.value : "",
 });
+browser.remember(result.equipment.id);
 done({ equipmentId: result.equipment.id, project: result.project, created: true });
 } catch (failure) {
 error.textContent = failure.message;
@@ -62873,19 +63731,21 @@ uiButton(strings.equipmentPicker.create, { class: "ui-btn ui-btn--accent", on: {
 function modelRow(item) {
 const kind = findEquipmentType(current, item.typeId);
 const about = equipmentPickerAbout(item);
-return uiEl(
+const show = () => browser.show(item.name, [kind ? kind.name : "", about].filter(Boolean).join(" · "));
+const row = uiEl(
 "button",
 {
 class: "picker__row" + (item.id === options.activeId ? " is-active" : ""),
 type: "button",
 title: [item.name, kind ? kind.name : "", about].filter(Boolean).join(" · "),
-on: { click: () => done({ equipmentId: item.id, project: current }) },
+on: { click: () => browser.pick(item.id), focus: show, pointerenter: show },
 },
 [
 uiEl("span", { class: "picker__code", text: item.name }),
 uiEl("span", { class: "picker__name", text: about }),
 ],
 );
+return uiEl("div", { class: "catalogBrowser__entry" }, [row, browser.favorite(item.id)]);
 }
 function renderList() {
 renderFilters();
@@ -62897,6 +63757,7 @@ typeId: typeFilter.value,
 vendor: vendorPick === PICKER_NO_VENDOR ? "" : vendorPick,
 noVendor: vendorPick === PICKER_NO_VENDOR,
 });
+browser.setEntries(rows.map((item) => ({ id: item.id, name: item.name })), query);
 list.replaceChildren();
 if (rows.length === 0) {
 const hasAny = (current.equipment || []).length > 0;
@@ -62942,6 +63803,8 @@ renderList();
 body.replaceChildren(
 search,
 uiEl("div", { class: "picker__field" }, [typeFilter, vendorFilter]),
+browser.quick,
+browser.preview,
 list,
 createBox,
 error,
@@ -64899,9 +65762,8 @@ scheme: () => exportSchemeDialog(api),
 elevation: () => exportElevationDialog(api),
 link: () => exportLinkDialog(api),
 };
-const toggle = uiIconButton("printer", {
+const toggle = uiIconLabelButton("printer", strings.workflowUi.documentation, {
 class: "ui-btn export__menu",
-label: strings.exportPanel.menu,
 title: strings.exportPanel.menuHint,
 on: { click: () => setOpen(!open) },
 });
@@ -64912,7 +65774,7 @@ host.replaceChildren(uiEl("div", { class: "export" }, [toggle, drop]));
 function setOpen(value) {
 open = Boolean(value);
 toggle.setAttribute("aria-expanded", open ? "true" : "false");
-toggle.setAttribute("aria-label", open ? strings.exportPanel.menuClose : strings.exportPanel.menu);
+toggle.setAttribute("aria-label", open ? strings.exportPanel.menuClose : strings.workflowUi.documentation);
 drop.hidden = !open;
 if (!open) {
 drop.replaceChildren();
@@ -64938,7 +65800,7 @@ function renderDrop() {
 const state = getState();
 drop.replaceChildren(
 ...exportMenuItems(state)
-.filter((item) => item.id !== "table" || appAllows("tables", state))
+.filter((item) => item.id !== "link" && (item.id !== "table" || appAllows("tables", state)))
 .map((item) => {
 const row = uiButton(item.label, {
 class: "ui-btn export__item",
@@ -64991,6 +65853,12 @@ stale: "file.exportStateStale",
 old: "file.exportStateOld",
 never: "file.exportStateNever",
 };
+function fileSaveState({ dirty = false, pending = false, busy = false, error = null, folder = null, permission = null, downloaded = false, folderSaved = false, project = null, exportFailure = null } = {}) {
+const exportError = exportFailure && exportFailure.project === project && !folderSaved ? exportFailure.error : null;
+const failure = error || exportError;
+const state = failure ? "error" : pending || busy ? "pending" : !dirty && folderSaved && folder && permission === "granted" ? "saved" : "local";
+return { state, label: downloaded && state === "local" && !dirty ? strings.workflowUi.download : strings.workflowUi[state] };
+}
 function fileAskMode(project, hasCurrent) {
 return new Promise((resolve) => {
 let modal;
@@ -65035,71 +65903,34 @@ return true;
 function mountFilePanel(host, api) {
 const { getState, setState, notify, subscribe } = api;
 let fileSavedProject = null;
+let fileFolderProject = null;
+let fileDownloadProject = null;
+let fileExportFailure = null;
 let fileFailReported = false;
 let fileWatching = false;
 let fileSnapshotName = null;
 const fileStaleTold = new Set();
 let fileAdoptedKey = null;
-const saveButton = uiIconLabelButton("fileSave", strings.file.save, {
+const saveButton = uiIconLabelButton("fileSave", strings.workflowUi.save, {
 class: "ui-btn ui-btn--accent",
 title: strings.file.saveHint,
-on: { click: () => setSaveMenu(!saveMenuOpen) },
+on: { click: () => saveToFile() },
 });
-saveButton.setAttribute("aria-haspopup", "menu");
-saveButton.setAttribute("aria-expanded", "false");
-let saveMenuOpen = false;
-const saveMenu = uiEl("div", { class: "file__drop", attrs: { role: "menu" } });
-saveMenu.hidden = true;
-const saveToFileItem = uiButton(strings.file.saveToFile, {
-class: "ui-btn file__dropItem",
-title: strings.file.saveToFileHint,
-attrs: { role: "menuitem" },
-on: {
-click: () => {
-setSaveMenu(false);
-saveToFile();
-},
-},
-});
-const saveLinkItem = uiButton(strings.file.saveLink, {
-class: "ui-btn file__dropItem",
+const saveLinkItem = uiIconLabelButton("link", strings.workflowUi.share, {
 title: strings.file.saveLinkHint,
-attrs: { role: "menuitem" },
-on: {
-click: () => {
-if (saveLinkItem.disabled) return;
-setSaveMenu(false);
-exportLinkDialog(api);
-},
-},
+on: { click: () => { if (!saveLinkItem.disabled) exportLinkDialog(api); } },
 });
-saveMenu.append(saveToFileItem, saveLinkItem);
-const saveBox = uiEl("div", { class: "file__save" }, [saveButton, saveMenu]);
-function setSaveMenu(value) {
-saveMenuOpen = Boolean(value);
-saveButton.setAttribute("aria-expanded", saveMenuOpen ? "true" : "false");
-saveMenu.hidden = !saveMenuOpen;
-if (!saveMenuOpen) return;
-const reason = exportLinkAvailability(getState());
-saveLinkItem.disabled = Boolean(reason);
-saveLinkItem.title = reason || strings.file.saveLinkHint;
-}
-document.addEventListener("pointerdown", (event) => {
-if (saveMenuOpen && !saveBox.contains(event.target)) setSaveMenu(false);
-});
-document.addEventListener("keydown", (event) => {
-if (!saveMenuOpen || event.key !== "Escape" || uiDialogDepth() > 0) return;
-event.preventDefault();
-setSaveMenu(false);
-saveButton.focus();
-});
+const saveBox = uiEl("div", { class: "file__save" }, [saveButton]);
+const saveStatus = uiEl("span", { class: "file__status", attrs: { role: "status", "aria-live": "polite" } });
 const exportDot = uiEl("span", { class: "file__dot", attrs: { "aria-hidden": "true" } });
 saveButton.prepend(exportDot);
 const openButton = uiIconLabelButton("fileOpen", strings.file.open, {
+class: "ui-btn file__utility",
 title: strings.file.openHint,
 on: { click: () => picker.click() },
 });
 const folderButton = uiIconLabelButton("folder", strings.autosave.pick, {
+class: "ui-btn file__utility",
 title: strings.autosave.pickHint,
 on: { click: () => folderClick() },
 });
@@ -65115,7 +65946,7 @@ if (chosen) await openFromFile(chosen);
 },
 },
 });
-const row = uiEl("div", { class: "file" }, [folderButton, openButton, saveBox, picker]);
+const row = uiEl("div", { class: "file" }, [folderButton, openButton, saveBox, saveLinkItem, saveStatus, picker]);
 host.replaceChildren(row);
 fileOpenDialog = () => picker.click();
 async function saveToFile() {
@@ -65139,11 +65970,16 @@ phase === "check" ? strings.file.checking : text("file.packingProgress", { done,
 },
 });
 exportDownload(packedFile.blob, packedFile.name);
+fileDownloadProject = project;
+fileExportFailure = null;
 await autosaveNoteExport(project.id);
 markSaved(project);
 notify(text("file.saved", { name: packedFile.name }), "success");
 } catch (error) {
+fileExportFailure = { project, error };
+if (getState().project === project && fileFolderProject !== project) {
 notify((error && error.message) || strings.file.saveFailed, "error");
+}
 } finally {
 modal.close();
 renderStatus();
@@ -65298,7 +66134,11 @@ onFolderWritten(await autosaveWrite(project));
 function onFolderWritten(result) {
 if (result && result.ok) {
 fileFailReported = false;
-if (result.project) markSaved(result.project);
+if (result.project) {
+fileFolderProject = result.project;
+if (fileExportFailure && fileExportFailure.project === result.project) fileExportFailure = null;
+markSaved(result.project);
+}
 if (result.name && result.name !== fileSnapshotName) {
 const renamed = Boolean(fileSnapshotName);
 fileSnapshotName = result.name;
@@ -65485,7 +66325,17 @@ const status = autosaveStatus();
 const projectId = state.project ? state.project.id : null;
 const saving = appAllows("saveFile", state);
 saveBox.hidden = !saving;
-if (!saving && saveMenuOpen) setSaveMenu(false);
+saveLinkItem.hidden = !appAllows("exportFiles", state);
+const linkReason = exportLinkAvailability(state);
+saveLinkItem.disabled = Boolean(linkReason);
+saveLinkItem.title = linkReason || strings.file.saveLinkHint;
+const written = fileSaveState({ ...status, dirty: state.dirty, pending: autosavePendingWrite(),
+folderSaved: fileFolderProject === state.project, downloaded: fileDownloadProject === state.project,
+project: state.project, exportFailure: fileExportFailure });
+saveStatus.textContent = written.label;
+saveStatus.title = written.label;
+saveStatus.dataset.state = written.state;
+saveStatus.hidden = !saving;
 openButton.hidden = !appAllows("openFile", state);
 const exported = autosaveLastExport(projectId);
 const stamp = exported ? Date.parse(exported) : Number.NaN;
@@ -65498,7 +66348,7 @@ exportDot.className = "file__dot is-" + mark;
 const said = text(FILE_EXPORT_STATE[mark], { ago: autosaveAgoText(exported) });
 uiButtonLabel(
 saveButton,
-strings.file.save,
+strings.workflowUi.save,
 strings.file.saveHint + " · " + said + (status.supported ? "" : " · " + strings.autosave.unsupported),
 );
 row.classList.toggle("is-busy", Boolean(status.busy));
@@ -65645,200 +66495,6 @@ refresh(getState());
 }
 registerPanel(PANEL_IDS.headerLinks, mountLinksPanel);
 
-// src/panels/markSizes.js
-const MARK_SIZES_SEATED = [axisUpField(MARK_AXIS_UPRIGHT), axisUpField(MARK_AXIS_FLAT)];
-function markSizesKey(field, seat, suffix = "") {
-const flat = seat === MARK_AXIS_FLAT && MARK_SIZES_SEATED.includes(field);
-return "markSizes." + (flat ? "flat." : "") + field + suffix;
-}
-function markSizesLabel(field, seat = MARK_AXIS_UPRIGHT) {
-return text(markSizesKey(field, seat), { unit: strings.markSizes.unit });
-}
-function markSizesOrder(seat = MARK_AXIS_UPRIGHT) {
-const up = axisUpField(seat);
-const across = MARK_SIZES_SEATED.find((field) => field !== up);
-return ["length", across, up, "heightAboveFloor"];
-}
-function markSizesNumber(value) {
-return String(value).replace(".", ",");
-}
-function markSizesOriginOf(source, field) {
-const from = source ? source[field + "From"] : null;
-return from === "group" || from === "type" ? from : null;
-}
-function markSizesFromWord(origins) {
-if (origins.has("group")) return origins.has("type") ? strings.markSizes.fromBoth : strings.markSizes.fromGroup;
-return strings.markSizes.fromType;
-}
-function markSizesSummary(mark, seat = MARK_AXIS_UPRIGHT) {
-const values = markDimensions(mark);
-const parts = [];
-const origins = new Set();
-for (const field of markSizesOrder(seat)) {
-if (values[field] === null) continue;
-const origin = markSizesOriginOf(mark, field);
-const number = markSizesNumber(values[field]);
-if (origin) origins.add(origin);
-parts.push(
-text(markSizesKey(field, seat, "Short")) +
-" " +
-(origin ? text("markSizes.inheritedValue", { value: number }) : number),
-);
-}
-if (parts.length === 0) return "";
-const summary = text("markSizes.summary", { values: parts.join(" · "), unit: strings.markSizes.unit });
-if (origins.size === 0) return summary;
-return text("markSizes.summaryFrom", { summary, from: markSizesFromWord(origins) });
-}
-function markSizesInherited(project, mark) {
-if (!mark) return null;
-const bare = { ...mark };
-for (const field of MARK_DIMENSION_FIELDS) bare[field] = null;
-const sizes = markSizes(project, bare);
-return MARK_DIMENSION_FIELDS.some((field) => sizes[field] !== null) ? sizes : null;
-}
-function markSizesParse(raw) {
-const values = {};
-const invalid = [];
-for (const field of MARK_DIMENSION_FIELDS) {
-try {
-values[field] = markDimensionValue(raw ? raw[field] : null, field);
-} catch (error) {
-values[field] = null;
-invalid.push({ field, message: error && error.message ? error.message : String(error) });
-}
-}
-return { values, invalid };
-}
-function openTypeSizesPicker(project, typeId) {
-const type = findType(project, typeId);
-return openSizesPicker({
-title: text("markSizes.typeTitle", { label: type ? type.code + " — " + type.name : "" }),
-hints: { [MARK_AXIS_UPRIGHT]: strings.markSizes.typeHint, [MARK_AXIS_FLAT]: strings.markSizes.flat.typeHint },
-current: typeSizes(type),
-onWall: false,
-inherited: null,
-});
-}
-function openMarkSizesPicker(project, markId) {
-const mark = findMark(project, markId);
-return openSizesPicker({
-title: text("markSizes.title", { label: labelOf(project, markId) }),
-hints: { [MARK_AXIS_UPRIGHT]: strings.markSizes.hint, [MARK_AXIS_FLAT]: strings.markSizes.flat.hint },
-current: markDimensions(mark),
-onWall: markOnWall(project, mark),
-inherited: markSizesInherited(project, mark),
-});
-}
-function openSizesPicker({ title, hints, current, onWall, inherited }) {
-return new Promise((resolve) => {
-const inputs = new Map();
-const labels = new Map();
-const error = uiBadLine();
-const inheritedOf = (field) => (inherited ? inherited[field] : null);
-let seat = axisSeatOf(current.heightAboveFloor === null ? inheritedOf("heightAboveFloor") : current.heightAboveFloor, onWall);
-const hintNode = uiEl("p", { class: "modal__hint", text: hints[seat] });
-const seatNow = (raw) => {
-let own = null;
-try {
-own = markDimensionValue(raw, "heightAboveFloor");
-} catch (ignored) {
-return seat;
-}
-return axisSeatOf(own === null ? inheritedOf("heightAboveFloor") : own, onWall);
-};
-const cell = (field, cellClass) => {
-const label = markSizesLabel(field, seat);
-const fallback = inheritedOf(field);
-const input = uiEl("input", {
-class: "ui-input sizes__input",
-type: "number",
-value: current[field] === null ? "" : String(current[field]),
-placeholder: fallback === null ? "" : markSizesNumber(fallback),
-title: label,
-attrs: {
-min: String(MARK_DIMENSION_SIGNED.includes(field) ? -MARK_DIMENSION_MAX : 0),
-max: String(MARK_DIMENSION_MAX),
-step: "1",
-inputmode: "decimal",
-},
-});
-inputs.set(field, input);
-const caption = uiEl("span", { class: "sizes__label", text: label });
-labels.set(field, caption);
-return uiEl("label", { class: cellClass }, [caption, input]);
-};
-const applySeat = (next) => {
-if (next === seat) return;
-seat = next;
-for (const [field, caption] of labels) {
-const label = markSizesLabel(field, seat);
-caption.textContent = label;
-inputs.get(field).title = label;
-}
-hintNode.textContent = hints[seat];
-};
-const trio = markSizesOrder(seat).filter((field) => field !== "heightAboveFloor");
-const floorCell = cell("heightAboveFloor", "sizes__row");
-const rows = [
-uiEl("div", { class: "sizes__trio" }, trio.map((field) => cell(field, "sizes__cell"))),
-floorCell,
-];
-const inheritedNode = uiEl("div", { class: "sizes__inherited" });
-const paintInherited = () => {
-inheritedNode.replaceChildren();
-if (!inherited) return;
-for (const origin of ["type", "group"]) {
-const values = {};
-let any = false;
-for (const field of MARK_DIMENSION_FIELDS) {
-const empty = String(inputs.get(field).value).trim() === "";
-const mine = empty && inherited[field + "From"] === origin && inherited[field] !== null;
-values[field] = mine ? inherited[field] : null;
-if (mine) any = true;
-}
-if (!any) continue;
-const line = text("markSizes.inherited", {
-from: origin === "group" ? strings.markSizes.fromGroup : strings.markSizes.fromType,
-values: markSizesSummary(values, seat),
-});
-inheritedNode.append(uiEl("span", { text: line }));
-}
-};
-inputs.get("heightAboveFloor").addEventListener("input", (event) => {
-applySeat(seatNow(event.target.value));
-});
-for (const input of inputs.values()) input.addEventListener("input", () => paintInherited());
-paintInherited();
-let modal;
-const done = (value) => {
-modal.close();
-resolve(value);
-};
-const save = () => {
-const raw = {};
-for (const [field, input] of inputs) raw[field] = input.value;
-const parsed = markSizesParse(raw);
-const bad = parsed.invalid.map((item) => ({ input: inputs.get(item.field), message: item.message }));
-if (uiMarkBad(error, [...inputs.values()], bad)) {
-bad[0].input.focus();
-return;
-}
-done(parsed.values);
-};
-modal = uiModal({
-title,
-body: uiEl("div", { class: "sizes" }, [hintNode, ...rows, inheritedNode, error]),
-actions: [
-uiButton(strings.dialog.cancel, { on: { click: () => done(null) } }),
-uiButton(strings.markSizes.save, { class: "ui-btn ui-btn--accent", on: { click: () => save() } }),
-],
-onCancel: () => resolve(null),
-});
-if (modal.card) modal.card.classList.add("modal--fit");
-});
-}
-
 // src/panels/rooms.js
 function roomColorField(project, room, onChange) {
 return colorPickerButton({
@@ -65886,6 +66542,18 @@ painted: Boolean(roomPaintOf(room, "floor") || roomPaintOf(room, "ceiling")),
 };
 });
 }
+function roomsSelection(project, schemeId, roomId) {
+const outlines = schemesInOrder(project).flatMap((scheme) => outlinesInOrder(project, scheme.id));
+const outline = outlines.find((item) => item.schemeId === schemeId && item.roomId === roomId) ||
+outlines.find((item) => item.roomId === roomId);
+const marks = project.marks.filter((mark) => mark.roomId === roomId);
+const mark = marks.find((item) => item.schemeId === schemeId) || marks[0];
+return {
+schemeId: outline ? outline.schemeId : mark ? mark.schemeId : schemeId,
+inspectorRoomId: roomId, activeRoomId: roomId,
+selectedOutlineId: outline ? outline.id : null, selectedMarkIds: [], mode: "select",
+};
+}
 function roomsAddAction(project, name) {
 const trimmed = String(name == null ? "" : name).trim();
 if (!trimmed) return { kind: "none", roomId: null, name: "" };
@@ -65908,6 +66576,7 @@ return row && row.outlineId ? "edit" : "draw";
 function mountRoomsPanel(host, api) {
 const { getState, setState, subscribe, notify } = api;
 const list = uiEl("div", { class: "rooms" });
+const inspector = document.getElementById("workspace-room-properties");
 const input = uiEl("input", {
 class: "ui-input",
 type: "text",
@@ -66174,6 +66843,37 @@ const fresh = project();
 if (!findRoom(fresh, roomId)) return;
 canvasCommit(fresh, deleteRoom(fresh, roomId).project, strings.history.removeRoom);
 }
+function roomEditor(state, row) {
+const action = roomsOutlineAction(row);
+const name = uiEl("input", { class: "ui-input", type: "text", value: row.room.name,
+attrs: { "aria-label": strings.workspace.roomName },
+on: { change: (event) => rename(row.room.id, event.target.value) } });
+return uiEl("div", { class: "workspace-room" }, [
+uiEl("label", { class: "workspace__field" }, [
+uiEl("span", { text: strings.workspace.roomName }), name,
+]),
+uiEl("div", { class: "workspace-room__color" }, [
+roomColorField(state.project, row.room, (color) => recolor(row.room.id, color)),
+uiEl("span", { text: text("rooms.marks", { count: row.marks }) }),
+]),
+uiEl("p", { class: "workspace__label", text: strings.workspace.roomActions }),
+uiEl("div", { class: "workspace-room__actions" }, [
+uiIconLabelButton("outline", action === "edit" ? strings.rooms.outlineEdit : strings.rooms.outlineDraw, {
+class: "ui-btn", on: { click: () => startOutline(row.room.id) },
+}),
+uiIconLabelButton("floorSlab", row.hasFloor ? strings.rooms.floorOn : strings.rooms.floorOff, {
+class: "ui-btn" + (row.hasFloor ? " is-on" : ""), title: strings.rooms.floorHint,
+attrs: { "aria-pressed": String(row.hasFloor) }, on: { click: () => toggleFloor(row.room.id) },
+}),
+uiIconLabelButton("ceilingSlab", row.hasCeiling ? strings.rooms.ceilingOn : strings.rooms.ceilingOff, {
+class: "ui-btn" + (row.hasCeiling ? " is-on" : ""), title: strings.rooms.ceilingHint,
+attrs: { "aria-pressed": String(row.hasCeiling) }, on: { click: () => toggleCeiling(row.room.id) },
+}),
+uiIconLabelButton("paint", strings.rooms.paint, { class: "ui-btn", title: strings.rooms.paintHint, on: { click: () => openPaint(row.room.id) } }),
+uiButton(strings.rooms.remove, { class: "ui-btn ui-btn--danger", on: { click: () => remove(row.room.id) } }),
+]),
+]);
+}
 function render() {
 const state = getState();
 addRow.hidden = !appAllows("editRooms", state);
@@ -66199,60 +66899,25 @@ if (rows.length === 0) {
 list.replaceChildren(uiEl("p", { class: "panel__empty", text: strings.rooms.empty }));
 return;
 }
-list.replaceChildren(
-...rows.map((row) => {
-const drawing =
-(state.mode === "room" || state.mode === CANVAS_MODE_ROOM_TRACE) && state.activeRoomId === row.room.id;
-const editing = Boolean(row.outlineId) && state.selectedOutlineId === row.outlineId;
-const action = roomsOutlineAction(row);
-return uiEl("div", { class: "rooms__row" + (drawing || editing ? " is-active" : "") }, [
-roomColorField(state.project, row.room, (color) => recolor(row.room.id, color)),
-uiEl("input", {
-class: "ui-input rooms__name",
-type: "text",
-value: row.room.name,
-on: { change: (event) => rename(row.room.id, event.target.value) },
+const context = workspaceContext(state);
+const selectedRoom = context.kind === "room" ? context.roomId : null;
+list.replaceChildren(...rows.map((row) => uiEl("div", {
+class: "rooms__row rooms__treeRow" + (selectedRoom === row.room.id ? " is-active" : ""),
+}, [
+uiEl("span", { class: "rooms__dot", attrs: { style: "background:" + row.room.color } }),
+uiButton(row.room.name, {
+class: "rooms__select", title: strings.workspace.selectedRoom + ": " + row.room.name,
+attrs: { "aria-pressed": selectedRoom === row.room.id ? "true" : "false" },
+on: { click: () => {
+setScreen(SCREEN_DEFAULT);
+const fresh = getState();
+if (fresh.project) setState(roomsSelection(fresh.project, fresh.schemeId, row.room.id));
+} },
 }),
-uiEl("span", {
-class: "rooms__count",
-text: String(row.marks),
-title: text("rooms.marks", { count: row.marks }),
-}),
-uiIconButton("outline", {
-class: "ui-btn" + (action === "edit" ? " rooms__outline--set" : ""),
-title: action === "edit" ? strings.rooms.outlineEdit : strings.rooms.outlineDraw,
-on: { click: () => startOutline(row.room.id) },
-}),
-uiIconButton("floorSlab", {
-class: "ui-btn " + (row.hasFloor ? "rooms__floor--on" : "rooms__floor--off"),
-title: (row.hasFloor ? strings.rooms.floorOn : strings.rooms.floorOff) + ". " + strings.rooms.floorHint,
-attrs: { "aria-pressed": row.hasFloor ? "true" : "false" },
-on: { click: () => toggleFloor(row.room.id) },
-}),
-uiIconButton("ceilingSlab", {
-class: "ui-btn " + (row.hasCeiling ? "rooms__floor--on" : "rooms__floor--off"),
-title:
-(row.hasCeiling ? strings.rooms.ceilingOn : strings.rooms.ceilingOff) +
-" (" +
-(row.ceilingChosen ? strings.rooms.ceilingChosen : strings.rooms.ceilingAuto) +
-"). " +
-strings.rooms.ceilingHint,
-attrs: { "aria-pressed": row.hasCeiling ? "true" : "false" },
-on: { click: () => toggleCeiling(row.room.id) },
-}),
-uiIconButton("paint", {
-class: "ui-btn" + (row.painted ? " rooms__outline--set" : ""),
-title: (row.painted ? strings.rooms.paintSet : strings.rooms.paint) + ". " + strings.rooms.paintHint,
-on: { click: () => openPaint(row.room.id) },
-}),
-uiIconButton("trash", {
-class: "ui-btn ui-btn--danger",
-title: strings.rooms.remove,
-on: { click: () => remove(row.room.id) },
-}),
-]);
-}),
-);
+uiEl("span", { class: "rooms__count", text: String(row.marks), title: text("rooms.marks", { count: row.marks }) }),
+])));
+const chosen = rows.find((row) => row.room.id === selectedRoom);
+if (inspector) inspector.replaceChildren(...(chosen ? [roomEditor(state, chosen)] : []));
 }
 subscribe((state, changed) => {
 if (
@@ -66260,7 +66925,11 @@ if (
 "schemeId" in changed ||
 "mode" in changed ||
 "activeRoomId" in changed ||
-"selectedOutlineId" in changed
+"selectedOutlineId" in changed ||
+"selectedMarkIds" in changed ||
+"inspectorRoomId" in changed ||
+"screen" in changed ||
+"layout" in changed
 ) {
 render();
 }
@@ -66868,6 +67537,10 @@ onCancel: () => resolve(null),
 }
 function openTypesDictionary(api) {
 const body = uiEl("div", { class: "dict" });
+uiPickKeys(body, { cell: "catalogBrowser__editAction" });
+const editingTypes = new Set();
+const editingCategories = new Set();
+let editingProject = null;
 function project() {
 return api.getState().project;
 }
@@ -66991,6 +67664,19 @@ strings.history.typeDevice,
 });
 }
 function typeRow(type, count, used) {
+if (!editingTypes.has(type.id)) {
+return uiEl("div", { class: "dict__browse" }, [
+uiSignCell(typeIcon(project(), type.id, TYPES_BADGE.size, TYPES_BADGE.length), { length: TYPES_BADGE.length }),
+uiEl("div", { class: "dict__browseInfo" }, [
+uiEl("strong", { text: type.code + " — " + type.name }),
+uiEl("span", { class: "catalogBrowser__detail", text: [
+markSizesSummary(typeSizes(type), typeAxisSeat(type)),
+text("catalogBrowser.marks", { count }),
+].filter(Boolean).join(" · ") }),
+]),
+uiButton(strings.catalogBrowser.edit, { class: "ui-btn catalogBrowser__editAction", on: { click: () => { editingTypes.add(type.id); render(); } } }),
+]);
+}
 const category = findCategory(project(), type.categoryId);
 const kind = typeKindOf(project(), type.id);
 const removeButton = uiIconButton("trash", {
@@ -67080,9 +67766,17 @@ deviceButton(type),
 uiEl("span", { class: "dict__count", text: String(count), title: strings.dictionary.marks }),
 compactButton,
 removeButton,
+uiButton(strings.catalogBrowser.finishEditing, { class: "ui-btn catalogBrowser__editAction", on: { click: () => { editingTypes.delete(type.id); render(); } } }),
 ]);
 }
 function categoryRow(category) {
+if (!editingCategories.has(category.id)) {
+return uiEl("div", { class: "dict__browse" }, [
+shapeIcon(category.shape || SHAPE_NAMES[0], category.color, TYPES_SWATCH_SIZE),
+uiEl("div", { class: "dict__browseInfo" }, [uiEl("strong", { text: category.name })]),
+uiButton(strings.catalogBrowser.edit, { class: "ui-btn catalogBrowser__editAction", on: { click: () => { editingCategories.add(category.id); render(); } } }),
+]);
+}
 const types = project().markTypes.filter((type) => type.categoryId === category.id).length;
 const removeButton = uiIconButton("trash", {
 class: "ui-btn ui-btn--danger dict__act",
@@ -67132,6 +67826,7 @@ strings.history.editCategory,
 ),
 }),
 removeButton,
+uiButton(strings.catalogBrowser.finishEditing, { class: "ui-btn catalogBrowser__editAction", on: { click: () => { editingCategories.delete(category.id); render(); } } }),
 ]);
 }
 async function addFromCatalog() {
@@ -67307,10 +68002,15 @@ if (!current) {
 body.replaceChildren();
 return;
 }
+if (editingProject !== current.id) {
+editingProject = current.id;
+editingTypes.clear();
+editingCategories.clear();
+}
 const counts = new Map();
 for (const mark of current.marks) counts.set(mark.typeId, (counts.get(mark.typeId) || 0) + 1);
 const used = typesViewsInUse(current);
-const typeRows = [
+const typeRows = editingTypes.size ? [
 uiEl("div", { class: "dict__row dict__row--head", attrs: { style: "justify-content:flex-end" } }, [
 uiEl("span", {
 class: "dict__device dict__deviceHead",
@@ -67321,7 +68021,7 @@ uiEl("span", {
 attrs: { style: "flex:none;width:calc(var(--dict-count) + var(--dict-act) * 2 + var(--dict-gap) * 2)" },
 }),
 ]),
-];
+] : [];
 const shown = new Set();
 for (const { category, types } of typesInOrder(current)) {
 typeRows.push(uiEl("p", { class: "dict__group", text: category.name }));
@@ -67333,8 +68033,9 @@ typeRows.push(typeRow(type, counts.get(type.id) || 0, used));
 for (const type of current.markTypes) {
 if (!shown.has(type.id)) typeRows.push(typeRow(type, counts.get(type.id) || 0, used));
 }
-if (typeRows.length === 1) typeRows.push(uiEl("p", { class: "panel__empty", text: strings.dictionary.noTypes }));
+if (current.markTypes.length === 0) typeRows.push(uiEl("p", { class: "panel__empty", text: strings.dictionary.noTypes }));
 body.replaceChildren(
+uiEl("p", { class: "catalogBrowser__detail", text: strings.catalogBrowser.browseHint }),
 uiEl("h4", { class: "dict__title", text: strings.dictionary.categories }),
 ...current.categories.map((category) => categoryRow(category)),
 uiEl("h4", { class: "dict__title", text: strings.dictionary.types }),
@@ -67702,6 +68403,7 @@ function mountMarksPanel(host, api) {
 const { getState, setState, notify } = api;
 const filters = filtersBox(api);
 const list = uiEl("div", { class: "marks" });
+const inspector = document.getElementById("workspace-mark-properties");
 const count = uiEl("span", { class: "marks__count" });
 const compactButton = uiButton(strings.marks.compactAll, {
 class: "ui-btn ui-btn--wide",
@@ -67726,7 +68428,7 @@ let shownBox = null;
 let clickedRow = null;
 function typing() {
 const active = document.activeElement;
-if (!active || !list.contains(active) || active.tagName !== "INPUT") return false;
+if (!active || (!list.contains(active) && !inspector?.contains(active)) || active.tagName !== "INPUT") return false;
 return active.type === "text" || active.type === "number";
 }
 function fail(error) {
@@ -68320,6 +69022,9 @@ render();
 function render() {
 pending = false;
 const state = getState();
+const context = workspaceContext(state);
+const docked = Boolean(inspector) && context.kind !== "hidden";
+if (inspector) inspector.replaceChildren();
 host.hidden = !appAllows("markList", state);
 syncCompact(state);
 if (!state.project || !state.schemeId) {
@@ -68355,8 +69060,16 @@ for (const markId of item.markIds) repeats.set(markId, item.count);
 }
 const controllers = marksControllerIndex(state.project);
 list.replaceChildren(
-...rows.map((row) => markRow(state, row, selected.has(row.mark.id), repeats, controllers)),
+...rows.map((row) => {
+const node = markRow(state, row, !docked && selected.size === 1 && selected.has(row.mark.id), repeats, controllers);
+node.classList.toggle("is-current", selected.has(row.mark.id));
+return node;
+}),
 );
+if (docked && context.kind === "mark") {
+const row = rows.find((entry) => entry.mark.id === context.ids[0]);
+if (row) inspector.append(markRow(state, row, true, repeats, controllers));
+}
 const selection = state.selectedMarkIds.join(",");
 const current = list.querySelector(".mark-row.is-current");
 const shown = { selection, box: current ? marksRowBox(current) : null };
@@ -68368,16 +69081,21 @@ need === MARKS_SCROLL_MOVED
 ? MARKS_ALIGN_LEAST
 : MARKS_ALIGN_TOP;
 clickedRow = null;
-if (need) marksScrollToRow(current, align, { head: top, foot });
+if (docked && selection !== shownSelection && selection) {
+const panel = inspector.closest(".panel");
+if (panel) panel.scrollTop = 0;
+} else if (!docked && need) marksScrollToRow(current, align, { head: top, foot });
 shownSelection = selection;
 shownBox = shown.box;
 }
-host.addEventListener("focusout", () => {
+function flushMarkFields() {
 if (!pending) return;
 setTimeout(() => {
 if (!typing()) render();
 }, 0);
-});
+}
+host.addEventListener("focusout", flushMarkFields);
+if (inspector) inspector.addEventListener("focusout", flushMarkFields);
 api.subscribe((state, changed) => {
 if (
 !(
@@ -68385,7 +69103,8 @@ if (
 "schemeId" in changed ||
 "filter" in changed ||
 "selectedMarkIds" in changed ||
-"layout" in changed
+"layout" in changed ||
+"screen" in changed
 )
 ) {
 return;
@@ -68416,7 +69135,8 @@ const MARK_CARD_MINI = "mini";
 function markCardState(state, collapsed = false) {
 const source = state || {};
 const selected = source.selectedMarkIds || [];
-if (!source.project || selected.length !== 1) return MARK_CARD_NONE;
+if (!source.project || selected.length === 0) return MARK_CARD_NONE;
+if (selected.length > 1) return MARK_CARD_FULL;
 if (!appAllows("editMarks", source)) return MARK_CARD_FULL;
 if (source.simRunning === true) return MARK_CARD_FULL;
 return collapsed ? MARK_CARD_MINI : MARK_CARD_FULL;
@@ -68476,8 +69196,9 @@ pointer: false,
 rows,
 };
 }
-function markCardLifts(state) {
+function markCardLifts(state, docked = false) {
 const source = state || {};
+if (docked) return false;
 return !appAllows("editMarks", source) || source.simRunning === true;
 }
 function markCardShift(markY, cardTop, gap = MARK_CARD_GAP) {
@@ -68619,6 +69340,21 @@ render();
 const render = () => {
 const state = getState();
 const mode = markCardState(state, collapsed);
+if (state.project && state.selectedMarkIds.length > 1 && canvasOnScreen(state)) {
+dropDevice();
+dropLogic();
+shownFor = null;
+card.hidden = false;
+card.classList.toggle("mark-card--compact", appAllows("editMarks", state));
+card.classList.remove("mark-card--mini");
+card.replaceChildren(
+uiEl("strong", {class:"mark-card__label",text:text("selection.count",{count:state.selectedMarkIds.length})}),
+...(canvasEditAllowed(state) ? [uiEl("p", {class:"tools__note",text:strings.selection.groupHint})] : []),
+...(canvasEditAllowed(state) ? [uiButton(strings.selection.remove, {class:"ui-btn",on:{click:()=>canvasDeleteSelected()}})] : []),
+uiButton(strings.selection.clear, {class:"ui-btn",on:{click:()=>setState({selectedMarkIds:[]})}}),
+);
+return;
+}
 const model =
 mode === MARK_CARD_NONE || !canvasOnScreen(state)
 ? null
@@ -68708,7 +69444,7 @@ block: markCardBlockRow(state, model.id),
 object: markCardObjectRow(state, model.id),
 }),
 );
-if (markCardLifts(state) && shownFor !== model.id) {
+if (markCardLifts(state, Boolean(host.closest("#workspace-inspector"))) && shownFor !== model.id) {
 shownFor = model.id;
 liftMark(state, model.id);
 }
@@ -69347,12 +70083,17 @@ const createButton = uiIconButton("plus", {
 label: strings.projects.create,
 on: { click: () => createAndOpen() },
 });
-const removeButton = uiIconButton("trash", {
+const removeButton = uiButton(strings.projects.remove, {
 class: "ui-btn ui-btn--danger",
-label: strings.projects.remove,
 on: { click: () => removeCurrent() },
 });
-host.replaceChildren(select, createButton, propsButton, removeButton);
+const projectMenu = uiEl("details", { class: "file__projectMenu" }, [
+uiEl("summary", { class: "ui-btn", text: "⋯", title: strings.workflowUi.projectMenu,
+attrs: { "aria-label": strings.workflowUi.projectMenu } }),
+uiEl("div", { class: "file__projectDrop" }, [removeButton]),
+]);
+removeButton.addEventListener("click", () => { projectMenu.open = false; });
+host.replaceChildren(select, createButton, propsButton, projectMenu);
 function currentId() {
 const state = getState();
 return state.project ? state.project.id : "";
@@ -69382,6 +70123,7 @@ const editable = appAllows("editProject", getState());
 createButton.hidden = !editable;
 propsButton.hidden = !editable;
 removeButton.hidden = !editable;
+projectMenu.hidden = !editable;
 }
 async function refreshList() {
 const list = await listProjects();
@@ -70322,6 +71064,7 @@ const VOLUME_GHOST_SETTING = "volumeThroughWalls";
 const VOLUME_SIMULATION_SETTING = "volumeSimulation";
 const VOLUME_HIDE_CARD_SETTING = "volumeHideCard";
 const VOLUME_PHYSICAL_SETTING = "volumePhysicalLight";
+const VOLUME_ENGINEERING_SETTING = "volumeEngineering";
 const VOLUME_GL_SETTING = "volumeGl";
 const VOLUME_LOOK_SPEED_SETTING = "volumeTouchLookSpeed";
 const VOLUME_LOOK_INVERT_SETTING = "volumeTouchLookInvert";
@@ -70360,6 +71103,7 @@ simulation: true,
 hideCard: false,
 physical: true,
 gl: true,
+engineering: false,
 lookSpeed: 1,
 lookInvert: false,
 objectsClear: true,
@@ -70434,6 +71178,7 @@ tell();
 appClockWatch(() => tell());
 for (const [key, name] of [
 [VOLUME_FLOORS_SETTING, "floorsAll"],
+[VOLUME_ENGINEERING_SETTING, "engineering"],
 [VOLUME_SMOOTH_SETTING, "smooth"],
 [VOLUME_GHOST_SETTING, "ghost"],
 [VOLUME_HIDE_CARD_SETTING, "hideCard"],
@@ -70469,6 +71214,7 @@ simulation: params.simulation,
 hideCard: params.hideCard,
 physical: params.physical,
 gl: params.gl,
+engineering: params.engineering,
 lookSpeed: params.lookSpeed,
 lookInvert: params.lookInvert,
 objectsClear: params.objectsClear,
@@ -70505,6 +71251,7 @@ simulation: VOLUME_SIMULATION_SETTING,
 hideCard: VOLUME_HIDE_CARD_SETTING,
 physical: VOLUME_PHYSICAL_SETTING,
 gl: VOLUME_GL_SETTING,
+engineering: VOLUME_ENGINEERING_SETTING,
 lookInvert: VOLUME_LOOK_INVERT_SETTING,
 objectsClear: VOLUME_OBJECTS_CLEAR_SETTING,
 linkArrows: VOLUME_LINK_ARROWS_SETTING,
@@ -70614,6 +71361,7 @@ const stopped = Boolean(chosen.clock && chosen.clock.fixed);
 groupNodes.clear();
 const rooms = (options.rooms ? options.rooms() : []) || [];
 box.replaceChildren(
+checkRow(strings.workflowUi.engineering, chosen.engineering, strings.workflowUi.engineeringHint, (on) => volumeParamsFlag("engineering", on)),
 group("floors", volumeParamsFloorsShort(stacked, chosen.roofOff), [
 uiEl(
 "div",
@@ -71700,6 +72448,50 @@ function scenariosFromTemplate(project, template) {
 const made = addScenario(project, scenarioFromTemplate(template));
 return { project: made.project, label: strings.history.scenarioFromTemplate, scenarioId: made.scenario.id };
 }
+function scenariosTemplateRefs(node, visit) {
+if (!node || typeof node !== "object") return;
+if (Array.isArray(node)) { node.forEach(item => scenariosTemplateRefs(item, visit)); return; }
+if (node.ref && node.ref.slot) visit(node.ref, node.ref.char ? [node.ref.char] : (node.items || []).map(item => item.char));
+if (node.from && node.from.slot) visit(node.from, node.from.char ? [node.from.char] : []);
+Object.values(node).forEach(item => scenariosTemplateRefs(item, visit));
+}
+function scenariosTemplateService(accessory, chars) {
+return accessory.services.find(service => chars.every(char => service.chars.some(item => item.type === char)));
+}
+function scenariosTemplatePreparation(project, template, assignments = {}) {
+const accessories = homeAccessories(project);
+const needs = new Map((template.slots || []).map(slot => [slot.key, { ...slot, refs: [] }]));
+scenariosTemplateRefs(template.scenario, (ref, chars) => {
+if (!needs.has(ref.slot)) needs.set(ref.slot, { key: ref.slot, kinds: [], refs: [] });
+needs.get(ref.slot).refs.push(chars);
+});
+const slots = [...needs.values()].map(slot => {
+const choices = accessories.filter(accessory =>
+(!(slot.kinds || []).length || slot.kinds.includes(accessory.kind)) &&
+slot.refs.every(chars => scenariosTemplateService(accessory, chars)),
+).map(accessory => ({ markId: accessory.markId, label: accessory.label, roomId: accessory.roomId }));
+const markId = Object.prototype.hasOwnProperty.call(assignments, slot.key) ? assignments[slot.key] : null;
+return { key: slot.key, label: scenarioSlotLabel(slot.key), choices, markId: choices.some(item => item.markId === markId) ? markId : null };
+});
+return { slots, complete: slots.every(slot => slot.markId) };
+}
+function scenariosCreatePrepared(project, template, assignments = {}, { allowIncomplete = false } = {}) {
+const preparation = scenariosTemplatePreparation(project, template, assignments);
+if (!preparation.complete && !allowIncomplete) return null;
+const chosen = new Map(preparation.slots.map(slot => [slot.key, slot.markId]));
+const accessories = new Map(homeAccessories(project).map(item => [item.markId, item]));
+const scenario = scenarioFromTemplate(template);
+scenariosTemplateRefs(scenario, (ref, chars) => {
+const markId = chosen.get(ref.slot);
+if (!markId) return;
+const service = scenariosTemplateService(accessories.get(markId), chars);
+delete ref.slot;
+ref.markId = markId;
+ref.service = service.index;
+});
+const made = addScenario(project, scenario);
+return { project: made.project, label: strings.history.scenarioFromTemplate, scenarioId: made.scenario.id };
+}
 function scenariosRename(project, scenarioId, name) {
 const next = String(name ?? "").trim();
 if (!next || !findScenario(project, scenarioId)) return null;
@@ -72137,9 +72929,8 @@ if (!canEdit()) return;
 let modal = null;
 const body = uiEl("div", { class: "scn-templates" });
 const make = (template) => {
-const made = scenariosFromTemplate(state().project, template);
 modal.close();
-commitAndOpen(made, made.scenarioId);
+prepareTemplate(template);
 };
 const draw = () => {
 const builtin = SCENARIO_TEMPLATES.map((template) =>
@@ -72203,6 +72994,41 @@ title: strings.scenarios.dialogs.templateTitle,
 body,
 actions: [uiButton(strings.scenarios.dialogs.templateClose, { on: { click: () => modal.close() } })],
 });
+}
+function prepareTemplate(template) {
+const projectId = state().project.id;
+const assignments = Object.create(null);
+const fields = uiEl("div", { class: "scn-prepare" });
+let modal;
+const create = uiButton(strings.workflowUi.templateCreate, { class: "ui-btn ui-btn--accent", on: { click: () => finish(false) } });
+const incomplete = uiButton(strings.workflowUi.templateIncomplete, { on: { click: () => finish(true) } });
+const finish = (allowIncomplete) => {
+if (!canEdit() || !state().project || state().project.id !== projectId) { modal.close(); return; }
+const made = scenariosCreatePrepared(state().project, template, assignments, { allowIncomplete });
+if (!made) { draw(); return; }
+modal.close();
+commitAndOpen(made, made.scenarioId);
+};
+const draw = () => {
+const prepared = scenariosTemplatePreparation(state().project, template, assignments);
+create.disabled = !prepared.complete;
+incomplete.hidden = prepared.complete;
+fields.replaceChildren(...prepared.slots.map(slot => {
+const select = uiEl("select", { class: "ui-select", attrs: { "aria-label": slot.label } });
+select.append(uiEl("option", { value: "", text: strings.workflowUi.templateUnassigned }));
+for (const choice of slot.choices) {
+const room = roomsInOrder(state().project).find(item => item.id === choice.roomId);
+select.append(uiEl("option", { value: choice.markId, text: choice.label + (room ? " · " + room.name : "") }));
+}
+select.value = slot.markId || "";
+select.addEventListener("change", () => { assignments[slot.key] = select.value; draw(); });
+return uiEl("label", { class: "scn-prepare__slot" }, [uiEl("span", { text: slot.label }), select,
+...(slot.choices.length ? [] : [uiEl("small", { text: strings.workflowUi.templateNoDevices })])]);
+}));
+};
+draw();
+modal = uiModal({ title: template.name, body: [uiEl("p", { class: "modal__text", text: strings.workflowUi.templatePrepare }), fields],
+actions: [uiButton(strings.dialog.cancel, { on: { click: () => modal.close() } }), incomplete, create], primary: create });
 }
 async function saveAsTemplate(scenario) {
 const name = await uiPrompt({
@@ -74584,6 +75410,13 @@ swap(overClear, geometry(mesh.clear, 4));
 swap(overLines, geometry(mesh.lines, 3));
 }
 function look(mood, scene) {
+if (mood && mood.engineering) {
+hemi.intensity = 2.1;
+linearRgb(hemi.color, [255, 255, 255]);
+linearRgb(hemi.groundColor, [210, 210, 210]);
+sun.intensity = 0;
+return;
+}
 const tint = mood && mood.tint;
 const night = Math.max(0, Math.min(1, (Number(tint && tint.share) || 0) / VOLUME_NIGHT_SHARE));
 const day = 1 - night;
@@ -75387,7 +76220,7 @@ let clockSaid = { value: null, line: null };
 const hintPlate = createFieldPlate({
 side: "left",
 setting: VOLUME_HINT_SETTING,
-collapsed: appKind() === "view",
+collapsed: true,
 });
 const paramsDoors = {
 now: () => Date.now(),
@@ -75492,7 +76325,7 @@ const titleNode = uiEl("p", { class: "volume__title" });
 const summaryPlate = createFieldPlate({
 side: "right",
 setting: VOLUME_SUMMARY_SETTING,
-collapsed: appKind() === "view",
+collapsed: true,
 });
 const emptyNote = uiEl("p", { class: "screen-empty", attrs: { hidden: "hidden" } });
 stage.append(summaryPlate.node, emptyNote);
@@ -75856,7 +76689,8 @@ ctx.setTransform(1, 0, 0, 1, 0, 0);
 ctx.clearRect(0, 0, node.width, node.height);
 ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 const spot = camera();
-const at = hourNow();
+const actual = hourNow();
+const at = volumeEngineeringMood(actual, volumeParamsRead().engineering);
 volumeDrawBackdrop(ctx, box, spot, at, scene.landMm, scene.groundMm || 0);
 if (scene.empty) {
 shown = [];
@@ -75867,6 +76701,7 @@ const marker = view === "around" ? volumeMarkerFaces({ x: person.x, y: person.y 
 if (gl && gl.lost()) glStop();
 const byGl = glOn() && glScene;
 const lights = homeLights(at, byGl);
+if (at.engineering) lights.light = null;
 const roofGone = volumeParamsRead().roofOff === true;
 let picture = null;
 if (byGl) {
@@ -75889,7 +76724,7 @@ volumeDrawHouse(ctx, box, spot, at, scene, "before", roofGone);
 ctx.drawImage(picture, 0, 0, box.width, box.height);
 } else {
 shownStale = false;
-shown = volumeFrame(scene, spot, box, [...shadow, ...spots, ...moonSpots, ...overlay, ...marker, ...lights.signs], at.tint, lights.light);
+shown = volumeFrame(scene, spot, box, [...(at.engineering ? [] : [...shadow, ...spots, ...moonSpots]), ...overlay, ...marker, ...lights.signs], at.tint, lights.light);
 volumeDrawHouse(ctx, box, spot, at, scene, "before", roofGone);
 volumeDraw(ctx, shown);
 }
@@ -78708,8 +79543,8 @@ const addButton = uiButton(strings.workshop.modeAdd, {
 title: strings.workshop.modeAddHint,
 on: { click: () => setMode("add") },
 });
-const hintPlate = createFieldPlate({ side: "left", setting: WORKSHOP_HINT_SETTING });
-const summaryPlate = createFieldPlate({ side: "right", setting: WORKSHOP_SUMMARY_SETTING });
+const hintPlate = createFieldPlate({ side: "left", setting: WORKSHOP_HINT_SETTING, collapsed: true });
+const summaryPlate = createFieldPlate({ side: "right", setting: WORKSHOP_SUMMARY_SETTING, collapsed: true });
 const addIcon = uiEl("span", { class: "workshop__thingIcon" });
 const addName = uiEl("span", { class: "workshop__thingName" });
 const addNote = uiEl("span", { class: "workshop__thingNote" });
@@ -80815,7 +81650,7 @@ ctx.fillRect(0, 0, node.width, node.height);
 ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 const spot = placement();
 if (layerOn("planShown") && spot.kind === "ready") paintPlan(spot, box);
-drawDrawingGrid(ctx, drawingUnitBridge(view), box, gridMm());
+drawDrawingGrid(ctx, drawingUnitBridge(view), box, gridMm(), 16);
 paintOverlay();
 if (spot.kind === "ready") paintOrigin();
 paintDrawing();
@@ -82175,7 +83010,11 @@ title: strings.schemes.addBlankHint,
 on: { click: () => addBlankScheme() },
 });
 const hint = uiEl("p", { class: "panel__empty", text: strings.schemes.addHint });
-host.replaceChildren(addButton, blankButton, fileInput, replaceInput, list, hint);
+const addMenu = uiEl("details", { class: "workspace-scheme-add" }, [
+uiEl("summary", { class: "ui-btn", text: strings.workspace.addScheme }),
+uiEl("div", { class: "workspace-scheme-add__body" }, [addButton, blankButton]),
+]);
+host.replaceChildren(list, addMenu, fileInput, replaceInput, hint);
 function render() {
 const state = getState();
 const project = state.project;
@@ -82289,6 +83128,14 @@ on: { click: () => openVolumeView(scheme.id) },
 );
 }
 if (planRow.length > 0) row.append(uiEl("div", { class: "scheme-row__plan" }, planRow));
+if (editable) {
+const actions = [row.querySelector(".scheme-row__tools"), row.querySelector(".scheme-row__plan")].filter(Boolean);
+row.append(uiEl("details", { class: "workspace-scheme-menu" }, [
+uiEl("summary", { class: "ui-btn", text: "⋯", title: strings.workspace.schemeActions,
+attrs: { "aria-label": strings.workspace.schemeActions + ": " + scheme.name } }),
+uiEl("div", { class: "workspace-scheme-menu__body" }, actions),
+]));
+}
 list.append(row);
 });
 }
@@ -83032,6 +83879,7 @@ return strings.tools.kindPointHint;
 }
 function toolsModeNote({ mode, what, kind, label } = {}) {
 const named = toolsModeKey({ mode, what });
+if (mode === "marquee") return strings.selection.hint;
 if (named) return strings.tools["modeNow_" + named] || toolsKindNote(kind);
 if (mode === "select" && kind) return text("tools.modeSelectNote", { label });
 return toolsKindNote(kind);
@@ -83157,7 +84005,7 @@ notify(text("picker.created", { code: type.code, name: type.name }), "success");
 }
 async function changeSelectedType() {
 const state = getState();
-const markId = state.selectedMarkIds[0];
+const markId = state.selectedMarkIds.length === 1 ? state.selectedMarkIds[0] : null;
 if (!state.project || !markId) return;
 const mark = findMark(state.project, markId);
 if (!mark) return;
@@ -83184,11 +84032,11 @@ if (mode !== "select" && !state.schemeId) {
 notify(strings.canvas.needScheme);
 return;
 }
-if (mode !== "select" && !state.activeTypeId) {
+if (mode === "add" && !state.activeTypeId) {
 chooseType(mode);
 return;
 }
-setState({ mode });
+setState({ mode, editPathId:null, selectedOutlineId:null });
 }
 function setBlockMode(mode) {
 const state = getState();
@@ -83200,7 +84048,7 @@ function render() {
 const state = getState();
 const type = activeType(state);
 const kind = type ? typeKindOf(state.project, type.id) : null;
-const selectedId = state.selectedMarkIds[0];
+const selectedId = state.selectedMarkIds.length === 1 ? state.selectedMarkIds[0] : null;
 const selectedMark = state.project && selectedId ? findMark(state.project, selectedId) : null;
 const typeButton = uiEl(
 "button",
@@ -83239,6 +84087,12 @@ class: "ui-btn" + (state.mode === "select" ? " is-active" : ""),
 title: named ? strings.tools.selectModeLeave : strings.tools.selectModeHint,
 on: { click: () => setMode("select") },
 }),
+uiButton(strings.selection.tool, {
+class: "ui-btn" + (state.mode === "marquee" ? " is-active" : ""),
+title: strings.selection.hint,
+attrs: {"aria-pressed": String(state.mode === "marquee")},
+on: { click: () => setMode("marquee") },
+}),
 uiButton(strings.tools.addMode, {
 class: "ui-btn" + (state.mode === "add" ? " is-active" : ""),
 title: kindNote,
@@ -83247,7 +84101,7 @@ on: { click: () => setMode("add") },
 named
 ? uiEl("span", {
 class: "tools__modeNow",
-text: strings.tools["mode_" + named] || named,
+text: named === "marquee" ? strings.selection.tool : strings.tools["mode_" + named] || named,
 title: modeNote,
 })
 : null,
@@ -84127,6 +84981,86 @@ startup();
 }
 registerPanel(VIEW_START_ID, mountViewStart);
 
+// src/projectChecks.js
+const PROJECT_CHECK_CODES = Object.freeze([
+"checkMissingHeight", "checkMissingEquipment", "checkMissingLightControl", "checkFurnitureOverlap",
+]);
+function projectCheckIssue(code, project, mark, object) {
+return {
+code,
+key: code + ":" + mark.id + (object ? "#" + object.id : ""),
+kind: "warning",
+level: "ask",
+recommendation: true,
+ref: mark.id,
+markId: mark.id,
+schemeId: mark.schemeId,
+message: text("problems." + code, { label: labelOf(project, mark.id), object: object ? schemeObjectNameOf(project, object) : "" }),
+};
+}
+function projectChecks(project) {
+if (!project) return [];
+const result = [];
+const furnitureByScheme = new Map();
+const followers = deviceFollowers(project);
+const accessoryMembers = new Map();
+const accessoryControls = new Map();
+for (const mark of project.marks || []) {
+const leader = followers.get(mark.id) || mark.id;
+if (!accessoryMembers.has(leader)) accessoryMembers.set(leader, []);
+accessoryMembers.get(leader).push(mark.id);
+}
+for (const mark of project.marks || []) {
+if (markIsComment(mark) || !findScheme(project, mark.schemeId)) continue;
+const device = markDeviceOf(project, mark.id);
+if (!device || device.kind === "virtualSwitch") continue;
+const place = markPlace(project, mark);
+const height = place.heightAboveFloor;
+if (!Number.isFinite(height)) result.push(projectCheckIssue("checkMissingHeight", project, mark));
+const placements = [...placementsAt(project, mark.id), ...placementsLinkedTo(project, mark.id)];
+if (!placements.some((placement) => findEquipment(project, placement.equipmentId))) {
+result.push(projectCheckIssue("checkMissingEquipment", project, mark));
+}
+const light = (device.services || []).some((service) => service.type === "Lightbulb");
+if (light) {
+const leader = followers.get(mark.id) || mark.id;
+if (!accessoryControls.has(leader)) {
+accessoryControls.set(leader, accessoryMembers.get(leader).some((id) => markControlledBy(project, id).length > 0));
+}
+if (!accessoryControls.get(leader)) result.push(projectCheckIssue("checkMissingLightControl", project, mark));
+}
+if (mark.kind !== "point" || (mark.points || []).length !== 1 || !Number.isFinite(height)) continue;
+if (!planFractionToMm(project, mark.schemeId, mark.points[0]) || !place.atMm) continue;
+if (!furnitureByScheme.has(mark.schemeId)) {
+furnitureByScheme.set(mark.schemeId, schemeObjectsOnScheme(project, mark.schemeId).filter((object) => {
+const entry = objectCatalogEntry(schemeObjectKeyOf(project, object));
+return entry && entry.category === "furniture" && object.shape === "rect" && Number.isFinite(object.heightMm) && object.heightMm > 0;
+}));
+}
+for (const object of furnitureByScheme.get(mark.schemeId)) {
+if (object.id === markObjectId(mark)) continue;
+const bottom = object.heightAboveFloorMm;
+const top = schemeObjectTopMm(object);
+if (!Number.isFinite(bottom) || !Number.isFinite(top) || !(height > bottom && height < top)) continue;
+if (pointInOutline(place.atMm, schemeObjectCorners(object))) result.push(projectCheckIssue("checkFurnitureOverlap", project, mark, object));
+}
+}
+return result;
+}
+function createProjectCheckSession() {
+let checked = null;
+let result = [];
+return {
+run(project) {
+result = projectChecks(project);
+checked = project;
+return result;
+},
+issues: (project) => checked === project ? result : [],
+status: (project) => checked === project && project ? "ready" : checked && project && checked.id === project.id ? "stale" : "idle",
+};
+}
+
 // src/panels/warnings.js
 const WARNING_VIEW_ICON = 22;
 const WARNING_TARGETS = {
@@ -84148,6 +85082,10 @@ controlsChannelMissing: "mark",
 controlsChannelBeyond: "mark",
 repeatedNumber: "mark",
 markInOpening: "mark",
+checkMissingHeight: "mark",
+checkMissingEquipment: "mark",
+checkMissingLightControl: "mark",
+checkFurnitureOverlap: "mark",
 outlineWithoutScheme: "outline",
 outlineWithoutRoom: "outline",
 shortOutline: "outline",
@@ -84164,13 +85102,30 @@ scenarioServiceMissing: "scenario",
 };
 const WARNING_LEVELS = ["error", "warning", "ask"];
 function warningScreenPatch(place) {
-if (!place || !place.scenarioId) return null;
+if (!place) return null;
+if (place.recommendation) return { screen: "scheme" };
+if (!place.scenarioId) return null;
 return { screen: "scenarios", scenarioId: place.scenarioId };
+}
+function warningRevealFilter(project, place, filter) {
+const mark = project && place && place.markId ? findMark(project, place.markId) : null;
+if (!mark) return filter;
+const next = { ...(filter || {}), roomId: null, query: "" };
+const add = (values, id) => Array.isArray(values) ? [...new Set([...values, id])] : values;
+if (markIsComment(mark)) next.comments = true;
+else {
+const type = findType(project, mark.typeId);
+next.typeIds = add(next.typeIds, mark.typeId);
+next.categoryIds = type ? add(next.categoryIds, type.categoryId) : null;
+}
+if (next.markIds instanceof Set) next.markIds = new Set([...next.markIds, mark.id]);
+return next;
 }
 function warningMarkPlace(project, markId) {
 const mark = markId ? findMark(project, markId) : null;
 if (!mark) return null;
-const point = Array.isArray(mark.points) && mark.points.length > 0 ? mark.points[0] : null;
+const holder = markPlaceHolder(project, mark);
+const point = Array.isArray(holder.points) && holder.points.length > 0 ? holder.points[0] : null;
 return { markId: mark.id, schemeId: mark.schemeId || null, typeId: mark.typeId || null, point };
 }
 function warningTypePlace(project, typeId, code) {
@@ -84185,7 +85140,10 @@ return { markId: null, schemeId: null, point: null, ...(place || {}), typeId };
 function warningPlace(project, problem) {
 if (!project || !problem || !problem.ref) return null;
 const target = WARNING_TARGETS[problem.code];
-if (target === "mark") return warningMarkPlace(project, problem.ref);
+if (target === "mark") {
+const place = warningMarkPlace(project, problem.ref);
+return place && PROJECT_CHECK_CODES.includes(problem.code) ? { ...place, recommendation: true } : place;
+}
 if (target === "type") return warningTypePlace(project, problem.ref, problem.code);
 if (target === "group") {
 const group = findGroup(project, problem.ref);
@@ -84236,15 +85194,15 @@ if (room) parts.push(room.name);
 if (scheme && project.schemes.length > 1) parts.push(scheme.name);
 return parts.join(" · ");
 }
-function warningsModel(project) {
+function warningsModel(project, recommendations = []) {
 if (!project) return { total: 0, level: "ok", groups: [], accepted: [] };
 const byCode = new Map();
 const offers = new Map(typeViewReview(project).map((row) => [row.typeId, row]));
-for (const problem of validate(project)) {
+for (const problem of [...validate(project), ...recommendations]) {
 if (problemAccepted(project, problem.key)) continue;
-const level = problem.kind === "warning" ? "warning" : "error";
+const level = problem.recommendation ? "ask" : problem.kind === "warning" ? "warning" : "error";
 const key = level + ":" + problem.code;
-if (!byCode.has(key)) byCode.set(key, { key, code: problem.code, level, items: [] });
+if (!byCode.has(key)) byCode.set(key, { key, code: problem.code, level, recommendation: Boolean(problem.recommendation), items: [] });
 const group = byCode.get(key);
 const place = warningPlace(project, problem);
 group.items.push({
@@ -84289,13 +85247,14 @@ place: warningTypePlace(project, row.typeId, "typeKind"),
 const total = groups.reduce((sum, group) => sum + group.count, 0);
 const accepted = acceptedProblems(project).map((record) => ({
 ...record,
-level: record.kind === "warning" ? "warning" : "error",
+level: PROJECT_CHECK_CODES.includes(record.code) ? "ask" : record.kind === "warning" ? "warning" : "error",
 }));
 return { total, level: total === 0 ? "ok" : groups[0].level, groups, accepted };
 }
 function mountWarningsPanel(host, api) {
 const { getState, setState, subscribe } = api;
 let model = warningsModel(null);
+const checks = createProjectCheckSession();
 let open = false;
 const expanded = new Set();
 let pending = null;
@@ -84333,10 +85292,12 @@ const patch = {};
 const screenPatch = warningScreenPatch(place);
 if (screenPatch) {
 setScreen(screenPatch.screen);
-patch.scenarioId = screenPatch.scenarioId;
-} else if (place.markId) {
+if (screenPatch.scenarioId) patch.scenarioId = screenPatch.scenarioId;
+}
+if (place.markId) {
 patch.selectedMarkIds = [place.markId];
 patch.selectedOutlineId = null;
+patch.filter = warningRevealFilter(state.project, place, state.filter);
 } else if (place.outlineId) {
 patch.selectedOutlineId = place.outlineId;
 patch.selectedMarkIds = [];
@@ -84543,7 +85504,7 @@ function viewRowColor(item) {
 const project = getState().project;
 const type = project && item.offer ? findType(project, item.offer.typeId) : null;
 const category = type ? (project.categories || []).find((row) => row.id === type.categoryId) : null;
-return category ? category.color : TILE_INK;
+return category ? category.color : catalogTileInk();
 }
 function groupNode(group) {
 const single = group.count === 1;
@@ -84575,7 +85536,7 @@ renderDrop();
 },
 [levelDot(group.level), uiEl("span", { class: "warnings__text", text: group.title }), chevron],
 );
-if (group.level === "ask") {
+if (group.code === "typeKind") {
 body.prepend(uiEl("p", { class: "warnings__why warnings__kindHint", text: strings.warnings.kindHint }));
 body.append(
 uiEl("div", { class: "warnings__foot" }, [
@@ -84608,10 +85569,21 @@ drop.scrollTop = scroll;
 }
 function renderDropBody() {
 const accepted = model.accepted.length > 0 ? acceptedNode() : null;
+const state = getState();
+const status = checks.status(state.project);
+const analysis = uiEl("div", { class: "warnings__section" }, [
+uiButton(status === "idle" ? strings.projectChecks.run : strings.projectChecks.rerun, {
+class: "ui-btn ui-btn--wide",
+title: strings.projectChecks.hint,
+on: { click: () => { checks.run(getState().project); refresh(getState()); } },
+}),
+uiEl("p", { class: "warnings__why", text: strings.projectChecks[status] }),
+]);
 if (model.total === 0) {
 const icon = uiIcon("ok");
 icon.classList.add("warnings__okIcon");
 drop.replaceChildren(
+analysis,
 uiEl("div", { class: "warnings__ok" }, [
 icon,
 uiEl("p", { class: "warnings__okTitle", text: strings.warnings.okTitle }),
@@ -84621,9 +85593,12 @@ uiEl("p", { class: "warnings__why", text: strings.warnings.okText }),
 );
 return;
 }
+const recommendations = model.groups.filter((group) => group.recommendation);
 drop.replaceChildren(
+analysis,
 uiEl("p", { class: "warnings__head", text: strings.warnings.title }),
-...model.groups.map((group) => groupNode(group)),
+...model.groups.filter((group) => !group.recommendation).map((group) => groupNode(group)),
+...(recommendations.length ? [uiEl("p", { class: "warnings__head", text: strings.projectChecks.recommendations }), ...recommendations.map((group) => groupNode(group))] : []),
 ...(accepted ? [accepted] : []),
 uiEl("p", { class: "warnings__why warnings__hint", text: strings.warnings.hint }),
 );
@@ -84642,7 +85617,7 @@ toggle.setAttribute("aria-label", label);
 toggle.title = model.total > 0 ? strings.warnings.openHint : strings.warnings.okLabel;
 }
 function refresh(state) {
-model = warningsModel(state.project);
+model = warningsModel(state.project, checks.issues(state.project));
 const shown = Boolean(state.project) && appAllows("warnings", state);
 host.hidden = !shown;
 if (!shown && open) setOpen(false);
@@ -84667,6 +85642,36 @@ toggle.focus();
 refresh(getState());
 }
 registerPanel(PANEL_IDS.headerWarnings, mountWarningsPanel);
+
+// src/panels/workspace.js
+function mountWorkspace(host, api) {
+const card = document.getElementById(PANEL_IDS.canvasCard);
+const canvas = document.getElementById("canvas-area");
+const dock = document.getElementById("workspace-card");
+const empty = host.querySelector(".workspace__empty");
+const rooms = document.getElementById("workspace-room-properties");
+const marks = document.getElementById("workspace-mark-properties");
+const render = () => {
+const state = api.getState();
+const context = workspaceContext(state);
+host.hidden = context.kind === "hidden";
+empty.hidden = context.kind !== "empty";
+rooms.hidden = context.kind !== "room";
+marks.hidden = context.kind !== "mark";
+const selected = context.kind === "mark" ? state.project.marks.find((mark) => mark.id === context.ids[0]) : null;
+dock.hidden = context.kind === "empty" || context.kind === "room";
+dock.classList.toggle("is-details", Boolean(selected) && !markIsComment(selected) && !state.simRunning);
+if (card) {
+const parent = context.kind === "hidden" ? canvas : dock;
+if (parent && card.parentNode !== parent) parent.append(card);
+}
+};
+api.subscribe((state, changed) => {
+if (["project", "schemeId", "screen", "layout", "selectedMarkIds", "selectedOutlineId", "inspectorRoomId", "simRunning"].some((key) => key in changed)) render();
+});
+render();
+}
+registerPanel(PANEL_IDS.workspace, mountWorkspace);
 })();
     </script>
 </body>

@@ -175,6 +175,57 @@ export function scenariosFromTemplate(project, template) {
   return { project: made.project, label: strings.history.scenarioFromTemplate, scenarioId: made.scenario.id };
 }
 
+// Подготовка живёт только в диалоге: до подтверждения addScenario не вызывается.
+function scenariosTemplateRefs(node, visit) {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) { node.forEach(item => scenariosTemplateRefs(item, visit)); return; }
+  if (node.ref && node.ref.slot) visit(node.ref, node.ref.char ? [node.ref.char] : (node.items || []).map(item => item.char));
+  if (node.from && node.from.slot) visit(node.from, node.from.char ? [node.from.char] : []);
+  Object.values(node).forEach(item => scenariosTemplateRefs(item, visit));
+}
+
+function scenariosTemplateService(accessory, chars) {
+  return accessory.services.find(service => chars.every(char => service.chars.some(item => item.type === char)));
+}
+
+/** Список совместимых устройств для каждого места; ни объект, ни шаблон не меняются. */
+export function scenariosTemplatePreparation(project, template, assignments = {}) {
+  const accessories = homeAccessories(project);
+  const needs = new Map((template.slots || []).map(slot => [slot.key, { ...slot, refs: [] }]));
+  scenariosTemplateRefs(template.scenario, (ref, chars) => {
+    if (!needs.has(ref.slot)) needs.set(ref.slot, { key: ref.slot, kinds: [], refs: [] });
+    needs.get(ref.slot).refs.push(chars);
+  });
+  const slots = [...needs.values()].map(slot => {
+    const choices = accessories.filter(accessory =>
+      (!(slot.kinds || []).length || slot.kinds.includes(accessory.kind)) &&
+      slot.refs.every(chars => scenariosTemplateService(accessory, chars)),
+    ).map(accessory => ({ markId: accessory.markId, label: accessory.label, roomId: accessory.roomId }));
+    const markId = Object.prototype.hasOwnProperty.call(assignments, slot.key) ? assignments[slot.key] : null;
+    return { key: slot.key, label: scenarioSlotLabel(slot.key), choices, markId: choices.some(item => item.markId === markId) ? markId : null };
+  });
+  return { slots, complete: slots.every(slot => slot.markId) };
+}
+
+/** Единственная команда создания после подготовки. Неполный результат требует явного разрешения. */
+export function scenariosCreatePrepared(project, template, assignments = {}, { allowIncomplete = false } = {}) {
+  const preparation = scenariosTemplatePreparation(project, template, assignments);
+  if (!preparation.complete && !allowIncomplete) return null;
+  const chosen = new Map(preparation.slots.map(slot => [slot.key, slot.markId]));
+  const accessories = new Map(homeAccessories(project).map(item => [item.markId, item]));
+  const scenario = scenarioFromTemplate(template);
+  scenariosTemplateRefs(scenario, (ref, chars) => {
+    const markId = chosen.get(ref.slot);
+    if (!markId) return;
+    const service = scenariosTemplateService(accessories.get(markId), chars);
+    delete ref.slot;
+    ref.markId = markId;
+    ref.service = service.index;
+  });
+  const made = addScenario(project, scenario);
+  return { project: made.project, label: strings.history.scenarioFromTemplate, scenarioId: made.scenario.id };
+}
+
 /** Переименовать; пустое и прежнее имя — ничего не меняют. */
 export function scenariosRename(project, scenarioId, name) {
   const next = String(name ?? "").trim();
@@ -737,9 +788,8 @@ function mountScenariosScreen(host, api) {
     let modal = null;
     const body = uiEl("div", { class: "scn-templates" });
     const make = (template) => {
-      const made = scenariosFromTemplate(state().project, template);
       modal.close();
-      commitAndOpen(made, made.scenarioId);
+      prepareTemplate(template);
     };
     const draw = () => {
       const builtin = SCENARIO_TEMPLATES.map((template) =>
@@ -803,6 +853,42 @@ function mountScenariosScreen(host, api) {
       body,
       actions: [uiButton(strings.scenarios.dialogs.templateClose, { on: { click: () => modal.close() } })],
     });
+  }
+
+  function prepareTemplate(template) {
+    const projectId = state().project.id;
+    const assignments = Object.create(null);
+    const fields = uiEl("div", { class: "scn-prepare" });
+    let modal;
+    const create = uiButton(strings.workflowUi.templateCreate, { class: "ui-btn ui-btn--accent", on: { click: () => finish(false) } });
+    const incomplete = uiButton(strings.workflowUi.templateIncomplete, { on: { click: () => finish(true) } });
+    const finish = (allowIncomplete) => {
+      if (!canEdit() || !state().project || state().project.id !== projectId) { modal.close(); return; }
+      const made = scenariosCreatePrepared(state().project, template, assignments, { allowIncomplete });
+      if (!made) { draw(); return; }
+      modal.close();
+      commitAndOpen(made, made.scenarioId);
+    };
+    const draw = () => {
+      const prepared = scenariosTemplatePreparation(state().project, template, assignments);
+      create.disabled = !prepared.complete;
+      incomplete.hidden = prepared.complete;
+      fields.replaceChildren(...prepared.slots.map(slot => {
+        const select = uiEl("select", { class: "ui-select", attrs: { "aria-label": slot.label } });
+        select.append(uiEl("option", { value: "", text: strings.workflowUi.templateUnassigned }));
+        for (const choice of slot.choices) {
+          const room = roomsInOrder(state().project).find(item => item.id === choice.roomId);
+          select.append(uiEl("option", { value: choice.markId, text: choice.label + (room ? " · " + room.name : "") }));
+        }
+        select.value = slot.markId || "";
+        select.addEventListener("change", () => { assignments[slot.key] = select.value; draw(); });
+        return uiEl("label", { class: "scn-prepare__slot" }, [uiEl("span", { text: slot.label }), select,
+          ...(slot.choices.length ? [] : [uiEl("small", { text: strings.workflowUi.templateNoDevices })])]);
+      }));
+    };
+    draw();
+    modal = uiModal({ title: template.name, body: [uiEl("p", { class: "modal__text", text: strings.workflowUi.templatePrepare }), fields],
+      actions: [uiButton(strings.dialog.cancel, { on: { click: () => modal.close() } }), incomplete, create], primary: create });
   }
 
   async function saveAsTemplate(scenario) {

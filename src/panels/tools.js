@@ -104,6 +104,7 @@ export function toolsKindNote(kind) {
  */
 export function toolsModeNote({ mode, what, kind, label } = {}) {
   const named = toolsModeKey({ mode, what });
+  if (mode === "marquee") return strings.selection.hint;
   if (named) return strings.tools["modeNow_" + named] || toolsKindNote(kind);
   if (mode === "select" && kind) return text("tools.modeSelectNote", { label });
   return toolsKindNote(kind);
@@ -303,7 +304,7 @@ function mountToolsPanel(host, api) {
   // дырой — так распечатка вчерашнего дня не протухает.
   async function changeSelectedType() {
     const state = getState();
-    const markId = state.selectedMarkIds[0];
+    const markId = state.selectedMarkIds.length === 1 ? state.selectedMarkIds[0] : null;
     if (!state.project || !markId) return;
     const mark = findMark(state.project, markId);
     if (!mark) return;
@@ -337,11 +338,11 @@ function mountToolsPanel(host, api) {
       notify(strings.canvas.needScheme);
       return;
     }
-    if (mode !== "select" && !state.activeTypeId) {
+    if (mode === "add" && !state.activeTypeId) {
       chooseType(mode);
       return;
     }
-    setState({ mode });
+    setState({ mode, editPathId:null, selectedOutlineId:null });
   }
 
   function setBlockMode(mode) {
@@ -360,7 +361,7 @@ function mountToolsPanel(host, api) {
     const kind = type ? typeKindOf(state.project, type.id) : null;
     // Метка, у которой можно сменить тип: пока её нет, кнопки нет тоже —
     // серая кнопка, которая никогда не оживает, хуже её отсутствия.
-    const selectedId = state.selectedMarkIds[0];
+    const selectedId = state.selectedMarkIds.length === 1 ? state.selectedMarkIds[0] : null;
     const selectedMark = state.project && selectedId ? findMark(state.project, selectedId) : null;
 
     const typeButton = uiEl(
@@ -418,6 +419,12 @@ function mountToolsPanel(host, api) {
           title: named ? strings.tools.selectModeLeave : strings.tools.selectModeHint,
           on: { click: () => setMode("select") },
         }),
+        uiButton(strings.selection.tool, {
+          class: "ui-btn" + (state.mode === "marquee" ? " is-active" : ""),
+          title: strings.selection.hint,
+          attrs: {"aria-pressed": String(state.mode === "marquee")},
+          on: { click: () => setMode("marquee") },
+        }),
         uiButton(strings.tools.addMode, {
           class: "ui-btn" + (state.mode === "add" ? " is-active" : ""),
           // Типа нет — кнопка откроет окно выбора, про точку ей обещать нечего.
@@ -427,7 +434,7 @@ function mountToolsPanel(host, api) {
         named
           ? uiEl("span", {
               class: "tools__modeNow",
-              text: strings.tools["mode_" + named] || named,
+              text: named === "marquee" ? strings.selection.tool : strings.tools["mode_" + named] || named,
               title: modeNote,
             })
           : null,

@@ -153,6 +153,7 @@ export const VOLUME_PHYSICAL_SETTING = "volumePhysicalLight";
 // «включаемым и включённым по умолчанию… ну и с возможностью откатиться на
 // старую отрисовку». Отметка положительная, умолчание взведённое: снята —
 // кадр рисует прежний рисовальщик по Canvas 2D.
+export const VOLUME_ENGINEERING_SETTING = "volumeEngineering";
 export const VOLUME_GL_SETTING = "volumeGl";
 
 // Взгляд пальцем (правка после сборки сценариев, «как стандарт в отрасли»):
@@ -241,6 +242,7 @@ const params = {
   physical: true,
   // Отрисовка видеокартой (ADR 042): умолчание — включена.
   gl: true,
+  engineering: false,
   // Взгляд пальцем: множитель чувствительности (`VOLUME_LOOK_SENSITIVITIES`)
   // и инверсия вертикали — умолчания «средняя» и «нет».
   lookSpeed: 1,
@@ -339,6 +341,7 @@ export function volumeParamsLoad() {
   // двумя: `saved !== true` — это «галки не ставили».
   for (const [key, name] of [
     [VOLUME_FLOORS_SETTING, "floorsAll"],
+    [VOLUME_ENGINEERING_SETTING, "engineering"],
     [VOLUME_SMOOTH_SETTING, "smooth"],
     [VOLUME_GHOST_SETTING, "ghost"],
     [VOLUME_HIDE_CARD_SETTING, "hideCard"],
@@ -381,6 +384,7 @@ export function volumeParamsRead() {
     hideCard: params.hideCard,
     physical: params.physical,
     gl: params.gl,
+    engineering: params.engineering,
     lookSpeed: params.lookSpeed,
     lookInvert: params.lookInvert,
     objectsClear: params.objectsClear,
@@ -446,6 +450,7 @@ export function volumeParamsFlag(name, on) {
     hideCard: VOLUME_HIDE_CARD_SETTING,
     physical: VOLUME_PHYSICAL_SETTING,
     gl: VOLUME_GL_SETTING,
+    engineering: VOLUME_ENGINEERING_SETTING,
     lookInvert: VOLUME_LOOK_INVERT_SETTING,
     objectsClear: VOLUME_OBJECTS_CLEAR_SETTING,
     linkArrows: VOLUME_LINK_ARROWS_SETTING,
@@ -680,6 +685,7 @@ export function createVolumeParamsFields(options) {
     groupNodes.clear();
     const rooms = (options.rooms ? options.rooms() : []) || [];
     box.replaceChildren(
+      checkRow(strings.workflowUi.engineering, chosen.engineering, strings.workflowUi.engineeringHint, (on) => volumeParamsFlag("engineering", on)),
       // «Что показывать» — **первой группой**: это выбор о самой сцене, а
       // фон, час и миникарта — о том, как её показать. Человек, пришедший за
       // этажами, не должен искать их под ускорением времени.

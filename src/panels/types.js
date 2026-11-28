@@ -60,7 +60,7 @@ import { lineStyleIcon, shapeIcon, typeIcon, typeSignIcon, typeSignPlan } from "
 import { canvasCommit } from "../canvas.js";
 import { colorPickerButton } from "./colorPicker.js";
 import { getSetting, setSetting } from "../store.js";
-import { uiButton, uiConfirm, uiEl, uiIconButton, uiModal, uiPickCard, uiSignCell } from "./ui.js";
+import { uiButton, uiConfirm, uiEl, uiIconButton, uiModal, uiPickCard, uiPickKeys, uiSignCell } from "./ui.js";
 import { openEquipmentWindow } from "./equipment.js";
 // Сетка плиток с картинками — готовый кирпич окна выбора вещи (таск 187), и
 // второй её сборки в справочнике быть не должно: разойдись они, человек видел
@@ -956,6 +956,10 @@ export function openTypesCatalog(project, template) {
 
 export function openTypesDictionary(api) {
   const body = uiEl("div", { class: "dict" });
+  uiPickKeys(body, { cell: "catalogBrowser__editAction" });
+  const editingTypes = new Set();
+  const editingCategories = new Set();
+  let editingProject = null;
 
   function project() {
     return api.getState().project;
@@ -1124,6 +1128,19 @@ export function openTypesDictionary(api) {
   }
 
   function typeRow(type, count, used) {
+    if (!editingTypes.has(type.id)) {
+      return uiEl("div", { class: "dict__browse" }, [
+        uiSignCell(typeIcon(project(), type.id, TYPES_BADGE.size, TYPES_BADGE.length), { length: TYPES_BADGE.length }),
+        uiEl("div", { class: "dict__browseInfo" }, [
+          uiEl("strong", { text: type.code + " — " + type.name }),
+          uiEl("span", { class: "catalogBrowser__detail", text: [
+            markSizesSummary(typeSizes(type), typeAxisSeat(type)),
+            text("catalogBrowser.marks", { count }),
+          ].filter(Boolean).join(" · ") }),
+        ]),
+        uiButton(strings.catalogBrowser.edit, { class: "ui-btn catalogBrowser__editAction", on: { click: () => { editingTypes.add(type.id); render(); } } }),
+      ]);
+    }
     const category = findCategory(project(), type.categoryId);
     // Вид у объекта прежнего формата выведен по меткам, а не записан: читается
     // он одной функцией модели, чтобы справочник и холст не разошлись.
@@ -1236,10 +1253,18 @@ export function openTypesDictionary(api) {
       uiEl("span", { class: "dict__count", text: String(count), title: strings.dictionary.marks }),
       compactButton,
       removeButton,
+      uiButton(strings.catalogBrowser.finishEditing, { class: "ui-btn catalogBrowser__editAction", on: { click: () => { editingTypes.delete(type.id); render(); } } }),
     ]);
   }
 
   function categoryRow(category) {
+    if (!editingCategories.has(category.id)) {
+      return uiEl("div", { class: "dict__browse" }, [
+        shapeIcon(category.shape || SHAPE_NAMES[0], category.color, TYPES_SWATCH_SIZE),
+        uiEl("div", { class: "dict__browseInfo" }, [uiEl("strong", { text: category.name })]),
+        uiButton(strings.catalogBrowser.edit, { class: "ui-btn catalogBrowser__editAction", on: { click: () => { editingCategories.add(category.id); render(); } } }),
+      ]);
+    }
     const types = project().markTypes.filter((type) => type.categoryId === category.id).length;
     // Корзина идёт общей мерой конца строки (`dict__act`), как у строки типа:
     // по ширине глифа хвост строки был несчитаемым, и строке добавления не с
@@ -1294,6 +1319,7 @@ export function openTypesDictionary(api) {
           ),
       }),
       removeButton,
+      uiButton(strings.catalogBrowser.finishEditing, { class: "ui-btn catalogBrowser__editAction", on: { click: () => { editingCategories.delete(category.id); render(); } } }),
     ]);
   }
 
@@ -1527,6 +1553,11 @@ export function openTypesDictionary(api) {
       body.replaceChildren();
       return;
     }
+    if (editingProject !== current.id) {
+      editingProject = current.id;
+      editingTypes.clear();
+      editingCategories.clear();
+    }
     const counts = new Map();
     for (const mark of current.marks) counts.set(mark.typeId, (counts.get(mark.typeId) || 0) + 1);
     // Кто к какому изображению приходит — одной картой на весь список: по ней
@@ -1537,7 +1568,7 @@ export function openTypesDictionary(api) {
     // раньше жило только в подсказке. Остальные колонки опознаются по виду
     // (знак, код, название), а эта — нет. Мера — те же переменные, что у
     // кнопки и хвоста строки, поэтому заголовок стоит над своей колонкой.
-    const typeRows = [
+    const typeRows = editingTypes.size ? [
       uiEl("div", { class: "dict__row dict__row--head", attrs: { style: "justify-content:flex-end" } }, [
         uiEl("span", {
           class: "dict__device dict__deviceHead",
@@ -1548,7 +1579,7 @@ export function openTypesDictionary(api) {
           attrs: { style: "flex:none;width:calc(var(--dict-count) + var(--dict-act) * 2 + var(--dict-gap) * 2)" },
         }),
       ]),
-    ];
+    ] : [];
     const shown = new Set();
     for (const { category, types } of typesInOrder(current)) {
       typeRows.push(uiEl("p", { class: "dict__group", text: category.name }));
@@ -1560,13 +1591,14 @@ export function openTypesDictionary(api) {
     for (const type of current.markTypes) {
       if (!shown.has(type.id)) typeRows.push(typeRow(type, counts.get(type.id) || 0, used));
     }
-    if (typeRows.length === 1) typeRows.push(uiEl("p", { class: "panel__empty", text: strings.dictionary.noTypes }));
+    if (current.markTypes.length === 0) typeRows.push(uiEl("p", { class: "panel__empty", text: strings.dictionary.noTypes }));
 
     // Сперва весь перечень — категории, потом типы, — и только после него
     // раздел «Добавить»: пользователь просил «в справочнике после перечня
     // добавь новый заголовок — добавить». Строки добавления, стоявшие внутри
     // своих перечней, обрывали чтение списка на полпути.
     body.replaceChildren(
+      uiEl("p", { class: "catalogBrowser__detail", text: strings.catalogBrowser.browseHint }),
       uiEl("h4", { class: "dict__title", text: strings.dictionary.categories }),
       ...current.categories.map((category) => categoryRow(category)),
       uiEl("h4", { class: "dict__title", text: strings.dictionary.types }),

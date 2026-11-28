@@ -1,5 +1,5 @@
 // Расхождения слепой приёмки страницы просмотра (F2): комментарий интегратора
-// не уходит заказчику ни одним путём, список «Экспорта» знает про ссылку.
+// не уходит заказчику ни одним путём, раздельные действия сохранения и ссылки остаются доступны.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -35,11 +35,12 @@ test("пункт «Ссылкой» гаснет без объекта и жив
   assert.equal(exportLinkAvailability({ project: null }), strings.exportPanel.linkNoProject);
 });
 
-test("у кнопки «Экспорт» есть список «В файл» и «Ссылкой»", () => {
-  assert.equal(strings.file.saveToFile, "В файл");
-  assert.equal(strings.file.saveLink, "Ссылкой");
+test("сохранение файла и ссылка — раздельные действия; Ctrl+S сохраняет файл", () => {
+  assert.match(strings.workflowUi.save, /^Сохранить/);
+  assert.equal(strings.workflowUi.share, "Поделиться");
   const source = readFileSync(new URL("../src/panels/file.js", import.meta.url), "utf8");
-  assert.match(source, /click: \(\) => setSaveMenu\(!saveMenuOpen\)/);
+  assert.match(source, /strings\.workflowUi\.save/);
+  assert.match(source, /click: \(\) => saveToFile\(\)/);
   assert.match(source, /exportLinkDialog\(api\)/);
   assert.match(source, /event\.code !== "KeyS"[\s\S]{0,200}saveToFile\(\);/);
 });

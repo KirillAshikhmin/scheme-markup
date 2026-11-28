@@ -575,7 +575,7 @@
 .scn-templates__head {
   margin: 6px 0 0;
   font-size: 12px;
-  color: #57606a;
+  color: var(--panel-muted);
   text-transform: uppercase;
 }
 
@@ -584,7 +584,7 @@
   align-items: center;
   gap: 6px;
   padding: 6px 8px;
-  border: 1px solid var(--canvas-line);
+  border: 1px solid var(--panel-line);
   border-radius: 6px;
 }
 
@@ -599,12 +599,12 @@
 .scn-templates__desc,
 .scn-templates__slots,
 .scn-templates__empty {
-  color: #57606a;
+  color: var(--panel-muted);
   font-size: 12px;
 }
 
 .scn-templates__slots {
-  color: #82071e;
+  color: var(--panel-muted);
 }
 
 /* ——— поле уже тысячи точек: список и сценарий рядом, устройства под ними ——— */
@@ -692,3 +692,8 @@
 .scn.is-view-only .scn-list__creates {
   display: none;
 }
+
+.scn-prepare { display: grid; gap: 14px; }
+.scn-prepare__slot { display: grid; gap: 6px; }
+.scn-prepare__slot > select { width: 100%; min-height: 36px; }
+.scn-prepare__slot > small { color: var(--panel-muted); }

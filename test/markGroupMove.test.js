@@ -245,8 +245,8 @@ test("кого везти, решается на нажатии — один р�
   // отменить одним шагом: список меток собирается в `canvasPointerDown` и
   // дальше только читается.
   const down = withoutComments(bodyOf("function canvasPointerDown("));
-  assert.ok(down.includes("canvasMoveIds("), "список везомых меток больше не собирается на нажатии");
+  assert.ok(down.includes("canvasSelectionMoveIds("), "список везомых меток больше не собирается на нажатии");
   assert.ok(down.includes("canvasDragSolo(event)"), "Ctrl/Cmd на нажатии не спрашивается");
   const move = withoutComments(bodyOf("function canvasPointerMove("));
-  assert.ok(!move.includes("canvasMoveIds("), "состав группы пересчитывается посреди ведения");
+  assert.ok(!move.includes("canvasSelectionMoveIds("), "состав группы пересчитывается посреди ведения");
 });

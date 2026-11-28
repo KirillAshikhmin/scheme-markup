@@ -87,3 +87,9 @@
   hyphens: auto;
   overflow-wrap: anywhere;
 }
+
+.catalogBrowser__tile { position: relative; display: flex; min-width: 0; }
+.catalogBrowser__tile > .objectTile { width: 100%; min-width: 0; padding-top: 34px; }
+.catalogBrowser__tile > .catalogBrowser__favorite { position: absolute; top: 1px; right: 1px; }
+.catalogBrowser__tile .objectTile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.catalogBrowser__tile .objectTile.is-on { background: var(--panel-bg); box-shadow: inset 0 0 0 1px var(--accent); }

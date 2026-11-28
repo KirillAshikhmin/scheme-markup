@@ -5,6 +5,7 @@
 // «Комментарий» не в момент постановки, а потом, разом, по списку.
 // Поэтому правка здесь на месте, а отдельного окна у метки нет вовсе.
 import { appAllows, PANEL_IDS, registerPanel, reportAppError } from "../app.js";
+import { workspaceContext } from "../workspace.js";
 import { getSetting, setSetting } from "../store.js";
 import { strings, text } from "../strings.js";
 import {
@@ -735,6 +736,7 @@ function mountMarksPanel(host, api) {
   const { getState, setState, notify } = api;
   const filters = filtersBox(api);
   const list = uiEl("div", { class: "marks" });
+  const inspector = document.getElementById("workspace-mark-properties");
   // Счётчик — внутри кнопки заголовка, поэтому строчный: абзацу в кнопке не
   // место. Та же связка, что у разделов панели: значок числа в заголовке.
   const count = uiEl("span", { class: "marks__count" });
@@ -787,7 +789,7 @@ function mountMarksPanel(host, api) {
   // иначе набранная цифра выбрасывала бы курсор из поля.
   function typing() {
     const active = document.activeElement;
-    if (!active || !list.contains(active) || active.tagName !== "INPUT") return false;
+    if (!active || (!list.contains(active) && !inspector?.contains(active)) || active.tagName !== "INPUT") return false;
     return active.type === "text" || active.type === "number";
   }
 
@@ -1566,6 +1568,9 @@ function mountMarksPanel(host, api) {
   function render() {
     pending = false;
     const state = getState();
+    const context = workspaceContext(state);
+    const docked = Boolean(inspector) && context.kind !== "hidden";
+    if (inspector) inspector.replaceChildren();
     // Сам список — тоже умение (`markList`): страница, где его не спрашивают,
     // показала бы его и там, где смотреть не на что.
     host.hidden = !appAllows("markList", state);
@@ -1624,8 +1629,16 @@ function mountMarksPanel(host, api) {
     }
     const controllers = marksControllerIndex(state.project);
     list.replaceChildren(
-      ...rows.map((row) => markRow(state, row, selected.has(row.mark.id), repeats, controllers)),
+      ...rows.map((row) => {
+        const node = markRow(state, row, !docked && selected.size === 1 && selected.has(row.mark.id), repeats, controllers);
+        node.classList.toggle("is-current", selected.has(row.mark.id));
+        return node;
+      }),
     );
+    if (docked && context.kind === "mark") {
+      const row = rows.find((entry) => entry.mark.id === context.ids[0]);
+      if (row) inspector.append(markRow(state, row, true, repeats, controllers));
+    }
     // Подводим список к выделенной строке по двум поводам: сменилось выделение
     // или строка переехала сама. Всё остальное — рука пользователя, и трогать
     // прокрутку нельзя: иначе список возвращался бы к выделенной метке после
@@ -1647,18 +1660,23 @@ function mountMarksPanel(host, api) {
           ? MARKS_ALIGN_LEAST
           : MARKS_ALIGN_TOP;
     clickedRow = null;
-    if (need) marksScrollToRow(current, align, { head: top, foot });
+    if (docked && selection !== shownSelection && selection) {
+      const panel = inspector.closest(".panel");
+      if (panel) panel.scrollTop = 0;
+    } else if (!docked && need) marksScrollToRow(current, align, { head: top, foot });
     shownSelection = selection;
     shownBox = shown.box;
   }
 
   // Отложенная перерисовка: то, что накопилось, пока пользователь печатал.
-  host.addEventListener("focusout", () => {
+  function flushMarkFields() {
     if (!pending) return;
     setTimeout(() => {
       if (!typing()) render();
     }, 0);
-  });
+  }
+  host.addEventListener("focusout", flushMarkFields);
+  if (inspector) inspector.addEventListener("focusout", flushMarkFields);
   api.subscribe((state, changed) => {
     if (
       !(
@@ -1666,7 +1684,8 @@ function mountMarksPanel(host, api) {
         "schemeId" in changed ||
         "filter" in changed ||
         "selectedMarkIds" in changed ||
-        "layout" in changed
+        "layout" in changed ||
+        "screen" in changed
       )
     ) {
       return;

@@ -119,3 +119,29 @@
   font-size: 11px;
   color: var(--panel-muted);
 }
+
+/* Личные быстрые списки отделены от привычного порядка каталога. */
+.catalogBrowser__quick { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.catalogBrowser__quick[hidden], .catalogBrowser__quick:empty { display: none; }
+.catalogBrowser__section { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.catalogBrowser__label { width: 100%; font-size: 11px; color: var(--panel-muted); }
+.catalogBrowser__quickPick { white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.catalogBrowser__preview[hidden] { display: none; }
+.catalogBrowser__preview { display: flex; align-items: center; gap: 12px; min-height: 76px; margin: 8px 0; padding: 10px; border: 1px solid var(--panel-line); border-radius: 6px; color: var(--panel-text); font-size: 12px; overflow-wrap: anywhere; }
+.catalogBrowser__detail, .catalogBrowser__dimensions { font-size: 11px; color: var(--panel-muted); line-height: 1.4; }
+.catalogBrowser__entry { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.catalogBrowser__entry > .picker__row { flex: 1; min-width: 0; }
+.catalogBrowser__entry .picker__name, .catalogBrowser__entry .picker__code { white-space: normal; overflow: visible; overflow-wrap: anywhere; text-overflow: clip; }
+.catalogBrowser__entry .picker__row { flex-wrap: wrap; }
+.catalogBrowser__entry .picker__name { flex: 1 1 90px; }
+.catalogBrowser__favorite { flex: none; min-width: 32px; min-height: 32px; padding: 3px; color: var(--panel-muted); }
+.catalogBrowser__favorite[aria-pressed="true"] { color: var(--accent); }
+.catalogBrowser__entry > .picker__row:focus-visible, .catalogBrowser__favorite:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dict__browse { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--panel-line); }
+.dict__browseInfo { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dict__browseInfo strong { display: block; }
+
+@media (pointer: coarse) {
+  .catalogBrowser__favorite { min-width: 44px; min-height: 44px; }
+  .catalogBrowser__tile > .objectTile { padding-top: 46px; }
+}

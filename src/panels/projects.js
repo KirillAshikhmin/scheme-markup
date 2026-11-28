@@ -202,12 +202,17 @@ function mountProjectsPanel(host, api) {
   });
   // Опасность удаления несла красная эмодзи; теперь её несёт сама кнопка —
   // красной рамкой и подложкой под курсором (`.ui-btn--danger` в panels.css).
-  const removeButton = uiIconButton("trash", {
+  const removeButton = uiButton(strings.projects.remove, {
     class: "ui-btn ui-btn--danger",
-    label: strings.projects.remove,
     on: { click: () => removeCurrent() },
   });
-  host.replaceChildren(select, createButton, propsButton, removeButton);
+  const projectMenu = uiEl("details", { class: "file__projectMenu" }, [
+    uiEl("summary", { class: "ui-btn", text: "⋯", title: strings.workflowUi.projectMenu,
+      attrs: { "aria-label": strings.workflowUi.projectMenu } }),
+    uiEl("div", { class: "file__projectDrop" }, [removeButton]),
+  ]);
+  removeButton.addEventListener("click", () => { projectMenu.open = false; });
+  host.replaceChildren(select, createButton, propsButton, projectMenu);
 
   function currentId() {
     const state = getState();
@@ -256,6 +261,7 @@ function mountProjectsPanel(host, api) {
     createButton.hidden = !editable;
     propsButton.hidden = !editable;
     removeButton.hidden = !editable;
+    projectMenu.hidden = !editable;
   }
 
   /**

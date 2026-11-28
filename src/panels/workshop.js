@@ -2390,8 +2390,8 @@ function createWorkshop({ api, hosts }) {
   // «i» — про чертёж (размеры плана, счёт стен, проёмов и объектов). Обе
   // сворачиваются и помнят себя порознь; кирпич один на сборку
   // (`panels/plate.js`).
-  const hintPlate = createFieldPlate({ side: "left", setting: WORKSHOP_HINT_SETTING });
-  const summaryPlate = createFieldPlate({ side: "right", setting: WORKSHOP_SUMMARY_SETTING });
+  const hintPlate = createFieldPlate({ side: "left", setting: WORKSHOP_HINT_SETTING, collapsed: true });
+  const summaryPlate = createFieldPlate({ side: "right", setting: WORKSHOP_SUMMARY_SETTING, collapsed: true });
 
   // ——— левая колонка: плашка «Что добавить» и ряд режимов ————————————————
   //
@@ -5460,8 +5460,9 @@ function createWorkshop({ api, hosts }) {
     if (layerOn("planShown") && spot.kind === "ready") paintPlan(spot, box);
     // Сетку рисует общий слой (`render.drawDrawingGrid`): тем же рисунком и
     // тем же шагом она ложится на план (таск 193, G293). Шаг ноль — «Без
-    // сетки», и слой молчит.
-    drawDrawingGrid(ctx, drawingUnitBridge(view), box, gridMm());
+    // сетки», и слой молчит. На экране оставляем между линиями хотя бы 16 px,
+    // как на «Схеме»; шаг привязки и сетка в выгрузке остаются прежними.
+    drawDrawingGrid(ctx, drawingUnitBridge(view), box, gridMm(), 16);
     // Калька — **под** своим чертежом и над подложкой: её кладут, чтобы по ней
     // подогнать своё, и спорить со своим она не должна.
     paintOverlay();

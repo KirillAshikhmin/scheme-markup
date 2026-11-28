@@ -1,0 +1,29 @@
+// Контекст панели — состояние сеанса. Он не записывается в объект или файл.
+export function workspaceContext(state) {
+  const project = state.project;
+  if (!project || state.layout !== "desktop" || state.app === "view" || state.screen !== "scheme") {
+    return { kind: "hidden" };
+  }
+  const selected = new Set(state.selectedMarkIds || []);
+  const ids = (project.marks || []).filter((mark) => mark.schemeId === state.schemeId && selected.has(mark.id)).map((mark) => mark.id);
+  if (ids.length) return { kind: ids.length === 1 ? "mark" : "group", ids };
+  const outline = (project.outlines || []).find((item) => item.id === state.selectedOutlineId && item.schemeId === state.schemeId);
+  const roomId = outline ? outline.roomId : state.inspectorRoomId;
+  if (roomId && project.rooms.some((room) => room.id === roomId)) return { kind: "room", roomId };
+  return { kind: "empty" };
+}
+
+export function workspaceRoomSelection(state, patch) {
+  if ("inspectorRoomId" in patch) return patch.inspectorRoomId;
+  if (("schemeId" in patch && patch.schemeId !== state.schemeId) ||
+      ("project" in patch && patch.project?.id !== state.project?.id)) return null;
+  // canvasCommit повторяет выделение при любой правке. Такое сохранение
+  // комнаты не должно закрывать её свойства; отдельный клик по полю — должен.
+  if ("selectedMarkIds" in patch) {
+    const before = state.selectedMarkIds || [];
+    const after = patch.selectedMarkIds || [];
+    if (!("project" in patch) || before.length !== after.length || before.some((id, index) => id !== after[index])) return null;
+  }
+  if ("selectedOutlineId" in patch && (!("project" in patch) || patch.selectedOutlineId !== state.selectedOutlineId)) return null;
+  return state.inspectorRoomId || null;
+}

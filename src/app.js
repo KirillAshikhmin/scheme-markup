@@ -3,6 +3,7 @@
 // и не правят ни этот файл, ни разметку.
 import { splashMark } from "./splash.js";
 import { strings, text } from "./strings.js";
+import { workspaceRoomSelection } from "./workspace.js";
 import { getSetting, setSetting, storeUse } from "./store.js";
 // Расположение — одно на три режима, и считает его `screenPlace.js` (таск 178,
 // 193). Каркас только кладёт его в настройки и достаёт обратно: второго счёта
@@ -37,6 +38,7 @@ import { panelRailInset, panelRailJump, panelScrollBox, syncPanelRail, wirePanel
 // Контейнеры-точки монтирования (идентификаторы из src/index.html).
 export const PANEL_IDS = {
   tools: "panel-tools",
+  workspace: "workspace-inspector",
   rooms: "panel-rooms",
   sizes: "panel-sizes",
   schemes: "panel-schemes",
@@ -152,6 +154,7 @@ const appState = {
   project: null,
   schemeId: null,
   selectedMarkIds: [],
+  inspectorRoomId: null,
   // Путь в правке: у него видны ручки вершин. Режим руки, а не свойство
   // разметки, — в объект и в файл проекта он не попадает.
   editPathId: null,
@@ -932,6 +935,7 @@ function saveViewMemory() {
 
 export function setState(patch) {
   if (!patch) return getState();
+  patch = { ...patch, inspectorRoomId: workspaceRoomSelection(appState, patch) };
   const schemeBefore = appState.schemeId;
   const projectBefore = appState.project ? appState.project.id : null;
   const changed = {};

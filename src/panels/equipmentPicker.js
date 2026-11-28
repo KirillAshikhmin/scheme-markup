@@ -39,6 +39,7 @@ import {
   searchEquipment,
 } from "../model.js";
 import { uiButton, uiEl, uiPickCard, uiPickKeys, uiPickSearch } from "./ui.js";
+import { createCatalogBrowser } from "./typePicker.js";
 
 // Значение пункта «Без производителя» в фильтре. Один пробел, а не пустая
 // строка: пустая уже занята пунктом «Все производители». Совпасть с настоящим
@@ -67,6 +68,10 @@ export function openEquipmentPicker(project, options = {}) {
       resolve(result || null);
     };
 
+    const browser = createCatalogBrowser({
+      catalog: "equipment", projectId: project.id,
+      onPick: (equipmentId) => done({ equipmentId, project: current }),
+    });
     const list = uiEl("div", { class: "picker__list" });
     const body = uiEl("div", { class: "picker" });
     const error = uiEl("p", { class: "picker__error" });
@@ -131,6 +136,7 @@ export function openEquipmentPicker(project, options = {}) {
           code: createCode ? createCode.value : "",
           typeId: createType ? createType.value : "",
         });
+        browser.remember(result.equipment.id);
         done({ equipmentId: result.equipment.id, project: result.project, created: true });
       } catch (failure) {
         error.textContent = failure.message;
@@ -181,19 +187,21 @@ export function openEquipmentPicker(project, options = {}) {
     function modelRow(item) {
       const kind = findEquipmentType(current, item.typeId);
       const about = equipmentPickerAbout(item);
-      return uiEl(
+      const show = () => browser.show(item.name, [kind ? kind.name : "", about].filter(Boolean).join(" · "));
+      const row = uiEl(
         "button",
         {
           class: "picker__row" + (item.id === options.activeId ? " is-active" : ""),
           type: "button",
           title: [item.name, kind ? kind.name : "", about].filter(Boolean).join(" · "),
-          on: { click: () => done({ equipmentId: item.id, project: current }) },
+          on: { click: () => browser.pick(item.id), focus: show, pointerenter: show },
         },
         [
           uiEl("span", { class: "picker__code", text: item.name }),
           uiEl("span", { class: "picker__name", text: about }),
         ],
       );
+      return uiEl("div", { class: "catalogBrowser__entry" }, [row, browser.favorite(item.id)]);
     }
 
     // Группировка по типу: моделей в объекте немного, но лежат они кучей — с
@@ -217,6 +225,7 @@ export function openEquipmentPicker(project, options = {}) {
         vendor: vendorPick === PICKER_NO_VENDOR ? "" : vendorPick,
         noVendor: vendorPick === PICKER_NO_VENDOR,
       });
+      browser.setEntries(rows.map((item) => ({ id: item.id, name: item.name })), query);
       list.replaceChildren();
       if (rows.length === 0) {
         const hasAny = (current.equipment || []).length > 0;
@@ -266,6 +275,8 @@ export function openEquipmentPicker(project, options = {}) {
     body.replaceChildren(
       search,
       uiEl("div", { class: "picker__field" }, [typeFilter, vendorFilter]),
+      browser.quick,
+      browser.preview,
       list,
       createBox,
       error,
