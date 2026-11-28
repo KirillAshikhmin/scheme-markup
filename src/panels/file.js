@@ -330,6 +330,9 @@ function mountFilePanel(host, api) {
     if (status.folder && status.permission !== "granted") {
       await autosaveGrant();
       if (autosaveReady()) await writeToFolder();
+      // Отказ браузера не должен оставлять кнопку молчаливой ловушкой.
+      // Повторный выбор идёт отдельным кликом в окне — со своим жестом.
+      else folderDialog();
       renderStatus();
       return;
     }
@@ -368,7 +371,9 @@ function mountFilePanel(host, api) {
       title: strings.autosave.dialogTitle,
       body: uiEl("p", {
         class: "modal__text",
-        text: text("autosave.dialogText", { name: status.folder, file: currentFileName() }),
+        text: text(status.permission === "granted" ? "autosave.dialogText" : "autosave.noAccess", {
+          name: status.folder, file: currentFileName(),
+        }),
       }),
       actions: [
         uiButton(strings.dialog.close, { on: { click: () => modal.close() } }),

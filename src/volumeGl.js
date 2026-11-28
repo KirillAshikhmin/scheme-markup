@@ -25,9 +25,9 @@
 // `./vendor/`, динамическим `import` с адресом в переменной — статический
 // втянул бы 690 КБ в бандл обеих страниц.
 //
-// Параметры качества — уровень «Свет и тени» прототипа: тональная кривая ACES,
-// мягкие тени, карта теней солнца 2048, восемь источников «вниз» конусом (два
-// ближайших с тенями 1024), три «во все стороны» и один отражённый.
+// Параметры качества: ACES, мягкие тени, карта солнца 2048, подробные тени
+// восьми конусных и пяти точечных источников. Свет остальных ламп, всех лент
+// и отражение каждой комнаты дополняет шейдер (`volumeGlLighting.js`).
 
 import {
   VOLUME_FOV_DEG,
@@ -35,6 +35,7 @@ import {
   VOLUME_MESH_SCALE,
   VOLUME_NIGHT_SHARE,
   volumeIsCeiling,
+  volumeIsFloor,
   volumeMeshArtLift,
   volumeMeshBuild,
   volumeMeshLampPick,
@@ -42,24 +43,15 @@ import {
   volumeMeshRibbonSegments,
   volumeMeshThingShift,
 } from "./volume.js";
+import { volumeGlLampShape, volumeGlLightingMake, VOLUME_GL_SPOT_ANGLE } from "./volumeGlLighting.js";
 
 /** Копия three.js рядом со страницей (`web/vendor/three/`, версия — в README там же). */
 export const VOLUME_GL_MODULE = "./vendor/three/three.module.min.js";
 
 /** Источников у видеокарты: число постоянно, погашенные стоят с нулевой силой. */
 export const VOLUME_GL_SPOTS = 8;
-/** Половина угла конуса: обычного потолочного и узкого луча бра «вверх и вниз»; во сколько раз узкий ярче. */
-const VOLUME_GL_SPOT_ANGLE = 1.25;
-const VOLUME_GL_NARROW_ANGLE = 0.42;
-const VOLUME_GL_NARROW_GAIN = 2.2;
 export const VOLUME_GL_POINTS = 5;
 export const VOLUME_GL_SHADOWED = 2;
-/** Сила источника на единицу мощности лампы сцены (подобрано на прототипе). */
-export const VOLUME_GL_LAMP_GAIN = 3.6;
-/** Отрезков лент в шейдере: ближайшие к глазу. */
-export const VOLUME_GL_RIBBONS = 16;
-/** Сила света ленты на единицу мощности её куска. */
-export const VOLUME_GL_RIBBON_GAIN = 2.2;
 
 let volumeGlPromise = null;
 
@@ -137,56 +129,9 @@ export function volumeGlMake(THREE) {
     land: new THREE.ShadowMaterial({ opacity: 0.32 }),
   };
 
-  // ——— свет лент: отрезки в шейдере тела ———
-  //
-  // У библиотеки нет линейного источника с тенью, а конусов считаные. Лента —
-  // отрезок: шейдер тела для каждой точки берёт ближайшую точку отрезка и
-  // светит от неё. Сквозь стены свет не идёт: у вершины есть номер помещения
-  // (`aRoom`), у отрезка — тоже, и чужое помещение отрезок не светит. Ноль у
-  // вершины — «любое» (откос проёма, тело светильника), минус один — «никакое»
-  // (наружная стена). Теней от вещей у этого света нет.
-  const ribbonUniforms = {
-    ribA: { value: Array.from({ length: VOLUME_GL_RIBBONS }, () => new THREE.Vector3()) },
-    ribB: { value: Array.from({ length: VOLUME_GL_RIBBONS }, () => new THREE.Vector3()) },
-    ribC: { value: Array.from({ length: VOLUME_GL_RIBBONS }, () => new THREE.Vector3()) },
-    ribR: { value: new Array(VOLUME_GL_RIBBONS).fill(0) },
-    ribN: { value: 0 },
-  };
-  mats.solid.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, ribbonUniforms);
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute float aRoom;\nvarying float vRoom;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRoom = aRoom;");
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        "#include <common>\nuniform vec3 ribA[" + VOLUME_GL_RIBBONS + "];\nuniform vec3 ribB[" + VOLUME_GL_RIBBONS + "];\nuniform vec3 ribC[" + VOLUME_GL_RIBBONS + "];\nuniform float ribR[" + VOLUME_GL_RIBBONS + "];\nuniform int ribN;\nvarying float vRoom;",
-      )
-      .replace(
-        "#include <lights_fragment_end>",
-        [
-          "#include <lights_fragment_end>",
-          "{",
-          "  vec3 ribP = -vViewPosition;",
-          "  vec3 ribNn = normalize(normal);",
-          "  for (int i = 0; i < " + VOLUME_GL_RIBBONS + "; i++) {",
-          "    if (i >= ribN) break;",
-          "    if (vRoom < -0.5) continue;",
-          "    if (vRoom > 0.5 && abs(vRoom - ribR[i]) > 0.5) continue;",
-          "    vec3 ribAB = ribB[i] - ribA[i];",
-          "    float ribT = clamp(dot(ribP - ribA[i], ribAB) / max(dot(ribAB, ribAB), 0.000001), 0.0, 1.0);",
-          "    vec3 ribL = ribA[i] + ribAB * ribT - ribP;",
-          "    float ribD = length(ribL);",
-          "    float ribNL = max(dot(ribNn, ribL / max(ribD, 0.0001)), 0.0);",
-          "    float ribAtt = 1.0 / (0.3 + ribD + 0.3 * ribD * ribD);",
-          "    reflectedLight.directDiffuse += ribC[i] * (ribAtt * ribNL) * BRDF_Lambert(material.diffuseColor);",
-          "  }",
-          "}",
-        ].join("\n"),
-      );
-  };
-  let ribbonSegs = [];
+  const roomLighting = volumeGlLightingMake(THREE, mats.solid);
   let roomIndex = new Map();
+  let roomBases = new Map();
 
   const empty = () => new THREE.BufferGeometry();
   const geometry = (data, size) => {
@@ -194,6 +139,7 @@ export function volumeGlMake(THREE) {
     out.setAttribute("position", new THREE.BufferAttribute(data.pos, 3));
     if (data.nor) out.setAttribute("normal", new THREE.BufferAttribute(data.nor, 3));
     if (data.tag) out.setAttribute("aRoom", new THREE.BufferAttribute(data.tag, 1));
+    if (data.tagOther) out.setAttribute("aRoomOther", new THREE.BufferAttribute(data.tagOther, 1));
     out.setAttribute("color", new THREE.BufferAttribute(data.col, size));
     return out;
   };
@@ -220,7 +166,6 @@ export function volumeGlMake(THREE) {
   led.renderOrder = 1;
   const glow = new THREE.Mesh(empty(), mats.glow);
   glow.renderOrder = 1;
-  let ribbonKey = "";
   const overSolid = new THREE.Mesh(empty(), mats.over);
   overSolid.renderOrder = 3;
   const overClear = new THREE.Mesh(empty(), mats.overClear);
@@ -264,16 +209,7 @@ export function volumeGlMake(THREE) {
     world.add(lamp);
     points.push(lamp);
   }
-  const fill = new THREE.PointLight(0xffe6c4, 0, 0, 2);
-  // Отражённый свет тоже не ходит сквозь стены.
-  fill.castShadow = true;
-  fill.shadow.mapSize.set(512, 512);
-  fill.shadow.bias = -0.003;
-  fill.shadow.normalBias = 0.03;
-  fill.shadow.camera.near = 0.05;
-  fill.shadow.camera.far = 14;
   let shadowKey = "";
-  world.add(fill);
 
   let sceneWas = null;
   let sceneStamp = 0;
@@ -301,14 +237,33 @@ export function volumeGlMake(THREE) {
     const isFixture = (face) => Boolean(face.markId) && shining.has(face.markId) && !face.line && !(face.clear || face.alpha < 1);
     // Номера помещений для света лент: ключ помещения → 1, 2, 3…
     roomIndex = new Map();
-    const roomOf = (face) => {
-      if (face.sides) return 0;
-      if (!face.room) return face.markId || face.thing ? 0 : -1;
-      if (!roomIndex.has(face.room)) roomIndex.set(face.room, roomIndex.size + 1);
-      return roomIndex.get(face.room);
+    roomBases = new Map();
+    // В стопке scene.rooms принадлежит своему этажу, а грани всех полов уже
+    // находятся на мировой высоте и носят общий ключ двусветного помещения.
+    for (const face of scene.faces) {
+      if (!face.room || face.markId || face.thing || !volumeIsFloor(face) || !face.n || face.n.z < 0.999999) continue;
+      const z = Math.min(...face.p.map((point) => point.z));
+      if (!roomBases.has(face.room) || z < roomBases.get(face.room)) roomBases.set(face.room, z);
+    }
+    const roomNumber = (room) => {
+      const key = room || null;
+      if (!roomIndex.has(key)) roomIndex.set(key, roomIndex.size + 1);
+      return roomIndex.get(key);
+    };
+    const roomOf = (face, sign = 1) => {
+      if (face.sides) return roomNumber(face.sides.a);
+      const room = sign < 0 && face.backRoom !== undefined ? face.backRoom : face.room;
+      if (!room && (face.markId || face.thing)) return 0;
+      return roomNumber(room);
+    };
+    const roomOther = (face) => {
+      if (!face.sides) return -1;
+      if (face.sides.out) return roomNumber(null);
+      return face.sides.a !== face.sides.b ? roomNumber(face.sides.b) : -1;
     };
     const mesh = volumeMeshBuild(scene.faces, {
       tag: roomOf,
+      tagOther: roomOther,
       keep: (face) => !isLed(face) && !isScreen(face) && !isLand(face) && !isFixture(face),
       // Плита земли лежит в одной плоскости с полами (в кадре Canvas 2D их
       // разводил ярус): опускается на 4 мм (дефект заказчика: «у одноэтажных
@@ -333,7 +288,7 @@ export function volumeGlMake(THREE) {
     swap(glass, geometry(mesh.clear, 4));
     swap(lines, geometry(mesh.lines, 3));
     swap(led, geometry(volumeMeshBuild(scene.faces, { keep: isLed, alpha: () => 1 }).solid, 3));
-    swap(fixtures, geometry(volumeMeshBuild(scene.faces, { keep: (face) => isFixture(face) && !isLed(face) && !isScreen(face), shift: volumeMeshThingShift }).solid, 3));
+    swap(fixtures, geometry(volumeMeshBuild(scene.faces, { keep: (face) => isFixture(face) && !isLed(face) && !isScreen(face), tag: roomOf, tagOther: roomOther, shift: volumeMeshThingShift }).solid, 3));
     swap(land, geometry(volumeMeshBuild(scene.faces, { keep: isLand, alpha: () => 1, lift: () => -4 }).solid, 3));
     litFaces = scene.faces.filter((face) => !face.line && (face.lit || isScreen(face)) && face.markId);
     triangles = mesh.triangles;
@@ -439,52 +394,25 @@ export function volumeGlMake(THREE) {
   }
 
   function lampsPlace(list, eye) {
-    const pick = volumeMeshLampPick(list || [], eye, { spots: VOLUME_GL_SPOTS, points: VOLUME_GL_POINTS });
-    // Свет лент рассчитывается на самих поверхностях. Дополнительные
-    // прозрачные полосы перед потолком давали треугольные пятна на стыках.
-    let ribbons = "";
-    for (const item of list || []) if (item.line) ribbons += item.line + ":" + Math.round(item.x) + "," + Math.round(item.y) + "," + Math.round(item.z) + "," + Math.round(item.power * 20) + ";";
-    if (ribbons !== ribbonKey) {
-      ribbonKey = ribbons;
-      ribbonSegs = ribbons ? volumeMeshRibbonSegments(list) : [];
-    }
-    for (let at = 0; at < VOLUME_GL_SPOTS; at += 1) {
-      const node = spots[at];
-      const item = pick.spots[at];
-      if (!item) {
-        node.intensity = 0;
-        continue;
+    const lamps = list || [];
+    const pick = volumeMeshLampPick(lamps, eye, { spots: VOLUME_GL_SPOTS, points: VOLUME_GL_POINTS });
+    roomLighting.update(pick, volumeMeshRibbonSegments(lamps), roomIndex, roomBases);
+    for (const [nodes, items] of [[spots, pick.spots], [points, pick.points]]) {
+      for (let at = 0; at < nodes.length; at += 1) {
+        const node = nodes[at];
+        const item = items[at];
+        if (!item) { node.intensity = 0; continue; }
+        const shape = volumeGlLampShape(item);
+        node.position.set(...shape.position);
+        node.intensity = shape.gain * item.power;
+        linearRgb(node.color, item.rgb);
+        if (node.isSpotLight) {
+          node.target.position.set(...shape.target);
+          node.angle = shape.angle;
+          node.penumbra = shape.penumbra;
+        }
       }
-      node.position.set(item.x * S, (item.aim ? item.z : item.z - 60) * S, item.y * S);
-      // Подсветка картины целит в стену под собой, остальные — отвесно вниз.
-      if (item.aim) node.target.position.set(item.aim.x * S, item.aim.z * S, item.aim.y * S);
-      else node.target.position.set(item.x * S, -10, item.y * S);
-      // Луч бра «вверх и вниз» узкий: на стене от него клин, а не зарево.
-      // Узкий конус собирает тот же поток в меньший угол — силу множим.
-      node.angle = item.narrow ? VOLUME_GL_NARROW_ANGLE : VOLUME_GL_SPOT_ANGLE;
-      node.penumbra = item.narrow ? 0.55 : 0.9;
-      node.intensity = VOLUME_GL_LAMP_GAIN * item.power * (item.narrow ? VOLUME_GL_NARROW_GAIN : 1);
-      linearRgb(node.color, item.rgb);
     }
-    for (let at = 0; at < VOLUME_GL_POINTS; at += 1) {
-      const node = points[at];
-      const item = pick.points[at];
-      if (!item) {
-        node.intensity = 0;
-        continue;
-      }
-      // Люстра под самым потолком светит из-под себя, а не из перекрытия.
-      node.position.set(item.x * S, (item.hang ? item.z - 250 : item.z) * S, item.y * S);
-      // Люстра на подвесе светит сильнее бра и торшера: она главный свет комнаты.
-      node.intensity = VOLUME_GL_LAMP_GAIN * (item.hang ? 0.55 : 0.35) * item.power;
-      linearRgb(node.color, item.rgb);
-    }
-    if (pick.fill) {
-      fill.position.set(pick.fill.x * S, 1.1, pick.fill.y * S);
-      // Отражённый свет: от него светлеет потолок над потолочными светильниками.
-      fill.intensity = VOLUME_GL_LAMP_GAIN * 0.13 * pick.fill.power;
-    } else fill.intensity = 0;
-    return pick;
   }
 
   /**
@@ -537,24 +465,9 @@ export function volumeGlMake(THREE) {
     // «Вверх» — как у `volumeBasis`: при взгляде отвесно вниз кадр не переворачивается.
     camera.up.set(-Math.sin(pitch) * Math.cos(yaw), cp, -Math.sin(pitch) * Math.sin(yaw));
     camera.lookAt(px + Math.cos(yaw) * cp, py + Math.sin(pitch), pz + Math.sin(yaw) * cp);
-    // Отрезки лент — в координатах камеры, ближайшие к глазу.
-    camera.updateMatrixWorld();
-    const view = camera.matrixWorldInverse;
-    const middle = (seg) => ((seg.a.x + seg.b.x) / 2 - eye.at.x) ** 2 + ((seg.a.y + seg.b.y) / 2 - eye.at.y) ** 2;
-    const nearest = ribbonSegs.length > VOLUME_GL_RIBBONS ? [...ribbonSegs].sort((one, two) => middle(one) - middle(two)).slice(0, VOLUME_GL_RIBBONS) : ribbonSegs;
-    ribbonUniforms.ribN.value = nearest.length;
-    for (let at = 0; at < nearest.length; at += 1) {
-      const seg = nearest[at];
-      // Лента светит из-под себя: на восемь сантиметров ниже поверхности.
-      ribbonUniforms.ribA.value[at].set(seg.a.x * S, (seg.a.z - 80) * S, seg.a.y * S).applyMatrix4(view);
-      ribbonUniforms.ribB.value[at].set(seg.b.x * S, (seg.b.z - 80) * S, seg.b.y * S).applyMatrix4(view);
-      const gain = VOLUME_GL_RIBBON_GAIN * seg.power;
-      ribbonUniforms.ribC.value[at].set(volumeMeshLinear(seg.rgb[0] / 255) * gain, volumeMeshLinear(seg.rgb[1] / 255) * gain, volumeMeshLinear(seg.rgb[2] / 255) * gain);
-      ribbonUniforms.ribR.value[at] = roomIndex.get(seg.room) || 0;
-    }
     // Что определяет тени: сцена, где стоят и горят ли источники, где солнце.
     let lit = String(sceneStamp);
-    for (const node of [...spots, ...points, fill, sun]) {
+    for (const node of [...spots, ...points, sun]) {
       lit += "|" + (node.intensity > 0 ? Math.round(node.position.x * 50) + "," + Math.round(node.position.y * 50) + "," + Math.round(node.position.z * 50) : "-");
     }
     if (lit !== shadowKey) {
@@ -568,6 +481,7 @@ export function volumeGlMake(THREE) {
   function drop() {
     for (const node of [solid, fixtures, land, glass, lines, led, glow, overSolid, overClear, overLines]) node.geometry.dispose();
     for (const name of Object.keys(mats)) mats[name].dispose();
+    roomLighting.drop();
     renderer.dispose();
     sceneWas = null;
   }

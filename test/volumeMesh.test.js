@@ -97,8 +97,33 @@ test("источники света: соседние сливаются, вид
   assert.equal(pick.spots[0].x, 0);
   assert.equal(pick.points.length, 1);
   assert.equal(pick.total, 13);
-  assert.ok(pick.fill.power > 0);
-  assert.equal(volumeMeshLampPick([], { x: 0, y: 0 }).fill, null);
+  assert.ok(pick.fills[0].power > 0);
+  assert.deepEqual(volumeMeshLampPick([], { x: 0, y: 0 }).fills, []);
+});
+
+test("лимит подробных теней не гасит свет, а граница бюджета не даёт скачка", () => {
+  const lamps = [-6000, 6000].map((x, at) => ({ x, y: 0, z: 3000, power: at + 1, down: true, wall: true, room: String(at), rgb: [255, 224, 176] }));
+  const original = structuredClone(lamps);
+  for (const x of [-6000, -0.01, 0, 0.01, 6000]) {
+    const pick = volumeMeshLampPick(lamps, { x, y: 0, z: 1600 }, { spots: 1, points: 0 });
+    assert.ok(Array.isArray(pick.rest), "лампы вне бюджета должны оставаться в дополняющем свете");
+    for (const lamp of lamps) {
+      const power = [...pick.spots, ...pick.rest].filter((item) => item.room === lamp.room).reduce((sum, item) => sum + item.power, 0);
+      assert.ok(Math.abs(power - lamp.power) < 1e-10, "мощность источника потерялась либо удвоилась");
+    }
+    if (Math.abs(x) < 1) assert.ok(pick.spots.every((item) => item.power < 0.0001), "перед сменой источника подробные тени должны плавно ослабнуть");
+  }
+  assert.deepEqual(lamps, original);
+});
+
+test("отражённый свет остаётся в каждом помещении и на своём этаже при ходьбе", () => {
+  const lamps = [{ x: 0, y: 0, z: 3000, power: 2, down: true, room: "a", rgb: [255, 224, 176] }, { x: 6000, y: 0, z: 6000, power: 3, down: false, room: "b", rgb: [255, 224, 176] }];
+  const a = volumeMeshLampPick(lamps, { x: 0, y: 0, z: 1600 }, { spots: 1, points: 1 });
+  const b = volumeMeshLampPick(lamps, { x: 6000, y: 0, z: 4600 }, { spots: 1, points: 1 });
+  assert.ok(Array.isArray(a.fills), "отражение требуется всем освещённым помещениям");
+  assert.deepEqual(a.fills, b.fills);
+  assert.deepEqual(a.fills.map((fill) => [fill.room, fill.power]), [["a", 2], ["b", 3]]);
+  assert.equal(a.fills[1].z - a.fills[0].z, 3000);
 });
 
 test("грани в одной плоскости разводятся выносом: вещи — по номеру, фигуры картинки — по порядку", async () => {

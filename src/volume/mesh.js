@@ -150,7 +150,9 @@ export function volumeMeshBuild(faces, options = {}) {
   const shiftOf = options.shift || null;
   const sinkOf = options.sink || null;
   const tagOf = options.tag || null;
+  const tagOtherOf = options.tagOther || null;
   const tags = [];
+  const otherTags = [];
   const solid = { pos: [], nor: [], col: [] };
   const clear = { pos: [], nor: [], col: [] };
   const lines = { pos: [], col: [] };
@@ -241,7 +243,9 @@ export function volumeMeshBuild(faces, options = {}) {
       ? [volumeMeshLinear(face.backRgb[0] / 255), volumeMeshLinear(face.backRgb[1] / 255), volumeMeshLinear(face.backRgb[2] / 255)]
       : c;
     const sink = sinkOf ? Number(sinkOf(face)) || 0 : 0;
-    const tag = tagOf ? Number(tagOf(face)) || 0 : 0;
+    const tag = tagOf ? Number(tagOf(face, 1)) || 0 : 0;
+    const backTag = tagOf && face.both ? Number(tagOf(face, -1)) || 0 : tag;
+    const otherTag = tagOtherOf ? Number(tagOtherOf(face)) : -1;
     const emit = (p, sign) => {
       into.pos.push((p.x + sx) * S, (p.z + sz - (sink > 0 && p.z < 5 && p.z > -5 ? sink : 0)) * S, (p.y + sy) * S);
       let vx = nx;
@@ -259,7 +263,8 @@ export function volumeMeshBuild(faces, options = {}) {
         }
       }
       into.nor.push(vx * sign, vz * sign, vy * sign);
-      if (tagOf && into === solid) tags.push(tag);
+      if (tagOf && into === solid) tags.push(sign < 0 ? backTag : tag);
+      if (tagOtherOf && into === solid) otherTags.push(otherTag);
       const tone = sign < 0 ? back : c;
       if (into === clear) into.col.push(tone[0], tone[1], tone[2], alpha);
       else into.col.push(tone[0], tone[1], tone[2]);
@@ -288,8 +293,8 @@ export function volumeMeshBuild(faces, options = {}) {
     }
   }
   return {
-    // `tag` — число на вершину (`options.tag(face)`): номер помещения грани для света лент.
-    solid: { pos: new Float32Array(solid.pos), nor: new Float32Array(solid.nor), col: new Float32Array(solid.col), ...(tagOf ? { tag: new Float32Array(tags) } : {}) },
+    // `tag(face, sign)` различает лица двери; `tagOther(face)` — второе помещение откоса.
+    solid: { pos: new Float32Array(solid.pos), nor: new Float32Array(solid.nor), col: new Float32Array(solid.col), ...(tagOf ? { tag: new Float32Array(tags) } : {}), ...(tagOtherOf ? { tagOther: new Float32Array(otherTags) } : {}) },
     clear: { pos: new Float32Array(clear.pos), nor: new Float32Array(clear.nor), col: new Float32Array(clear.col) },
     lines: { pos: new Float32Array(lines.pos), col: new Float32Array(lines.col) },
     triangles: (solid.pos.length + clear.pos.length) / 9,
@@ -406,38 +411,44 @@ export function volumeMeshLampJoin(lamps) {
 }
 
 /**
- * Какие источники достаются видеокарте: ближайшие к глазу, порознь «вниз»
- * (потолочные — конусом) и «во все стороны» (настенные, напольные).
- * `fill` — отражённый свет: слабый источник в середине горящего, без него
- * потолок над лампами чёрный.
+ * Бюджет подробных теней. На границе бюджета вес источника плавно уходит
+ * в `rest`: свет не выключается при смене ближайшей лампы. `fills` считаются
+ * по всем лампам каждого помещения и от камеры не зависят.
  */
 export function volumeMeshLampPick(lamps, eye, limits = { spots: 8, points: 3 }) {
-  const ribbons = lamps.filter((item) => item.line);
   const joined = volumeMeshLampJoin(lamps.filter((item) => !item.line));
-  const near = (down) =>
-    joined
+  const rest = [];
+  const choose = (down, limit) => {
+    const near = joined
       .filter((item) => item.down === down)
-      .map((item) => ({ item, d: (item.x - eye.x) ** 2 + (item.y - eye.y) ** 2 }))
-      .sort((one, two) => one.d - two.d)
-      .map((entry) => entry.item);
-  const spots = near(true).slice(0, limits.spots);
-  const points = near(false).slice(0, limits.points);
-  let fx = 0;
-  let fy = 0;
-  let power = 0;
-  // Отражённый свет — у **ближайшего горящего помещения**: середина ламп
-  // разных комнат пришлась бы в стену или к соседям, а сквозь стены он теперь
-  // не ходит (у источника тень).
-  const lead = spots[0] && points[0] ? ((spots[0].x - eye.x) ** 2 + (spots[0].y - eye.y) ** 2 <= (points[0].x - eye.x) ** 2 + (points[0].y - eye.y) ** 2 ? spots[0] : points[0]) : spots[0] || points[0] || ribbons.slice().sort((one, two) => (one.x - eye.x) ** 2 + (one.y - eye.y) ** 2 - ((two.x - eye.x) ** 2 + (two.y - eye.y) ** 2))[0] || null;
-  for (const item of [...spots, ...points]) {
-    if (lead && item.room !== lead.room) continue;
-    // Настенные в отражённый свет не идут: его середина легла бы на стену.
+      .map((item) => ({ item, d: Math.hypot(item.x - eye.x, item.y - eye.y, item.z - (eye.z || 0)) }))
+      .sort((one, two) => one.d - two.d);
+    const cutoff = near[limit] ? near[limit].d : Infinity;
+    const picked = [];
+    for (let at = 0; at < near.length; at += 1) {
+      const { item, d } = near[at];
+      const t = at >= limit ? 0 : cutoff === Infinity ? 1 : Math.max(0, Math.min(1, (cutoff - d) / Math.max(1500, cutoff * 0.25)));
+      const weight = t * t * (3 - 2 * t);
+      if (at < limit) picked.push({ ...item, power: item.power * weight });
+      if (weight < 1) rest.push({ ...item, power: item.power * (1 - weight) });
+    }
+    return picked;
+  };
+  const spots = choose(true, limits.spots);
+  const points = choose(false, limits.points);
+  const byRoom = new Map();
+  for (const item of lamps) {
+    // У настенных своё пятно; средняя точка между ними может попасть в стену.
     if (item.wall) continue;
-    fx += item.x * item.power;
-    fy += item.y * item.power;
-    power += item.power;
+    const key = item.room || null;
+    if (!byRoom.has(key)) byRoom.set(key, { room: key, x: 0, y: 0, z: 0, power: 0, rgb: [0, 0, 0] });
+    const fill = byRoom.get(key);
+    for (const axis of ["x", "y", "z"]) fill[axis] += item[axis] * item.power;
+    for (let at = 0; at < 3; at += 1) fill.rgb[at] += item.rgb[at] * item.power;
+    fill.power += item.power;
   }
-  return { spots, points, fill: power > 0 ? { x: fx / power, y: fy / power, power } : null, total: joined.length };
+  const fills = [...byRoom.values()].filter((fill) => fill.power > 0).map((fill) => ({ ...fill, x: fill.x / fill.power, y: fill.y / fill.power, z: fill.z / fill.power - 1900, rgb: fill.rgb.map((value) => value / fill.power) }));
+  return { spots, points, rest, fills, total: joined.length };
 }
 
 /**

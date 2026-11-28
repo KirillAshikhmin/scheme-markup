@@ -200,7 +200,7 @@ test("свет видеокарты: два узких луча по стене 
   const pick = volumeMeshLampPick(on.lamps, { x: 0, y: 0 });
   assert.equal(pick.spots.length, 2);
   assert.equal(pick.points.length, 0);
-  assert.equal(pick.fill, null, "настенные лучи дали отражённый свет в стене");
+  assert.deepEqual(pick.fills, [], "настенные лучи дали отражённый свет в стене");
 });
 
 test("отметка переживает упаковку и открытие файла", async () => {
