@@ -1,0 +1,19 @@
+
+.selection-actions { display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; }
+.selection-edit { display: grid; gap: 10px; }
+.selection-edit__row { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: end; gap: 8px; }
+.selection-edit__row > input { margin-bottom: 9px; }
+.selection-edit__row .ui-field { min-width: 0; }
+.selection-edit__row .ui-input, .selection-edit__row .ui-select { width: 100%; min-width: 0; box-sizing: border-box; }
+.selection-edit__error { color: var(--danger, #b91c1c); margin: 0; white-space: normal; }
+.selection-edit__error:empty { display: none; }
+
+
+.selection-arrange-modal { max-width: 390px; margin-left: auto; margin-top: auto; }
+#dialog-host:has(.selection-arrange-modal) { background: rgba(15, 23, 42, .14); }
+.selection-arrange-modal .modal__actions { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .selection-arrange-modal { max-height: 70dvh; margin-bottom: 0; }
+}
+
+.selection-edit .ui-field .ui-select { width: 100%; max-width: none; }

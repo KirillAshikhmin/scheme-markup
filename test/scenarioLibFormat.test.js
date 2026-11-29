@@ -89,7 +89,7 @@ test("версия файла: 7 — ступень ссылки на библи
   assert.equal(FORMAT_VERSION, 5);
   assert.equal(FORMAT_VERSION_SCENARIOS, 6);
   assert.equal(FORMAT_VERSION_LIB, 7);
-  assert.equal(FORMAT_VERSION_MAX, 9);
+  assert.equal(FORMAT_VERSION_MAX, 10);
 
   const source = sprutSource("HideIfTurnOn.js");
   const lib = library([{ key: "HideIfTurnOn", name: "Скрыть при включении", source }]);
@@ -114,7 +114,7 @@ test("версия файла: 7 — ступень ссылки на библи
   assert.ok(JSON.stringify(written).length < JSON.stringify(await jsonOf(made.project)).length - source.length / 2, "файл стал короче");
 });
 
-test("файл версии 9 читается, версии 10 — честный отказ futureVersion", async () => {
+test("файл версии 9 читается, версия выше поддерживаемой — честный отказ futureVersion", async () => {
   const source = sprutSource("MotionLightAutomation.js");
   const lib = library([{ key: "MotionLightAutomation", name: "Свет по движению", source }]);
   const made = logicProject([{ name: "Свет по движению", source }]);
@@ -125,8 +125,8 @@ test("файл версии 9 читается, версии 10 — честны
   assert.equal(nine.project.formatVersion, 9);
   assert.deepEqual(scenarioLibOf(nine.project.scenarios[0]), scenarioLibOf(pinned.scenarios[0]));
 
-  const ten = await writeZip([{ name: PROJECT_ENTRY, data: text.replace('"formatVersion": 9', '"formatVersion": 10') }]);
-  await assert.rejects(unpackProject(ten), (error) => error.code === "futureVersion" && error.message.includes("10"));
+  const ten = await writeZip([{ name: PROJECT_ENTRY, data: text.replace('"formatVersion": 9', '"formatVersion": ' + (FORMAT_VERSION_MAX + 1)) }]);
+  await assert.rejects(unpackProject(ten), (error) => error.code === "futureVersion" && error.message.includes(String(FORMAT_VERSION_MAX + 1)));
 });
 
 // ——— только побайтовое совпадение ———————————————————————————————————————————

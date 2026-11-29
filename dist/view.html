@@ -3131,6 +3131,48 @@ gap: 6px;
 flex: 1;
 padding: 7px 8px;
 }
+#header-review { display: flex; align-items: center; }
+.review-header { white-space: nowrap; }
+.review-pins { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 5; }
+.review-pins[hidden], .review-place-hint[hidden] { display: none; }
+.review-pin {
+position: absolute; transform: translate(-50%, -50%); pointer-events: auto;
+min-width: 32px; height: 32px; border: 2px solid #fff; border-radius: 50%;
+background: #a84413; color: #fff; font: 700 13px/1 var(--font-ui);
+box-shadow: 0 1px 5px #0005; padding: 3px; cursor: pointer;
+}
+.review-pin.is-resolved { background: #247347; }
+.review-pin::before { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
+.review-pin:focus-visible { outline: 3px solid var(--accent, #1f6feb); outline-offset: 2px; }
+.review-place-hint {
+position: absolute; z-index: 14; bottom: 12px; left: 50%; transform: translateX(-50%);
+width: min(560px, calc(100% - 24px)); box-sizing: border-box; display: flex; gap: 8px;
+align-items: center; padding: 10px; border: 1px solid var(--panel-line); border-radius: 8px;
+background: var(--panel-bg); color: var(--panel-text); box-shadow: 0 4px 18px #0003;
+}
+#app[data-app="view"][data-screen="scheme"] .review-place-hint {
+bottom: calc(12px + var(--view-notes-h, 0px));
+}
+.review-placing, .review-placing .canvas { cursor: crosshair !important; }
+.review-dialog { width: min(680px, calc(100vw - 24px)); }
+.review-list, .review-thread { min-width: 0; }
+.review-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+.review-row { padding: 12px 0; border-top: 1px solid var(--panel-line); display: grid; gap: 7px; }
+.review-row__open { border: 0; padding: 0; background: transparent; color: inherit; text-align: left; font: inherit; font-weight: 600; cursor: pointer; }
+.review-row__text, .review-note-text, .review-reply p, .review-conflict p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0; }
+.review-note-status { font-weight: 600; }
+.review-reply { border-left: 3px solid var(--panel-line); margin: 12px 0; padding: 8px 12px; }
+.review-help { font-size: 12px; color: var(--panel-muted); margin: 8px 0; }
+.review-textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 120px; font: inherit; }
+.review-form-error { color: var(--danger); white-space: pre-wrap; }
+.review-conflicts { border: 1px solid #b77914; background: #fff7df; color: #503c13; border-radius: 6px; padding: 10px; margin: 10px 0; }
+.review-conflict { border-top: 1px solid #d7bc82; margin-top: 10px; padding-top: 10px; }
+@media (max-width: 600px) {
+.review-header { font-size: 12px; padding: 6px 8px; }
+.review-place-hint { flex-direction: column; align-items: stretch; }
+.review-actions .ui-btn { flex: 1 1 auto; }
+.review-dialog { max-height: calc(100dvh - 24px); }
+}
 .sed {
 display: flex;
 flex-direction: column;
@@ -4347,6 +4389,21 @@ display: none;
 .scn-prepare__slot { display: grid; gap: 6px; }
 .scn-prepare__slot > select { width: 100%; min-height: 36px; }
 .scn-prepare__slot > small { color: var(--panel-muted); }
+.selection-actions { display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; }
+.selection-edit { display: grid; gap: 10px; }
+.selection-edit__row { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: end; gap: 8px; }
+.selection-edit__row > input { margin-bottom: 9px; }
+.selection-edit__row .ui-field { min-width: 0; }
+.selection-edit__row .ui-input, .selection-edit__row .ui-select { width: 100%; min-width: 0; box-sizing: border-box; }
+.selection-edit__error { color: var(--danger, #b91c1c); margin: 0; white-space: normal; }
+.selection-edit__error:empty { display: none; }
+.selection-arrange-modal { max-width: 390px; margin-left: auto; margin-top: auto; }
+#dialog-host:has(.selection-arrange-modal) { background: rgba(15, 23, 42, .14); }
+.selection-arrange-modal .modal__actions { flex-wrap: wrap; }
+@media (max-width: 600px) {
+.selection-arrange-modal { max-height: 70dvh; margin-bottom: 0; }
+}
+.selection-edit .ui-field .ui-select { width: 100%; max-width: none; }
 #sim-bar,
 #sim-journal {
 position: absolute;
@@ -5612,6 +5669,47 @@ pointer-events: none;
 user-select: none;
 z-index: 5;
 }
+.volume__saved { display: grid; gap: 6px; min-width: 0; }
+.volume__savedRow { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.volume__savedSelect { flex: 1 1 0; width: 0; min-width: 0; height: var(--volume-saved-control-height, 34px); }
+.volume__savedRow > .ui-btn { flex: 0 0 32px; min-width: 32px; padding: 5px; }
+#app.is-mobile .volume__savedRow > .ui-btn { padding: 5px; }
+.volume__savedActions { display: flex; flex-wrap: wrap; gap: 4px; }
+.volume__savedActions > .ui-btn { flex: 1 1 auto; }
+.volume__saved--field {
+position: absolute;
+z-index: 6;
+left: calc(50% - (var(--canvas-corner-size) + 8px) / 2);
+top: var(--canvas-corner-edge);
+transform: translateX(-50%);
+width: min(340px, calc(100% - 3 * var(--canvas-corner-size) - 2 * (var(--canvas-corner-edge) + var(--canvas-corner-gap) + var(--volume-saved-plate-inset, 0px)) - 8px));
+padding: 0;
+border: 1px solid var(--panel-line);
+border-radius: 7px;
+background: var(--panel-bg);
+color: var(--panel-text);
+}
+.volume__saved--field .volume__savedSelect,
+.volume__saved--field .volume__savedSelect option {
+background: var(--panel-bg-deep);
+color: var(--panel-text);
+border-color: var(--panel-line);
+}
+.volume__saved[hidden], .volume__savedActions[hidden] { display: none; }
+.volume__savedPrevious .ui-icon { transform: rotate(90deg); }
+.volume__savedNext .ui-icon { transform: rotate(-90deg); }
+.volume__stage {
+container: volume-saved-field / inline-size;
+--volume-saved-control-height: 34px;
+}
+#app:not(.is-mobile) .volume__stage:has(.canvas-hint:not(.is-collapsed)) {
+--volume-saved-plate-inset: 10px;
+}
+@container volume-saved-field (max-width: 1330px) {
+#app:not(.is-mobile) .volume__stage:has(.volume__saved--field:not([hidden])) .canvas-hint:not(.is-collapsed) .canvas-hint__text {
+padding-top: calc(var(--volume-saved-control-height) + 2px + var(--canvas-corner-gap));
+}
+}
 .workshop__panel {
 display: flex;
 flex-direction: column;
@@ -6864,7 +6962,7 @@ grid-template-areas: "header header header" "left canvas right" "status status s
 }
 #app:not([data-app="view"]) #app-header {
 display: grid;
-grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
 gap: 12px;
 padding: 5px 10px;
 min-height: 48px;
@@ -7130,7 +7228,7 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 3319813;
+    var PAGE_BYTES = 3406932;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -7428,6 +7526,7 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
              только на компьютере (G242). Место — последнее в левой группе,
              перед именем объекта: так же она стоит и в «Разметке». -->
         <div id="header-links" class="mount"></div>
+        <div id="header-review" class="mount"></div>
       </header>
 
       <!-- Левая колонка: параметры «Объёма» (все семь групп) и список схем.
@@ -7516,8 +7615,291 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
     </div>
     <script>
 (function () {
+// src/volume/palette.js
+const VOLUME_CLOUD = "#ffffff";
+const VOLUME_CLOUD_DARK = "#a3a9b1";
+const VOLUME_TRUNK = "#6b5134";
+const VOLUME_CROWN_FAR = "#6f8f5a";
+const VOLUME_CROWN = "#4f7a3c";
+const VOLUME_CROWN_DARK = "#3f6632";
+const VOLUME_BUSH = "#5c8a41";
+const VOLUME_BIRCH_TRUNK = "#e3ded2";
+const VOLUME_BIRCH_MARK = "#6b6256";
+const VOLUME_BIRCH_CROWN = "#6f9a46";
+const VOLUME_WILLOW = "#7aa554";
+const VOLUME_ROAD_NEAR = "#a1968a";
+const VOLUME_ROAD_FAR = "#cdc7bc";
+const VOLUME_RIVER_NEAR = "#6aa3cf";
+const VOLUME_RIVER_FAR = "#cde2f1";
+const VOLUME_HILL_FAR = "#aec4bd";
+const VOLUME_HILL_NEAR = "#95b291";
+const VOLUME_MOUNTAIN_FAR_ROCK = "#9dabbf";
+const VOLUME_MOUNTAIN_FAR_SNOW = "#e7eef7";
+const VOLUME_MOUNTAIN_ROCK = "#8491a7";
+const VOLUME_MOUNTAIN_SNOW = "#f1f6fc";
+const VOLUME_BACKDROP_KINDS = ["plain", "nature", "city", "megapolis"];
+const VOLUME_BACKDROP_DEFAULT = "nature";
+function volumeBackdropKindOf(kind) {
+return VOLUME_BACKDROP_KINDS.includes(kind) ? kind : VOLUME_BACKDROP_DEFAULT;
+}
+const VOLUME_CITY_WALL = "#9aa3b0";
+const VOLUME_CITY_WALL_FAR = "#b9c0ca";
+const VOLUME_CITY_SIDE = "#7d8694";
+const VOLUME_CITY_SIDE_FAR = "#a7afba";
+const VOLUME_CITY_GLASS = "#5d6b7d";
+const VOLUME_CITY_ROOF = "#6d7684";
+const VOLUME_CITY_ASPHALT = "#8d8f92";
+const VOLUME_CITY_ASPHALT_FAR = "#c2c4c7";
+const VOLUME_CITY_MARK = "#d8dadd";
+const VOLUME_CITY_CARS = ["#b5443c", "#3f5e8c", "#d8d9dc", "#4f6f52", "#2f3338"];
+const VOLUME_MEGA_GLASS = "#7f9fc0";
+const VOLUME_MEGA_GLASS_SIDE = "#5f7fa3";
+const VOLUME_MEGA_GLASS_BAND = "#a9c4de";
+const VOLUME_MEGA_PANEL = "#d9cfc9";
+const VOLUME_MEGA_PANEL_SIDE = "#b9aea9";
+const VOLUME_MEGA_BRICK = "#b28f7c";
+const VOLUME_MEGA_BRICK_SIDE = "#93735f";
+const VOLUME_MEGA_ROOF = "#5f6672";
+const VOLUME_MEGA_TOWERS_RGB = ["#8fa9c6", "#9db4cc", "#7f98b8"];
+const VOLUME_MEGA_TOWER_SHADE = "#6c84a3";
+const VOLUME_MEGA_TOWER_GLINT = "#cfdeee";
+const VOLUME_MEGA_SKYLINE_FAR = "#aab3bf";
+const VOLUME_MEGA_SKYLINE_NEAR = "#939dab";
+const VOLUME_MEGA_WARM_RGB = [255, 168, 112];
+const VOLUME_MEGA_WARM_SHARE = 0.55;
+const VOLUME_MEGA_BEACON = "#ff4a3d";
+const VOLUME_CITY_LIGHT = "#ffe6a3";
+const VOLUME_CITY_LIT_MAX = 0.55;
+
+// src/savedViews.js
+const SAVED_VIEW_FLAGS = Object.freeze([
+"floorsAll", "roofOff", "smooth", "hideCard", "physical", "gl",
+"engineering", "objectsClear", "linkArrows",
+]);
+const savedViewRecord = (value) => value && typeof value === "object" && !Array.isArray(value);
+const savedViewFinite = (value) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1e9;
+const savedViewIds = (value) => Array.isArray(value) ? [...new Set(value.filter((id) => typeof id === "string" && id))] : null;
+function savedViewCamera(value) {
+if (!savedViewRecord(value) || !savedViewFinite(value.x) || !savedViewFinite(value.y) || !savedViewRecord(value.look)) return null;
+const look = value.look;
+if (!["person", "around"].includes(look.view) || !savedViewFinite(look.yaw) || !savedViewFinite(look.pitch)) return null;
+const camera = { x: value.x, y: value.y };
+if (savedViewFinite(value.heightMm)) camera.heightMm = value.heightMm;
+camera.look = { view: look.view, yaw: look.yaw, pitch: look.pitch };
+if (look.view === "around") {
+if (!savedViewRecord(look.eye) || ![look.eye.dx, look.eye.dy, look.eye.z].every(savedViewFinite)) return null;
+camera.look.eye = { dx: look.eye.dx, dy: look.eye.dy, z: look.eye.z };
+}
+return camera;
+}
+function savedViewSettings(value) {
+const next = {};
+if (!savedViewRecord(value)) return next;
+if (VOLUME_BACKDROP_KINDS.includes(value.kind)) next.kind = value.kind;
+if (typeof value.minimap === "boolean") next.minimap = value.minimap;
+for (const flag of SAVED_VIEW_FLAGS) if (typeof value[flag] === "boolean") next[flag] = value[flag];
+return next;
+}
+function savedViewVisibility(value) {
+if (!savedViewRecord(value)) return {};
+const next = {};
+for (const key of ["objectsShown", "marksHighlight", "linksShown"]) {
+if (typeof value[key] === "boolean") next[key] = value[key];
+}
+next.query = typeof value.query === "string" ? value.query : "";
+next.comments = value.comments !== false;
+return next;
+}
+function savedViewRefs(value) {
+return {
+hiddenObjectIds: savedViewIds(value.hiddenObjectIds) || [],
+categoryIds: savedViewIds(value.categoryIds),
+typeIds: savedViewIds(value.typeIds),
+roomId: typeof value.roomId === "string" && value.roomId ? value.roomId : null,
+};
+}
+function savedViewData(value) {
+if (!savedViewRecord(value) || typeof value.name !== "string") return null;
+const name = value.name.trim();
+const camera = savedViewCamera(value.camera);
+if (!name || name.length > 120 || typeof value.schemeId !== "string" || !value.schemeId || !camera) return null;
+return { name, schemeId: value.schemeId, camera, ...savedViewRefs(value), visibility: savedViewVisibility(value.visibility), settings: savedViewSettings(value.settings) };
+}
+function captureSavedView(state, camera, settings) {
+const kept = savedViewCamera(camera);
+if (!state || !state.schemeId || !kept) return null;
+const filter = state.filter || {};
+return { schemeId: state.schemeId, camera: kept, ...savedViewRefs({ ...filter, hiddenObjectIds: state.hiddenObjectIds }), visibility: savedViewVisibility({ ...state, query: filter.query, comments: filter.comments }), settings: savedViewSettings(settings) };
+}
+function savedViewsInOrder(project) {
+const list = project && Array.isArray(project.savedViews) ? project.savedViews : [];
+return list.filter(savedViewRecord).slice().sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+}
+function savedViewApplyPlan(project, entry) {
+if (!entry || !(project && project.schemes || []).some((scheme) => scheme.id === entry.schemeId)) return { ok: false, code: "missingScheme" };
+const data = savedViewData(entry);
+if (!data) return { ok: false, code: "invalid" };
+const alive = new Set((project.schemeObjects || []).map((item) => item.id));
+const { query, comments, ...visibility } = data.visibility;
+const roomId = (project.rooms || []).some((room) => room.id === data.roomId) ? data.roomId : null;
+const patch = {
+schemeId: data.schemeId,
+...visibility,
+hiddenObjectIds: data.hiddenObjectIds.filter((id) => alive.has(id)),
+filter: { categoryIds: data.categoryIds, typeIds: data.typeIds, roomId, query, comments },
+};
+return { ok: true, patch, camera: data.camera, settings: data.settings };
+}
+function nextSavedView(project, currentId, direction = 1) {
+const list = savedViewsInOrder(project).filter((entry) => savedViewApplyPlan(project, entry).ok);
+if (!list.length) return null;
+const at = list.findIndex((entry) => entry.id === currentId);
+if (at < 0) return direction < 0 ? list[list.length - 1] : list[0];
+return list[(at + (direction < 0 ? -1 : 1) + list.length) % list.length];
+}
+function savedViewCameraMoved(before, after) {
+if (!before || !after) return false;
+return JSON.stringify(savedViewCamera(before)) !== JSON.stringify(savedViewCamera(after));
+}
+
 // src/strings.js
 const strings = {
+reviewNotes: {
+open: "Замечания",
+title: "Замечания к проекту",
+add: "+ Замечание",
+text: "Текст замечания",
+author: "Автор",
+engineer: "Инженер",
+customer: "Заказчик",
+openStatus: "Открыто",
+resolvedStatus: "Исправлено",
+reply: "Ответить",
+replyTitle: "Ответ на замечание",
+edit: "Изменить текст",
+resolve: "Исправлено",
+reopen: "Вернуть в работу",
+download: "Скачать замечания",
+upload: "Загрузить замечания",
+empty: "Замечаний пока нет. Добавьте замечание и укажите место на плане.",
+placeHint: "Укажите место замечания на плане. Esc — отмена. Shift или пробел — перемещение плана.",
+cancelPlace: "Отменить замечание",
+saved: "Замечание сохранено в проекте.",
+localSaved: "Черновик сохранён в этом браузере. Скачайте замечания и передайте инженеру.",
+noStore: "Браузер не сохранил черновик на диск. Скачайте замечания до закрытия страницы.",
+loading: "Загрузка замечаний…",
+stale: "Объект изменился. Откройте замечание заново.",
+missingScheme: "Схема удалена",
+source: "Исходная выдача: {date}",
+goTo: "Показать место",
+showPins: "Отметки на плане",
+imported: "Добавлено: {added}; обновлено: {updated}; ответов: {replies}.",
+conflicts: "Есть различия: {count}. Сохранённые данные оставлены. Сравните варианты перед ручной правкой.",
+conflictCurrent: "Сохранено",
+conflictIncoming: "В файле / черновике",
+noteLimit: "Достигнут предел: 10000 замечаний в одном проекте.",
+replyLimit: "Достигнут предел: 2000 ответов в одном замечании.",
+badFormat: "Файл замечаний повреждён, слишком велик или использует неизвестный формат.",
+foreignProject: "Замечания относятся к другому проекту. Откройте нужный проект.",
+invalidNote: "Проверьте текст, автора и место замечания. Текст — до 8000 знаков, автор — до 120.",
+invalidReply: "Проверьте текст и автора ответа. Текст — до 8000 знаков, автор — до 120.",
+importHistory: "импорт замечаний",
+addHistory: "добавить замечание",
+editHistory: "изменить замечание",
+replyHistory: "ответить на замечание",
+unknownDate: "дата не указана",
+pointTitle: "Замечание {number}: {text}",
+status: "Статус",
+draftInfo: "Замечания хранятся в этом браузере отдельно от проекта. Для передачи скачайте JSON-файл.",
+sourceInfo: "Указанное место относится к исходной выдаче проекта. После изменения плана проверьте его вручную.",
+readError: "Не удалось прочитать файл замечаний.",
+},
+savedViews: {
+title: "Сохранённые виды",
+short: "Виды",
+empty: "Пока нет сохранённых видов",
+choose: "Выберите вид",
+save: "Сохранить текущий вид",
+name: "Название вида",
+rename: "Переименовать",
+update: "Обновить текущим",
+remove: "Удалить",
+removeTitle: "Удалить сохранённый вид?",
+removeMessage: "Вид «{name}» будет удалён. Сам объект останется без изменений.",
+updateTitle: "Обновить сохранённый вид?",
+updateMessage: "Заменить ракурс «{name}» текущей камерой и настройками отображения?",
+previous: "Предыдущий вид",
+next: "Следующий вид",
+manage: "Список и действия с видами",
+missingScheme: "Схема этого вида удалена",
+invalid: "Укажите название до 120 символов и корректный ракурс",
+notFound: "Сохранённый вид не найден",
+changedProject: "Объект изменился. Повторите действие.",
+saved: "Вид сохранён",
+renamed: "Вид переименован",
+updated: "Вид обновлён текущим ракурсом",
+removed: "Вид удалён",
+historyAdd: "Сохранить вид",
+historyUpdate: "Обновить вид",
+historyDelete: "Удалить вид",
+},
+arrange: {
+open: "Расстановка",
+title: "Расстановка выбранных меток",
+operation: "Действие",
+align: "Выровнять центры",
+distribute: "Равные промежутки между крайними",
+step: "Задать шаг между центрами",
+rotate: "Повернуть выборку",
+mirror: "Отразить выборку",
+repeat: "Повторить с заданным шагом",
+axis: "Ось",
+x: "По горизонтали (X)",
+y: "По вертикали (Y)",
+stepMm: "Шаг, мм",
+angle: "Угол по часовой стрелке, °",
+count: "Всего наборов, включая исходный",
+preview: "Предпросмотр",
+apply: "Применить расстановку",
+history: "расстановка выбранных меток",
+hint: "Блоки перемещаются целиком. Связанная мебель следует за метками. Предпросмотр не сохраняет изменения.",
+repeatHint: "Копии получают новые номера, мебель и оборудование. Копируются связи внутри набора; внешние подключения и сценарии нужно назначить отдельно.",
+expanded: "С учётом соседей блоков: {count} меток.",
+previewReady: "На плане показан результат. Примените его или отмените.",
+invalid: "Выберите допустимую операцию и метки одной схемы.",
+noScale: "Для шага в миллиметрах сначала откалибруйте схему.",
+noOrigin: "Для перемещения связанной мебели задайте калибровку и начало координат чертежа.",
+invalidStep: "Шаг должен быть положительным числом миллиметров.",
+invalidAngle: "Введите угол от −360 до 360 градусов.",
+invalidCount: "Укажите от 2 до 100 наборов; за один раз можно получить до 2000 меток.",
+needTwo: "Нужны хотя бы две отдельные метки или два блока.",
+needThree: "Для равных промежутков нужны хотя бы три метки или блока.",
+outside: "Результат выходит за границы плана. Уменьшите шаг, количество или угол.",
+},
+selectionEdit: {
+open: "Общие свойства",
+title: "Свойства выбранных меток",
+mixed: "Разные значения",
+changed: "Изменить",
+hint: "Применяются только отмеченные поля. Остальные значения у каждой метки сохраняются.",
+type: "Тип метки",
+room: "Помещение",
+location: "Расположение",
+height: "Высота над полом, мм",
+equipment: "Оборудование",
+none: "Не назначено",
+auto: "Определять по контуру помещения",
+inherited: "По типу или блоку",
+apply: "Применить к выбранным",
+history: "общие свойства выбранных меток",
+invalidSelection: "Выберите метки одной схемы. Выделение могло измениться.",
+invalidField: "Это поле нельзя менять общей правкой.",
+invalidRoom: "Помещение больше не существует.",
+comments: "Комментарии не имеют высоты установки и оборудования. Исключите их из выделения.",
+multipleEquipment: "У одной из меток несколько единиц оборудования. Измените её состав в свойствах этой метки.",
+stale: "Объект или выделение изменились. Откройте общие свойства заново.",
+typeHint: "При смене типа назначаются новые номера и сбрасывается своя настройка устройства. Геометрия сохраняется.",
+},
 workspace: {
 properties: "Свойства",
 empty: "Выберите метку или помещение для правки.",
@@ -11570,6 +11952,251 @@ value = value.split("{" + name + "}").join(String(replacement));
 }
 }
 return value;
+}
+
+// src/reviewNotes.js
+const REVIEW_PROTOCOL_VERSION = 1;
+const REVIEW_DRAFT_SETTING = "reviewNotesDrafts";
+const REVIEW_AUTHOR_SETTING = "reviewNotesAuthor";
+const REVIEW_FILE_LIMIT = 4 * 1024 * 1024;
+const REVIEW_TEXT_LIMIT = 8000;
+const REVIEW_NOTE_LIMIT = 10000;
+const REVIEW_REPLY_LIMIT = 2000;
+function reviewNotesError(code = "reviewFormat") {
+const message = code === "reviewForeignProject" ? strings.reviewNotes.foreignProject
+: code === "reviewNoteLimit" ? strings.reviewNotes.noteLimit
+: code === "reviewReplyLimit" ? strings.reviewNotes.replyLimit
+: code === "reviewNoteInvalid" ? strings.reviewNotes.invalidNote
+: code === "reviewReplyInvalid" ? strings.reviewNotes.invalidReply : strings.reviewNotes.badFormat;
+const error = new Error(message);
+error.code = code;
+return error;
+}
+function reviewRecord(value) {
+return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function reviewString(value, max, empty = false) {
+return typeof value === "string" && value.length <= max && (empty || value.trim().length > 0);
+}
+function reviewDate(value) {
+return reviewString(value, 80) && /(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
+}
+function reviewNumberId(value) {
+return typeof value === "string" && /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value));
+}
+function reviewCoord(value) {
+return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
+}
+function reviewNotesSource(value) {
+if (!reviewRecord(value)) return { updatedAt: null, fingerprint: null };
+return {
+updatedAt: reviewDate(value.updatedAt) ? value.updatedAt : null,
+fingerprint: reviewString(value.fingerprint, 160) ? value.fingerprint : null,
+};
+}
+function reviewProjectFingerprint(project) {
+const value = JSON.stringify({ key: project && project.key, schemes: (project && project.schemes || []).map(s => ({
+id: s.id, name: s.name, width: s.width, height: s.height,
+})), marks: (project && project.marks || []).map(m => ({ id: m.id, schemeId: m.schemeId, points: m.points })) });
+let hash = 2166136261;
+for (let i = 0; i < value.length; i += 1) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619) >>> 0;
+return "context-" + hash.toString(16).padStart(8, "0");
+}
+function reviewReplyRead(value) {
+if (!reviewRecord(value) || !reviewNumberId(value.id) || !reviewString(value.key, 160) ||
+!reviewString(value.text, REVIEW_TEXT_LIMIT) || !reviewString(value.author, 120) || !reviewDate(value.createdAt)) {
+throw reviewNotesError("reviewReplyInvalid");
+}
+return { id: value.id, key: value.key, text: value.text, author: value.author, createdAt: value.createdAt };
+}
+function reviewNoteRead(value) {
+if (!reviewRecord(value) || !reviewNumberId(value.id) || !reviewString(value.key, 160) ||
+!reviewString(value.revision, 160) || (value.baseRevision != null && !reviewString(value.baseRevision, 160)) ||
+!reviewString(value.schemeId, 160) || !reviewString(value.schemeName, 300, true) ||
+!reviewCoord(value.x) || !reviewCoord(value.y) || !reviewString(value.text, REVIEW_TEXT_LIMIT) ||
+!reviewString(value.author, 120) || !reviewDate(value.createdAt) || !reviewDate(value.updatedAt) ||
+!["open", "resolved"].includes(value.status) || (value.replies != null && !Array.isArray(value.replies)) ||
+(value.ancestors != null && (!Array.isArray(value.ancestors) || value.ancestors.length > 4096 ||
+value.ancestors.some(key => !reviewString(key, 160) || key === value.revision)))) {
+throw reviewNotesError("reviewNoteInvalid");
+}
+if ((value.replies || []).length > REVIEW_REPLY_LIMIT) throw reviewNotesError("reviewReplyLimit");
+const replies = (value.replies || []).map(reviewReplyRead);
+if (new Set(replies.map(reply => reply.key)).size !== replies.length) throw reviewNotesError();
+return {
+id: value.id, key: value.key, revision: value.revision, baseRevision: value.baseRevision || null,
+ancestors: [...new Set([...(value.ancestors || []), ...(value.baseRevision ? [value.baseRevision] : [])])],
+schemeId: value.schemeId, schemeName: value.schemeName, x: value.x, y: value.y,
+text: value.text, author: value.author, createdAt: value.createdAt, updatedAt: value.updatedAt,
+status: value.status, source: reviewNotesSource(value.source), replies,
+};
+}
+function reviewNotesRead(input, projectKey) {
+let value = input;
+if (typeof input === "string") {
+if (input.length > REVIEW_FILE_LIMIT || new TextEncoder().encode(input).byteLength > REVIEW_FILE_LIMIT) throw reviewNotesError();
+try { value = JSON.parse(input); } catch { throw reviewNotesError(); }
+}
+if (!reviewRecord(value) || value.kind !== "scheme-review-notes" || value.version !== REVIEW_PROTOCOL_VERSION ||
+!reviewString(value.projectKey, 160) || !Array.isArray(value.notes)) throw reviewNotesError();
+if (value.notes.length > REVIEW_NOTE_LIMIT) throw reviewNotesError("reviewNoteLimit");
+if (projectKey != null && value.projectKey !== projectKey) throw reviewNotesError("reviewForeignProject");
+const notes = value.notes.map(reviewNoteRead);
+if (new Set(notes.map(note => note.key)).size !== notes.length) throw reviewNotesError();
+const replyKeys = notes.flatMap(note => note.replies.map(reply => reply.key));
+if (new Set(replyKeys).size !== replyKeys.length) throw reviewNotesError();
+return { kind: "scheme-review-notes", version: REVIEW_PROTOCOL_VERSION, projectKey: value.projectKey,
+source: reviewNotesSource(value.source), notes };
+}
+function reviewNotesPack(project, options = {}) {
+const source = options.source || { updatedAt: project && project.updatedAt, fingerprint: reviewProjectFingerprint(project) };
+const pack = reviewNotesRead({ kind: "scheme-review-notes", version: REVIEW_PROTOCOL_VERSION,
+projectKey: project && project.key, source, notes: options.notes || project && project.reviewNotes || [] });
+const json = JSON.stringify(pack, null, 2);
+if (new TextEncoder().encode(json).byteLength > REVIEW_FILE_LIMIT) throw reviewNotesError();
+return json;
+}
+function reviewCore(note) {
+return JSON.stringify([note.key, note.schemeId, note.schemeName, Number(note.x.toFixed(6)), Number(note.y.toFixed(6)),
+note.text, note.author, note.createdAt, note.status]);
+}
+function reviewReplySame(a, b) {
+return a.key === b.key && a.text === b.text && a.author === b.author && a.createdAt === b.createdAt;
+}
+function reviewNotesMerge(existing = [], incoming = []) {
+const current = Array.isArray(existing) ? existing : [];
+const additions = incoming.map(reviewNoteRead);
+if (new Set(additions.map(note => note.key)).size !== additions.length) throw reviewNotesError();
+const index = new Map(current.map((note, at) => [note.key, at]));
+const replyOwners = new Map(current.flatMap(note => (note.replies || []).map(reply => [reply.key, note.key])));
+for (const note of additions) {
+for (const reply of note.replies) {
+const owner = replyOwners.get(reply.key);
+if (owner && owner !== note.key) throw reviewNotesError();
+replyOwners.set(reply.key, note.key);
+}
+}
+const notes = [...current];
+const conflicts = [];
+let added = 0;
+let updated = 0;
+let repliesAdded = 0;
+for (const other of additions) {
+const at = index.get(other.key);
+if (at === undefined) {
+index.set(other.key, notes.length);
+notes.push(other);
+added += 1;
+repliesAdded += other.replies.length;
+continue;
+}
+const mine = notes[at];
+let next = mine;
+const sameCore = reviewCore(mine) === reviewCore(other);
+if (other.revision !== mine.revision && (other.baseRevision === mine.revision || other.ancestors.includes(mine.revision))) {
+next = { ...other, id: mine.id, replies: mine.replies || [] };
+updated += 1;
+} else if (!sameCore && mine.baseRevision !== other.revision && !(mine.ancestors || []).includes(other.revision)) {
+conflicts.push({ code: "noteConflict", key: mine.key, current: mine, incoming: other });
+}
+const replies = [...(mine.replies || [])];
+const known = new Map(replies.map(reply => [reply.key, reply]));
+for (const reply of other.replies) {
+const old = known.get(reply.key);
+if (!old) {
+replies.push(reply);
+known.set(reply.key, reply);
+repliesAdded += 1;
+} else if (!reviewReplySame(old, reply)) {
+conflicts.push({ code: "replyConflict", key: mine.key, replyKey: reply.key, current: old, incoming: reply });
+}
+}
+if (replies.length !== (mine.replies || []).length) next = { ...next, replies };
+if (replies.length > REVIEW_REPLY_LIMIT) throw reviewNotesError("reviewReplyLimit");
+notes[at] = next;
+}
+if (notes.length > REVIEW_NOTE_LIMIT) throw reviewNotesError("reviewNoteLimit");
+const changed = added > 0 || updated > 0 || repliesAdded > 0;
+return { notes: changed ? notes : current, added, updated, repliesAdded, conflicts, changed };
+}
+function reviewDraftRecord(previous, note, options = {}) {
+const notes = Array.isArray(previous && previous.notes) ? previous.notes : [];
+const at = notes.findIndex(item => item.key === note.key);
+const next = [...notes];
+let kept = note;
+if (at >= 0 && options.preserveProposal) {
+const merge = reviewNotesMerge([notes[at]], [note]);
+kept = merge.notes[0];
+if (options.statusChanged && merge.conflicts.some(item => item.code === "noteConflict")) {
+kept = reviewNoteRead({ ...kept, status: note.status, revision: note.revision,
+baseRevision: notes[at].revision, ancestors: [...(notes[at].ancestors || []), notes[at].revision], updatedAt: note.updatedAt });
+}
+}
+if (at < 0) next.push(kept); else next[at] = kept;
+return { notes: next };
+}
+function reviewDraftForget(saved, projectKey) {
+return Object.fromEntries(Object.entries(reviewRecord(saved) ? saved : {}).filter(([key]) => key !== projectKey));
+}
+function reviewNotesFileName(project) {
+const name = String(project && project.name || "project").replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").slice(0, 120);
+return name + "-review.json";
+}
+
+// src/markArrange.js
+function arrangePoint(matrix, point) {
+return {x:matrix.a*point.x+matrix.c*point.y+matrix.e,y:matrix.b*point.x+matrix.d*point.y+matrix.f};
+}
+function arrangeIdentity(dx=0,dy=0) {return {a:1,b:0,c:0,d:1,e:dx,f:dy};}
+function arrangeBounds(points) {
+const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
+return {x:(Math.min(...xs)+Math.max(...xs))/2,y:(Math.min(...ys)+Math.max(...ys))/2};
+}
+function arrangeMatrices(units, options, pixelsPerMeter) {
+const {kind,axis="x"}=options || {};
+const words=strings.arrange;
+if (!["align","distribute","step","rotate","mirror","repeat"].includes(kind)||!["x","y"].includes(axis)) throw new Error(words.invalid);
+if (!units.length || units.some(unit=>!unit.points.length || unit.points.some(p=>![p.x,p.y].every(Number.isFinite)))) throw new Error(words.invalid);
+const centers=units.map(unit=>arrangeBounds(unit.points));
+const center=arrangeBounds(units.flatMap(unit=>unit.points));
+let step=0;
+if (kind==="step"||kind==="repeat") {
+if (!(pixelsPerMeter>0)) throw new Error(words.noScale);
+if (!Number.isFinite(options.stepMm)||options.stepMm<=0) throw new Error(words.invalidStep);
+step=options.stepMm*pixelsPerMeter/1000;
+}
+if (["align","step"].includes(kind)&&units.length<2) throw new Error(words.needTwo);
+if (kind==="distribute"&&units.length<3) throw new Error(words.needThree);
+let count=1;
+if (kind==="repeat") {
+count=options.count;
+if (!Number.isInteger(count)||count<2||count>100||count*units.length>2000) throw new Error(words.invalidCount);
+}
+const sorted=centers.map((point,index)=>({point,index})).sort((a,b)=>a.point[axis]-b.point[axis]||a.index-b.index);
+const rank=new Map(sorted.map((item,index)=>[item.index,index]));
+const result=[];
+for(let copy=kind==="repeat"?1:0;copy<count;copy++) {
+for(let index=0;index<units.length;index++) {
+let matrix=arrangeIdentity();
+if (["align","distribute","step"].includes(kind)) {
+const first=sorted[0].point[axis],last=sorted.at(-1).point[axis];
+const target=kind==="align" ? center[axis] : first+rank.get(index)*(kind==="step"?step:(last-first)/(units.length-1));
+matrix=arrangeIdentity(axis==="x"?target-centers[index].x:0,axis==="y"?target-centers[index].y:0);
+} else if (kind==="repeat") {
+matrix=arrangeIdentity(axis==="x"?step*copy:0,axis==="y"?step*copy:0);
+} else {
+let a=1,b=0,c=0,d=1;
+if(kind==="rotate") {
+if(!Number.isFinite(options.angle)||Math.abs(options.angle)>360) throw new Error(words.invalidAngle);
+const radians=options.angle*Math.PI/180;
+a=d=Math.cos(radians);b=Math.sin(radians);c=-b;
+} else if(axis==="x") a=-1; else d=-1;
+matrix={a,b,c,d,e:center.x-a*center.x-c*center.y,f:center.y-b*center.x-d*center.y};
+}
+result.push({index,copy,matrix});
+}
+}
+return result;
 }
 
 // src/slopeEditing.js
@@ -16635,7 +17262,8 @@ const FORMAT_VERSION_SCENARIOS = 6;
 const FORMAT_VERSION_LIB = 7;
 const FORMAT_VERSION_IDS = 8;
 const FORMAT_VERSION_KIND_IDS = 9;
-const FORMAT_VERSION_MAX = 9;
+const FORMAT_VERSION_WORKSPACE = 10;
+const FORMAT_VERSION_MAX = 10;
 const SHAPE_PALETTE = [
 "circle",
 "circle-cross",
@@ -17152,6 +17780,8 @@ lists: { links: "marks" },
 },
 { key: "scenarios" },
 { key: "logicBindings", refs: { scenarioId: "scenarios", markId: "marks" } },
+{ key: "reviewNotes", refs: { schemeId: "schemes" }, nested: "replies", nestedKey: "reviewReplies" },
+{ key: "savedViews", refs: { schemeId: "schemes", roomId: "rooms" }, lists: { hiddenObjectIds: "schemeObjects", categoryIds: "categories", typeIds: "markTypes" } },
 ];
 const ID_OWNER_KEYS = Object.freeze(
 ID_OWNERS.flatMap((owner) => (owner.nestedKey ? [owner.key, owner.nestedKey] : [owner.key])),
@@ -23779,6 +24409,7 @@ if (!Array.isArray(project.logicBindings) || removed.size === 0) return {};
 return { logicBindings: project.logicBindings.filter((binding) => !removed.has(binding.markId)) };
 }
 function projectFormatVersion(project) {
+if ((project.reviewNotes || []).length || (project.savedViews || []).length) return FORMAT_VERSION_WORKSPACE;
 if (idsNumberedByKind(project)) return FORMAT_VERSION_KIND_IDS;
 if (idsAnyNumbered(project)) return FORMAT_VERSION_IDS;
 const list = scenariosList(project);
@@ -24294,6 +24925,273 @@ if (!value.startsWith(from)) return value;
 const rest = value.slice(from.length);
 if (/^\d/.test(rest)) return value;
 return to + rest;
+}
+function selectionMarks(project, ids) {
+const unique = [...new Set(ids || [])];
+if (!unique.length) throw new Error(strings.selectionEdit.invalidSelection);
+const marks = unique.map((id) => requireMark(project, id));
+if (new Set(marks.map((mark) => mark.schemeId)).size !== 1) throw new Error(strings.selectionEdit.invalidSelection);
+return marks;
+}
+function selectionProperties(project, ids) {
+const marks = selectionMarks(project, ids);
+const values = {
+typeId: (mark) => mark.typeId,
+roomId: (mark) => markRoomManual(mark) ? mark.roomId || "" : "@auto",
+location: (mark) => mark.location || "",
+heightAboveFloor: (mark) => markSizes(project, mark).heightAboveFloor,
+equipmentId: (mark) => {
+const placed = placementsAt(project, mark.id);
+return placed.length > 1 ? "@multiple" : placed[0]?.equipmentId || "";
+},
+};
+const fields = {};
+for (const [key, read] of Object.entries(values)) {
+const value = read(marks[0]);
+fields[key] = { value, mixed: marks.some((mark) => read(mark) !== value) };
+}
+return { count: marks.length, ids: marks.map((mark) => mark.id), fields,
+electrical: marks.every((mark) => !markIsComment(mark)),
+kind: marks.every((mark) => mark.kind === marks[0].kind) ? marks[0].kind : null };
+}
+function updateSelectedMarks(project, ids, patch = {}) {
+const marks = selectionMarks(project, ids);
+const allowed = new Set(["typeId", "roomId", "location", "heightAboveFloor", "equipmentId"]);
+if (Object.keys(patch).some((key) => !allowed.has(key))) throw new Error(strings.selectionEdit.invalidField);
+if (!Object.keys(patch).length) return { project, ids: marks.map((mark) => mark.id) };
+if (("heightAboveFloor" in patch || "equipmentId" in patch) && marks.some(markIsComment)) {
+throw new Error(strings.selectionEdit.comments);
+}
+if ("roomId" in patch && patch.roomId && patch.roomId !== "@auto" && !findRoom(project, patch.roomId)) {
+throw new Error(strings.selectionEdit.invalidRoom);
+}
+if ("equipmentId" in patch) {
+if (patch.equipmentId) requireEquipment(project, patch.equipmentId);
+if (marks.some((mark) => placementsAt(project, mark.id).length > 1)) throw new Error(strings.selectionEdit.multipleEquipment);
+}
+let next = project;
+for (const mark of marks) {
+if ("typeId" in patch) next = changeMarkType(next, mark.id, patch.typeId).project;
+const fields = {};
+if ("roomId" in patch) {
+fields.roomManual = patch.roomId !== "@auto";
+fields.roomId = patch.roomId === "@auto" ? mark.roomId : patch.roomId || null;
+}
+if ("location" in patch) fields.location = String(patch.location || "");
+if ("heightAboveFloor" in patch) fields.heightAboveFloor = patch.heightAboveFloor;
+if (Object.keys(fields).length) next = updateMark(next, mark.id, fields).project;
+if ("equipmentId" in patch) {
+const placed = placementsAt(next, mark.id)[0];
+if (placed) {
+next = patch.equipmentId
+? updatePlacement(next, placed.id, {equipmentId: patch.equipmentId}).project
+: deletePlacement(next, placed.id).project;
+} else if (patch.equipmentId) next = addPlacement(next, {markId: mark.id, equipmentId: patch.equipmentId}).project;
+}
+}
+if (patch.roomId === "@auto") next = applyRoomOutlines(next, marks[0].schemeId).project;
+return { project: next, ids: marks.map((mark) => mark.id) };
+}
+function selectionArrangeUnits(project, ids) {
+const selected=selectionMarks(project,ids),units=[],seen=new Set();
+const scheme=requireScheme(project,selected[0].schemeId);
+for(const selectedMark of selected) {
+if(seen.has(selectedMark.id)) continue;
+const group=selectedMark.groupId&&findGroup(project,selectedMark.groupId);
+const members=group ? group.markIds.map(id=>requireMark(project,id)) : [selectedMark];
+if(members.some(mark=>mark.schemeId!==scheme.id)) throw new Error(strings.selectionEdit.invalidSelection);
+members.forEach(mark=>seen.add(mark.id));
+const points=members.flatMap(mark=>markPlaceHolder(project,mark).points.map(point=>({x:point.x*scheme.width,y:point.y*scheme.height})));
+units.push({ids:members.map(mark=>mark.id),points,groupId:group?.id||null});
+}
+return {scheme,units,ids:[...seen]};
+}
+function selectionArrangeFraction(scheme,matrix,point) {
+const next=arrangePoint(matrix,{x:point.x*scheme.width,y:point.y*scheme.height});
+return {x:next.x/scheme.width,y:next.y/scheme.height};
+}
+function selectionArrangeInside(points) {
+if(points.some(p=>![p.x,p.y].every(Number.isFinite)||p.x < -1e-9||p.y < -1e-9||p.x > 1+1e-9||p.y > 1+1e-9)) throw new Error(strings.arrange.outside);
+}
+function selectionArrangeObject(project,scheme,object,matrix) {
+const transform=point=>{
+const fraction=planMmToFraction(project,scheme.id,point);
+if(!fraction) throw new Error(strings.arrange.noOrigin);
+return planFractionToMm(project,scheme.id,selectionArrangeFraction(scheme,matrix,fraction));
+};
+const corners=schemeObjectCorners(object).map(point=>planMmToFraction(project,scheme.id,point));
+if(corners.some(p=>!p)) throw new Error(strings.arrange.noOrigin);
+selectionArrangeInside(corners.map(point=>selectionArrangeFraction(scheme,matrix,point)));
+if(object.shape==="polyline") return {pointsMm:object.pointsMm.map(transform)};
+const origin=planOriginOf(project,scheme.id);
+const angle=((object.turnDeg||0)+(origin?.turn||0))*Math.PI/180;
+const mirrorFactor=matrix.a*matrix.d-matrix.b*matrix.c<0?-1:1;
+const direction={x:Math.cos(angle)*mirrorFactor,y:Math.sin(angle)*mirrorFactor};
+const turnDeg=(Math.atan2(matrix.b*direction.x+matrix.d*direction.y,matrix.a*direction.x+matrix.c*direction.y)*180/Math.PI-(origin?.turn||0)+720)%360;
+return {atMm:transform(object.atMm),turnDeg:Math.round(turnDeg*1e8)/1e8,mirror:matrix.a*matrix.d-matrix.b*matrix.c<0?!object.mirror:!!object.mirror};
+}
+function selectionArrangement(project, ids, options) {
+const selected=selectionArrangeUnits(project,ids),{scheme,units}=selected;
+const matrices=arrangeMatrices(units,options,planPixelsPerMeter(project,scheme.id));
+if(options.kind==="repeat" && selected.ids.length*options.count>2000) throw new Error(strings.arrange.invalidCount);
+const rows=matrices.map(row=>({ ...row,groupId:units[row.index].groupId,marks:units[row.index].ids.map(id=>{
+const mark=requireMark(project,id),held=markPlaceHolder(project,mark);
+const points=held.points.map(point=>selectionArrangeFraction(scheme,row.matrix,point));
+selectionArrangeInside(points);
+const object=held.object ? {id:held.object.id,patch:selectionArrangeObject(project,scheme,held.object,row.matrix)} : null;
+return {id,points,object};
+})}));
+const selectedIds=new Set(selected.ids);
+const externalLinks=selected.ids.reduce((count,id)=>count+markControlIds(requireMark(project,id)).filter(target=>!selectedIds.has(target)).length,0);
+return {...selected,schemeId:scheme.id,rows,externalLinks};
+}
+function arrangeSelectedMarks(project, ids, options) {
+const plan=selectionArrangement(project,ids,options);
+if(options.kind==="repeat") return selectionRepeatMarks(project,plan,options);
+let next=project;
+const movedObjects=new Set();
+for(const row of plan.rows) for(const item of row.marks) {
+if(item.object) {
+if(!movedObjects.has(item.object.id)) next=updateSchemeObject(next,item.object.id,item.object.patch).project;
+movedObjects.add(item.object.id);
+} else next=updateMark(next,item.id,{points:item.points}).project;
+}
+return {project:next,ids:plan.ids};
+}
+function selectionRepeatMarks(project,plan,options) {
+let next=project;
+const ids=[];
+for(let copy=1;copy<options.count;copy++) {
+const rows=plan.rows.filter(row=>row.copy===copy);
+const mapping=new Map();
+const objects=new Map();
+const numbers=new Map();
+for(const row of rows) for(const item of row.marks) {
+const original=requireMark(project,item.id);
+const made=addMark(next,{schemeId:plan.schemeId,typeId:original.typeId,kind:original.kind,points:item.points,blockMode:"single"});
+next=made.project;
+const copied={...clone(original),id:made.mark.id,number:made.mark.number,points:item.points,groupId:null,controls:[]};
+delete copied.objectId;
+copied.roomManual=false;copied.roomId=null;delete copied.wallId;delete copied.wallSide;delete copied.wallAlongMm;
+if(item.object) {
+let objectId=objects.get(item.object.id);
+if(!objectId) {
+const old=findSchemeObject(project,item.object.id);
+const added=addSchemeObject(next,{...old,...item.object.patch});
+next=added.project;
+objectId=added.schemeObject.id;objects.set(old.id,objectId);
+if(old.colors) next=withProject(next,{schemeObjects:next.schemeObjects.map(object=>object.id===objectId?{...object,colors:clone(old.colors)}:object)});
+}
+copied.objectId=objectId;
+}
+const numberKey=original.typeId+":"+original.number;
+if(numbers.has(numberKey)) copied.number=numbers.get(numberKey);else numbers.set(numberKey,copied.number);
+next=withProject(next,{marks:next.marks.map(mark=>mark.id===copied.id?copied:mark)});
+mapping.set(original.id,copied.id);ids.push(copied.id);
+}
+for(const row of rows) {
+if(!row.groupId||row.marks.length<2) continue;
+const mint=idMint(next),old=findGroup(project,row.groupId),markIds=row.marks.map(item=>mapping.get(item.id));
+const group={...clone(old),id:mint.next("groups"),markIds};
+next=withProject(next,{groups:[...next.groups,group],counters:mint.counters,marks:next.marks.map(mark=>markIds.includes(mark.id)?{...mark,groupId:group.id}:mark)});
+}
+for(const oldId of plan.ids) {
+const old=requireMark(project,oldId),newId=mapping.get(oldId);
+if(!markIsComment(old)) {
+const controls=(old.controls||[]).filter(link=>mapping.has(typeof link==="string"?link:link.id)).map(link=>typeof link==="string"?mapping.get(link):{...link,id:mapping.get(link.id)});
+if(controls.length) next=setMarkControls(next,newId,controls).project;
+}
+for(const placement of placementsAt(project,oldId)) {
+next=addPlacement(next,{equipmentId:placement.equipmentId,markId:newId,links:placementLinkIds(placement).filter(id=>mapping.has(id)).map(id=>mapping.get(id))}).project;
+}
+}
+}
+return {project:next,ids};
+}
+function findSavedView(project, viewId) {
+return savedViewsInOrder(project).find((view) => view.id === viewId) || null;
+}
+function savedViewFields(project, data, allowMissingScheme = false) {
+const next = savedViewData(data);
+if (!next) throw new Error(strings.savedViews.invalid);
+if (!allowMissingScheme && !findScheme(project, next.schemeId)) throw new Error(strings.savedViews.missingScheme);
+return next;
+}
+function addSavedView(project, data) {
+const fields = savedViewFields(project, data);
+const list = savedViewsInOrder(project);
+const mint = idMint(project);
+const savedView = { id: mint.next("savedViews"), ...fields, order: list.length };
+return { project: withProject(project, { savedViews: [...list, savedView], counters: mint.counters }), savedView };
+}
+function updateSavedView(project, viewId, patch = {}) {
+const current = findSavedView(project, viewId);
+if (!current) throw new Error(strings.savedViews.notFound);
+const replacing = ["schemeId", "camera", "visibility", "settings", "hiddenObjectIds", "categoryIds", "typeIds", "roomId"].some((key) => Object.prototype.hasOwnProperty.call(patch, key));
+const fields = savedViewFields(project, { ...current, ...patch }, !replacing);
+const savedView = { id: current.id, ...fields, order: current.order };
+if (JSON.stringify(current) === JSON.stringify(savedView)) return { project, savedView: current };
+return { project: withProject(project, { savedViews: savedViewsInOrder(project).map((entry) => entry.id === viewId ? savedView : entry) }), savedView };
+}
+function deleteSavedView(project, viewId) {
+if (!findSavedView(project, viewId)) throw new Error(strings.savedViews.notFound);
+const savedViews = savedViewsInOrder(project).filter((entry) => entry.id !== viewId).map((entry, order) => entry.order === order ? entry : { ...entry, order });
+const next = withProject(project, { savedViews });
+if (!savedViews.length) delete next.savedViews;
+return { project: next };
+}
+function addReviewNote(project, input = {}) {
+if ((project.reviewNotes || []).length >= REVIEW_NOTE_LIMIT) throw reviewNotesError("reviewNoteLimit");
+const scheme = findScheme(project, input.schemeId);
+if (!scheme) throw reviewNotesError("reviewNoteInvalid");
+const mint = idMint(project);
+const now = nowIso();
+const note = reviewNoteRead({
+id: mint.next("reviewNotes"), key: newStorageId(), revision: newStorageId(), baseRevision: null, ancestors: [],
+schemeId: scheme.id, schemeName: scheme.name || "", x: input.x, y: input.y,
+text: typeof input.text === "string" ? input.text.trim() : input.text,
+author: typeof input.author === "string" ? input.author.trim() : input.author,
+createdAt: now, updatedAt: now, status: "open", replies: [],
+source: reviewNotesSource(input.source || { updatedAt: project.updatedAt, fingerprint: reviewProjectFingerprint(project) }),
+});
+return { project: withProject(project, { reviewNotes: [...(project.reviewNotes || []), note], counters: mint.counters }), note };
+}
+function updateReviewNote(project, noteId, patch = {}) {
+const before = (project.reviewNotes || []).find(note => note.id === noteId);
+if (!before || Object.keys(patch).some(key => !["text", "author", "status"].includes(key))) throw reviewNotesError("reviewNoteInvalid");
+const fields = { ...patch };
+for (const key of ["text", "author"]) if (typeof fields[key] === "string") fields[key] = fields[key].trim();
+if (Object.keys(fields).every(key => fields[key] === before[key])) return { project, note: before };
+const note = reviewNoteRead({ ...before, ...fields, revision: newStorageId(), baseRevision: before.revision, ancestors: [...(before.ancestors || []), before.revision], updatedAt: nowIso() });
+return { project: withProject(project, { reviewNotes: project.reviewNotes.map(item => item.id === noteId ? note : item) }), note };
+}
+function addReviewReply(project, noteId, input = {}) {
+const before = (project.reviewNotes || []).find(note => note.id === noteId);
+if (!before) throw reviewNotesError("reviewNoteInvalid");
+const mint = idMint(project);
+const reply = reviewReplyRead({ id: mint.next("reviewReplies"), key: newStorageId(),
+text: typeof input.text === "string" ? input.text.trim() : input.text,
+author: typeof input.author === "string" ? input.author.trim() : input.author, createdAt: nowIso() });
+const note = reviewNoteRead({ ...before, replies: [...(before.replies || []), reply] });
+return { project: withProject(project, { reviewNotes: project.reviewNotes.map(item => item.id === noteId ? note : item), counters: mint.counters }), note, reply };
+}
+function importReviewNotes(project, input) {
+const pack = reviewNotesRead(input, project.key);
+return mergeProjectReviewNotes(project, pack.notes);
+}
+function mergeProjectReviewNotes(project, notesToMerge) {
+const result = reviewNotesMerge(project.reviewNotes || [], notesToMerge);
+if (!result.changed) return { ...result, project };
+const mint = idMint(project);
+const known = new Map((project.reviewNotes || []).map(note => [note.key, note]));
+const notes = result.notes.map(note => {
+const before = known.get(note.key);
+if (before === note) return note;
+const replies = new Map((before && before.replies || []).map(reply => [reply.key, reply]));
+return { ...note, id: before ? before.id : mint.next("reviewNotes"),
+replies: (note.replies || []).map(reply => replies.get(reply.key) || { ...reply, id: mint.next("reviewReplies") }) };
+});
+return { ...result, project: withProject(project, { reviewNotes: notes, counters: mint.counters }) };
 }
 
 // src/store.js
@@ -26293,6 +27191,8 @@ const MERGE_ENTITIES = [
 "schemeObjectKinds",
 "scenarios",
 "logicBindings",
+"reviewNotes",
+"savedViews",
 ];
 const MERGE_ORDERED = [
 "categories",
@@ -26302,6 +27202,7 @@ const MERGE_ORDERED = [
 "equipment",
 "schemeObjectKinds",
 "scenarios",
+"savedViews",
 ];
 const MERGE_OPTIONAL = [
 "outlines",
@@ -26314,6 +27215,8 @@ const MERGE_OPTIONAL = [
 "schemeObjectKinds",
 "scenarios",
 "logicBindings",
+"reviewNotes",
+"savedViews",
 ];
 function mergeAccepted(merged, ours, theirs) {
 const mine = mergeList(ours, "accepted");
@@ -26426,6 +27329,7 @@ placements: strings.subjects.placement,
 };
 function mergeLabel(entity, item, typeCodes) {
 if (!item) return "";
+if (entity === "reviewNotes") return item.text || strings.reviewNotes.title;
 if (entity === "marks") {
 const code = typeCodes.get(item.typeId) || "";
 return code ? code + item.number : String(item.number || "");
@@ -26785,6 +27689,7 @@ return merged;
 function mergeIdClash(ours, theirs, base, winner) {
 const clashed = new Map();
 for (const entity of MERGE_ENTITIES) {
+if (entity === "reviewNotes") continue;
 const mine = new Map();
 for (const item of mergeList(ours, entity)) {
 if (item && typeof item.id === "string") mine.set(item.id, item);
@@ -26843,6 +27748,7 @@ report.reissued = parted.reissued;
 const merged = { ...ours };
 const absent = [];
 for (const entity of MERGE_ENTITIES) {
+if (entity === "reviewNotes") continue;
 merged[entity] = mergeCollection(entity, ours, theirs, ancestor, report, winner);
 if (
 MERGE_OPTIONAL.includes(entity) &&
@@ -26854,6 +27760,21 @@ absent.push(entity);
 }
 const sources = { ours, theirs, base: ancestor };
 merged.counters = mergeCounters(ours, theirs);
+if (Array.isArray(ours.reviewNotes) || Array.isArray(theirs.reviewNotes)) {
+const preferred = winner === "theirs" ? theirs : ours;
+const incoming = winner === "theirs" ? ours : theirs;
+const notes = mergeProjectReviewNotes({ ...merged, reviewNotes: preferred.reviewNotes || [] }, incoming.reviewNotes || []);
+merged.reviewNotes = notes.project.reviewNotes;
+merged.counters = notes.project.counters;
+for (const conflict of notes.conflicts) {
+const item = merged.reviewNotes.find(note => note.key === conflict.key);
+report.conflicts.push({code: "bothChanged", entity: "reviewNotes", id: item?.id, kept: winner, item, other: conflict.incoming});
+}
+for (const item of merged.reviewNotes) {
+const prior = (ours.reviewNotes || []).find(note => note.key === item.key);
+if (!prior || !mergeSame(prior, item)) report.changes.push({entity: "reviewNotes", id: item.id, action: prior ? "updated" : "added", item});
+}
+}
 mergeAccepted(merged, ours, theirs);
 mergeReferences(merged, report, sources, winner);
 const numbered = mergeNumbers(merged.marks, merged.markTypes, merged.counters, sources, report);
@@ -40086,62 +41007,6 @@ z += point.z;
 return { x: x / points.length, y: y / points.length, z: z / points.length };
 }
 
-// src/volume/palette.js
-const VOLUME_CLOUD = "#ffffff";
-const VOLUME_CLOUD_DARK = "#a3a9b1";
-const VOLUME_TRUNK = "#6b5134";
-const VOLUME_CROWN_FAR = "#6f8f5a";
-const VOLUME_CROWN = "#4f7a3c";
-const VOLUME_CROWN_DARK = "#3f6632";
-const VOLUME_BUSH = "#5c8a41";
-const VOLUME_BIRCH_TRUNK = "#e3ded2";
-const VOLUME_BIRCH_MARK = "#6b6256";
-const VOLUME_BIRCH_CROWN = "#6f9a46";
-const VOLUME_WILLOW = "#7aa554";
-const VOLUME_ROAD_NEAR = "#a1968a";
-const VOLUME_ROAD_FAR = "#cdc7bc";
-const VOLUME_RIVER_NEAR = "#6aa3cf";
-const VOLUME_RIVER_FAR = "#cde2f1";
-const VOLUME_HILL_FAR = "#aec4bd";
-const VOLUME_HILL_NEAR = "#95b291";
-const VOLUME_MOUNTAIN_FAR_ROCK = "#9dabbf";
-const VOLUME_MOUNTAIN_FAR_SNOW = "#e7eef7";
-const VOLUME_MOUNTAIN_ROCK = "#8491a7";
-const VOLUME_MOUNTAIN_SNOW = "#f1f6fc";
-const VOLUME_BACKDROP_KINDS = ["plain", "nature", "city", "megapolis"];
-const VOLUME_BACKDROP_DEFAULT = "nature";
-function volumeBackdropKindOf(kind) {
-return VOLUME_BACKDROP_KINDS.includes(kind) ? kind : VOLUME_BACKDROP_DEFAULT;
-}
-const VOLUME_CITY_WALL = "#9aa3b0";
-const VOLUME_CITY_WALL_FAR = "#b9c0ca";
-const VOLUME_CITY_SIDE = "#7d8694";
-const VOLUME_CITY_SIDE_FAR = "#a7afba";
-const VOLUME_CITY_GLASS = "#5d6b7d";
-const VOLUME_CITY_ROOF = "#6d7684";
-const VOLUME_CITY_ASPHALT = "#8d8f92";
-const VOLUME_CITY_ASPHALT_FAR = "#c2c4c7";
-const VOLUME_CITY_MARK = "#d8dadd";
-const VOLUME_CITY_CARS = ["#b5443c", "#3f5e8c", "#d8d9dc", "#4f6f52", "#2f3338"];
-const VOLUME_MEGA_GLASS = "#7f9fc0";
-const VOLUME_MEGA_GLASS_SIDE = "#5f7fa3";
-const VOLUME_MEGA_GLASS_BAND = "#a9c4de";
-const VOLUME_MEGA_PANEL = "#d9cfc9";
-const VOLUME_MEGA_PANEL_SIDE = "#b9aea9";
-const VOLUME_MEGA_BRICK = "#b28f7c";
-const VOLUME_MEGA_BRICK_SIDE = "#93735f";
-const VOLUME_MEGA_ROOF = "#5f6672";
-const VOLUME_MEGA_TOWERS_RGB = ["#8fa9c6", "#9db4cc", "#7f98b8"];
-const VOLUME_MEGA_TOWER_SHADE = "#6c84a3";
-const VOLUME_MEGA_TOWER_GLINT = "#cfdeee";
-const VOLUME_MEGA_SKYLINE_FAR = "#aab3bf";
-const VOLUME_MEGA_SKYLINE_NEAR = "#939dab";
-const VOLUME_MEGA_WARM_RGB = [255, 168, 112];
-const VOLUME_MEGA_WARM_SHARE = 0.55;
-const VOLUME_MEGA_BEACON = "#ff4a3d";
-const VOLUME_CITY_LIGHT = "#ffe6a3";
-const VOLUME_CITY_LIT_MAX = 0.55;
-
 // src/volume/sky.js
 const VOLUME_MOOD_MS = 1000;
 const VOLUME_MOOD_SMOOTH_MS = Math.round(1000 / 30);
@@ -50603,6 +51468,7 @@ return span;
 }
 const UI_SVG_NS = "http://www.w3.org/2000/svg";
 const UI_ICONS = {
+review: ["M4 5h16v12H9l-5 4V5z", "M8 9h8", "M8 13h5"],
 undo: ["M7 10h9a4.5 4.5 0 0 1 0 9h-5", "M10.5 6 6.5 10l4 4"],
 redo: ["M17 10H8a4.5 4.5 0 0 0 0 9h5", "M13.5 6 17.5 10l-4 4"],
 search: ["M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0", "M15.2 15.2 20 20"],
@@ -51270,6 +52136,9 @@ const LAYOUT_MODES = ["desktop", "mobile"];
 const LAYOUT_NARROW_WIDTH = 860;
 const LAYOUT_PHONE_SIDE = 560;
 const LAYOUT_ABILITIES = {
+reviewNotes: ["desktop", "mobile"],
+editReviewNotes: ["desktop", "mobile"],
+editSavedViews: ["desktop", "mobile"],
 viewPlan: ["desktop", "mobile"],
 switchProject: ["desktop", "mobile"],
 switchScheme: ["desktop", "mobile"],
@@ -51327,6 +52196,7 @@ return source.layout === "mobile" && source.tablet === true && LAYOUT_TABLET_ABI
 const APP_KINDS = ["edit", "view"];
 const APP_KIND_DEFAULT = "edit";
 const VIEW_ABILITIES = Object.freeze([
+"reviewNotes",
 "viewPlan",
 "viewVolume",
 "switchScheme",
@@ -51335,7 +52205,7 @@ const VIEW_ABILITIES = Object.freeze([
 "openFile",
 "markLinks",
 ]);
-const VIEW_GRANTS = Object.freeze(["markLinks"]);
+const VIEW_GRANTS = Object.freeze(["markLinks", "reviewNotes"]);
 let appKindValue = APP_KIND_DEFAULT;
 function appKindFor(root) {
 const said = root && root.dataset ? root.dataset.app : null;
@@ -58111,8 +58981,19 @@ if (state.planShown === false) return null;
 const loaded = state.schemeImage;
 return loaded && loaded.schemeId === state.schemeId ? loaded.image : null;
 }
+let canvasArrangementPreview = null;
+function canvasArrangementProject(state, preview) {
+return preview && state.project === preview.before && state.schemeId === preview.schemeId && state.screen === "scheme" && canvasEditAllowed(state)
+? preview.after : null;
+}
+function canvasSetArrangementPreview(before, after = null, schemeId = null) {
+if (!before) {canvasArrangementPreview = null;canvasRedraw();return true;}
+const preview={before,after,schemeId};
+if (!canvasArrangementProject(canvasState(),preview)) return false;
+canvasArrangementPreview=preview;canvasRedraw();return true;
+}
 function canvasProject(state) {
-return canvasPreview || state.project;
+return canvasArrangementProject(state, canvasArrangementPreview) || canvasPreview || state.project;
 }
 let canvasPlaceStamp = 0;
 function canvasPushPlace(state, project, view) {
@@ -58371,7 +59252,20 @@ const { [field]: _now, ...restAfter } = next;
 return JSON.stringify(restBefore) === JSON.stringify(restAfter);
 });
 }
+function canvasMetadataOnly(before, after) {
+if (!before || !after || before === after) return false;
+const fields = new Set(["reviewNotes", "savedViews", "updatedAt", "counters"]);
+const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(key => before[key] !== after[key]);
+if (!changed.some(key => key === "reviewNotes" || key === "savedViews") || changed.some(key => !fields.has(key))) return false;
+const counters = new Set(["#reviewNotes", "#reviewReplies", "#savedViews"]);
+for (const key of new Set([...Object.keys(before.counters || {}), ...Object.keys(after.counters || {})])) {
+if (before.counters?.[key] === after.counters?.[key]) continue;
+if (!counters.has(key) || !Number.isSafeInteger(after.counters?.[key]) || after.counters[key] < (before.counters?.[key] || 0)) return false;
+}
+return true;
+}
 function canvasCommitKind(before, after) {
+if (canvasMetadataOnly(before, after)) return "metadata";
 if (!before || !after || typeof before !== "object" || typeof after !== "object" || before === after) return "marks";
 const changed = [];
 for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
@@ -58388,6 +59282,7 @@ function canvasCommitAllowed(state, before, after) {
 if (canvasEditAllowed(state)) return true;
 if (!state) return false;
 const kind = canvasCommitKind(before, after);
+if (kind === "metadata") return (before.reviewNotes === after.reviewNotes || appAllows("editReviewNotes", state)) && (before.savedViews === after.savedViews || appAllows("editSavedViews", state));
 if (kind === "scenarioActive") return appAllows("toggleScenarios", state);
 if (kind === "scenarios") return appAllows("editScenarios", state);
 if (kind === "profiles") return appAllows("editScenarios", state) && !canvasSimLocked(state);
@@ -66678,6 +67573,150 @@ refresh(getState());
 }
 registerPanel(PANEL_IDS.headerLinks, mountLinksPanel);
 
+// src/panels/selection.js
+function selectionActions(state, api) {
+if (!canvasEditAllowed(state) || !state.selectedMarkIds.length || state.screen !== "scheme") return null;
+return uiEl("div", {class:"selection-actions"}, [
+uiButton(strings.arrange.open, {on:{click:()=>selectionArrangeDialog(api)}}),
+...(state.selectedMarkIds.length > 1 ? [uiButton(strings.selectionEdit.open, {on:{click:()=>selectionEditDialog(api)}})] : []),
+]);
+}
+function selectionEditDialog(api) {
+const before = api.getState();
+if (!canvasEditAllowed(before)) return;
+const project = before.project;
+const ids = [...before.selectedMarkIds];
+const common = selectionProperties(project, ids);
+const words = strings.selectionEdit;
+const fields = new Map();
+const body = uiEl("div", {class:"selection-edit"}, [uiEl("p", {class:"tools__note",text:words.hint})]);
+const error = uiEl("p", {class:"selection-edit__error",attrs:{role:"alert"}});
+const apply = uiButton(words.apply, {class:"ui-btn ui-btn--primary",on:{click:commit}});
+apply.disabled = true;
+function row(key, label, input, read) {
+const current = common.fields[key];
+if (current.mixed) {
+if (input.tagName === "SELECT") input.prepend(uiEl("option",{value:"@mixed",text:words.mixed}));
+else input.placeholder = words.mixed;
+}
+input.value = current.mixed ? (input.tagName === "SELECT" ? "@mixed" : "") : current.value ?? "";
+const check = uiEl("input",{type:"checkbox",attrs:{"aria-label":`${words.changed}: ${label}`}});
+const update = () => { apply.disabled = ![...fields.values()].some((field) => field.check.checked); };
+input.addEventListener("input",()=>{check.checked=true;update();});
+input.addEventListener("change",()=>{check.checked=true;update();});
+check.addEventListener("change", update);
+fields.set(key,{input,check,read});
+body.append(uiEl("div",{class:"selection-edit__row"},[check,uiField(label,input)]));
+}
+const choices = (values) => uiEl("select",{class:"ui-select"},values.map(([value,label])=>uiEl("option",{value,text:label})));
+if (common.kind && common.kind !== "comment") {
+const type = choices(selectionEditTypeChoices(project, common.kind));
+type.title=words.typeHint;
+row("typeId",words.type,type,()=>type.value);
+}
+const room = choices([["@auto",words.auto],["",words.none],...roomsInOrder(project).map((item)=>[item.id,item.name])]);
+row("roomId",words.room,room,()=>room.value);
+const location = uiEl("input",{class:"ui-input",type:"text"});
+row("location",words.location,location,()=>location.value);
+if (common.electrical) {
+const height = uiNumber(0,100000);
+height.placeholder=words.inherited;
+row("heightAboveFloor",words.height,height,()=>height.value.trim()===""?null:Number(height.value));
+const equipment = choices([["",words.none],...equipmentInOrder(project).map((item)=>[item.id,item.name])]);
+if (common.fields.equipmentId.value === "@multiple") equipment.prepend(uiEl("option",{value:"@multiple",text:words.multipleEquipment}));
+row("equipmentId",words.equipment,equipment,()=>equipment.value);
+} else body.append(uiEl("p",{class:"tools__note",text:words.comments}));
+body.append(error);
+const modal = uiModal({title:words.title,body,actions:[uiButton(strings.dialog.cancel,{on:{click:()=>modal.close()}}),apply]});
+modal.card.classList.add("selection-edit-modal");
+function commit() {
+const state=api.getState();
+if (state.project!==project || state.schemeId!==before.schemeId || !canvasEditAllowed(state) || state.selectedMarkIds.join(",")!==ids.join(",")) {
+error.textContent=words.stale;return;
+}
+const patch={};
+for(const [key,field] of fields) {
+if (!field.check.checked) continue;
+if (!field.input.checkValidity()) {field.input.reportValidity();return;}
+const value=field.read();
+if (value==="@mixed"||value==="@multiple") {error.textContent=words.invalidField;return;}
+patch[key]=value;
+}
+try {
+const result=updateSelectedMarks(project,ids,patch);
+if (result.project!==project) canvasCommit(project,result.project,words.history,{selection:ids});
+modal.close();
+} catch(cause) {error.textContent=cause.message;}
+}
+}
+function selectionArrangeDialog(api) {
+const before=api.getState(),project=before.project,ids=[...before.selectedMarkIds];
+if(!canvasEditAllowed(before)||before.screen!=="scheme") return;
+const words=strings.arrange;
+const choose=(entries)=>uiEl("select",{class:"ui-select"},entries.map(([value,label])=>uiEl("option",{value,text:label})));
+const operation=choose(["align","distribute","step","rotate","mirror","repeat"].map(key=>[key,words[key]]));
+const axis=choose([["x",words.x],["y",words.y]]);
+const step=uiNumber(1,1000000);step.value="1000";
+const angle=uiNumber(-360,360);angle.value="90";
+const count=uiNumber(2,100);count.value="2";
+const axisField=uiField(words.axis,axis);
+const stepField=uiField(words.stepMm,step);
+const angleField=uiField(words.angle,angle);
+const countField=uiField(words.count,count);
+const hint=uiEl("p",{class:"tools__note",text:words.hint});
+const expanded=uiEl("p",{class:"tools__note"});
+const status=uiEl("p",{class:"tools__note",attrs:{role:"status"}});
+const error=uiEl("p",{class:"selection-edit__error",attrs:{role:"alert"}});
+let result=null;
+const apply=uiButton(words.apply,{class:"ui-btn ui-btn--primary",on:{click:commit}});
+apply.disabled=true;
+const clear=()=>{result=null;apply.disabled=true;canvasSetArrangementPreview(null);status.textContent="";};
+const body=uiEl("div",{class:"selection-edit"},[uiField(words.operation,operation),axisField,stepField,angleField,countField,hint,expanded,status,error]);
+const modal=uiModal({title:words.title,body,onCancel:clear,actions:[
+uiButton(strings.dialog.cancel,{on:{click:()=>{clear();modal.close();}}}),
+uiButton(words.preview,{on:{click:preview}}),apply,
+]});
+modal.card.classList.add("selection-arrange-modal");
+function parameters() {return {kind:operation.value,axis:axis.value,stepMm:Number(step.value),angle:Number(angle.value),count:Number(count.value)};}
+function fresh() {
+const state=api.getState();
+return state.project===project&&state.schemeId===before.schemeId&&state.screen===before.screen&&canvasEditAllowed(state)&&state.selectedMarkIds.join(",")===ids.join(",");
+}
+function fields() {
+clear();error.textContent="";
+axisField.hidden=operation.value==="rotate";
+stepField.hidden=!["step","repeat"].includes(operation.value);
+angleField.hidden=operation.value!=="rotate";
+countField.hidden=operation.value!=="repeat";
+hint.textContent=operation.value==="repeat"?words.repeatHint:words.hint;
+}
+for(const input of [operation,axis,step,angle,count]) input.addEventListener("input",fields);
+operation.addEventListener("change",fields);
+fields();
+function preview() {
+clear();
+if(!fresh()) {error.textContent=strings.selectionEdit.stale;return;}
+for(const input of [step,angle,count]) if(!input.closest(".ui-field").hidden&&!input.checkValidity()) {input.reportValidity();return;}
+try {
+const plan=selectionArrangement(project,ids,parameters());
+result=arrangeSelectedMarks(project,ids,parameters());
+if(!canvasSetArrangementPreview(project,result.project,before.schemeId)) {clear();error.textContent=strings.selectionEdit.stale;return;}
+expanded.textContent=text("arrange.expanded",{count:plan.ids.length});
+error.textContent="";status.textContent=words.previewReady;apply.disabled=false;
+} catch(cause) {error.textContent=cause.message;}
+}
+function commit() {
+if(!result||!fresh()) {clear();error.textContent=strings.selectionEdit.stale;return;}
+const ready=result;
+clear();
+canvasCommit(project,ready.project,words.history,{selection:ready.ids});
+modal.close();
+}
+}
+function selectionEditTypeChoices(project, kind) {
+return typesInOrder(project).flatMap(group => group.types).filter(type => typeKindOf(project, type.id) === kind).map(type => [type.id, type.code + " · " + type.name]);
+}
+
 // src/panels/rooms.js
 function roomColorField(project, room, onChange) {
 return colorPickerButton({
@@ -69533,6 +70572,7 @@ card.classList.remove("mark-card--mini");
 card.replaceChildren(
 uiEl("strong", {class:"mark-card__label",text:text("selection.count",{count:state.selectedMarkIds.length})}),
 ...(canvasEditAllowed(state) ? [uiEl("p", {class:"tools__note",text:strings.selection.groupHint})] : []),
+...[selectionActions(state, api)].filter(Boolean),
 ...(canvasEditAllowed(state) ? [uiButton(strings.selection.remove, {class:"ui-btn",on:{click:()=>canvasDeleteSelected()}})] : []),
 uiButton(strings.selection.clear, {class:"ui-btn",on:{click:()=>setState({selectedMarkIds:[]})}}),
 );
@@ -69626,6 +70666,7 @@ order: markCardOrderRow(state, model.id),
 block: markCardBlockRow(state, model.id),
 object: markCardObjectRow(state, model.id),
 }),
+...[selectionActions(state, api)].filter(Boolean),
 );
 if (markCardLifts(state, Boolean(host.closest("#workspace-inspector"))) && shownFor !== model.id) {
 shownFor = model.id;
@@ -73720,6 +74761,955 @@ scenariosHook("loadScript", scenarioScriptLoad);
 scenariosHook("pasteScript", scenarioScriptPaste);
 registerPanel(PANEL_IDS.screenScenarios, mountScenariosScreen);
 
+// src/panels/viewScenarios.js
+const VIEW_JOURNAL_SETTING = "viewJournalCollapsed";
+function viewScenariosRows(project, states, libMissing = null) {
+if (!project) return [];
+const faults = new Map((states || []).filter((item) => item && item.fault).map((item) => [item.id, item.fault]));
+return scenariosListRows(project, { libMissing }, null, faults).map((row) => ({
+id: row.id,
+name: row.name,
+kind: row.kind,
+lib: row.lib,
+libMissing: row.libMissing,
+active: row.active,
+hung: row.hung,
+fault: row.fault || "",
+}));
+}
+function viewScenariosOpen(api) {
+const list = uiEl("ul", { class: "view-scn__list" });
+const journalHost = uiEl("div", { class: "view-scn__journal" });
+const body = uiEl("div", { class: "view-scn" }, [list, journalHost]);
+const journal = simJournalMount(journalHost, api, {
+title: strings.sim.log.title,
+setting: VIEW_JOURNAL_SETTING,
+collapsed: false,
+});
+function drawList() {
+const rows = viewScenariosRows(api.getState().project, simScenarios(), simLibraryMissing());
+if (rows.length === 0) {
+list.replaceChildren(uiEl("li", { class: "view-scn__empty", text: strings.view.scenariosEmpty }));
+return;
+}
+const running = simRunning();
+list.replaceChildren(
+...rows.map((row) => {
+const run = uiButton(strings.scenarios.list.run, {
+class: "ui-btn ui-btn--primary view-scn__run",
+title: running ? strings.scenarios.list.runHint : strings.scenarios.list.runStopped,
+on: { click: () => simScenarioRun(row.id) },
+});
+run.disabled = !running;
+return uiEl("li", { class: "view-scn__row" + (row.active ? " is-active" : "") }, [
+uiEl("span", { class: "view-scn__name", text: row.name }),
+uiEl("span", { class: "scn-row__kind is-" + row.kind, text: strings.scenarios.list.kinds[row.kind] || "" }),
+...(row.lib ? [uiEl("span", { class: "scn-row__lib", title: strings.scenarioLib.builtinHint, text: strings.scenarioLib.builtin })] : []),
+uiEl("span", {
+class: "view-scn__active" + (row.active ? "" : " is-off"),
+text: row.active ? strings.scenarios.list.active : "",
+title: strings.scenarios.list.activeReadOnly,
+}),
+...(row.libMissing
+? [
+uiEl("span", {
+class: "view-scn__fault",
+text: strings.scenarioLib.missing,
+title: text("scenarioLib.missingHint", {
+name: (row.lib && row.lib.name) || row.name,
+version: (row.lib && row.lib.version) || "",
+}),
+}),
+]
+: []),
+...(row.fault ? [uiEl("span", { class: "view-scn__fault", text: row.fault })] : []),
+run,
+]);
+}),
+);
+}
+let frame = 0;
+const later = () => {
+if (frame) return;
+const ask = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
+frame = ask(() => {
+frame = 0;
+drawList();
+journal.draw();
+});
+};
+const unwatch = simWatch(() => later());
+const stop = () => unwatch();
+let modal = null;
+const close = uiButton(strings.dialog.close, {
+class: "ui-btn ui-btn--accent",
+on: {
+click: () => {
+stop();
+modal.close();
+},
+},
+});
+modal = uiModal({
+title: strings.view.scenarios,
+body,
+actions: [close],
+primary: close,
+onCancel: stop,
+});
+drawList();
+journal.draw();
+return modal;
+}
+
+// src/panels/viewStart.js
+const VIEW_START_ID = "view-start";
+const VIEW_START_PARAM = "o";
+const VIEW_PREVIEW_SETTING = "viewPreviewSeen";
+const VIEW_SLOT_SETTING = "viewSlot";
+function viewStartLinkOf(hash) {
+const source = String(hash || "").replace(/^#/, "");
+for (const part of source.split("&")) {
+const at = part.indexOf("=");
+if (at < 0 || part.slice(0, at) !== VIEW_START_PARAM) continue;
+const payload = part.slice(at + 1);
+return payload === "" ? null : payload;
+}
+return null;
+}
+function viewStartLinkKey(payload) {
+const source = String(payload || "");
+let hash = 0x811c9dc5;
+for (let i = 0; i < source.length; i += 1) {
+hash ^= source.charCodeAt(i);
+hash = Math.imul(hash, 0x01000193) >>> 0;
+}
+return source.length + ":" + hash.toString(16);
+}
+async function viewStartLinkLoad(hash, options = {}) {
+const payload = viewStartLinkOf(hash);
+if (payload === null) {
+return /(^|[#&])o=(&|$)/.test(String(hash || "")) ? { status: "empty" } : { status: "none" };
+}
+const key = viewStartLinkKey(payload);
+if (options.savedKey && options.savedKey === key) return { status: "same", key };
+const read = options.read || viewLinkRead;
+try {
+const result = await read(payload, { decompress: options.decompress });
+return {
+status: "ok",
+loaded: { project: result.project },
+madeAt: result.madeAt || null,
+key,
+warnings: result.warnings || [],
+};
+} catch (error) {
+return {
+status: "broken",
+reason: (error && error.reason) || (error && error.code === VIEW_LINK_BROKEN ? "payload" : "unknown"),
+version: error && error.version !== undefined ? error.version : null,
+};
+}
+}
+function viewStartLinkRefusal(result) {
+const from = result || {};
+if (from.reason !== "version") return strings.view.linkBroken;
+return viewLinkVersionSaid(from.version);
+}
+function viewStartReplace(saved, next) {
+if (!saved) return "fresh";
+const name = (project) => String((project && project.name) || "").trim();
+return name(saved) === name(next) ? "silent" : "ask";
+}
+function viewStartValid(value) {
+if (typeof value !== "string" && typeof value !== "number") return false;
+return Number.isFinite(new Date(value).getTime());
+}
+function viewStartMadeAt(source) {
+const from = source || {};
+const project = from.project || {};
+for (const value of [from.madeAt, from.writtenAt, project.updatedAt]) {
+if (viewStartValid(value)) return value;
+}
+return null;
+}
+function viewStartDateText(value) {
+if (!viewStartValid(value)) return "";
+const at = new Date(value);
+const pad = (number) => String(number).padStart(2, "0");
+return pad(at.getDate()) + "." + pad(at.getMonth() + 1) + "." + String(at.getFullYear()).padStart(4, "0");
+}
+function viewStartForget(map, key) {
+const out = {};
+if (!map || typeof map !== "object") return out;
+for (const [own, value] of Object.entries(map)) if (own !== key) out[own] = value;
+return out;
+}
+function viewStartBare(project, schemeId) {
+if (!project || !schemeId) return false;
+const scheme = findScheme(project, schemeId);
+if (!scheme) return false;
+return !scheme.imageId && wallsOnScheme(project, schemeId).length === 0;
+}
+let viewOpenLoaded = null;
+let viewReadyResolve = null;
+const viewReady = new Promise((resolve) => {
+viewReadyResolve = resolve;
+});
+function viewStartReady() {
+return viewReady;
+}
+async function viewStartOpenLoaded(loaded, options = {}) {
+if (!viewOpenLoaded) return false;
+return viewOpenLoaded(loaded, options);
+}
+function mountViewStart(host, api) {
+const { getState, setState, notify, subscribe } = api;
+let ready = false;
+let previewSeen = true;
+let previewClosed = false;
+let noStore = false;
+let madeAt = null;
+let menuOpen = false;
+const nameNode = uiEl("span", { class: "view-head__name" });
+const dateNode = uiEl("span", { class: "view-head__date" });
+const scenariosButton = uiIconLabelButton("sliders", strings.view.scenarios, {
+title: strings.view.scenariosHint,
+class: "ui-btn view-head__scenarios",
+on: { click: () => viewScenariosOpen(api) },
+});
+const picker = uiEl("input", {
+class: "view-head__picker",
+type: "file",
+attrs: { accept: ".zip,application/zip", hidden: "hidden" },
+on: {
+change: async () => {
+const chosen = picker.files && picker.files[0];
+picker.value = "";
+if (chosen) await openFromFile(chosen);
+},
+},
+});
+const openOther = uiIconLabelButton("fileOpen", strings.view.openOther, {
+class: "ui-btn view-menu__item",
+on: {
+click: () => {
+closeMenu();
+picker.click();
+},
+},
+});
+const forgetButton = uiIconLabelButton("trash", strings.view.forget, {
+title: strings.view.forgetHint,
+class: "ui-btn view-menu__item",
+on: {
+click: () => {
+closeMenu();
+forgetObject();
+},
+},
+});
+const menuList = uiEl("div", { class: "view-menu__list", attrs: { role: "menu" } }, [openOther, forgetButton]);
+menuList.hidden = true;
+const menuButton = uiIconLabelButton("folder", strings.view.menu, {
+title: strings.view.menuHint,
+class: "ui-btn view-menu__button",
+on: { click: () => (menuOpen ? closeMenu() : openMenu()) },
+});
+menuButton.setAttribute("aria-haspopup", "true");
+menuButton.setAttribute("aria-expanded", "false");
+const menu = uiEl("div", { class: "view-menu" }, [menuButton, menuList]);
+const head = uiEl("div", { class: "view-head mount" }, [nameNode, dateNode, scenariosButton, menu, picker]);
+const header = typeof document !== "undefined" ? document.getElementById("app-header") : null;
+if (header) header.append(head);
+function openMenu() {
+menuOpen = true;
+menuList.hidden = false;
+menuButton.setAttribute("aria-expanded", "true");
+}
+function closeMenu() {
+menuOpen = false;
+menuList.hidden = true;
+menuButton.setAttribute("aria-expanded", "false");
+}
+if (typeof document !== "undefined") {
+document.addEventListener("pointerdown", (event) => {
+if (menuOpen && !menu.contains(event.target)) closeMenu();
+});
+document.addEventListener("keydown", (event) => {
+if (menuOpen && event.key === "Escape") closeMenu();
+});
+}
+function renderHead(project) {
+head.hidden = !project;
+if (!project) {
+if (typeof document !== "undefined") document.title = strings.view.title;
+return;
+}
+nameNode.textContent = project.name || strings.project.untitled;
+const date = viewStartDateText(madeAt);
+dateNode.textContent = date ? text("view.madeAt", { date }) : "";
+dateNode.title = date ? strings.view.madeAtHint : "";
+dateNode.hidden = !date;
+if (typeof document !== "undefined") document.title = text("view.titleNamed", { name: nameNode.textContent });
+}
+function render() {
+const state = getState();
+const project = state.project;
+renderHead(project);
+const notes = [];
+if (project && noStore) notes.push(uiEl("p", { class: "view-note view-note--store", text: strings.view.noStore }));
+if (project && !previewSeen && !previewClosed) {
+const close = uiButton(strings.view.previewClose, {
+class: "ui-btn view-note__close",
+on: {
+click: () => {
+previewClosed = true;
+previewSeen = true;
+Promise.resolve(setSetting(VIEW_PREVIEW_SETTING, true)).catch(() => {});
+render();
+},
+},
+});
+notes.push(uiEl("p", { class: "view-note view-note--preview" }, [uiEl("span", { text: strings.view.preview }), close]));
+}
+if (project && viewStartBare(project, state.schemeId)) {
+notes.push(uiEl("p", { class: "view-note view-note--bare", text: strings.view.schemeBare }));
+}
+const children = [];
+const notesBox = notes.length > 0 ? uiEl("div", { class: "view-notes" }, notes) : null;
+if (notesBox) children.push(notesBox);
+if (!project && ready) {
+const open = uiButton(strings.view.open, {
+class: "ui-btn ui-btn--accent view-empty__open",
+title: strings.view.openHint,
+on: { click: () => picker.click() },
+});
+children.push(
+uiEl("div", { class: "view-empty" }, [
+uiEl("h1", { class: "view-empty__title", text: strings.view.title }),
+uiEl("p", { class: "view-empty__text", text: strings.view.empty }),
+open,
+...(noStore ? [uiEl("p", { class: "view-note view-note--store", text: strings.view.noStore })] : []),
+]),
+);
+}
+host.replaceChildren(...children);
+noteHeight(notesBox);
+}
+function noteHeight(box) {
+const root = typeof document !== "undefined" ? document.getElementById("app") : null;
+if (!root || !root.style) return;
+const height = box && box.getBoundingClientRect ? Math.ceil(box.getBoundingClientRect().height) : 0;
+root.style.setProperty("--view-notes-h", (height > 0 ? height + 4 : 0) + "px");
+}
+function busy(line) {
+const body = uiEl("p", { class: "modal__text", text: line });
+return { modal: uiModal({ title: strings.file.readingTitle, body, actions: [], dismissable: false }), body };
+}
+const paint = () => new Promise((resolve) => setTimeout(resolve, 0));
+async function openFromFile(chosen) {
+const { modal, body } = busy(strings.file.reading);
+await paint();
+let loaded = null;
+try {
+loaded = await unpackProject(chosen, {
+onProgress: ({ done, total }) => {
+body.textContent = text("file.packingProgress", { done, total });
+},
+});
+} catch (error) {
+modal.close();
+const reason = String((error && error.message) || strings.errors.notAProject).replace(/[.\s]+$/, "");
+notify(text("view.fileRefused", { reason }), "error");
+return false;
+}
+modal.close();
+return openLoaded(loaded);
+}
+async function forgetSettings(project) {
+if (!project) return;
+const byId = [VIEW_SETTING, HIDDEN_OBJECTS_SETTING];
+for (const setting of byId) {
+const map = await getSetting(setting);
+if (map && typeof map === "object" && project.id in map) await setSetting(setting, viewStartForget(map, project.id));
+}
+if (project.key) {
+const sims = await getSetting(SIM_STATE_SETTING);
+if (sims && typeof sims === "object" && project.key in sims) await setSetting(SIM_STATE_SETTING, viewStartForget(sims, project.key));
+}
+}
+async function dropImages(project, keep = new Set()) {
+for (const scheme of (project && project.schemes) || []) {
+if (scheme.imageId && !keep.has(scheme.imageId)) await deleteImage(scheme.imageId);
+}
+}
+async function openLoaded(loaded, options = {}) {
+const state = getState();
+const saved = state.project;
+const verdict = viewStartReplace(saved, loaded.project);
+if (verdict === "ask") {
+const agreed = await uiConfirm({
+title: strings.view.replaceTitle,
+message: text("view.replaceMessage", { name: saved.name, next: loaded.project.name }),
+confirmLabel: options.linkKey ? strings.view.replaceConfirmLink : strings.view.open,
+confirmClass: "ui-btn ui-btn--accent",
+});
+if (!agreed) return false;
+}
+const { modal } = busy(strings.file.reading);
+try {
+await paint();
+const memory = await getSetting(VIEW_SETTING);
+const images = loaded.images instanceof Map ? loaded.images : new Map();
+const imageIds = new Map();
+for (const [oldId, blob] of images) imageIds.set(oldId, await putImage(blob));
+const adopted = adoptLoadedProject(
+{ project: loaded.project, images },
+{ mode: verdict === "silent" ? "replace" : "new", currentId: saved ? saved.id : null, imageIds },
+);
+const project = adopted.project;
+await saveProject(project);
+const kept = new Set(project.schemes.map((scheme) => scheme.imageId).filter(Boolean));
+const schemes = schemesInOrder(project);
+const stay = verdict === "silent" && state.schemeId && schemes.some((scheme) => scheme.id === state.schemeId);
+madeAt = viewStartMadeAt({ madeAt: options.madeAt, writtenAt: loaded.writtenAt, project: loaded.project });
+const remembered = verdict === "silent" || Boolean(memory && typeof memory === "object" && memory[project.id]);
+await setSetting(VIEW_SLOT_SETTING, { id: project.id, madeAt, link: options.linkKey || null });
+setState({
+project,
+schemeId: stay ? state.schemeId : schemes.length > 0 ? schemes[0].id : null,
+selectedMarkIds: [],
+activeTypeId: null,
+});
+if (!remembered) setScreen("volume");
+await setSetting(LAST_PROJECT_KEY, project.id);
+if (saved) {
+await dropImages(saved, kept);
+if (saved.id !== project.id) {
+await deleteProject(saved.id);
+await forgetSettings(saved);
+}
+}
+noteStore();
+render();
+return true;
+} catch (error) {
+notify(text("view.fileRefused", { reason: String((error && error.message) || strings.errors.notAProject).replace(/[.\s]+$/, "") }), "error");
+return false;
+} finally {
+modal.close();
+}
+}
+viewOpenLoaded = openLoaded;
+async function forgetObject() {
+const project = getState().project;
+if (!project) return;
+const agreed = await uiConfirm({
+title: strings.view.forgetTitle,
+message: text("view.forgetMessage", { name: project.name }),
+confirmLabel: strings.view.forget,
+});
+if (!agreed) return;
+simStop();
+madeAt = null;
+setState({ project: null, schemeId: null, selectedMarkIds: [], activeTypeId: null });
+await deleteProject(project.id);
+await dropImages(project);
+await forgetSettings(project);
+if (project.key) {
+const drafts = await getSetting(REVIEW_DRAFT_SETTING);
+await setSetting(REVIEW_DRAFT_SETTING, reviewDraftForget(drafts, project.key));
+}
+await setSetting(LAST_PROJECT_KEY, null);
+await setSetting(VIEW_SLOT_SETTING, null);
+setTimeout(() => forgetSettings(project).catch(() => {}), 1200);
+render();
+notify(strings.view.forgetDone, "success");
+}
+function noteStore() {
+if (storeMode() === "memory") noStore = true;
+}
+onStoreProblem(() => {
+noStore = true;
+render();
+});
+subscribe((state, changed) => {
+if ("project" in changed || "schemeId" in changed) render();
+});
+async function startup() {
+try {
+await openStore();
+noteStore();
+previewSeen = (await getSetting(VIEW_PREVIEW_SETTING)) === true;
+const list = (await listProjects()) || [];
+const lastId = await getSetting(LAST_PROJECT_KEY);
+const target = list.find((item) => item.id === lastId) || list[0] || null;
+const stored = target ? await loadProject(target.id) : null;
+if (stored) {
+const project = ensureProjectKey(projectsMigrateStored(stored));
+if (project.changed) await saveProject(project.project);
+const slot = await getSetting(VIEW_SLOT_SETTING);
+const sameSlot = slot && typeof slot === "object" && slot.id === project.project.id;
+madeAt = viewStartMadeAt({ madeAt: sameSlot ? slot.madeAt : null, project: project.project });
+const memory = await getSetting(VIEW_SETTING);
+const remembered = Boolean(memory && typeof memory === "object" && memory[project.project.id]);
+const schemes = schemesInOrder(project.project);
+setState({
+project: project.project,
+schemeId: schemes.length > 0 ? schemes[0].id : null,
+selectedMarkIds: [],
+activeTypeId: null,
+});
+if (!remembered) setScreen("volume");
+}
+} catch (error) {
+notify(strings.storage.memory, "error");
+}
+ready = true;
+render();
+viewReadyResolve();
+await openFromAddress();
+}
+function cleanAddress() {
+if (typeof history === "undefined" || typeof location === "undefined") return;
+try {
+history.replaceState(null, "", location.pathname + location.search);
+} catch (error) {
+}
+}
+async function openFromAddress() {
+if (typeof location === "undefined") return;
+const hash = location.hash;
+if (viewStartLinkOf(hash) === null && !/(^|[#&])o=/.test(hash)) return;
+let slot = null;
+try {
+slot = await getSetting(VIEW_SLOT_SETTING);
+} catch (error) {
+}
+const { modal } = busy(strings.view.linkBusy);
+let result = null;
+try {
+await paint();
+result = await viewStartLinkLoad(hash, {
+decompress: brotliReachable() ? brotliDecompress : null,
+savedKey: slot && typeof slot === "object" ? slot.link : null,
+});
+} finally {
+modal.close();
+cleanAddress();
+}
+if (result.status === "broken") notify(viewStartLinkRefusal(result), "error");
+else if (result.status === "empty") notify(strings.view.linkEmpty, "error");
+else if (result.status === "ok") await openLoaded(result.loaded, { madeAt: result.madeAt, linkKey: result.key });
+}
+render();
+startup();
+}
+registerPanel(VIEW_START_ID, mountViewStart);
+
+// src/panels/reviewNotes.js
+function reviewNoteCenteredView(note, scheme, view, box) {
+if (!note || !scheme || !box || !(box.width > 0) || !(box.height > 0)) return null;
+const at = planToScreen(note, scheme, { ...view, offsetX: 0, offsetY: 0 });
+return { ...view, offsetX: box.width / 2 - at.x, offsetY: box.height / 2 - at.y };
+}
+function mountReviewNotes(host, api) {
+const { getState, setState, subscribe, notify } = api;
+const area = document.getElementById("canvas-area");
+const canvasHost = document.getElementById("canvas-host");
+if (!area || !canvasHost) return;
+let source = null;
+let draft = { notes: [] };
+let loading = false;
+let generation = 0;
+let author = "";
+let originDate = null;
+let storeWrites = Promise.resolve();
+let pinsShown = true;
+let dialog = null;
+let dialogKind = null;
+let dialogKey = null;
+let dialogBody = null;
+let armed = null;
+let focus = null;
+let space = false;
+let gestureMoved = false;
+let hadPinch = false;
+let conflicts = [];
+let memo = null;
+const pointers = new Map();
+const drafts = new Map();
+const pins = uiEl("div", { class: "review-pins", attrs: { "aria-label": strings.reviewNotes.title } });
+const hint = uiEl("div", { class: "review-place-hint" }, [uiEl("span", { text: strings.reviewNotes.placeHint }),
+uiButton(strings.reviewNotes.cancelPlace, { on: { click: () => cancelPlace() } })]);
+hint.hidden = true;
+area.append(pins, hint);
+const openButton = uiIconLabelButton("review", strings.reviewNotes.open, { class: "ui-btn review-header", on: { click: () => openList() } });
+const countBadge = uiEl("span", { class: "review-header__count", attrs: { "aria-hidden": "true" } });
+openButton.append(countBadge);
+const fileInput = uiEl("input", { type: "file", attrs: { accept: ".json,application/json", hidden: "" } });
+host.replaceChildren(openButton, fileInput);
+const nav = createPlanNav({ getView: () => getState().view, setView: view => setState({ view }),
+box: () => canvasHost.getBoundingClientRect() });
+function viewer() { return getState().app === "view"; }
+function canWrite() { return viewer() ? appAllows("reviewNotes", getState()) : appAllows("editReviewNotes", getState()); }
+function sourceContext() {
+return { updatedAt: originDate || source && source.updatedAt, fingerprint: reviewProjectFingerprint(source) };
+}
+function packet(notes) {
+return { kind: "scheme-review-notes", version: REVIEW_PROTOCOL_VERSION, projectKey: source.key, source: sourceContext(), notes };
+}
+function working() {
+const project = getState().project;
+if (!project) return null;
+if (!viewer() || draft.notes.length === 0) return project;
+if (memo && memo.source === project && memo.draft === draft) return memo.project;
+const result = importReviewNotes(project, packet(draft.notes));
+memo = { source: project, draft, project: result.project };
+return result.project;
+}
+function currentNotes() { return working()?.reviewNotes || []; }
+function noteByKey(key) { return currentNotes().find(note => note.key === key); }
+function statusText(note) { return note.status === "resolved" ? strings.reviewNotes.resolvedStatus : strings.reviewNotes.openStatus; }
+function dateText(date) {
+return date && Number.isFinite(Date.parse(date)) ? new Date(date).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" }) : strings.reviewNotes.unknownDate;
+}
+function sayFailure(error) { notify(error && error.code ? error.message : strings.reviewNotes.readError, "error"); }
+function closeDialog() {
+const previous = dialog;
+dialog = null; dialogBody = null; dialogKind = null; dialogKey = null;
+if (previous) previous.close();
+}
+function buildDialog(kind, key, body) {
+closeDialog();
+dialogKind = kind; dialogKey = key || null; dialogBody = body;
+dialog = uiModal({ title: kind === "reply" ? strings.reviewNotes.replyTitle : strings.reviewNotes.title,
+body, actions: [uiButton(strings.dialog.close, { on: { click: closeDialog } })], onCancel: () => {
+dialog = null; dialogKind = null; dialogBody = null; dialogKey = null;
+} });
+dialog.card.classList.add("review-dialog");
+}
+function persistDraft() {
+const key = source.key;
+const value = draft;
+drafts.set(key, value);
+storeWrites = storeWrites.catch(() => {}).then(async () => {
+const existing = await getSetting(REVIEW_DRAFT_SETTING);
+const result = await setSetting(REVIEW_DRAFT_SETTING, { ...(existing && typeof existing === "object" ? existing : {}), [key]: value });
+if (!result.ok) notify(strings.reviewNotes.noStore, "warning");
+return result;
+}).catch(sayFailure);
+return storeWrites;
+}
+function forgetDraft(projectKey) {
+drafts.delete(projectKey);
+storeWrites = storeWrites.catch(() => {}).then(async () => {
+const existing = await getSetting(REVIEW_DRAFT_SETTING);
+await setSetting(REVIEW_DRAFT_SETTING, reviewDraftForget(existing, projectKey));
+}).catch(sayFailure);
+}
+function apply(result, label, changedNote, options = {}) {
+if (viewer()) {
+draft = reviewDraftRecord(draft, changedNote, options);
+memo = null;
+persistDraft().then(result => { if (result?.ok) notify(strings.reviewNotes.localSaved); });
+render();
+return true;
+}
+const before = getState().project;
+canvasCommit(before, result.project, label);
+return getState().project === result.project;
+}
+function conflictBox(entries) {
+if (entries.length === 0) return null;
+return uiEl("details", { class: "review-conflicts" }, [
+uiEl("summary", { text: text("reviewNotes.conflicts", { count: entries.length }) }),
+...entries.map(entry => uiEl("div", { class: "review-conflict" }, [
+uiEl("strong", { text: strings.reviewNotes.conflictCurrent }),
+uiEl("p", { text: entry.current.text + (entry.current.status ? " · " + statusText(entry.current) : "") }),
+uiEl("strong", { text: strings.reviewNotes.conflictIncoming }),
+uiEl("p", { text: entry.incoming.text + (entry.incoming.status ? " · " + statusText(entry.incoming) : "") }),
+])),
+]);
+}
+function draftConflicts() {
+if (!viewer() || !source || draft.notes.length === 0) return [];
+return reviewNotesMerge(source.reviewNotes || [], draft.notes).conflicts;
+}
+function renderList() {
+if (!dialogBody) return;
+const notes = currentNotes();
+const show = uiEl("input", { type: "checkbox", on: { change: () => { pinsShown = show.checked; renderPins(); } } });
+show.checked = pinsShown;
+const add = uiButton(strings.reviewNotes.add, { class: "ui-btn ui-btn--accent", on: { click: beginPlace } });
+add.disabled = !canWrite() || loading || !source || source.schemes.length === 0;
+const download = uiButton(strings.reviewNotes.download, { on: { click: downloadNotes } });
+download.disabled = loading;
+const upload = uiButton(strings.reviewNotes.upload, { on: { click: () => fileInput.click() } });
+upload.disabled = !canWrite() || loading;
+dialogBody.replaceChildren(uiEl("div", { class: "review-actions" }, [add, download, upload]),
+uiCheckRow(show, strings.reviewNotes.showPins),
+...(viewer() ? [uiEl("p", { class: "review-help", text: strings.reviewNotes.draftInfo })] : []),
+...(loading ? [uiEl("p", { text: strings.reviewNotes.loading })] : []),
+...(conflicts.length || draftConflicts().length ? [conflictBox([...conflicts, ...draftConflicts()])] : []),
+...(notes.length ? notes.map((note, index) => uiEl("div", { class: "review-row" }, [
+uiButton((index + 1) + ". " + statusText(note) + " · " + note.author, { class: "review-row__open", on: { click: () => openThread(note.key) } }),
+uiEl("p", { class: "review-row__text", text: note.text }),
+uiEl("small", { text: (findScheme(source, note.schemeId)?.name || note.schemeName || strings.reviewNotes.missingScheme) + " · " + dateText(note.createdAt) }),
+uiButton(strings.reviewNotes.goTo, { on: { click: () => jump(note) }, attrs: findScheme(source, note.schemeId) ? {} : { disabled: "" } }),
+])) : [uiEl("p", { text: strings.reviewNotes.empty })]));
+}
+function openList() {
+if (!source || !appAllows("reviewNotes", getState())) return;
+cancelPlace();
+buildDialog("list", null, uiEl("div", { class: "review-list" }));
+renderList();
+}
+function renderThread() {
+const note = noteByKey(dialogKey);
+if (!note || !dialogBody) { closeDialog(); return; }
+const edit = uiButton(strings.reviewNotes.edit, { on: { click: () => openForm("edit", note.key) } });
+const reply = uiButton(strings.reviewNotes.reply, { on: { click: () => openForm("reply", note.key) } });
+const status = uiButton(note.status === "resolved" ? strings.reviewNotes.reopen : strings.reviewNotes.resolve,
+{ on: { click: () => changeStatus(note.key) } });
+for (const button of [edit, reply, status]) button.disabled = !canWrite() || loading;
+const scheme = findScheme(source, note.schemeId);
+dialogBody.replaceChildren(uiEl("p", { class: "review-note-status", text: statusText(note) + " · " + note.author + " · " + dateText(note.createdAt) }),
+uiEl("p", { class: "review-note-text", text: note.text }),
+uiEl("p", { class: "review-help", text: scheme ? scheme.name : strings.reviewNotes.missingScheme + " · " + note.schemeName }),
+uiEl("p", { class: "review-help", text: text("reviewNotes.source", { date: dateText(note.source?.updatedAt) }) }),
+uiEl("p", { class: "review-help", text: strings.reviewNotes.sourceInfo }),
+uiEl("div", { class: "review-actions" }, [uiButton(strings.reviewNotes.goTo, { on: { click: () => jump(note) }, attrs: scheme ? {} : { disabled: "" } }), edit, status, reply]),
+...note.replies.map(item => uiEl("div", { class: "review-reply" }, [
+uiEl("small", { text: item.author + " · " + dateText(item.createdAt) }), uiEl("p", { text: item.text }),
+])),
+...([...conflicts, ...draftConflicts()].filter(item => item.key === note.key).length ?
+[conflictBox([...conflicts, ...draftConflicts()].filter(item => item.key === note.key))] : []));
+}
+function openThread(key) {
+cancelPlace();
+buildDialog("thread", key, uiEl("div", { class: "review-thread" }));
+renderThread();
+}
+function openForm(kind, key = null, point = null) {
+const captured = getState().project;
+const schemeId = getState().schemeId;
+const held = key ? noteByKey(key) : null;
+closeDialog();
+const textInput = uiEl("textarea", { class: "ui-input review-textarea", value: kind === "edit" ? held.text : "",
+attrs: { rows: "5", maxlength: String(REVIEW_TEXT_LIMIT) } });
+const authorInput = uiEl("input", { class: "ui-input", type: "text", value: kind === "edit" ? held.author : author || (viewer() ? strings.reviewNotes.customer : strings.reviewNotes.engineer), attrs: { maxlength: "120" } });
+const errorLine = uiEl("p", { class: "review-form-error", attrs: { role: "alert" } });
+const submit = uiButton(strings.dialog.save, { class: "ui-btn ui-btn--accent", on: { click: () => {
+if (getState().project !== captured || !canWrite()) { errorLine.textContent = strings.reviewNotes.stale; return; }
+try {
+const project = working();
+const note = key ? project.reviewNotes.find(item => item.key === key) : null;
+if (key && !note) { errorLine.textContent = strings.reviewNotes.stale; return; }
+const input = { text: textInput.value, author: authorInput.value };
+const result = kind === "add" ? addReviewNote(project, { ...input, schemeId, ...point, source: sourceContext() })
+: kind === "reply" ? addReviewReply(project, note.id, input) : updateReviewNote(project, note.id, input);
+if (!apply(result, kind === "add" ? strings.reviewNotes.addHistory : kind === "reply" ? strings.reviewNotes.replyHistory : strings.reviewNotes.editHistory,
+result.note, { preserveProposal: kind === "reply" })) return;
+author = authorInput.value.trim();
+setSetting(REVIEW_AUTHOR_SETTING, author).catch(sayFailure);
+openThread(result.note.key);
+} catch (error) { errorLine.textContent = error.message; }
+} } });
+dialogKind = "form";
+dialog = uiModal({ title: kind === "reply" ? strings.reviewNotes.replyTitle : strings.reviewNotes.title,
+body: uiEl("div", {}, [uiField(strings.reviewNotes.author, authorInput), uiField(kind === "reply" ? strings.reviewNotes.reply : strings.reviewNotes.text, textInput), errorLine]),
+actions: [uiButton(strings.dialog.cancel, { on: { click: closeDialog } }), submit], onCancel: () => { dialog = null; dialogKind = null; } });
+dialog.card.classList.add("review-dialog");
+textInput.focus();
+}
+function changeStatus(key) {
+try {
+const project = working();
+const note = project.reviewNotes.find(item => item.key === key);
+if (!note || !canWrite()) return;
+const result = updateReviewNote(project, note.id, { status: note.status === "resolved" ? "open" : "resolved" });
+apply(result, strings.reviewNotes.editHistory, result.note, { preserveProposal: true, statusChanged: true });
+renderThread();
+} catch (error) { sayFailure(error); }
+}
+function downloadNotes() {
+try {
+const project = working();
+const notes = viewer() ? reviewNotesMerge(draft.notes, source.reviewNotes || []).notes : project.reviewNotes || [];
+exportDownload(new Blob([reviewNotesPack(project, { notes, source: sourceContext() })], { type: "application/json;charset=utf-8" }), reviewNotesFileName(project));
+} catch (error) { sayFailure(error); }
+}
+fileInput.addEventListener("change", async () => {
+const file = fileInput.files?.[0];
+const captured = getState().project;
+fileInput.value = "";
+if (!file || !captured || !canWrite()) return;
+try {
+if (file.size > REVIEW_FILE_LIMIT) throw Object.assign(new Error(strings.reviewNotes.badFormat), { code: "reviewFormat" });
+const input = reviewNotesRead(await file.text(), captured.key);
+if (getState().project !== captured) { notify(strings.reviewNotes.stale, "warning"); return; }
+const project = working();
+const result = importReviewNotes(project, input);
+conflicts = result.conflicts;
+if (viewer()) {
+const before = new Map((project.reviewNotes || []).map(note => [note.key, note]));
+for (const note of result.project.reviewNotes || []) if (before.get(note.key) !== note) draft = reviewDraftRecord(draft, note);
+if (result.changed) { memo = null; persistDraft(); }
+} else if (result.changed) canvasCommit(captured, result.project, strings.reviewNotes.importHistory);
+notify(text("reviewNotes.imported", { added: result.added, updated: result.updated, replies: result.repliesAdded }));
+openList();
+renderPins();
+} catch (error) { sayFailure(error); }
+});
+function jump(note) {
+if (!findScheme(source, note.schemeId)) { notify(strings.reviewNotes.missingScheme); return; }
+closeDialog(); cancelPlace();
+focus = { key: note.key, schemeId: note.schemeId, projectKey: source.key };
+setScreen("scheme");
+setState({ schemeId: note.schemeId, selectedMarkIds: [], selectedOutlineId: null });
+centerFocus();
+}
+function centerFocus() {
+if (!focus || source?.key !== focus.projectKey || getState().schemeId !== focus.schemeId) return;
+const note = noteByKey(focus.key);
+const scheme = findScheme(source, focus.schemeId);
+const view = reviewNoteCenteredView(note, scheme, getState().view, canvasHost.getBoundingClientRect());
+if (view) setState({ view });
+}
+function beginPlace() {
+if (!source || !canWrite() || loading) return;
+closeDialog();
+setScreen("scheme");
+setState({ mode: "select", measuring: false, selectedMarkIds: [], selectedOutlineId: null });
+armed = { project: getState().project, schemeId: getState().schemeId };
+hint.hidden = false;
+canvasHost.classList.add("review-placing");
+}
+function cancelPlace() {
+armed = null; pointers.clear(); nav.dragEnd(); nav.pinchEnd(); hint.hidden = true;
+canvasHost.classList.remove("review-placing");
+}
+function localPoint(event) {
+const box = canvasHost.getBoundingClientRect();
+return { x: event.clientX - box.left, y: event.clientY - box.top };
+}
+function swallow(event) { event.preventDefault(); event.stopImmediatePropagation(); }
+area.addEventListener("pointerdown", event => {
+focus = null;
+if (!armed || uiDialogDepth() > 0 || !canvasHost.contains(event.target) || event.button > 0 || event.shiftKey || space) return;
+swallow(event);
+const point = localPoint(event);
+if (pointers.size === 0) { gestureMoved = false; hadPinch = false; nav.dragStart(point, { touch: event.pointerType === "touch" }); }
+pointers.set(event.pointerId, point);
+if (pointers.size === 2) { hadPinch = true; nav.pinchStart(pointers.values()); }
+try { area.setPointerCapture(event.pointerId); } catch { }
+}, true);
+area.addEventListener("pointermove", event => {
+if (!pointers.has(event.pointerId)) return;
+swallow(event);
+const point = localPoint(event);
+pointers.set(event.pointerId, point);
+if (pointers.size > 1) nav.pinchMove(pointers.values());
+else gestureMoved = nav.dragMove(point) || gestureMoved;
+}, true);
+function release(event) {
+if (!pointers.has(event.pointerId)) return;
+swallow(event);
+pointers.delete(event.pointerId);
+const moved = nav.dragEnd() || gestureMoved;
+if (pointers.size < 2) nav.pinchEnd();
+if (pointers.size || moved || hadPinch || event.type === "pointercancel" || !armed) return;
+const held = armed;
+const state = getState();
+const scheme = findScheme(state.project, held.schemeId);
+if (state.project !== held.project || state.schemeId !== held.schemeId || !scheme) { cancelPlace(); return; }
+const point = screenToPlan(localPoint(event), scheme, state.view);
+if (point.x < 0 || point.y < 0 || point.x > 1 || point.y > 1) { notify(strings.reviewNotes.invalidNote, "warning"); return; }
+cancelPlace();
+openForm("add", null, point);
+}
+area.addEventListener("pointerup", release, true);
+area.addEventListener("pointercancel", release, true);
+area.addEventListener("wheel", () => { focus = null; }, { capture: true, passive: true });
+area.addEventListener("click", event => { if (armed && canvasHost.contains(event.target)) swallow(event); }, true);
+area.addEventListener("dblclick", event => { if (armed && canvasHost.contains(event.target)) swallow(event); }, true);
+document.addEventListener("keydown", event => {
+if (uiTypingTarget(event.target) || uiDialogDepth() > 0) return;
+if (event.code === "Space") space = true;
+if (event.key === "Escape" && armed) { swallow(event); cancelPlace(); }
+}, true);
+document.addEventListener("keyup", event => { if (event.code === "Space") space = false; }, true);
+window.addEventListener("blur", () => { space = false; pointers.clear(); nav.dragEnd(); nav.pinchEnd(); });
+function renderPins() {
+const state = getState();
+pins.hidden = !pinsShown || !source || state.screen !== "scheme" || loading;
+if (pins.hidden) { pins.replaceChildren(); return; }
+const scheme = findScheme(source, state.schemeId);
+if (!scheme) { pins.replaceChildren(); return; }
+pins.replaceChildren(...currentNotes().map((note, index) => ({ note, number: index + 1 }))
+.filter(({ note }) => note.schemeId === scheme.id).map(({ note, number }) => {
+const point = planToScreen(note, scheme, state.view);
+const label = text("reviewNotes.pointTitle", { number, text: note.text });
+const pin = uiButton(String(number), { class: "review-pin" + (note.status === "resolved" ? " is-resolved" : ""), title: label,
+attrs: { "aria-label": label }, on: { click: event => { event.stopPropagation(); openThread(note.key); } } });
+pin.style.left = point.x + "px"; pin.style.top = point.y + "px";
+return pin;
+}));
+}
+function render() {
+const state = getState();
+host.hidden = !appAllows("reviewNotes", state);
+openButton.disabled = !state.project;
+const count = currentNotes().length;
+countBadge.textContent = count ? "(" + count + ")" : "";
+countBadge.hidden = !count;
+const label = strings.reviewNotes.open + (count ? " (" + count + ")" : "");
+openButton.title = label;
+openButton.setAttribute("aria-label", label);
+renderPins();
+if (dialogKind === "list") renderList();
+if (dialogKind === "thread") renderThread();
+}
+async function loadFor(project) {
+const token = ++generation;
+source = project; memo = null; conflicts = []; originDate = null;
+draft = drafts.get(project?.key) || { notes: [] };
+loading = Boolean(project && viewer());
+render();
+if (!project) return;
+try {
+await storeWrites;
+const [all, savedAuthor, slot] = await Promise.all([viewer() ? getSetting(REVIEW_DRAFT_SETTING) : null,
+getSetting(REVIEW_AUTHOR_SETTING), viewer() ? getSetting(VIEW_SLOT_SETTING) : null]);
+if (token !== generation || getState().project?.key !== project.key) return;
+if (typeof savedAuthor === "string") author = savedAuthor;
+if (slot && slot.id === project.id && slot.madeAt) originDate = slot.madeAt;
+if (viewer() && !drafts.has(project.key) && all && Object.hasOwn(all, project.key)) {
+const stored = all[project.key];
+const checked = reviewNotesRead(packet(Array.isArray(stored?.notes) ? stored.notes : []), project.key);
+draft = { notes: checked.notes }; drafts.set(project.key, draft);
+}
+} catch (error) { sayFailure(error); }
+finally { if (token === generation) { loading = false; render(); } }
+}
+subscribe((state, changed) => {
+if ("project" in changed && (viewer() || state.project?.key !== source?.key || state.project?.id !== source?.id)) {
+if (viewer() && !state.project && source?.key) forgetDraft(source.key);
+cancelPlace(); closeDialog(); focus = null; loadFor(state.project); return;
+}
+if ("project" in changed) { source = state.project; memo = null; }
+if (armed && (state.project !== armed.project || state.schemeId !== armed.schemeId || state.screen !== "scheme")) cancelPlace();
+if (focus && "schemeImage" in changed) { centerFocus(); focus = null; }
+if ("view" in changed && pointers.size === 0 && !focus) renderPins();
+if (["project", "schemeId", "screen", "view", "layout"].some(key => key in changed)) render();
+});
+if (typeof ResizeObserver === "function") new ResizeObserver(renderPins).observe(canvasHost);
+loadFor(getState().project);
+}
+registerPanel("header-review", mountReviewNotes);
+
 // src/panels/scenarioEditor.js
 const SED_WORDS = strings.scenarios.editor;
 function editorObject(value) {
@@ -76230,6 +78220,14 @@ const homeFade = lightFadeMemo();
 let homeShares = new Map();
 let homeStale = false;
 let homePlace = null;
+let savedViewApplying = false;
+let savedViewHold = null;
+let savedEyeHeight = null;
+let currentSavedId = null;
+let savedProjectId = getState().project && getState().project.id;
+let savedApplyToken = 0;
+let savedManager = null;
+const savedControls = new Set();
 let homeHeld = null;
 let homeGesture = null;
 let homeCard = null;
@@ -76493,6 +78491,8 @@ ratio: num(ratio, 2),
 if (fpsNode.textContent !== said) fpsNode.textContent = said;
 }, 250)
 : null;
+const savedField = createSavedViewControls("field");
+const savedColumn = createSavedViewControls("column");
 const stage = uiEl("div", { class: "volume__stage", attrs: { tabindex: "-1" } }, [
 node,
 rain.node,
@@ -76503,6 +78503,7 @@ stickNode,
 stanceBox,
 viewButton,
 paramsButton.node,
+savedField.node,
 aimNode,
 clockNode,
 hintPlate.node,
@@ -76572,6 +78573,7 @@ personButton,
 aroundButton,
 ]),
 uiEl("div", { class: "volume__tools" }, [fitButton, shotButton, doorsButton]),
+savedColumn.node,
 commandRow,
 uiEl("div", { class: "volume__tools" }, [
 uiEl("span", { class: "volume__toolsLabel", text: strings.volume.floorLabel }),
@@ -76581,11 +78583,229 @@ floorButton,
 paramsFields.node,
 ]),
 );
+function savedCameraNow() {
+return { x: person.x, y: person.y, heightMm: camera().at.z, look: lookNow() };
+}
+function savedViewResume() {
+savedViewHold = null;
+savedEyeHeight = null;
+}
+function savedViewResumeIfMoved() {
+if (!savedViewApplying && savedViewHold && savedViewCameraMoved(savedViewHold, savedCameraNow())) savedViewResume();
+}
+function savedSnapshot() {
+return captureSavedView(getState(), savedCameraNow(), volumeParamsRead());
+}
+function savedFailure(error) {
+notify(error && error.message || strings.savedViews.invalid, "error");
+}
+function savedEditable() {
+return appAllows("editSavedViews", getState());
+}
+function savedContextStill(projectId, entry) {
+const project = getState().project;
+if (!project || project.id !== projectId || (entry && findSavedView(project, entry.id) !== entry)) {
+notify(strings.savedViews.changedProject, "info");
+return false;
+}
+return savedEditable();
+}
+function savedCommit(before, result, label) {
+if (!savedEditable() || before !== getState().project) return false;
+if (result.project === before) return true;
+canvasCommit(before, result.project, label);
+return getState().project !== before;
+}
+async function saveCurrentView() {
+if (!savedEditable() || scene.empty) return;
+const projectId = getState().project.id;
+await volumeParamsReady();
+if (closed || !savedContextStill(projectId)) return;
+const snapshot = savedSnapshot();
+const scheme = findScheme(getState().project, schemeId);
+const name = await uiPrompt({ title: strings.savedViews.save, value: scheme ? scheme.name : "", placeholder: strings.savedViews.name });
+if (name === null || closed || !savedContextStill(projectId)) return;
+try {
+const before = getState().project;
+const result = addSavedView(before, { ...snapshot, name });
+if (savedCommit(before, result, strings.savedViews.historyAdd)) {
+currentSavedId = result.savedView.id;
+syncSavedViews();
+notify(strings.savedViews.saved, "success");
+}
+} catch (error) { savedFailure(error); }
+}
+async function renameSavedView() {
+const before = getState().project;
+const entry = findSavedView(before, currentSavedId);
+if (!entry || !savedEditable()) return;
+const name = await uiPrompt({ title: strings.savedViews.rename, value: entry.name, placeholder: strings.savedViews.name });
+if (name === null || closed || !savedContextStill(before.id, entry)) return;
+try {
+const fresh = getState().project;
+if (savedCommit(fresh, updateSavedView(fresh, entry.id, { name }), strings.savedViews.historyUpdate)) {
+syncSavedViews();
+notify(strings.savedViews.renamed, "success");
+}
+} catch (error) { savedFailure(error); }
+}
+async function updateCurrentView() {
+const before = getState().project;
+const entry = findSavedView(before, currentSavedId);
+if (!entry || !savedEditable() || scene.empty) return;
+await volumeParamsReady();
+if (closed || !savedContextStill(before.id, entry)) return;
+const snapshot = savedSnapshot();
+const confirmed = await uiConfirm({ title: strings.savedViews.updateTitle, message: text("savedViews.updateMessage", entry), confirmLabel: strings.savedViews.update });
+if (!confirmed || closed || !savedContextStill(before.id, entry)) return;
+try {
+const fresh = getState().project;
+if (savedCommit(fresh, updateSavedView(fresh, entry.id, snapshot), strings.savedViews.historyUpdate)) {
+syncSavedViews();
+notify(strings.savedViews.updated, "success");
+}
+} catch (error) { savedFailure(error); }
+}
+async function removeSavedView() {
+const before = getState().project;
+const entry = findSavedView(before, currentSavedId);
+if (!entry || !savedEditable()) return;
+const confirmed = await uiConfirm({ title: strings.savedViews.removeTitle, message: text("savedViews.removeMessage", entry), confirmLabel: strings.savedViews.remove, confirmClass: "ui-btn ui-btn--danger" });
+if (!confirmed || closed || !savedContextStill(before.id, entry)) return;
+try {
+const fresh = getState().project;
+if (savedCommit(fresh, deleteSavedView(fresh, entry.id), strings.savedViews.historyDelete)) {
+currentSavedId = null;
+syncSavedViews();
+notify(strings.savedViews.removed, "success");
+}
+} catch (error) { savedFailure(error); }
+}
+async function applySavedView(viewId) {
+const projectId = getState().project && getState().project.id;
+const token = ++savedApplyToken;
+await volumeParamsReady();
+if (closed || token !== savedApplyToken || !getState().project || getState().project.id !== projectId) return;
+const entry = findSavedView(getState().project, viewId);
+const plan = savedViewApplyPlan(getState().project, entry);
+currentSavedId = entry ? entry.id : null;
+if (!plan.ok) {
+notify(strings.savedViews[plan.code] || strings.savedViews.invalid, "info");
+syncSavedViews();
+return;
+}
+savedViewApplying = true;
+try {
+keyStop(null);
+riseStop();
+crouchStop();
+crouchLatch(false);
+touchCancel();
+stance = volumeStanceStart();
+setState(plan.patch);
+for (const [key, value] of Object.entries(plan.settings)) {
+if (key === "kind") volumeParamsKind(value);
+else if (key === "minimap") volumeParamsMinimap(value);
+else volumeParamsFlag(key, value);
+}
+screenPlaceRestore(schemeId, plan.camera);
+placeArrive(getState());
+savedEyeHeight = plan.camera.look.view === "person" && Number.isFinite(plan.camera.heightMm) ? plan.camera.heightMm : null;
+savedViewHold = savedCameraNow();
+sync();
+placeHere();
+redraw();
+} catch (error) {
+savedFailure(error);
+} finally {
+savedViewApplying = false;
+syncSavedViews();
+}
+}
+function stepSavedView(direction) {
+const next = nextSavedView(getState().project, currentSavedId, direction);
+if (next) void applySavedView(next.id);
+}
+function openSavedManager() {
+if (savedManager) return;
+const controls = createSavedViewControls("dialog");
+const dispose = () => { savedControls.delete(controls); savedManager = null; };
+savedManager = uiModal({
+title: strings.savedViews.title,
+body: controls.node,
+actions: [uiButton(strings.dialog.close, { on: { click: () => { const modal = savedManager; dispose(); if (modal) modal.close(); } } })],
+onCancel: dispose,
+});
+syncSavedViews();
+}
+function createSavedViewControls(kind) {
+const previous = uiIconButton("chevron", { class: "ui-btn volume__savedPrevious", label: strings.savedViews.previous, on: { click: () => stepSavedView(-1) } });
+const next = uiIconButton("chevron", { class: "ui-btn volume__savedNext", label: strings.savedViews.next, on: { click: () => stepSavedView(1) } });
+const select = uiEl("select", { class: "ui-input volume__savedSelect", attrs: { "aria-label": strings.savedViews.title }, on: { change: () => { if (select.value) void applySavedView(select.value); } } });
+const row = uiEl("div", { class: "volume__savedRow" }, [previous, select, next]);
+const editButtons = [];
+let save = null;
+if (kind === "field") {
+row.append(uiIconButton("view", { label: strings.savedViews.manage, on: { click: openSavedManager } }));
+} else {
+save = uiButton(strings.savedViews.save, { on: { click: () => void saveCurrentView() } });
+editButtons.push(
+uiButton(strings.savedViews.rename, { on: { click: () => void renameSavedView() } }),
+uiButton(strings.savedViews.update, { on: { click: () => void updateCurrentView() } }),
+uiButton(strings.savedViews.remove, { on: { click: () => void removeSavedView() } }),
+);
+}
+const actions = save ? uiEl("div", { class: "volume__savedActions" }, [save, ...editButtons]) : null;
+const node = uiEl("div", { class: "volume__saved" + (kind === "field" ? " volume__saved--field" : "") }, [
+kind === "column" ? uiEl("span", { class: "volume__toolsLabel", text: strings.savedViews.title }) : null,
+row,
+actions,
+]);
+const controls = { node, select, previous, next, save, editButtons, actions, signature: "" };
+savedControls.add(controls);
+return controls;
+}
+function syncSavedViews() {
+const project = getState().project;
+const projectId = project && project.id;
+if (projectId !== savedProjectId) {
+savedProjectId = projectId;
+currentSavedId = null;
+savedApplyToken += 1;
+savedViewResume();
+}
+const entries = savedViewsInOrder(project);
+if (currentSavedId && !entries.some((entry) => entry.id === currentSavedId)) currentSavedId = null;
+const editable = savedEditable();
+const available = entries.filter((entry) => savedViewApplyPlan(project, entry).ok);
+const signature = JSON.stringify(entries.map((entry) => [entry.id, entry.name, entry.schemeId, Boolean(findScheme(project, entry.schemeId))]));
+for (const controls of savedControls) {
+controls.node.hidden = !editable && entries.length === 0;
+if (controls.signature !== signature) {
+const options = [uiEl("option", { text: entries.length ? strings.savedViews.choose : strings.savedViews.empty, attrs: { value: "" } })];
+for (const entry of entries) {
+const missing = !findScheme(project, entry.schemeId);
+options.push(uiEl("option", { text: String(entry.name || "") + (missing ? " — " + strings.savedViews.missingScheme : ""), attrs: { value: entry.id } }));
+}
+controls.select.replaceChildren(...options);
+controls.signature = signature;
+}
+controls.select.value = currentSavedId || "";
+controls.select.title = currentSavedId ? String((findSavedView(project, currentSavedId) || {}).name || "") : strings.savedViews.title;
+controls.previous.disabled = available.length === 0;
+controls.next.disabled = available.length === 0;
+if (controls.actions) controls.actions.hidden = !editable;
+if (controls.save) controls.save.disabled = scene.empty;
+for (const button of controls.editButtons) button.disabled = !currentSavedId;
+if (controls.editButtons[1]) controls.editButtons[1].disabled = !currentSavedId || scene.empty;
+}
+}
 function ours() {
 return !closed && screenMode() === "volume" && uiDialogDepth() === 0;
 }
 function setView(next) {
 if (view === next) return;
+savedViewResume();
 if (next === "around") {
 aroundFrame({ x: person.x, y: person.y, z: 1200 }, person.yaw, aroundAim(), VOLUME_AROUND_NEAR_MM);
 }
@@ -76596,6 +78816,7 @@ sync();
 }
 function fit() {
 if (scene.empty) return;
+savedViewResume();
 const fitted = volumeAroundFit(scene, viewport());
 aroundFrame(fitted.target, around.yaw, aroundAim(), fitted.distance);
 if (view !== "around") {
@@ -76644,7 +78865,7 @@ aroundSlide(x - target.x, y - target.y);
 }
 function camera() {
 if (view === "person") {
-return { at: { x: person.x, y: person.y, z: volumeStanceEye(stance) }, yaw: person.yaw, pitch: person.pitch };
+return { at: { x: person.x, y: person.y, z: savedEyeHeight === null ? volumeStanceEye(stance) : savedEyeHeight }, yaw: person.yaw, pitch: person.pitch };
 }
 return { at: { ...around.eye }, yaw: around.yaw, pitch: around.pitch };
 }
@@ -76684,6 +78905,7 @@ return true;
 }
 function placeHere() {
 if (scene.empty || screenMode() !== "volume") return;
+savedViewResumeIfMoved();
 screenPlaceSet("volume", schemeId, { x: person.x, y: person.y }, { look: lookNow(), open: openNow() });
 }
 function openNow() {
@@ -77459,6 +79681,8 @@ if (moved) homeGesture.presser.abort();
 else homeGesture.presser.up();
 }
 function homePresence() {
+savedViewResumeIfMoved();
+if (savedViewApplying || savedViewHold) return;
 if (!homeOn() || closed || scene.empty || screenMode() !== "volume") return;
 const rooms = volumeSimRooms(scene, person);
 const said = rooms.join(" ");
@@ -77543,7 +79767,7 @@ syncHint();
 homeRefresh();
 }
 function homeEnsure() {
-if (closed || !homeReady) return;
+if (closed || !homeReady || savedViewApplying) return;
 const at = {
 simulation: volumeParamsRead().simulation === true,
 screen: screenMode(),
@@ -77566,7 +79790,7 @@ return { left: rect.left - origin.left, right: rect.right - origin.left, top: re
 };
 const touch = [rectOf(stanceBox), rectOf(stickGhost)].filter(Boolean);
 const controls = touch.length > 0 ? [...touch, rectOf(stairButton)].filter(Boolean) : [];
-const corners = [rectOf(viewButton), rectOf(paramsButton.node), rectOf(hintPlate.node), rectOf(summaryPlate.node)].filter(Boolean);
+const corners = [rectOf(viewButton), rectOf(paramsButton.node), rectOf(savedField.node), rectOf(hintPlate.node), rectOf(summaryPlate.node)].filter(Boolean);
 const top = corners.reduce((most, rect) => Math.max(most, rect.bottom), 0);
 const place = volumeCardPlace(box, controls, top);
 card.style.left = place ? place.left + "px" : "";
@@ -77614,6 +79838,7 @@ around.pitch,
 );
 }
 function fallFloor() {
+if (savedViewApplying || savedViewHold) return null;
 if (screenMode() !== "volume") return null;
 if (fallAt && volumeStanceFalling(stance)) return fallAt;
 if (fallSnap && fallSnap.scene === scene && fallSnap.x === person.x && fallSnap.y === person.y) {
@@ -77725,6 +79950,7 @@ stance = volumeStanceStep(stance, step, { crouch: want || crouchStuck, canStand:
 if (floor && volumeStanceLanded(stance, floorMm)) fallTo(floor);
 }
 function crouchStart() {
+if (!savedViewApplying) savedViewResume();
 if (crouchHeld) return;
 crouchHeld = true;
 walkSchedule();
@@ -77736,6 +79962,7 @@ crouchHeld = false;
 walkSchedule();
 }
 function jump() {
+savedViewResume();
 if (view !== "person") return;
 stance = volumeStanceJump(stance, fallFloorMm());
 walkSchedule();
@@ -77805,6 +80032,7 @@ crouchButton.setPointerCapture(event.pointerId);
 crouchStart();
 }
 function crouchLatch(value) {
+if (!savedViewApplying && Boolean(value) !== crouchLatched) savedViewResume();
 if (crouchLatched === value) return;
 crouchLatched = value;
 crouchButton.classList.toggle("is-on", value);
@@ -77860,6 +80088,7 @@ forward += pad.forward;
 side += pad.side;
 if (pad.run) run = true;
 }
+if (forward || side || turn || riseHeld || crouchHeld) savedViewResume();
 const speed =
 (view === "person"
 ? run
@@ -78574,6 +80803,7 @@ hintPlate.fold(bare());
 hintPlate.update(value);
 }
 function sync() {
+syncSavedViews();
 personButton.className = "ui-btn" + (view === "person" ? " is-on" : "");
 aroundButton.className = "ui-btn" + (view === "around" ? " is-on" : "");
 stage.classList.toggle("volume__stage--person", view === "person");
@@ -78612,6 +80842,9 @@ placeCard();
 }
 function destroy() {
 if (closed) return;
+savedApplyToken += 1;
+if (savedManager) { savedManager.close(); savedManager = null; }
+savedControls.clear();
 homeRelease(true);
 if (homeCard) homeCard.dispose();
 homeCard = null;
@@ -78684,6 +80917,7 @@ return;
 if ("project" in changed || "schemeId" in changed) {
 paramsFields.refresh();
 paramsButton.refresh();
+syncSavedViews();
 }
 if (state.schemeId !== schemeId) {
 followScheme(state);
@@ -84676,549 +86910,6 @@ registerPanel(PANEL_IDS.tools, mountToolsPanel);
 registerPanel(PANEL_IDS.headerHistory, mountHistoryPanel);
 registerPanel(PANEL_IDS.sizes, mountSizesPanel);
 registerPanel(PANEL_IDS.headerSizes, mountSizesButton);
-
-// src/panels/viewScenarios.js
-const VIEW_JOURNAL_SETTING = "viewJournalCollapsed";
-function viewScenariosRows(project, states, libMissing = null) {
-if (!project) return [];
-const faults = new Map((states || []).filter((item) => item && item.fault).map((item) => [item.id, item.fault]));
-return scenariosListRows(project, { libMissing }, null, faults).map((row) => ({
-id: row.id,
-name: row.name,
-kind: row.kind,
-lib: row.lib,
-libMissing: row.libMissing,
-active: row.active,
-hung: row.hung,
-fault: row.fault || "",
-}));
-}
-function viewScenariosOpen(api) {
-const list = uiEl("ul", { class: "view-scn__list" });
-const journalHost = uiEl("div", { class: "view-scn__journal" });
-const body = uiEl("div", { class: "view-scn" }, [list, journalHost]);
-const journal = simJournalMount(journalHost, api, {
-title: strings.sim.log.title,
-setting: VIEW_JOURNAL_SETTING,
-collapsed: false,
-});
-function drawList() {
-const rows = viewScenariosRows(api.getState().project, simScenarios(), simLibraryMissing());
-if (rows.length === 0) {
-list.replaceChildren(uiEl("li", { class: "view-scn__empty", text: strings.view.scenariosEmpty }));
-return;
-}
-const running = simRunning();
-list.replaceChildren(
-...rows.map((row) => {
-const run = uiButton(strings.scenarios.list.run, {
-class: "ui-btn ui-btn--primary view-scn__run",
-title: running ? strings.scenarios.list.runHint : strings.scenarios.list.runStopped,
-on: { click: () => simScenarioRun(row.id) },
-});
-run.disabled = !running;
-return uiEl("li", { class: "view-scn__row" + (row.active ? " is-active" : "") }, [
-uiEl("span", { class: "view-scn__name", text: row.name }),
-uiEl("span", { class: "scn-row__kind is-" + row.kind, text: strings.scenarios.list.kinds[row.kind] || "" }),
-...(row.lib ? [uiEl("span", { class: "scn-row__lib", title: strings.scenarioLib.builtinHint, text: strings.scenarioLib.builtin })] : []),
-uiEl("span", {
-class: "view-scn__active" + (row.active ? "" : " is-off"),
-text: row.active ? strings.scenarios.list.active : "",
-title: strings.scenarios.list.activeReadOnly,
-}),
-...(row.libMissing
-? [
-uiEl("span", {
-class: "view-scn__fault",
-text: strings.scenarioLib.missing,
-title: text("scenarioLib.missingHint", {
-name: (row.lib && row.lib.name) || row.name,
-version: (row.lib && row.lib.version) || "",
-}),
-}),
-]
-: []),
-...(row.fault ? [uiEl("span", { class: "view-scn__fault", text: row.fault })] : []),
-run,
-]);
-}),
-);
-}
-let frame = 0;
-const later = () => {
-if (frame) return;
-const ask = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
-frame = ask(() => {
-frame = 0;
-drawList();
-journal.draw();
-});
-};
-const unwatch = simWatch(() => later());
-const stop = () => unwatch();
-let modal = null;
-const close = uiButton(strings.dialog.close, {
-class: "ui-btn ui-btn--accent",
-on: {
-click: () => {
-stop();
-modal.close();
-},
-},
-});
-modal = uiModal({
-title: strings.view.scenarios,
-body,
-actions: [close],
-primary: close,
-onCancel: stop,
-});
-drawList();
-journal.draw();
-return modal;
-}
-
-// src/panels/viewStart.js
-const VIEW_START_ID = "view-start";
-const VIEW_START_PARAM = "o";
-const VIEW_PREVIEW_SETTING = "viewPreviewSeen";
-const VIEW_SLOT_SETTING = "viewSlot";
-function viewStartLinkOf(hash) {
-const source = String(hash || "").replace(/^#/, "");
-for (const part of source.split("&")) {
-const at = part.indexOf("=");
-if (at < 0 || part.slice(0, at) !== VIEW_START_PARAM) continue;
-const payload = part.slice(at + 1);
-return payload === "" ? null : payload;
-}
-return null;
-}
-function viewStartLinkKey(payload) {
-const source = String(payload || "");
-let hash = 0x811c9dc5;
-for (let i = 0; i < source.length; i += 1) {
-hash ^= source.charCodeAt(i);
-hash = Math.imul(hash, 0x01000193) >>> 0;
-}
-return source.length + ":" + hash.toString(16);
-}
-async function viewStartLinkLoad(hash, options = {}) {
-const payload = viewStartLinkOf(hash);
-if (payload === null) {
-return /(^|[#&])o=(&|$)/.test(String(hash || "")) ? { status: "empty" } : { status: "none" };
-}
-const key = viewStartLinkKey(payload);
-if (options.savedKey && options.savedKey === key) return { status: "same", key };
-const read = options.read || viewLinkRead;
-try {
-const result = await read(payload, { decompress: options.decompress });
-return {
-status: "ok",
-loaded: { project: result.project },
-madeAt: result.madeAt || null,
-key,
-warnings: result.warnings || [],
-};
-} catch (error) {
-return {
-status: "broken",
-reason: (error && error.reason) || (error && error.code === VIEW_LINK_BROKEN ? "payload" : "unknown"),
-version: error && error.version !== undefined ? error.version : null,
-};
-}
-}
-function viewStartLinkRefusal(result) {
-const from = result || {};
-if (from.reason !== "version") return strings.view.linkBroken;
-return viewLinkVersionSaid(from.version);
-}
-function viewStartReplace(saved, next) {
-if (!saved) return "fresh";
-const name = (project) => String((project && project.name) || "").trim();
-return name(saved) === name(next) ? "silent" : "ask";
-}
-function viewStartValid(value) {
-if (typeof value !== "string" && typeof value !== "number") return false;
-return Number.isFinite(new Date(value).getTime());
-}
-function viewStartMadeAt(source) {
-const from = source || {};
-const project = from.project || {};
-for (const value of [from.madeAt, from.writtenAt, project.updatedAt]) {
-if (viewStartValid(value)) return value;
-}
-return null;
-}
-function viewStartDateText(value) {
-if (!viewStartValid(value)) return "";
-const at = new Date(value);
-const pad = (number) => String(number).padStart(2, "0");
-return pad(at.getDate()) + "." + pad(at.getMonth() + 1) + "." + String(at.getFullYear()).padStart(4, "0");
-}
-function viewStartForget(map, key) {
-const out = {};
-if (!map || typeof map !== "object") return out;
-for (const [own, value] of Object.entries(map)) if (own !== key) out[own] = value;
-return out;
-}
-function viewStartBare(project, schemeId) {
-if (!project || !schemeId) return false;
-const scheme = findScheme(project, schemeId);
-if (!scheme) return false;
-return !scheme.imageId && wallsOnScheme(project, schemeId).length === 0;
-}
-let viewOpenLoaded = null;
-let viewReadyResolve = null;
-const viewReady = new Promise((resolve) => {
-viewReadyResolve = resolve;
-});
-function viewStartReady() {
-return viewReady;
-}
-async function viewStartOpenLoaded(loaded, options = {}) {
-if (!viewOpenLoaded) return false;
-return viewOpenLoaded(loaded, options);
-}
-function mountViewStart(host, api) {
-const { getState, setState, notify, subscribe } = api;
-let ready = false;
-let previewSeen = true;
-let previewClosed = false;
-let noStore = false;
-let madeAt = null;
-let menuOpen = false;
-const nameNode = uiEl("span", { class: "view-head__name" });
-const dateNode = uiEl("span", { class: "view-head__date" });
-const scenariosButton = uiIconLabelButton("sliders", strings.view.scenarios, {
-title: strings.view.scenariosHint,
-class: "ui-btn view-head__scenarios",
-on: { click: () => viewScenariosOpen(api) },
-});
-const picker = uiEl("input", {
-class: "view-head__picker",
-type: "file",
-attrs: { accept: ".zip,application/zip", hidden: "hidden" },
-on: {
-change: async () => {
-const chosen = picker.files && picker.files[0];
-picker.value = "";
-if (chosen) await openFromFile(chosen);
-},
-},
-});
-const openOther = uiIconLabelButton("fileOpen", strings.view.openOther, {
-class: "ui-btn view-menu__item",
-on: {
-click: () => {
-closeMenu();
-picker.click();
-},
-},
-});
-const forgetButton = uiIconLabelButton("trash", strings.view.forget, {
-title: strings.view.forgetHint,
-class: "ui-btn view-menu__item",
-on: {
-click: () => {
-closeMenu();
-forgetObject();
-},
-},
-});
-const menuList = uiEl("div", { class: "view-menu__list", attrs: { role: "menu" } }, [openOther, forgetButton]);
-menuList.hidden = true;
-const menuButton = uiIconLabelButton("folder", strings.view.menu, {
-title: strings.view.menuHint,
-class: "ui-btn view-menu__button",
-on: { click: () => (menuOpen ? closeMenu() : openMenu()) },
-});
-menuButton.setAttribute("aria-haspopup", "true");
-menuButton.setAttribute("aria-expanded", "false");
-const menu = uiEl("div", { class: "view-menu" }, [menuButton, menuList]);
-const head = uiEl("div", { class: "view-head mount" }, [nameNode, dateNode, scenariosButton, menu, picker]);
-const header = typeof document !== "undefined" ? document.getElementById("app-header") : null;
-if (header) header.append(head);
-function openMenu() {
-menuOpen = true;
-menuList.hidden = false;
-menuButton.setAttribute("aria-expanded", "true");
-}
-function closeMenu() {
-menuOpen = false;
-menuList.hidden = true;
-menuButton.setAttribute("aria-expanded", "false");
-}
-if (typeof document !== "undefined") {
-document.addEventListener("pointerdown", (event) => {
-if (menuOpen && !menu.contains(event.target)) closeMenu();
-});
-document.addEventListener("keydown", (event) => {
-if (menuOpen && event.key === "Escape") closeMenu();
-});
-}
-function renderHead(project) {
-head.hidden = !project;
-if (!project) {
-if (typeof document !== "undefined") document.title = strings.view.title;
-return;
-}
-nameNode.textContent = project.name || strings.project.untitled;
-const date = viewStartDateText(madeAt);
-dateNode.textContent = date ? text("view.madeAt", { date }) : "";
-dateNode.title = date ? strings.view.madeAtHint : "";
-dateNode.hidden = !date;
-if (typeof document !== "undefined") document.title = text("view.titleNamed", { name: nameNode.textContent });
-}
-function render() {
-const state = getState();
-const project = state.project;
-renderHead(project);
-const notes = [];
-if (project && noStore) notes.push(uiEl("p", { class: "view-note view-note--store", text: strings.view.noStore }));
-if (project && !previewSeen && !previewClosed) {
-const close = uiButton(strings.view.previewClose, {
-class: "ui-btn view-note__close",
-on: {
-click: () => {
-previewClosed = true;
-previewSeen = true;
-Promise.resolve(setSetting(VIEW_PREVIEW_SETTING, true)).catch(() => {});
-render();
-},
-},
-});
-notes.push(uiEl("p", { class: "view-note view-note--preview" }, [uiEl("span", { text: strings.view.preview }), close]));
-}
-if (project && viewStartBare(project, state.schemeId)) {
-notes.push(uiEl("p", { class: "view-note view-note--bare", text: strings.view.schemeBare }));
-}
-const children = [];
-const notesBox = notes.length > 0 ? uiEl("div", { class: "view-notes" }, notes) : null;
-if (notesBox) children.push(notesBox);
-if (!project && ready) {
-const open = uiButton(strings.view.open, {
-class: "ui-btn ui-btn--accent view-empty__open",
-title: strings.view.openHint,
-on: { click: () => picker.click() },
-});
-children.push(
-uiEl("div", { class: "view-empty" }, [
-uiEl("h1", { class: "view-empty__title", text: strings.view.title }),
-uiEl("p", { class: "view-empty__text", text: strings.view.empty }),
-open,
-...(noStore ? [uiEl("p", { class: "view-note view-note--store", text: strings.view.noStore })] : []),
-]),
-);
-}
-host.replaceChildren(...children);
-noteHeight(notesBox);
-}
-function noteHeight(box) {
-const root = typeof document !== "undefined" ? document.getElementById("app") : null;
-if (!root || !root.style) return;
-const height = box && box.getBoundingClientRect ? Math.ceil(box.getBoundingClientRect().height) : 0;
-root.style.setProperty("--view-notes-h", (height > 0 ? height + 4 : 0) + "px");
-}
-function busy(line) {
-const body = uiEl("p", { class: "modal__text", text: line });
-return { modal: uiModal({ title: strings.file.readingTitle, body, actions: [], dismissable: false }), body };
-}
-const paint = () => new Promise((resolve) => setTimeout(resolve, 0));
-async function openFromFile(chosen) {
-const { modal, body } = busy(strings.file.reading);
-await paint();
-let loaded = null;
-try {
-loaded = await unpackProject(chosen, {
-onProgress: ({ done, total }) => {
-body.textContent = text("file.packingProgress", { done, total });
-},
-});
-} catch (error) {
-modal.close();
-const reason = String((error && error.message) || strings.errors.notAProject).replace(/[.\s]+$/, "");
-notify(text("view.fileRefused", { reason }), "error");
-return false;
-}
-modal.close();
-return openLoaded(loaded);
-}
-async function forgetSettings(project) {
-if (!project) return;
-const byId = [VIEW_SETTING, HIDDEN_OBJECTS_SETTING];
-for (const setting of byId) {
-const map = await getSetting(setting);
-if (map && typeof map === "object" && project.id in map) await setSetting(setting, viewStartForget(map, project.id));
-}
-if (project.key) {
-const sims = await getSetting(SIM_STATE_SETTING);
-if (sims && typeof sims === "object" && project.key in sims) await setSetting(SIM_STATE_SETTING, viewStartForget(sims, project.key));
-}
-}
-async function dropImages(project, keep = new Set()) {
-for (const scheme of (project && project.schemes) || []) {
-if (scheme.imageId && !keep.has(scheme.imageId)) await deleteImage(scheme.imageId);
-}
-}
-async function openLoaded(loaded, options = {}) {
-const state = getState();
-const saved = state.project;
-const verdict = viewStartReplace(saved, loaded.project);
-if (verdict === "ask") {
-const agreed = await uiConfirm({
-title: strings.view.replaceTitle,
-message: text("view.replaceMessage", { name: saved.name, next: loaded.project.name }),
-confirmLabel: options.linkKey ? strings.view.replaceConfirmLink : strings.view.open,
-confirmClass: "ui-btn ui-btn--accent",
-});
-if (!agreed) return false;
-}
-const { modal } = busy(strings.file.reading);
-try {
-await paint();
-const memory = await getSetting(VIEW_SETTING);
-const images = loaded.images instanceof Map ? loaded.images : new Map();
-const imageIds = new Map();
-for (const [oldId, blob] of images) imageIds.set(oldId, await putImage(blob));
-const adopted = adoptLoadedProject(
-{ project: loaded.project, images },
-{ mode: verdict === "silent" ? "replace" : "new", currentId: saved ? saved.id : null, imageIds },
-);
-const project = adopted.project;
-await saveProject(project);
-const kept = new Set(project.schemes.map((scheme) => scheme.imageId).filter(Boolean));
-const schemes = schemesInOrder(project);
-const stay = verdict === "silent" && state.schemeId && schemes.some((scheme) => scheme.id === state.schemeId);
-madeAt = viewStartMadeAt({ madeAt: options.madeAt, writtenAt: loaded.writtenAt, project: loaded.project });
-const remembered = verdict === "silent" || Boolean(memory && typeof memory === "object" && memory[project.id]);
-setState({
-project,
-schemeId: stay ? state.schemeId : schemes.length > 0 ? schemes[0].id : null,
-selectedMarkIds: [],
-activeTypeId: null,
-});
-if (!remembered) setScreen("volume");
-await setSetting(LAST_PROJECT_KEY, project.id);
-await setSetting(VIEW_SLOT_SETTING, { id: project.id, madeAt, link: options.linkKey || null });
-if (saved) {
-await dropImages(saved, kept);
-if (saved.id !== project.id) {
-await deleteProject(saved.id);
-await forgetSettings(saved);
-}
-}
-noteStore();
-render();
-return true;
-} catch (error) {
-notify(text("view.fileRefused", { reason: String((error && error.message) || strings.errors.notAProject).replace(/[.\s]+$/, "") }), "error");
-return false;
-} finally {
-modal.close();
-}
-}
-viewOpenLoaded = openLoaded;
-async function forgetObject() {
-const project = getState().project;
-if (!project) return;
-const agreed = await uiConfirm({
-title: strings.view.forgetTitle,
-message: text("view.forgetMessage", { name: project.name }),
-confirmLabel: strings.view.forget,
-});
-if (!agreed) return;
-simStop();
-madeAt = null;
-setState({ project: null, schemeId: null, selectedMarkIds: [], activeTypeId: null });
-await deleteProject(project.id);
-await dropImages(project);
-await forgetSettings(project);
-await setSetting(LAST_PROJECT_KEY, null);
-await setSetting(VIEW_SLOT_SETTING, null);
-setTimeout(() => forgetSettings(project).catch(() => {}), 1200);
-render();
-notify(strings.view.forgetDone, "success");
-}
-function noteStore() {
-if (storeMode() === "memory") noStore = true;
-}
-onStoreProblem(() => {
-noStore = true;
-render();
-});
-subscribe((state, changed) => {
-if ("project" in changed || "schemeId" in changed) render();
-});
-async function startup() {
-try {
-await openStore();
-noteStore();
-previewSeen = (await getSetting(VIEW_PREVIEW_SETTING)) === true;
-const list = (await listProjects()) || [];
-const lastId = await getSetting(LAST_PROJECT_KEY);
-const target = list.find((item) => item.id === lastId) || list[0] || null;
-const stored = target ? await loadProject(target.id) : null;
-if (stored) {
-const project = ensureProjectKey(projectsMigrateStored(stored));
-if (project.changed) await saveProject(project.project);
-const slot = await getSetting(VIEW_SLOT_SETTING);
-const sameSlot = slot && typeof slot === "object" && slot.id === project.project.id;
-madeAt = viewStartMadeAt({ madeAt: sameSlot ? slot.madeAt : null, project: project.project });
-const memory = await getSetting(VIEW_SETTING);
-const remembered = Boolean(memory && typeof memory === "object" && memory[project.project.id]);
-const schemes = schemesInOrder(project.project);
-setState({
-project: project.project,
-schemeId: schemes.length > 0 ? schemes[0].id : null,
-selectedMarkIds: [],
-activeTypeId: null,
-});
-if (!remembered) setScreen("volume");
-}
-} catch (error) {
-notify(strings.storage.memory, "error");
-}
-ready = true;
-render();
-viewReadyResolve();
-await openFromAddress();
-}
-function cleanAddress() {
-if (typeof history === "undefined" || typeof location === "undefined") return;
-try {
-history.replaceState(null, "", location.pathname + location.search);
-} catch (error) {
-}
-}
-async function openFromAddress() {
-if (typeof location === "undefined") return;
-const hash = location.hash;
-if (viewStartLinkOf(hash) === null && !/(^|[#&])o=/.test(hash)) return;
-let slot = null;
-try {
-slot = await getSetting(VIEW_SLOT_SETTING);
-} catch (error) {
-}
-const { modal } = busy(strings.view.linkBusy);
-let result = null;
-try {
-await paint();
-result = await viewStartLinkLoad(hash, {
-decompress: brotliReachable() ? brotliDecompress : null,
-savedKey: slot && typeof slot === "object" ? slot.link : null,
-});
-} finally {
-modal.close();
-cleanAddress();
-}
-if (result.status === "broken") notify(viewStartLinkRefusal(result), "error");
-else if (result.status === "empty") notify(strings.view.linkEmpty, "error");
-else if (result.status === "ok") await openLoaded(result.loaded, { madeAt: result.madeAt, linkKey: result.key });
-}
-render();
-startup();
-}
-registerPanel(VIEW_START_ID, mountViewStart);
 
 // src/projectChecks.js
 const PROJECT_CHECK_CODES = Object.freeze([

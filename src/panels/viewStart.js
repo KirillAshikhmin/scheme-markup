@@ -1,3 +1,4 @@
+import { REVIEW_DRAFT_SETTING, reviewDraftForget } from "../reviewNotes.js";
 // Слот объекта на странице просмотра (таск 02 просмотра; R01.1, R03, R03.1,
 // R03.2, G04, G04.1, G07, G08, G21, G22, R13i.1, R12i.1).
 //
@@ -468,6 +469,7 @@ function mountViewStart(host, api) {
       // Режим, которым закрывали, помнит `app.js` по id объекта. Объекту без
       // памяти — «Объём» (G07); память его самого поднимается сама.
       const remembered = verdict === "silent" || Boolean(memory && typeof memory === "object" && memory[project.id]);
+      await setSetting(VIEW_SLOT_SETTING, { id: project.id, madeAt, link: options.linkKey || null });
       setState({
         project,
         schemeId: stay ? state.schemeId : schemes.length > 0 ? schemes[0].id : null,
@@ -476,7 +478,6 @@ function mountViewStart(host, api) {
       });
       if (!remembered) setScreen("volume");
       await setSetting(LAST_PROJECT_KEY, project.id);
-      await setSetting(VIEW_SLOT_SETTING, { id: project.id, madeAt, link: options.linkKey || null });
       if (saved) {
         await dropImages(saved, kept);
         if (saved.id !== project.id) {
@@ -517,6 +518,10 @@ function mountViewStart(host, api) {
     await deleteProject(project.id);
     await dropImages(project);
     await forgetSettings(project);
+    if (project.key) {
+      const drafts = await getSetting(REVIEW_DRAFT_SETTING);
+      await setSetting(REVIEW_DRAFT_SETTING, reviewDraftForget(drafts, project.key));
+    }
     await setSetting(LAST_PROJECT_KEY, null);
     await setSetting(VIEW_SLOT_SETTING, null);
     // Дом дописывает состояние с задержкой: вторая чистка — после неё.

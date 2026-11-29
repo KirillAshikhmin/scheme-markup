@@ -1,3 +1,4 @@
+import { selectionActions } from "./selection.js";
 // Карточка выделенной метки — снизу поверх плана, во всех раскладках.
 //
 // Заказчик: «в режиме просмотра выделение меток сделай, чтобы снизу появлялось
@@ -499,6 +500,7 @@ function mountMarkCard(host, api) {
       card.replaceChildren(
         uiEl("strong", {class:"mark-card__label",text:text("selection.count",{count:state.selectedMarkIds.length})}),
         ...(canvasEditAllowed(state) ? [uiEl("p", {class:"tools__note",text:strings.selection.groupHint})] : []),
+        ...[selectionActions(state, api)].filter(Boolean),
         ...(canvasEditAllowed(state) ? [uiButton(strings.selection.remove, {class:"ui-btn",on:{click:()=>canvasDeleteSelected()}})] : []),
         uiButton(strings.selection.clear, {class:"ui-btn",on:{click:()=>setState({selectedMarkIds:[]})}}),
       );
@@ -619,6 +621,7 @@ function mountMarkCard(host, api) {
         block: markCardBlockRow(state, model.id),
         object: markCardObjectRow(state, model.id),
       }),
+      ...[selectionActions(state, api)].filter(Boolean),
     );
     // План подвигается в просмотре и в запущенном доме (`markCardLifts`): там
     // карточка высокая и метка действительно уходит под неё. На компьютере

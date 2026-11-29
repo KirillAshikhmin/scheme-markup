@@ -86,6 +86,7 @@ export function uiSignCell(icon, { length = UI_SIGN.length, cell = null } = {}) 
 // в клетке 24×24 и тянется за цветом кнопки (`currentColor` в стилях).
 const UI_SVG_NS = "http://www.w3.org/2000/svg";
 const UI_ICONS = {
+  review: ["M4 5h16v12H9l-5 4V5z", "M8 9h8", "M8 13h5"],
   undo: ["M7 10h9a4.5 4.5 0 0 1 0 9h-5", "M10.5 6 6.5 10l4 4"],
   redo: ["M17 10H8a4.5 4.5 0 0 0 0 9h5", "M13.5 6 17.5 10l-4 4"],
   search: ["M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0", "M15.2 15.2 20 20"],

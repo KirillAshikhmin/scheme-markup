@@ -45,6 +45,10 @@ import {
   acceptProblem,
   acceptedProblems,
   addCategory,
+  addReviewNote,
+  addReviewReply,
+  addSavedView,
+  deleteSavedView,
   addEquipment,
   addEquipmentType,
   addLogicBinding,
@@ -106,6 +110,7 @@ const counterOf = (project, collection) => Number(project.counters[idCounterKey(
 // Сущности вида — своим обходом: направляющие лежат внутри схем, остальные
 // коллекцией верхнего уровня.
 function listOf(project, collection) {
+  if (collection === "reviewReplies") return (project.reviewNotes || []).flatMap(note => note.replies || []);
   return collection === "guides"
     ? (project.schemes || []).flatMap((scheme) => scheme.guides || [])
     : project[collection] || [];
@@ -243,6 +248,34 @@ test("номер выдаётся из счётчика своего вида и
 // Входные данные **постоянные**: прежний список брал их у `Math.random()`, и
 // упавший прогон не повторялся.
 const ID_DOORS = [
+  {
+    what: "reviewNotes",
+    make: (project, scene, attempt) => {
+      const made = addReviewNote(project, {schemeId:scene.schemeId,x:.2,y:.3,text:"Замечание " + attempt,author:"Автор"});
+      return {project:made.project,id:made.note.id};
+    },
+    // Удаление обсуждения не предлагается UI; имитируем отсутствие записи,
+    // чтобы проверить сохранённый счётчик, а не повторяем idMint.
+    drop: (project,id) => ({...project,reviewNotes:project.reviewNotes.filter(note=>note.id!==id)}),
+  },
+  {
+    what: "reviewReplies",
+    make: (project, scene, attempt) => {
+      const made = addReviewNote(project, {schemeId:scene.schemeId,x:.2,y:.3,text:"Вопрос " + attempt,author:"Автор"});
+      const reply = addReviewReply(made.project,made.note.id,{text:"Ответ",author:"Инженер"});
+      return {project:reply.project,id:reply.reply.id};
+    },
+    drop: (project,id) => ({...project,reviewNotes:project.reviewNotes.map(note=>({...note,replies:note.replies.filter(reply=>reply.id!==id)}))}),
+  },
+  {
+    what: "savedViews",
+    make: (project,scene,attempt) => {
+      const made=addSavedView(project,{name:"Ракурс " + attempt,schemeId:scene.schemeId,camera:{x:2000,y:2000,look:{view:"person",yaw:0,pitch:0}}});
+      return {project:made.project,id:made.savedView.id};
+    },
+    drop: (project,id) => deleteSavedView(project,id).project,
+  },
+
   {
     what: "marks",
     make: (project, scene, attempt) => {
@@ -949,6 +982,12 @@ function richBuild() {
   // Ответ «так и задумано» — в его ключе тоже стоят идентификаторы.
   for (const problem of validate(project)) project = acceptProblem(project, problem).project;
   assert.ok(acceptedProblems(project).length > 0, "фикстура без принятых предупреждений");
+
+  const review=addReviewNote(project,{schemeId:scene.schemeId,x:.2,y:.3,text:"Проверить",author:"Заказчик"});
+  project=addReviewReply(review.project,review.note.id,{text:"Уточнено",author:"Инженер"}).project;
+  project=addSavedView(project,{name:"Ракурс",schemeId:scene.schemeId,roomId:scene.roomId,
+    hiddenObjectIds:[scene.objectId],categoryIds:[project.categories[0].id],typeIds:[project.markTypes[0].id],
+    camera:{x:2000,y:2000,look:{view:"person",yaw:0,pitch:0}}}).project;
 
   ids.lamp = lamp.mark.id;
   ids.switcher = switcher.mark.id;

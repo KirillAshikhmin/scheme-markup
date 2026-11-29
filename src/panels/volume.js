@@ -9,9 +9,10 @@
 //
 // ——— что это окно не делает ————————————————————————————————————————————
 //
-// **В объект не пишет ничего** (G68). Объёмный режим читает чертёж и метки и
-// только: ни правок, ни шагов истории, ни новых полей. Открыть и закрыть его у
-// любого объекта — ноль изменений.
+// Прогулка по объёму **в объект ничего не пишет** (G68): открыть и закрыть
+// режим — ноль изменений. Явные команды сохранённых видов записывают только
+// ракурс и отображение через модель и canvasCommit; чертёж и устройства не
+// изменяют.
 //
 // Единственное, что окно меняет наружу, — **выделение** (таск 148), и это не
 // оговорка к правилу, а другое место: выделенные метки живут в состоянии
@@ -32,7 +33,7 @@
 // начинается с общего вида. Поэтому первый кадр — вся схема сверху, а человек
 // переходит к первому лицу, уже зная, куда попал.
 import { PANEL_IDS, appAllows, appKind, cancelFrame, registerPanel, scheduleFrame, screenMode } from "../app.js";
-import { FULLSCREEN_EVENTS, canvasFrameLinks, canvasFullscreenBare, canvasFullscreenOn } from "../canvas.js";
+import { FULLSCREEN_EVENTS, canvasCommit, canvasFrameLinks, canvasFullscreenBare, canvasFullscreenOn } from "../canvas.js";
 import { createFieldPlate, plateUnseen } from "./plate.js";
 import {
   createVolumeParams,
@@ -42,6 +43,9 @@ import {
   volumeParamsDay,
   volumeParamsFix,
   volumeParamsHome,
+  volumeParamsFlag,
+  volumeParamsKind,
+  volumeParamsMinimap,
   volumeParamsLine,
   volumeParamsNow,
   volumeParamsRead,
@@ -54,6 +58,10 @@ import { gesturePinchOf, gesturePinchStep, gestureWheel } from "../gestures.js";
 import {
   SCHEME_LIFT_KEY,
   WALL_HEIGHT_FALLBACK_MM,
+  addSavedView,
+  updateSavedView,
+  deleteSavedView,
+  findSavedView,
   findRoom,
   findScheme,
   schemeFloorOf,
@@ -74,7 +82,8 @@ import {
   measureVolumeLines,
 } from "../measure.js";
 import { lightFadeLive, lightFadeMemo } from "../lightFade.js";
-import { screenPlaceOf, screenPlacePlanRead, screenPlaceSet } from "../screenPlace.js";
+import { screenPlaceOf, screenPlacePlanRead, screenPlaceRestore, screenPlaceSet } from "../screenPlace.js";
+import { captureSavedView, nextSavedView, savedViewApplyPlan, savedViewCameraMoved, savedViewsInOrder } from "../savedViews.js";
 import { clockStampMs, volumeClockStamp, volumeClockText, volumeDateShort, volumeDayDateOf, volumeDayTimes } from "../clockMath.js";
 import { weatherAt } from "../weather.js";
 import { appWeatherRead, appWeatherSet, appWeatherWatch } from "../appWeather.js";
@@ -191,7 +200,7 @@ import {
   simWatch,
 } from "../simulation.js";
 import { getSetting } from "../store.js";
-import { uiButton, uiDialogDepth, uiEl, uiFieldTarget, uiIcon, uiIconButton, uiSpaceTarget } from "./ui.js";
+import { uiButton, uiConfirm, uiDialogDepth, uiEl, uiFieldTarget, uiIcon, uiIconButton, uiModal, uiPrompt, uiSpaceTarget } from "./ui.js";
 
 // ——— подсказка плашкой (G218) ————————————————————————————————————————————
 //
@@ -1493,6 +1502,16 @@ function createVolume({ api, hosts }) {
   let homeStale = false;
   // Что сказано дому о человеке: строка помещений или `null` — не говорили.
   let homePlace = null;
+  // Именованный ракурс — показ, а не шаг человека по дому. Датчики молчат
+  // до первого настоящего движения; смена света/сцены этого не отменяет.
+  let savedViewApplying = false;
+  let savedViewHold = null;
+  let savedEyeHeight = null;
+  let currentSavedId = null;
+  let savedProjectId = getState().project && getState().project.id;
+  let savedApplyToken = 0;
+  let savedManager = null;
+  const savedControls = new Set();
   // Нажатие клавиши, начатое E или кнопкой «Действие» (отпускание — там же),
   // и начатое мышью или пальцем на поле (отпускание — щелчком).
   let homeHeld = null;
@@ -2162,6 +2181,8 @@ function createVolume({ api, hosts }) {
           if (fpsNode.textContent !== said) fpsNode.textContent = said;
         }, 250)
       : null;
+  const savedField = createSavedViewControls("field");
+  const savedColumn = createSavedViewControls("column");
   const stage = uiEl("div", { class: "volume__stage", attrs: { tabindex: "-1" } }, [
     node,
     rain.node,
@@ -2172,6 +2193,7 @@ function createVolume({ api, hosts }) {
     stanceBox,
     viewButton,
     paramsButton.node,
+    savedField.node,
     aimNode,
     clockNode,
     hintPlate.node,
@@ -2294,6 +2316,7 @@ function createVolume({ api, hosts }) {
       // «Вся схема», снимок и все двери разом: не вид, а действия над ним —
       // своей строкой под переключателем вида.
       uiEl("div", { class: "volume__tools" }, [fitButton, shotButton, doorsButton]),
+      savedColumn.node,
       // «Выполнить команду» (G17, история 2.19) — то же окно, что в «Схеме»:
       // список команд сценариев и поле «своя команда». Видна, пока дом идёт.
       commandRow,
@@ -2318,6 +2341,244 @@ function createVolume({ api, hosts }) {
     ]),
   );
 
+  // ——— сохранённые виды ———
+
+  function savedCameraNow() {
+    return { x: person.x, y: person.y, heightMm: camera().at.z, look: lookNow() };
+  }
+
+  function savedViewResume() {
+    savedViewHold = null;
+    savedEyeHeight = null;
+  }
+
+  function savedViewResumeIfMoved() {
+    if (!savedViewApplying && savedViewHold && savedViewCameraMoved(savedViewHold, savedCameraNow())) savedViewResume();
+  }
+
+  function savedSnapshot() {
+    return captureSavedView(getState(), savedCameraNow(), volumeParamsRead());
+  }
+
+  function savedFailure(error) {
+    notify(error && error.message || strings.savedViews.invalid, "error");
+  }
+
+  function savedEditable() {
+    return appAllows("editSavedViews", getState());
+  }
+
+  function savedContextStill(projectId, entry) {
+    const project = getState().project;
+    if (!project || project.id !== projectId || (entry && findSavedView(project, entry.id) !== entry)) {
+      notify(strings.savedViews.changedProject, "info");
+      return false;
+    }
+    return savedEditable();
+  }
+
+  function savedCommit(before, result, label) {
+    if (!savedEditable() || before !== getState().project) return false;
+    if (result.project === before) return true;
+    canvasCommit(before, result.project, label);
+    return getState().project !== before;
+  }
+
+  async function saveCurrentView() {
+    if (!savedEditable() || scene.empty) return;
+    const projectId = getState().project.id;
+    await volumeParamsReady();
+    if (closed || !savedContextStill(projectId)) return;
+    const snapshot = savedSnapshot();
+    const scheme = findScheme(getState().project, schemeId);
+    const name = await uiPrompt({ title: strings.savedViews.save, value: scheme ? scheme.name : "", placeholder: strings.savedViews.name });
+    if (name === null || closed || !savedContextStill(projectId)) return;
+    try {
+      const before = getState().project;
+      const result = addSavedView(before, { ...snapshot, name });
+      if (savedCommit(before, result, strings.savedViews.historyAdd)) {
+        currentSavedId = result.savedView.id;
+        syncSavedViews();
+        notify(strings.savedViews.saved, "success");
+      }
+    } catch (error) { savedFailure(error); }
+  }
+
+  async function renameSavedView() {
+    const before = getState().project;
+    const entry = findSavedView(before, currentSavedId);
+    if (!entry || !savedEditable()) return;
+    const name = await uiPrompt({ title: strings.savedViews.rename, value: entry.name, placeholder: strings.savedViews.name });
+    if (name === null || closed || !savedContextStill(before.id, entry)) return;
+    try {
+      const fresh = getState().project;
+      if (savedCommit(fresh, updateSavedView(fresh, entry.id, { name }), strings.savedViews.historyUpdate)) {
+        syncSavedViews();
+        notify(strings.savedViews.renamed, "success");
+      }
+    } catch (error) { savedFailure(error); }
+  }
+
+  async function updateCurrentView() {
+    const before = getState().project;
+    const entry = findSavedView(before, currentSavedId);
+    if (!entry || !savedEditable() || scene.empty) return;
+    await volumeParamsReady();
+    if (closed || !savedContextStill(before.id, entry)) return;
+    const snapshot = savedSnapshot();
+    const confirmed = await uiConfirm({ title: strings.savedViews.updateTitle, message: text("savedViews.updateMessage", entry), confirmLabel: strings.savedViews.update });
+    if (!confirmed || closed || !savedContextStill(before.id, entry)) return;
+    try {
+      const fresh = getState().project;
+      if (savedCommit(fresh, updateSavedView(fresh, entry.id, snapshot), strings.savedViews.historyUpdate)) {
+        syncSavedViews();
+        notify(strings.savedViews.updated, "success");
+      }
+    } catch (error) { savedFailure(error); }
+  }
+
+  async function removeSavedView() {
+    const before = getState().project;
+    const entry = findSavedView(before, currentSavedId);
+    if (!entry || !savedEditable()) return;
+    const confirmed = await uiConfirm({ title: strings.savedViews.removeTitle, message: text("savedViews.removeMessage", entry), confirmLabel: strings.savedViews.remove, confirmClass: "ui-btn ui-btn--danger" });
+    if (!confirmed || closed || !savedContextStill(before.id, entry)) return;
+    try {
+      const fresh = getState().project;
+      if (savedCommit(fresh, deleteSavedView(fresh, entry.id), strings.savedViews.historyDelete)) {
+        currentSavedId = null;
+        syncSavedViews();
+        notify(strings.savedViews.removed, "success");
+      }
+    } catch (error) { savedFailure(error); }
+  }
+
+  async function applySavedView(viewId) {
+    const projectId = getState().project && getState().project.id;
+    const token = ++savedApplyToken;
+    await volumeParamsReady();
+    if (closed || token !== savedApplyToken || !getState().project || getState().project.id !== projectId) return;
+    const entry = findSavedView(getState().project, viewId);
+    const plan = savedViewApplyPlan(getState().project, entry);
+    currentSavedId = entry ? entry.id : null;
+    if (!plan.ok) {
+      notify(strings.savedViews[plan.code] || strings.savedViews.invalid, "info");
+      syncSavedViews();
+      return;
+    }
+    savedViewApplying = true;
+    try {
+      // Настройки меняют сцену существующими дверями, затем новая камера
+      // ставится последней: followScheme переносит прежнего человека сам.
+      keyStop(null);
+      riseStop();
+      crouchStop();
+      crouchLatch(false);
+      touchCancel();
+      stance = volumeStanceStart();
+      setState(plan.patch);
+      for (const [key, value] of Object.entries(plan.settings)) {
+        if (key === "kind") volumeParamsKind(value);
+        else if (key === "minimap") volumeParamsMinimap(value);
+        else volumeParamsFlag(key, value);
+      }
+      screenPlaceRestore(schemeId, plan.camera);
+      placeArrive(getState());
+      savedEyeHeight = plan.camera.look.view === "person" && Number.isFinite(plan.camera.heightMm) ? plan.camera.heightMm : null;
+      savedViewHold = savedCameraNow();
+      sync();
+      placeHere();
+      redraw();
+    } catch (error) {
+      savedFailure(error);
+    } finally {
+      savedViewApplying = false;
+      syncSavedViews();
+    }
+  }
+
+  function stepSavedView(direction) {
+    const next = nextSavedView(getState().project, currentSavedId, direction);
+    if (next) void applySavedView(next.id);
+  }
+
+  function openSavedManager() {
+    if (savedManager) return;
+    const controls = createSavedViewControls("dialog");
+    const dispose = () => { savedControls.delete(controls); savedManager = null; };
+    savedManager = uiModal({
+      title: strings.savedViews.title,
+      body: controls.node,
+      actions: [uiButton(strings.dialog.close, { on: { click: () => { const modal = savedManager; dispose(); if (modal) modal.close(); } } })],
+      onCancel: dispose,
+    });
+    syncSavedViews();
+  }
+
+  function createSavedViewControls(kind) {
+    const previous = uiIconButton("chevron", { class: "ui-btn volume__savedPrevious", label: strings.savedViews.previous, on: { click: () => stepSavedView(-1) } });
+    const next = uiIconButton("chevron", { class: "ui-btn volume__savedNext", label: strings.savedViews.next, on: { click: () => stepSavedView(1) } });
+    const select = uiEl("select", { class: "ui-input volume__savedSelect", attrs: { "aria-label": strings.savedViews.title }, on: { change: () => { if (select.value) void applySavedView(select.value); } } });
+    const row = uiEl("div", { class: "volume__savedRow" }, [previous, select, next]);
+    const editButtons = [];
+    let save = null;
+    if (kind === "field") {
+      row.append(uiIconButton("view", { label: strings.savedViews.manage, on: { click: openSavedManager } }));
+    } else {
+      save = uiButton(strings.savedViews.save, { on: { click: () => void saveCurrentView() } });
+      editButtons.push(
+        uiButton(strings.savedViews.rename, { on: { click: () => void renameSavedView() } }),
+        uiButton(strings.savedViews.update, { on: { click: () => void updateCurrentView() } }),
+        uiButton(strings.savedViews.remove, { on: { click: () => void removeSavedView() } }),
+      );
+    }
+    const actions = save ? uiEl("div", { class: "volume__savedActions" }, [save, ...editButtons]) : null;
+    const node = uiEl("div", { class: "volume__saved" + (kind === "field" ? " volume__saved--field" : "") }, [
+      kind === "column" ? uiEl("span", { class: "volume__toolsLabel", text: strings.savedViews.title }) : null,
+      row,
+      actions,
+    ]);
+    const controls = { node, select, previous, next, save, editButtons, actions, signature: "" };
+    savedControls.add(controls);
+    return controls;
+  }
+
+  function syncSavedViews() {
+    const project = getState().project;
+    const projectId = project && project.id;
+    if (projectId !== savedProjectId) {
+      savedProjectId = projectId;
+      currentSavedId = null;
+      savedApplyToken += 1;
+      savedViewResume();
+    }
+    const entries = savedViewsInOrder(project);
+    if (currentSavedId && !entries.some((entry) => entry.id === currentSavedId)) currentSavedId = null;
+    const editable = savedEditable();
+    const available = entries.filter((entry) => savedViewApplyPlan(project, entry).ok);
+    const signature = JSON.stringify(entries.map((entry) => [entry.id, entry.name, entry.schemeId, Boolean(findScheme(project, entry.schemeId))]));
+    for (const controls of savedControls) {
+      controls.node.hidden = !editable && entries.length === 0;
+      if (controls.signature !== signature) {
+        const options = [uiEl("option", { text: entries.length ? strings.savedViews.choose : strings.savedViews.empty, attrs: { value: "" } })];
+        for (const entry of entries) {
+          const missing = !findScheme(project, entry.schemeId);
+          options.push(uiEl("option", { text: String(entry.name || "") + (missing ? " — " + strings.savedViews.missingScheme : ""), attrs: { value: entry.id } }));
+        }
+        controls.select.replaceChildren(...options);
+        controls.signature = signature;
+      }
+      controls.select.value = currentSavedId || "";
+      controls.select.title = currentSavedId ? String((findSavedView(project, currentSavedId) || {}).name || "") : strings.savedViews.title;
+      controls.previous.disabled = available.length === 0;
+      controls.next.disabled = available.length === 0;
+      if (controls.actions) controls.actions.hidden = !editable;
+      if (controls.save) controls.save.disabled = scene.empty;
+      for (const button of controls.editButtons) button.disabled = !currentSavedId;
+      if (controls.editButtons[1]) controls.editButtons[1].disabled = !currentSavedId || scene.empty;
+    }
+  }
+
   // ——— вид ———
 
   // Поверхность жива и в чужом режиме — она только погасла, — поэтому клавиши
@@ -2330,6 +2591,7 @@ function createVolume({ api, hosts }) {
 
   function setView(next) {
     if (view === next) return;
+    savedViewResume();
     // Переход к обзору ставит цель туда, где стоит человек: обзор нужен, чтобы
     // понять, где стоишь, а не чтобы потерять себя из виду.
     if (next === "around") {
@@ -2348,6 +2610,7 @@ function createVolume({ api, hosts }) {
 
   function fit() {
     if (scene.empty) return;
+    savedViewResume();
     const fitted = volumeAroundFit(scene, viewport());
     aroundFrame(fitted.target, around.yaw, aroundAim(), fitted.distance);
     if (view !== "around") {
@@ -2444,7 +2707,7 @@ function createVolume({ api, hosts }) {
   function camera() {
     if (view === "person") {
       // Высота глаз — у стойки (G234): присел — ниже, прыгнул — выше.
-      return { at: { x: person.x, y: person.y, z: volumeStanceEye(stance) }, yaw: person.yaw, pitch: person.pitch };
+      return { at: { x: person.x, y: person.y, z: savedEyeHeight === null ? volumeStanceEye(stance) : savedEyeHeight }, yaw: person.yaw, pitch: person.pitch };
     }
     // Камера обзора стоит сама: её место и есть состояние вида.
     return { at: { ...around.eye }, yaw: around.yaw, pitch: around.pitch };
@@ -2538,6 +2801,7 @@ function createVolume({ api, hosts }) {
    */
   function placeHere() {
     if (scene.empty || screenMode() !== "volume") return;
+    savedViewResumeIfMoved();
     screenPlaceSet("volume", schemeId, { x: person.x, y: person.y }, { look: lookNow(), open: openNow() });
   }
 
@@ -3875,6 +4139,8 @@ function createVolume({ api, hosts }) {
 
   /** Где человек — датчикам движения и присутствия (история 2.8). */
   function homePresence() {
+    savedViewResumeIfMoved();
+    if (savedViewApplying || savedViewHold) return;
     if (!homeOn() || closed || scene.empty || screenMode() !== "volume") return;
     const rooms = volumeSimRooms(scene, person);
     const said = rooms.join(" ");
@@ -3989,7 +4255,7 @@ function createVolume({ api, hosts }) {
    * свет им никто не сбрасывает.
    */
   function homeEnsure() {
-    if (closed || !homeReady) return;
+    if (closed || !homeReady || savedViewApplying) return;
     const at = {
       simulation: volumeParamsRead().simulation === true,
       screen: screenMode(),
@@ -4022,7 +4288,7 @@ function createVolume({ api, hosts }) {
     const controls = touch.length > 0 ? [...touch, rectOf(stairButton)].filter(Boolean) : [];
     // Сверху — угловые кнопки и развёрнутые плашки подсказки и сводки: плашка
     // лежит слоем выше карточки и закрыла бы её голову с кнопкой «закрыть».
-    const corners = [rectOf(viewButton), rectOf(paramsButton.node), rectOf(hintPlate.node), rectOf(summaryPlate.node)].filter(Boolean);
+    const corners = [rectOf(viewButton), rectOf(paramsButton.node), rectOf(savedField.node), rectOf(hintPlate.node), rectOf(summaryPlate.node)].filter(Boolean);
     const top = corners.reduce((most, rect) => Math.max(most, rect.bottom), 0);
     const place = volumeCardPlace(box, controls, top);
     card.style.left = place ? place.left + "px" : "";
@@ -4174,6 +4440,7 @@ function createVolume({ api, hosts }) {
    * дырой, над которой идут по воздуху.
    */
   function fallFloor() {
+    if (savedViewApplying || savedViewHold) return null;
     // **Падают только в «Объёме»** (правка 2026-10-27). Слова заказчика:
     // «периодически при переключении между схемами на вкладке чертёж он
     // возвращается на первый с сообщением что упал в дыру двусветного
@@ -4430,6 +4697,7 @@ function createVolume({ api, hosts }) {
 
   /** Control нажали: приседаем, пока держат. */
   function crouchStart() {
+    if (!savedViewApplying) savedViewResume();
     if (crouchHeld) return;
     crouchHeld = true;
     walkSchedule();
@@ -4451,6 +4719,7 @@ function createVolume({ api, hosts }) {
 
   /** Пробел: разовый прыжок. Присев и в воздухе не прыгают (`volumeStanceJump`). */
   function jump() {
+    savedViewResume();
     // В обзоре пробел не прыгает, а поднимает камеру, пока его держат (таск
     // 200): разовый прыжок там не значил бы ничего.
     if (view !== "person") return;
@@ -4566,6 +4835,7 @@ function createVolume({ api, hosts }) {
    * присед и скажет об этом той же строкой, что отпущенному Control.
    */
   function crouchLatch(value) {
+    if (!savedViewApplying && Boolean(value) !== crouchLatched) savedViewResume();
     if (crouchLatched === value) return;
     crouchLatched = value;
     crouchButton.classList.toggle("is-on", value);
@@ -4656,6 +4926,7 @@ function createVolume({ api, hosts }) {
       side += pad.side;
       if (pad.run) run = true;
     }
+    if (forward || side || turn || riseHeld || crouchHeld) savedViewResume();
     // ——— скорость (таск 207, G311) ———
     //
     // Пешком — шаг человека, и он не тронут. В обзоре — мера, пройденная за
@@ -5882,6 +6153,7 @@ function createVolume({ api, hosts }) {
   }
 
   function sync() {
+    syncSavedViews();
     personButton.className = "ui-btn" + (view === "person" ? " is-on" : "");
     aroundButton.className = "ui-btn" + (view === "around" ? " is-on" : "");
     stage.classList.toggle("volume__stage--person", view === "person");
@@ -5958,6 +6230,9 @@ function createVolume({ api, hosts }) {
 
   function destroy() {
     if (closed) return;
+    savedApplyToken += 1;
+    if (savedManager) { savedManager.close(); savedManager = null; }
+    savedControls.clear();
     // Поле уходит, дом нет (G01): разбор поверхности дом не гасит — гашение
     // решает сверка (`homeEnsure`, правило `volumeHomeStops`), и разбор бывает
     // там, где дому гаснуть нечего (объект закрыли — он уже остановлен).
@@ -6062,6 +6337,7 @@ function createVolume({ api, hosts }) {
         if ("project" in changed || "schemeId" in changed) {
           paramsFields.refresh();
           paramsButton.refresh();
+          syncSavedViews();
         }
         if (state.schemeId !== schemeId) {
           followScheme(state);

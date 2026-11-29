@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import {
   FORMAT_VERSION,
   FORMAT_VERSION_SCENARIOS,
+  FORMAT_VERSION_MAX,
   addLogicBinding,
   addMark,
   addScenario,
@@ -251,7 +252,7 @@ test("версия файла: лестница 5 и 6 — у объекта д�
   assert.ok(JSON.parse(rich.text).formatVersion > 5);
 });
 
-test("файл версии 9 читается, версии 10 — честный отказ futureVersion", async () => {
+test("файл версии 9 читается, версия выше поддерживаемой — честный отказ futureVersion", async () => {
   const box = house();
   const project = addScenario(box.project, motionLight(box)).project;
   const text = (await projectText(project)).text;
@@ -262,8 +263,8 @@ test("файл версии 9 читается, версии 10 — честны
 
   // Версия 9 — свой счётчик у каждого вида (ADR 038), последняя из читаемых; из
   // будущего теперь всё, что выше неё.
-  const ten = await writeZip([{ name: PROJECT_ENTRY, data: text.replace('"formatVersion": 9', '"formatVersion": 10') }]);
-  await assert.rejects(unpackProject(ten), (error) => error.code === "futureVersion" && error.message.includes("10"));
+  const ten = await writeZip([{ name: PROJECT_ENTRY, data: text.replace('"formatVersion": 9', '"formatVersion": ' + (FORMAT_VERSION_MAX + 1)) }]);
+  await assert.rejects(unpackProject(ten), (error) => error.code === "futureVersion" && error.message.includes(String(FORMAT_VERSION_MAX + 1)));
 });
 
 test("упаковано = распаковано: сценарии, привязки, профили типов и свои настройки меток", async () => {

@@ -28,6 +28,7 @@ import {
   markWithoutObject,
   markWithoutWall,
   nextIds,
+  mergeProjectReviewNotes,
   projectBuilding,
   projectSite,
   renumberAcceptedRepeats,
@@ -69,6 +70,8 @@ export const MERGE_ENTITIES = [
   // едут вместе с ними.
   "scenarios",
   "logicBindings",
+  "reviewNotes",
+  "savedViews",
 ];
 
 // Коллекции, у которых есть поле `order`: после слияния порядок пересобирается.
@@ -80,6 +83,7 @@ const MERGE_ORDERED = [
   "equipment",
   "schemeObjectKinds",
   "scenarios",
+  "savedViews",
 ];
 
 // Коллекции, которых у объекта прежней разметки нет вовсе. Слияние двух таких
@@ -96,6 +100,8 @@ const MERGE_OPTIONAL = [
   "schemeObjectKinds",
   "scenarios",
   "logicBindings",
+  "reviewNotes",
+  "savedViews",
 ];
 
 /**
@@ -307,6 +313,7 @@ const MERGE_SUBJECTS = {
 
 function mergeLabel(entity, item, typeCodes) {
   if (!item) return "";
+  if (entity === "reviewNotes") return item.text || strings.reviewNotes.title;
   if (entity === "marks") {
     const code = typeCodes.get(item.typeId) || "";
     return code ? code + item.number : String(item.number || "");
@@ -941,6 +948,7 @@ function mergeIdClash(ours, theirs, base, winner) {
   // однородные сущности.
   const clashed = new Map();
   for (const entity of MERGE_ENTITIES) {
+    if (entity === "reviewNotes") continue;
     const mine = new Map();
     for (const item of mergeList(ours, entity)) {
       if (item && typeof item.id === "string") mine.set(item.id, item);
@@ -1047,6 +1055,7 @@ export function mergeProjects(ours, theirs, base, options = {}) {
   // список пуст и заводить его не на чем.
   const absent = [];
   for (const entity of MERGE_ENTITIES) {
+    if (entity === "reviewNotes") continue;
     merged[entity] = mergeCollection(entity, ours, theirs, ancestor, report, winner);
     if (
       MERGE_OPTIONAL.includes(entity) &&
@@ -1059,6 +1068,22 @@ export function mergeProjects(ours, theirs, base, options = {}) {
 
   const sources = { ours, theirs, base: ancestor };
   merged.counters = mergeCounters(ours, theirs);
+  if (Array.isArray(ours.reviewNotes) || Array.isArray(theirs.reviewNotes)) {
+    const preferred = winner === "theirs" ? theirs : ours;
+    const incoming = winner === "theirs" ? ours : theirs;
+    const notes = mergeProjectReviewNotes({ ...merged, reviewNotes: preferred.reviewNotes || [] }, incoming.reviewNotes || []);
+    merged.reviewNotes = notes.project.reviewNotes;
+    merged.counters = notes.project.counters;
+    for (const conflict of notes.conflicts) {
+      const item = merged.reviewNotes.find(note => note.key === conflict.key);
+      report.conflicts.push({code: "bothChanged", entity: "reviewNotes", id: item?.id, kept: winner, item, other: conflict.incoming});
+    }
+    for (const item of merged.reviewNotes) {
+      const prior = (ours.reviewNotes || []).find(note => note.key === item.key);
+      if (!prior || !mergeSame(prior, item)) report.changes.push({entity: "reviewNotes", id: item.id, action: prior ? "updated" : "added", item});
+    }
+  }
+
   mergeAccepted(merged, ours, theirs);
   // Сначала состав, потом номера: вернувшийся тип приводит с собой свои метки,
   // и разводить обозначения надо уже по окончательному списку.

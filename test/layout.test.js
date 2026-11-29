@@ -217,7 +217,7 @@ test("в просмотре можно смотреть: план, объём, �
   // `test/viewPageDefaults.test.js`.
   assert.deepEqual(
     [...VIEW_ABILITIES].sort(),
-    ["markLinks", "markList", "openFile", "search", "switchScheme", "viewPlan", "viewVolume"],
+    ["markLinks", "markList", "openFile", "reviewNotes", "search", "switchScheme", "viewPlan", "viewVolume"],
   );
   for (const ability of VIEW_ABILITIES) {
     for (const layout of LAYOUT_MODES) {

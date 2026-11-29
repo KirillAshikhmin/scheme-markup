@@ -1016,8 +1016,22 @@ function canvasImage(state) {
   return loaded && loaded.schemeId === state.schemeId ? loaded.image : null;
 }
 
+let canvasArrangementPreview = null;
+
+export function canvasArrangementProject(state, preview) {
+  return preview && state.project === preview.before && state.schemeId === preview.schemeId && state.screen === "scheme" && canvasEditAllowed(state)
+    ? preview.after : null;
+}
+
+export function canvasSetArrangementPreview(before, after = null, schemeId = null) {
+  if (!before) {canvasArrangementPreview = null;canvasRedraw();return true;}
+  const preview={before,after,schemeId};
+  if (!canvasArrangementProject(canvasState(),preview)) return false;
+  canvasArrangementPreview=preview;canvasRedraw();return true;
+}
+
 function canvasProject(state) {
-  return canvasPreview || state.project;
+  return canvasArrangementProject(state, canvasArrangementPreview) || canvasPreview || state.project;
 }
 
 // ——— одно место и один масштаб на три режима (G276, D59) ————————————————
@@ -1475,7 +1489,21 @@ function canvasOnlyField(before, after, field) {
  * `"marks"` — всё остальное, в том числе пустая правка (решает прежнее
  * правило двери).
  */
+function canvasMetadataOnly(before, after) {
+  if (!before || !after || before === after) return false;
+  const fields = new Set(["reviewNotes", "savedViews", "updatedAt", "counters"]);
+  const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(key => before[key] !== after[key]);
+  if (!changed.some(key => key === "reviewNotes" || key === "savedViews") || changed.some(key => !fields.has(key))) return false;
+  const counters = new Set(["#reviewNotes", "#reviewReplies", "#savedViews"]);
+  for (const key of new Set([...Object.keys(before.counters || {}), ...Object.keys(after.counters || {})])) {
+    if (before.counters?.[key] === after.counters?.[key]) continue;
+    if (!counters.has(key) || !Number.isSafeInteger(after.counters?.[key]) || after.counters[key] < (before.counters?.[key] || 0)) return false;
+  }
+  return true;
+}
+
 export function canvasCommitKind(before, after) {
+  if (canvasMetadataOnly(before, after)) return "metadata";
   if (!before || !after || typeof before !== "object" || typeof after !== "object" || before === after) return "marks";
   const changed = [];
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
@@ -1502,6 +1530,7 @@ export function canvasCommitAllowed(state, before, after) {
   if (canvasEditAllowed(state)) return true;
   if (!state) return false;
   const kind = canvasCommitKind(before, after);
+  if (kind === "metadata") return (before.reviewNotes === after.reviewNotes || appAllows("editReviewNotes", state)) && (before.savedViews === after.savedViews || appAllows("editSavedViews", state));
   if (kind === "scenarioActive") return appAllows("toggleScenarios", state);
   if (kind === "scenarios") return appAllows("editScenarios", state);
   if (kind === "profiles") return appAllows("editScenarios", state) && !canvasSimLocked(state);

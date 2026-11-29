@@ -381,6 +381,9 @@ export const LAYOUT_PHONE_SIDE = 560;
 // Что доступно в каждой раскладке. Список нарочно перечислен целиком: новое
 // умение нужно назвать здесь, иначе оно считается правкой и на телефон не идёт.
 export const LAYOUT_ABILITIES = {
+  reviewNotes: ["desktop", "mobile"],
+  editReviewNotes: ["desktop", "mobile"],
+  editSavedViews: ["desktop", "mobile"],
   viewPlan: ["desktop", "mobile"],
   switchProject: ["desktop", "mobile"],
   switchScheme: ["desktop", "mobile"],
@@ -554,6 +557,7 @@ export const APP_KIND_DEFAULT = "edit";
  * тем же перечнем.
  */
 export const VIEW_ABILITIES = Object.freeze([
+  "reviewNotes",
   "viewPlan",
   "viewVolume",
   "switchScheme",
@@ -588,7 +592,7 @@ export const VIEW_ABILITIES = Object.freeze([
  * просмотра нет вовсе, — значит открыть заказчику дверь мимо `VIEW_ABILITIES`.
  * Это проверяется тестом.
  */
-export const VIEW_GRANTS = Object.freeze(["markLinks"]);
+export const VIEW_GRANTS = Object.freeze(["markLinks", "reviewNotes"]);
 
 let appKindValue = APP_KIND_DEFAULT;
 

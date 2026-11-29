@@ -1,3 +1,6 @@
+import { savedViewData, savedViewsInOrder } from "./savedViews.js";
+import { REVIEW_NOTE_LIMIT, reviewNoteRead, reviewReplyRead, reviewNotesRead, reviewNotesMerge, reviewNotesError, reviewNotesSource, reviewProjectFingerprint } from "./reviewNotes.js";
+import { arrangeMatrices, arrangePoint } from "./markArrange.js";
 // Правила объекта: справочники, метки, группы, нумерация.
 // Чистый модуль: ни DOM, ни хранилища. Все функции возвращают новый объект,
 // исходный не меняется.
@@ -134,7 +137,9 @@ export const FORMAT_VERSION_IDS = 8;
 //     перенумерует.
 export const FORMAT_VERSION_KIND_IDS = 9;
 
-export const FORMAT_VERSION_MAX = 9;
+// 10 — замечания заказчика и сохранённые виды; только при наличии данных.
+export const FORMAT_VERSION_WORKSPACE = 10;
+export const FORMAT_VERSION_MAX = 10;
 
 // Условные обозначения, которые предлагает сетка выбора. Их различают на
 // чёрно-белой распечатке в размере метки, поэтому семейства разведены контуром,
@@ -1457,6 +1462,8 @@ const ID_OWNERS = [
   },
   { key: "scenarios" },
   { key: "logicBindings", refs: { scenarioId: "scenarios", markId: "marks" } },
+  { key: "reviewNotes", refs: { schemeId: "schemes" }, nested: "replies", nestedKey: "reviewReplies" },
+  { key: "savedViews", refs: { schemeId: "schemes", roomId: "rooms" }, lists: { hiddenObjectIds: "schemeObjects", categoryIds: "categories", typeIds: "markTypes" } },
 ];
 
 /**
@@ -13979,6 +13986,7 @@ function dropLogicBindings(project, removed) {
  * сборка пишет девятку всегда.
  */
 export function projectFormatVersion(project) {
+  if ((project.reviewNotes || []).length || (project.savedViews || []).length) return FORMAT_VERSION_WORKSPACE;
   // Счётчики по видам — признак нынешней нумерации; один общий номер хоть у
   // одной сущности — признак прежней (она нумеровала **всё или ничего**, и
   // половинчатого объекта не бывает).
@@ -14858,4 +14866,299 @@ function relabelAccepted(label, from, to) {
   const rest = value.slice(from.length);
   if (/^\d/.test(rest)) return value;
   return to + rest;
+}
+
+// Общая правка выборки. Ни одного поля первой метки не переносим неявно.
+function selectionMarks(project, ids) {
+  const unique = [...new Set(ids || [])];
+  if (!unique.length) throw new Error(strings.selectionEdit.invalidSelection);
+  const marks = unique.map((id) => requireMark(project, id));
+  if (new Set(marks.map((mark) => mark.schemeId)).size !== 1) throw new Error(strings.selectionEdit.invalidSelection);
+  return marks;
+}
+
+export function selectionProperties(project, ids) {
+  const marks = selectionMarks(project, ids);
+  const values = {
+    typeId: (mark) => mark.typeId,
+    roomId: (mark) => markRoomManual(mark) ? mark.roomId || "" : "@auto",
+    location: (mark) => mark.location || "",
+    heightAboveFloor: (mark) => markSizes(project, mark).heightAboveFloor,
+    equipmentId: (mark) => {
+      const placed = placementsAt(project, mark.id);
+      return placed.length > 1 ? "@multiple" : placed[0]?.equipmentId || "";
+    },
+  };
+  const fields = {};
+  for (const [key, read] of Object.entries(values)) {
+    const value = read(marks[0]);
+    fields[key] = { value, mixed: marks.some((mark) => read(mark) !== value) };
+  }
+  return { count: marks.length, ids: marks.map((mark) => mark.id), fields,
+    electrical: marks.every((mark) => !markIsComment(mark)),
+    kind: marks.every((mark) => mark.kind === marks[0].kind) ? marks[0].kind : null };
+}
+
+export function updateSelectedMarks(project, ids, patch = {}) {
+  const marks = selectionMarks(project, ids);
+  const allowed = new Set(["typeId", "roomId", "location", "heightAboveFloor", "equipmentId"]);
+  if (Object.keys(patch).some((key) => !allowed.has(key))) throw new Error(strings.selectionEdit.invalidField);
+  if (!Object.keys(patch).length) return { project, ids: marks.map((mark) => mark.id) };
+  if (("heightAboveFloor" in patch || "equipmentId" in patch) && marks.some(markIsComment)) {
+    throw new Error(strings.selectionEdit.comments);
+  }
+  if ("roomId" in patch && patch.roomId && patch.roomId !== "@auto" && !findRoom(project, patch.roomId)) {
+    throw new Error(strings.selectionEdit.invalidRoom);
+  }
+  if ("equipmentId" in patch) {
+    if (patch.equipmentId) requireEquipment(project, patch.equipmentId);
+    if (marks.some((mark) => placementsAt(project, mark.id).length > 1)) throw new Error(strings.selectionEdit.multipleEquipment);
+  }
+  let next = project;
+  for (const mark of marks) {
+    if ("typeId" in patch) next = changeMarkType(next, mark.id, patch.typeId).project;
+    const fields = {};
+    if ("roomId" in patch) {
+      fields.roomManual = patch.roomId !== "@auto";
+      fields.roomId = patch.roomId === "@auto" ? mark.roomId : patch.roomId || null;
+    }
+    if ("location" in patch) fields.location = String(patch.location || "");
+    if ("heightAboveFloor" in patch) fields.heightAboveFloor = patch.heightAboveFloor;
+    if (Object.keys(fields).length) next = updateMark(next, mark.id, fields).project;
+    if ("equipmentId" in patch) {
+      const placed = placementsAt(next, mark.id)[0];
+      if (placed) {
+        next = patch.equipmentId
+          ? updatePlacement(next, placed.id, {equipmentId: patch.equipmentId}).project
+          : deletePlacement(next, placed.id).project;
+      } else if (patch.equipmentId) next = addPlacement(next, {markId: mark.id, equipmentId: patch.equipmentId}).project;
+    }
+  }
+  if (patch.roomId === "@auto") next = applyRoomOutlines(next, marks[0].schemeId).project;
+  return { project: next, ids: marks.map((mark) => mark.id) };
+}
+
+function selectionArrangeUnits(project, ids) {
+  const selected=selectionMarks(project,ids),units=[],seen=new Set();
+  const scheme=requireScheme(project,selected[0].schemeId);
+  for(const selectedMark of selected) {
+    if(seen.has(selectedMark.id)) continue;
+    const group=selectedMark.groupId&&findGroup(project,selectedMark.groupId);
+    const members=group ? group.markIds.map(id=>requireMark(project,id)) : [selectedMark];
+    if(members.some(mark=>mark.schemeId!==scheme.id)) throw new Error(strings.selectionEdit.invalidSelection);
+    members.forEach(mark=>seen.add(mark.id));
+    const points=members.flatMap(mark=>markPlaceHolder(project,mark).points.map(point=>({x:point.x*scheme.width,y:point.y*scheme.height})));
+    units.push({ids:members.map(mark=>mark.id),points,groupId:group?.id||null});
+  }
+  return {scheme,units,ids:[...seen]};
+}
+
+function selectionArrangeFraction(scheme,matrix,point) {
+  const next=arrangePoint(matrix,{x:point.x*scheme.width,y:point.y*scheme.height});
+  return {x:next.x/scheme.width,y:next.y/scheme.height};
+}
+function selectionArrangeInside(points) {
+  if(points.some(p=>![p.x,p.y].every(Number.isFinite)||p.x < -1e-9||p.y < -1e-9||p.x > 1+1e-9||p.y > 1+1e-9)) throw new Error(strings.arrange.outside);
+}
+function selectionArrangeObject(project,scheme,object,matrix) {
+  const transform=point=>{
+    const fraction=planMmToFraction(project,scheme.id,point);
+    if(!fraction) throw new Error(strings.arrange.noOrigin);
+    return planFractionToMm(project,scheme.id,selectionArrangeFraction(scheme,matrix,fraction));
+  };
+  const corners=schemeObjectCorners(object).map(point=>planMmToFraction(project,scheme.id,point));
+  if(corners.some(p=>!p)) throw new Error(strings.arrange.noOrigin);
+  selectionArrangeInside(corners.map(point=>selectionArrangeFraction(scheme,matrix,point)));
+  if(object.shape==="polyline") return {pointsMm:object.pointsMm.map(transform)};
+  const origin=planOriginOf(project,scheme.id);
+  const angle=((object.turnDeg||0)+(origin?.turn||0))*Math.PI/180;
+  const mirrorFactor=matrix.a*matrix.d-matrix.b*matrix.c<0?-1:1;
+  const direction={x:Math.cos(angle)*mirrorFactor,y:Math.sin(angle)*mirrorFactor};
+  const turnDeg=(Math.atan2(matrix.b*direction.x+matrix.d*direction.y,matrix.a*direction.x+matrix.c*direction.y)*180/Math.PI-(origin?.turn||0)+720)%360;
+  return {atMm:transform(object.atMm),turnDeg:Math.round(turnDeg*1e8)/1e8,mirror:matrix.a*matrix.d-matrix.b*matrix.c<0?!object.mirror:!!object.mirror};
+}
+
+export function selectionArrangement(project, ids, options) {
+  const selected=selectionArrangeUnits(project,ids),{scheme,units}=selected;
+  const matrices=arrangeMatrices(units,options,planPixelsPerMeter(project,scheme.id));
+  if(options.kind==="repeat" && selected.ids.length*options.count>2000) throw new Error(strings.arrange.invalidCount);
+  const rows=matrices.map(row=>({ ...row,groupId:units[row.index].groupId,marks:units[row.index].ids.map(id=>{
+    const mark=requireMark(project,id),held=markPlaceHolder(project,mark);
+    const points=held.points.map(point=>selectionArrangeFraction(scheme,row.matrix,point));
+    selectionArrangeInside(points);
+    const object=held.object ? {id:held.object.id,patch:selectionArrangeObject(project,scheme,held.object,row.matrix)} : null;
+    return {id,points,object};
+  })}));
+  const selectedIds=new Set(selected.ids);
+  const externalLinks=selected.ids.reduce((count,id)=>count+markControlIds(requireMark(project,id)).filter(target=>!selectedIds.has(target)).length,0);
+  return {...selected,schemeId:scheme.id,rows,externalLinks};
+}
+
+export function arrangeSelectedMarks(project, ids, options) {
+  const plan=selectionArrangement(project,ids,options);
+  if(options.kind==="repeat") return selectionRepeatMarks(project,plan,options);
+  let next=project;
+  const movedObjects=new Set();
+  for(const row of plan.rows) for(const item of row.marks) {
+    if(item.object) {
+      if(!movedObjects.has(item.object.id)) next=updateSchemeObject(next,item.object.id,item.object.patch).project;
+      movedObjects.add(item.object.id);
+    } else next=updateMark(next,item.id,{points:item.points}).project;
+  }
+  return {project:next,ids:plan.ids};
+}
+
+function selectionRepeatMarks(project,plan,options) {
+  let next=project;
+  const ids=[];
+  for(let copy=1;copy<options.count;copy++) {
+    const rows=plan.rows.filter(row=>row.copy===copy);
+    const mapping=new Map();
+    const objects=new Map();
+    const numbers=new Map();
+    for(const row of rows) for(const item of row.marks) {
+      const original=requireMark(project,item.id);
+      const made=addMark(next,{schemeId:plan.schemeId,typeId:original.typeId,kind:original.kind,points:item.points,blockMode:"single"});
+      next=made.project;
+      const copied={...clone(original),id:made.mark.id,number:made.mark.number,points:item.points,groupId:null,controls:[]};
+      delete copied.objectId;
+      // Привязку к комнате/стене вычислит общий commit по новому месту.
+      copied.roomManual=false;copied.roomId=null;delete copied.wallId;delete copied.wallSide;delete copied.wallAlongMm;
+      if(item.object) {
+        let objectId=objects.get(item.object.id);
+        if(!objectId) {
+          const old=findSchemeObject(project,item.object.id);
+          const added=addSchemeObject(next,{...old,...item.object.patch});
+          next=added.project;
+          objectId=added.schemeObject.id;objects.set(old.id,objectId);
+          if(old.colors) next=withProject(next,{schemeObjects:next.schemeObjects.map(object=>object.id===objectId?{...object,colors:clone(old.colors)}:object)});
+        }
+        copied.objectId=objectId;
+      }
+      const numberKey=original.typeId+":"+original.number;
+      if(numbers.has(numberKey)) copied.number=numbers.get(numberKey);else numbers.set(numberKey,copied.number);
+      next=withProject(next,{marks:next.marks.map(mark=>mark.id===copied.id?copied:mark)});
+      mapping.set(original.id,copied.id);ids.push(copied.id);
+    }
+    for(const row of rows) {
+      if(!row.groupId||row.marks.length<2) continue;
+      const mint=idMint(next),old=findGroup(project,row.groupId),markIds=row.marks.map(item=>mapping.get(item.id));
+      const group={...clone(old),id:mint.next("groups"),markIds};
+      next=withProject(next,{groups:[...next.groups,group],counters:mint.counters,marks:next.marks.map(mark=>markIds.includes(mark.id)?{...mark,groupId:group.id}:mark)});
+    }
+    for(const oldId of plan.ids) {
+      const old=requireMark(project,oldId),newId=mapping.get(oldId);
+      if(!markIsComment(old)) {
+        const controls=(old.controls||[]).filter(link=>mapping.has(typeof link==="string"?link:link.id)).map(link=>typeof link==="string"?mapping.get(link):{...link,id:mapping.get(link.id)});
+        if(controls.length) next=setMarkControls(next,newId,controls).project;
+      }
+      for(const placement of placementsAt(project,oldId)) {
+        next=addPlacement(next,{equipmentId:placement.equipmentId,markId:newId,links:placementLinkIds(placement).filter(id=>mapping.has(id)).map(id=>mapping.get(id))}).project;
+      }
+    }
+  }
+  return {project:next,ids};
+}
+// Добавить к import в model.js:
+// import { savedViewData, savedViewsInOrder } from "./savedViews.js";
+
+export function findSavedView(project, viewId) {
+  return savedViewsInOrder(project).find((view) => view.id === viewId) || null;
+}
+
+function savedViewFields(project, data, allowMissingScheme = false) {
+  const next = savedViewData(data);
+  if (!next) throw new Error(strings.savedViews.invalid);
+  if (!allowMissingScheme && !findScheme(project, next.schemeId)) throw new Error(strings.savedViews.missingScheme);
+  return next;
+}
+
+export function addSavedView(project, data) {
+  const fields = savedViewFields(project, data);
+  const list = savedViewsInOrder(project);
+  const mint = idMint(project);
+  const savedView = { id: mint.next("savedViews"), ...fields, order: list.length };
+  return { project: withProject(project, { savedViews: [...list, savedView], counters: mint.counters }), savedView };
+}
+
+export function updateSavedView(project, viewId, patch = {}) {
+  const current = findSavedView(project, viewId);
+  if (!current) throw new Error(strings.savedViews.notFound);
+  // Потерявший схему ракурс можно переименовать и удалить, не пряча запись.
+  const replacing = ["schemeId", "camera", "visibility", "settings", "hiddenObjectIds", "categoryIds", "typeIds", "roomId"].some((key) => Object.prototype.hasOwnProperty.call(patch, key));
+  const fields = savedViewFields(project, { ...current, ...patch }, !replacing);
+  const savedView = { id: current.id, ...fields, order: current.order };
+  if (JSON.stringify(current) === JSON.stringify(savedView)) return { project, savedView: current };
+  return { project: withProject(project, { savedViews: savedViewsInOrder(project).map((entry) => entry.id === viewId ? savedView : entry) }), savedView };
+}
+
+export function deleteSavedView(project, viewId) {
+  if (!findSavedView(project, viewId)) throw new Error(strings.savedViews.notFound);
+  const savedViews = savedViewsInOrder(project).filter((entry) => entry.id !== viewId).map((entry, order) => entry.order === order ? entry : { ...entry, order });
+  const next = withProject(project, { savedViews });
+  if (!savedViews.length) delete next.savedViews;
+  return { project: next };
+}
+// Requires imports from ./reviewNotes.js:
+// reviewNoteRead, reviewReplyRead, reviewNotesRead, reviewNotesMerge,
+// reviewNotesError, reviewNotesSource, reviewProjectFingerprint.
+
+export function addReviewNote(project, input = {}) {
+  if ((project.reviewNotes || []).length >= REVIEW_NOTE_LIMIT) throw reviewNotesError("reviewNoteLimit");
+  const scheme = findScheme(project, input.schemeId);
+  if (!scheme) throw reviewNotesError("reviewNoteInvalid");
+  const mint = idMint(project);
+  const now = nowIso();
+  const note = reviewNoteRead({
+    id: mint.next("reviewNotes"), key: newStorageId(), revision: newStorageId(), baseRevision: null, ancestors: [],
+    schemeId: scheme.id, schemeName: scheme.name || "", x: input.x, y: input.y,
+    text: typeof input.text === "string" ? input.text.trim() : input.text,
+    author: typeof input.author === "string" ? input.author.trim() : input.author,
+    createdAt: now, updatedAt: now, status: "open", replies: [],
+    source: reviewNotesSource(input.source || { updatedAt: project.updatedAt, fingerprint: reviewProjectFingerprint(project) }),
+  });
+  return { project: withProject(project, { reviewNotes: [...(project.reviewNotes || []), note], counters: mint.counters }), note };
+}
+
+export function updateReviewNote(project, noteId, patch = {}) {
+  const before = (project.reviewNotes || []).find(note => note.id === noteId);
+  if (!before || Object.keys(patch).some(key => !["text", "author", "status"].includes(key))) throw reviewNotesError("reviewNoteInvalid");
+  const fields = { ...patch };
+  for (const key of ["text", "author"]) if (typeof fields[key] === "string") fields[key] = fields[key].trim();
+  if (Object.keys(fields).every(key => fields[key] === before[key])) return { project, note: before };
+  const note = reviewNoteRead({ ...before, ...fields, revision: newStorageId(), baseRevision: before.revision, ancestors: [...(before.ancestors || []), before.revision], updatedAt: nowIso() });
+  return { project: withProject(project, { reviewNotes: project.reviewNotes.map(item => item.id === noteId ? note : item) }), note };
+}
+
+export function addReviewReply(project, noteId, input = {}) {
+  const before = (project.reviewNotes || []).find(note => note.id === noteId);
+  if (!before) throw reviewNotesError("reviewNoteInvalid");
+  const mint = idMint(project);
+  const reply = reviewReplyRead({ id: mint.next("reviewReplies"), key: newStorageId(),
+    text: typeof input.text === "string" ? input.text.trim() : input.text,
+    author: typeof input.author === "string" ? input.author.trim() : input.author, createdAt: nowIso() });
+  const note = reviewNoteRead({ ...before, replies: [...(before.replies || []), reply] });
+  return { project: withProject(project, { reviewNotes: project.reviewNotes.map(item => item.id === noteId ? note : item), counters: mint.counters }), note, reply };
+}
+
+export function importReviewNotes(project, input) {
+  const pack = reviewNotesRead(input, project.key);
+  return mergeProjectReviewNotes(project, pack.notes);
+}
+
+// Слияние файлов проекта уже проверило родство; ключи доставки заметок
+// и ответов объединяются здесь с переназначением локальных номеров.
+export function mergeProjectReviewNotes(project, notesToMerge) {
+  const result = reviewNotesMerge(project.reviewNotes || [], notesToMerge);
+  if (!result.changed) return { ...result, project };
+  const mint = idMint(project);
+  const known = new Map((project.reviewNotes || []).map(note => [note.key, note]));
+  const notes = result.notes.map(note => {
+    const before = known.get(note.key);
+    if (before === note) return note;
+    const replies = new Map((before && before.replies || []).map(reply => [reply.key, reply]));
+    return { ...note, id: before ? before.id : mint.next("reviewNotes"),
+      replies: (note.replies || []).map(reply => replies.get(reply.key) || { ...reply, id: mint.next("reviewReplies") }) };
+  });
+  return { ...result, project: withProject(project, { reviewNotes: notes, counters: mint.counters }) };
 }
