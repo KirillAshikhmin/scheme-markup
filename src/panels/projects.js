@@ -30,7 +30,7 @@ import {
 } from "../store.js";
 import { strings, text } from "../strings.js";
 import { migrateDevices, migrateThingMarks, thingMarksMigrated } from "../deviceMigrate.js";
-import { formatMegabytes, uiButton, uiConfirm, uiEl, uiIconButton, uiModal } from "./ui.js";
+import { formatMegabytes, uiButton, uiConfirm, uiEl, uiIconLabelButton, uiModal } from "./ui.js";
 import { projectPropsDialog } from "./projectProps.js";
 import { TYPE_TEMPLATE_KEY, typesTemplateFrom } from "./types.js";
 import { openProjectFileDialog } from "./file.js";
@@ -192,12 +192,10 @@ function mountProjectsPanel(host, api) {
   // Карандаш открывает свойства объекта (таск 188): имя, адрес, координаты,
   // направление верха чертежа и графы штампа. Прежде он открывал одно имя, а
   // графы штампа жили за кнопкой в окне выгрузки.
-  const propsButton = uiIconButton("edit", {
-    label: strings.projects.props,
+  const propsButton = uiIconLabelButton("edit", strings.projects.props, {
     on: { click: () => projectPropsDialog(api) },
   });
-  const createButton = uiIconButton("plus", {
-    label: strings.projects.create,
+  const createButton = uiIconLabelButton("plus", strings.projects.create, {
     on: { click: () => createAndOpen() },
   });
   // Опасность удаления несла красная эмодзи; теперь её несёт сама кнопка —
@@ -209,10 +207,19 @@ function mountProjectsPanel(host, api) {
   const projectMenu = uiEl("details", { class: "file__projectMenu" }, [
     uiEl("summary", { class: "ui-btn", text: "⋯", title: strings.workflowUi.projectMenu,
       attrs: { "aria-label": strings.workflowUi.projectMenu } }),
-    uiEl("div", { class: "file__projectDrop" }, [removeButton]),
+    uiEl("div", { class: "file__projectDrop" }, [
+      createButton, propsButton,
+      uiEl("div", { class: "file__projectFiles", attrs: { id: "project-file-tools" } }),
+      removeButton,
+    ]),
   ]);
-  removeButton.addEventListener("click", () => { projectMenu.open = false; });
-  host.replaceChildren(select, createButton, propsButton, projectMenu);
+  // До открытия диалога: его opener должен остаться видимым после закрытия.
+  projectMenu.addEventListener("click", (event) => {
+    if (!event.target.closest("button")) return;
+    projectMenu.open = false;
+    projectMenu.querySelector("summary").focus({ preventScroll: true });
+  }, true);
+  host.replaceChildren(select, projectMenu);
 
   function currentId() {
     const state = getState();
@@ -261,7 +268,7 @@ function mountProjectsPanel(host, api) {
     createButton.hidden = !editable;
     propsButton.hidden = !editable;
     removeButton.hidden = !editable;
-    projectMenu.hidden = !editable;
+    projectMenu.hidden = !editable && !appAllows("openFile", state) && !appAllows("saveFile", state);
   }
 
   /**

@@ -184,7 +184,18 @@ function mountFilePanel(host, api) {
     },
   });
 
-  const row = uiEl("div", { class: "file" }, [folderButton, openButton, saveBox, saveLinkItem, saveStatus, picker]);
+  // Редкие файловые операции — в меню объекта. Это те же кнопки: выбор
+  // папки остаётся внутри явного клика, без пересылки через async-команду.
+  const fileTools = document.getElementById("project-file-tools");
+  if (fileTools) {
+    fileTools.replaceChildren(folderButton, openButton);
+  }
+  const statusHost = document.getElementById("workspace-file-status");
+  if (statusHost) statusHost.replaceChildren(saveStatus);
+  const row = uiEl("div", { class: "file" }, [
+    ...(!fileTools ? [folderButton, openButton] : []), saveBox, saveLinkItem,
+    ...(!statusHost ? [saveStatus] : []), picker,
+  ]);
   host.replaceChildren(row);
   // Тот же выбор файла, что по кнопке в шапке: стартовое окно нажимает её же.
   fileOpenDialog = () => picker.click();
@@ -684,7 +695,7 @@ function mountFilePanel(host, api) {
     saveStatus.textContent = written.label;
     saveStatus.title = written.label;
     saveStatus.dataset.state = written.state;
-    saveStatus.hidden = !saving;
+    saveStatus.hidden = !saving || !state.project;
     // Открыть файл — своё умение (`openFile`): страница просмотра на нём и
     // стоит, а страница, которой файл открывать нечем, кнопку не показывает.
     openButton.hidden = !appAllows("openFile", state);
@@ -821,7 +832,7 @@ function mountFilePanel(host, api) {
 // Контейнер в шапке панель заводит сама: точки монтирования для неё в разметке
 // нет, а править разметку последним таском — лишний повод сломать сборку.
 function startFilePanel() {
-  const header = document.getElementById("app-header");
+  const header = document.getElementById("header-end") || document.getElementById("app-header");
   if (!header || document.getElementById("file-actions")) return;
   const host = uiEl("div", { class: "mount" });
   host.id = "file-actions";

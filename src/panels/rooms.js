@@ -202,7 +202,7 @@ function mountRoomsPanel(host, api) {
     on: { click: () => addAndTrace() },
   });
   const addRow = uiEl("div", { class: "rooms__add" }, [input, addButton, traceButton]);
-  host.replaceChildren(list, addRow);
+  host.replaceChildren(addRow, list);
 
   function project() {
     return getState().project;

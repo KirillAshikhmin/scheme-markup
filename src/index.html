@@ -26,6 +26,7 @@
     <!-- splash: заставка загрузки, вклеивается сборкой из `splash.html` -->
     <div id="app">
       <header id="app-header">
+        <div id="header-start">
         <span id="app-title" data-text="app.title"></span>
         <!-- Имя объекта в шапке не пишется: рядом стоит список объектов, и
              текстом оно повторяло бы выбранную строку списка. -->
@@ -43,17 +44,16 @@
              перед отступом, который разводит шапку на две стороны. Пустая точка
              монтирования ничего не занимает — правило `:empty` в styles.css. -->
         <div id="header-warnings" class="mount"></div>
-        <!-- Переключатель связей (таск 79): сосед счётчика предупреждений
-             справа — заказчик просил именно там. Связи ничего не правят, это
-             разбор, поэтому кнопка есть и в режиме просмотра. -->
+        </div>
+        <nav id="workspace-nav" data-title="screens.label">
+          <div id="canvas-modes" class="mount"></div>
+        </nav>
+        <div id="header-end">
+        <!-- Исходные места общих инструментов. На настольном плане workspace
+             переносит эти же узлы в панель поля, в остальных режимах возвращает. -->
         <div id="header-links" class="mount"></div>
         <div id="header-actions" class="mount"></div>
-        <!-- Линейка (таск 237, G356): «добавь в верхнюю панель рядом с кнопокй
-             печати инструмент Линейка, что бы измерять расстояния». Стоит
-             сразу за значком принтера — так и просил заказчик. Своя точка
-             монтирования, а не кнопка внутри выгрузок: за принтером меню,
-             которое открывают и закрывают, а линейка включает занятие на поле —
-             в одной панели они однажды закрылись бы вместе. -->
+        <!-- Линейка включает занятие на поле и остаётся прямой кнопкой. -->
         <div id="header-measure" class="mount"></div>
         <!-- «Интерфейс проекта» окном (таск 175, G272): на узком экране раздел
              левой колонки в лист не приходит вовсе, и до размера меток,
@@ -62,9 +62,11 @@
              на большом экране её нет: там раздел на своём месте в колонке.
              Поля в окно собирает тот же код, что и в колонке. -->
         <div id="header-sizes" class="mount"></div>
+        <div id="workspace-focus" class="mount"></div>
         <!-- Переход к полной версии показывается только там, где экран сам
              выбрал просмотр: на десктопе кнопки нет. -->
         <button id="layout-toggle" class="ui-btn" type="button" hidden></button>
+        </div>
       </header>
 
       <!-- Разделы обеих колонок устроены одинаково: кликабельный заголовок
@@ -78,10 +80,6 @@
            он нарисован у кромки колонки: там он указатель, а не кнопка
            («нажал — прыгнуло туда»). Решает это `panels/rail.js` — разметка о
            прокрутке не знает ничего. -->
-      <nav id="workspace-nav" data-title="screens.label">
-        <div id="canvas-modes" class="mount"></div>
-        <div id="sim-bar" class="mount"></div>
-      </nav>
       <aside id="panel-left" class="panel">
         <section class="panel__section panel__section--grow" data-section-id="schemes">
           <h2 class="panel__head">
@@ -95,10 +93,8 @@
           </h2>
           <div id="panel-schemes" class="panel__body mount"></div>
         </section>
-        <!-- Верхний блок левой колонки свой в каждом режиме (таск 153): в Схеме
-             «Метки», в Чертеже инструменты, в Объёме вид и этаж. Три раздела
-             стоят рядом, а виден ровно один — тот, чей режим включён. Ниже
-             «Помещения», «Схемы» и «Интерфейс проекта» общие на все три. -->
+        <!-- Режимные инструменты. На настольном плане их узлы переезжают к
+             полю; эти разделы остаются местами возврата для других раскладок. -->
         <section class="panel__section panel__section--screen" data-section-id="drawTools">
           <h2 class="panel__head">
             <button class="panel__fold" type="button" data-section-fold="drawTools" aria-expanded="true">
@@ -135,6 +131,21 @@
           </h2>
           <div id="panel-tools" class="panel__body mount"></div>
         </section>
+        <!-- Справочник типов — про метки: в Чертеже и в Объёме править типы
+             незачем, и место в колонке дороже. -->
+        <section class="panel__section panel__section--screen" data-section-id="properties">
+          <h2 class="panel__head">
+            <button class="panel__fold" type="button" data-section-fold="properties" aria-expanded="true">
+              <span class="panel__chevron" aria-hidden="true"></span>
+            </button>
+            <button class="panel__title" type="button" data-section="properties">
+              <span class="panel__name" data-text="panels.properties"></span>
+              <span class="panel__badge"></span>
+            </button>
+          </h2>
+          <div id="panel-properties" class="panel__body mount"></div>
+        </section>
+
         <section class="panel__section" data-section-id="rooms">
           <h2 class="panel__head">
             <button class="panel__fold" type="button" data-section-fold="rooms" aria-expanded="true">
@@ -163,6 +174,7 @@
       </aside>
 
       <main id="canvas-area">
+        <div id="sim-bar" class="mount"></div>
         <div id="canvas-host" class="mount"></div>
         <!-- Чертёж и объём — содержимое основного экрана, а не окна (таск 153).
              Лежат там же, где план, и видна ровно одна поверхность: невидимые
@@ -175,10 +187,6 @@
              журнал лежат в этом поле и сами решают, как поделить его. -->
         <div id="screen-scenarios" class="screen mount"></div>
         <div id="canvas-overlay" class="mount"></div>
-        <!-- Переключатель «Чертёж · Схема · Объём»: по центру того же ряда, где
-             слева подсказка, а справа полный экран. Своя точка монтирования —
-             наложение собирает canvas.js, а переключатель лежит в панелях,
-             которые его импортируют. -->
         <!-- Карточка выделенной метки в просмотре: снизу, поверх плана.
              Верхние углы заняты подсказкой и полным экраном, и драться с ними
              ей незачем. -->
@@ -186,6 +194,10 @@
         <!-- Имитация умного дома (таск 08): полоса запуска и часов сверху
              плана, журнал в нижнем углу. Видны только в «Схеме». -->
         <div id="sim-journal" class="mount"></div>
+        <div id="workspace-tool-dock" hidden>
+          <div id="workspace-dock-tools"></div>
+          <div id="workspace-dock-common"></div>
+        </div>
         <p id="canvas-empty" data-text="panels.canvasEmpty"></p>
       </main>
 
@@ -194,6 +206,7 @@
           <h2 class="workspace__title" data-text="workspace.properties"></h2>
           <p class="workspace__empty" data-text="workspace.empty"></p>
           <div id="workspace-room-properties"></div>
+          <div id="workspace-mark-actions"></div>
           <div id="workspace-mark-properties"></div>
           <div id="workspace-card"></div>
         </section>
@@ -255,27 +268,10 @@
           </h2>
           <div id="panel-marks" class="panel__body mount"></div>
         </section>
-        <!-- Справочник типов — про метки: в Чертеже и в Объёме править типы
-             незачем, и место в колонке дороже. -->
-        <section class="panel__section panel__section--screen" data-section-id="properties">
-          <h2 class="panel__head">
-            <button class="panel__fold" type="button" data-section-fold="properties" aria-expanded="true">
-              <span class="panel__chevron" aria-hidden="true"></span>
-            </button>
-            <button class="panel__title" type="button" data-section="properties">
-              <span class="panel__name" data-text="panels.properties"></span>
-              <span class="panel__badge"></span>
-            </button>
-          </h2>
-          <div id="panel-properties" class="panel__body mount"></div>
-        </section>
       </aside>
 
-      <!-- Ручки колонок: полоска у края самой колонки. Прячут её целиком —
-           на планшете две колонки по 264 точки не оставляли плану ничего.
-           Кнопки в шапке у этого нет нарочно: там и так тесно, а ручка стоит
-           ровно там, где колонка кончается, и после сворачивания остаётся на
-           том же месте у края экрана. -->
+      <!-- Ручки управляют каждой колонкой отдельно. Кнопка «Только план» в
+           шапке временно скрывает обе и возвращает их прежнее состояние. -->
       <button class="panel-handle panel-handle--left" type="button" data-panel-toggle="left"></button>
       <button class="panel-handle panel-handle--right" type="button" data-panel-toggle="right"></button>
 
@@ -289,6 +285,7 @@
 
       <div id="dialog-host" class="mount"></div>
       <div id="notifications"></div>
+      <footer id="workspace-status"><div id="workspace-file-status"></div></footer>
     </div>
     <script type="module" src="app.js"></script>
   </body>

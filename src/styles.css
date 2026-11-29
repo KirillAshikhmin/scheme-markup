@@ -1142,3 +1142,196 @@ body {
 #screen-scenarios .ui-btn:hover:not(:disabled) { background: #e3ecf8; color: #233957; }
 .scn-prepare__slot > select.ui-select { width: 100%; max-width: none; }
 #app.is-mobile:not([data-app="view"]) #sim-journal.is-collapsed { left: 68px; right: 100px; }
+
+/* Компактная шапка: режимы принадлежат общей строке, а состояние файла —
+   нижней строке. Команды и точки монтирования остаются прежними. */
+#app:not([data-app="view"]):not(.is-field-bare) {
+  grid-template-rows: minmax(48px, auto) minmax(0, 1fr) 24px;
+  grid-template-areas: "header header header" "left canvas right" "status status status";
+}
+#app:not([data-app="view"]) #app-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 5px 10px;
+  min-height: 48px;
+}
+#header-start, #header-end { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#header-end { justify-content: flex-end; }
+#app:not([data-app="view"]) #app-title { display: none; }
+#header-start #project-actions { flex: 1 1 auto; min-width: 0; max-width: 220px; }
+#header-start #project-actions > .ui-select { min-width: 72px; width: 100%; max-width: 180px; flex: 1 1 auto; }
+#header-start > .mount:not(#project-actions), #header-end > .mount { flex: none; }
+#header-end #header-actions, #header-end #file-actions { margin: 0; }
+#header-end #file-actions { order: 1; }
+#header-end #header-actions { order: 2; }
+#header-end #header-links, #header-end #header-measure, #header-end #header-sizes { order: 3; }
+#header-end #layout-toggle { order: 4; }
+#app:not([data-app="view"]) #workspace-nav {
+  grid-area: auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  background: transparent;
+  justify-self: center;
+}
+#workspace-nav .canvas-modes { gap: 2px; }
+#workspace-nav .canvas-modes__btn { min-height: 34px; padding: 6px 12px; }
+#workspace-status {
+  grid-area: status;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 2px 12px;
+  border-top: 1px solid var(--panel-line);
+  background: var(--panel-bg-deep);
+  color: var(--panel-muted);
+}
+#workspace-status .file__status { display: block; max-width: none; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#workspace-status .file__status[hidden] { display: none; }
+#workspace-file-status { min-width: 0; }
+#app .file__projectDrop { left: 0; right: auto; display: grid; gap: 5px; min-width: 230px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 70px); overflow-y: auto; }
+#app .file__projectDrop .ui-btn { width: 100%; justify-content: flex-start; text-align: left; white-space: normal; }
+#app .file__projectDrop .ui-btn__word { display: inline; white-space: normal; }
+#app .file__projectDrop .ui-btn { overflow-wrap: anywhere; }
+#app .file__projectFiles { display: grid; gap: 5px; padding-block: 6px; border-block: 1px solid var(--panel-line); }
+#app .file__projectDrop .file__utility { gap: 8px; }
+#app .file__projectFiles .ui-btn.is-on { border-color: var(--ok); color: var(--ok); }
+#app:not([data-app="view"]) #sim-bar { top: 12px; left: 64px; right: 100px; }
+#app.is-field-bare #workspace-status { display: none; }
+@media (max-width: 1280px) {
+  #app:not([data-app="view"]) #app-header { gap: 8px; padding-inline: 8px; }
+  #header-start, #header-end, #header-end .file { gap: 4px; }
+  #header-end .ui-btn--label .ui-btn__word { display: none; }
+  #header-end .file__save .ui-btn__word { display: inline; }
+  #header-start #project-actions > .ui-select { max-width: 130px; }
+  #workspace-nav .canvas-modes__btn { padding-inline: 9px; }
+}
+#app.is-mobile:not([data-app="view"]):not(.is-field-bare) {
+  grid-template-columns: 1fr;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "header" "canvas" "bar" "status";
+}
+#app.is-mobile:not([data-app="view"]) #app-header {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px;
+}
+#app.is-mobile #workspace-nav { grid-column: 1 / -1; grid-row: 2; }
+#app.is-mobile #header-start { min-width: 0; }
+#app.is-mobile #header-start #project-actions > .ui-select { min-width: 0; }
+#app.is-mobile #header-end { gap: 3px; }
+#app.is-mobile #workspace-nav .canvas-modes__btn { min-height: 40px; padding: 7px 15px; }
+#app.is-mobile #workspace-status { min-height: 22px; padding-inline: 8px; }
+#app.is-mobile #workspace-status .file__status { max-width: 100%; font-size: 11px; }
+#app.is-mobile:not([data-app="view"]) #sim-bar { top: 50px; left: 12px; right: 12px; }
+
+/* Инструменты остаются на поле при скрытых колонках. На телефоне workspace
+   возвращает эти же узлы на прежние места — второго набора обработчиков нет. */
+#workspace-tool-dock {
+  position: absolute; z-index: 12; bottom: 12px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: flex-start; gap: 10px; width: max-content;
+  max-width: calc(100% - 36px); padding: 10px 12px; box-sizing: border-box;
+  border: 1px solid var(--panel-line); border-radius: 12px;
+  background: var(--panel-bg); color: var(--panel-text);
+  box-shadow: 0 5px 22px #0d111726;
+}
+#workspace-tool-dock[hidden] { display: none; }
+#workspace-dock-tools { flex: 1 1 auto; min-width: 0; max-width: 680px; }
+#workspace-dock-common { display: flex; flex-direction: column; gap: 5px; flex: none; }
+#workspace-dock-common .ui-btn { min-height: 34px; }
+#workspace-tool-dock .panel__body { padding: 0; }
+#app.has-tool-dock [data-section-id="marks"],
+#app.has-tool-dock [data-section-id="drawTools"] { display: none; }
+#workspace-tool-dock .tools { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.tools__group { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.tools__group[hidden] { display: none; }
+#workspace-tool-dock .tools__group--type { flex: 1 1 160px; max-width: 240px; }
+#workspace-tool-dock .tools__group--mode { flex: 0 1 auto; }
+#workspace-tool-dock .tools__group--block { flex: 1 1 140px; max-width: 190px; }
+#workspace-tool-dock .tools__label { margin: 0; font-size: 11px; }
+#workspace-tool-dock .tools__type { min-height: 34px; padding: 5px 7px; gap: 5px; }
+#workspace-tool-dock .tools__pick { padding: 2px 4px; }
+#workspace-tool-dock .tools__code { font-size: 13px; }
+#workspace-tool-dock .tools__type .shape-icon,
+#workspace-tool-dock .tools__type .line-icon { width: 22px; height: 22px; }
+#workspace-tool-dock .tools__row--modes { flex-wrap: nowrap; gap: 4px; }
+#workspace-tool-dock .tools__row--modes .ui-btn { min-height: 34px; padding: 6px 8px; }
+#workspace-tool-dock .tools__note { flex: 1 1 240px; margin: 0; line-height: 1.3; }
+#workspace-tool-dock .tools__group--block select { width: 100%; min-width: 0; }
+#workspace-tool-dock .workshop__panel { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
+#workspace-tool-dock .workshop__toolsLabel { display: none; }
+#workspace-tool-dock .workshop__thing--add { flex: 1 1 170px; width: auto; max-width: 300px; min-height: 38px; }
+#workspace-tool-dock .workshop__tools { flex: none; gap: 4px; }
+#workspace-tool-dock .workshop__note { flex: 1 1 100%; }
+#workspace-tool-dock #panel-draw-tools + #workspace-dock-common { padding-top: 0; }
+#app.has-tool-dock[data-screen="drawing"] #workspace-dock-common { padding-top: 2px; }
+#app.has-tool-dock #sim-journal { bottom: var(--workspace-dock-inset, 120px); }
+#app.has-tool-dock .elev--bottom { bottom: var(--workspace-dock-inset, 120px); }
+#app.has-tool-dock #canvas-overlay .elev--top { top: var(--workspace-sim-inset, 8px); }
+#app.is-field-bare #workspace-tool-dock { display: none; }
+#workspace-focus { order: 5; }
+#workspace-focus .ui-btn.is-on { color: #c3ddff; border-color: #477ab8; background: #243d60; }
+#app.is-mobile #workspace-focus { display: none; }
+.workspace-inspector.is-empty { padding: 10px 12px; }
+.workspace-inspector.is-empty .workspace__title { margin-bottom: 4px; font-size: 12px; }
+.workspace__empty { font-size: 12px; line-height: 1.4; }
+#workspace-mark-actions:not(:empty) { margin-bottom: 10px; }
+#workspace-mark-properties:not(:empty) + #workspace-card.is-live-details .mark-card__body > .mark-card__row:not(.mark-card__row--act):not(.mark-card__row--object),
+#workspace-mark-properties:not(:empty) + #workspace-card.is-live-details .mark-card__empty { display: none; }
+#workspace-card.is-live-details { margin-top: 10px; }
+#panel-rooms .rooms__add { margin-top: 0; margin-bottom: 12px; }
+#panel-properties .dict-panel .ui-btn--wide { margin-bottom: 0; }
+#app.is-mobile #workspace-status { display: none; }
+#app.is-mobile #workspace-nav { display: flex; align-items: center; gap: 5px; }
+#app.is-mobile #workspace-nav > .mount { flex: none; }
+#app.is-field-bare #app-header { display: none; }
+@media (max-width: 380px) {
+  #app.is-mobile #workspace-nav .canvas-modes__btn { padding-inline: 9px; }
+}
+
+/* Открытый поиск — всплывающее поле: не сжимает имя объекта и не закрывает
+   отмену/режимы. Его узел и введённый запрос сохраняются при смене раскладки. */
+#app:not([data-app="view"]) #header-search { position: relative; width: 34px; min-width: 34px; height: 30px; }
+#app:not([data-app="view"]) #header-search .search {
+  position: absolute; top: calc(100% + 8px); left: 0; width: 320px; min-width: 0;
+  padding: 8px; border: 1px solid var(--panel-line); border-radius: 8px;
+  background: var(--panel-bg); box-shadow: 0 8px 24px #0003; z-index: 50;
+}
+#app:not([data-app="view"]) #header-search .search__input { width: 100%; }
+#app.is-mobile:not([data-app="view"]) #header-search { width: 36px; min-width: 36px; height: 40px; }
+#app.is-mobile:not([data-app="view"]) #header-search .search {
+  position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8px; width: auto;
+}
+
+/* Полная версия на узком окне: явный перенос вместо наезда команд друг на
+   друга. Режимы и прямые действия остаются видны без дополнительного меню. */
+@media (max-width: 860px) {
+  #app:not([data-app="view"]):not(.is-mobile):not(.is-field-bare) {
+    grid-template-columns: 18px minmax(0, 1fr) 18px;
+  }
+  #app:not([data-app="view"]):not(.is-mobile) > .panel {
+    position: absolute; top: calc(var(--workspace-header-inset, 54px) - 6px); bottom: 24px;
+    width: min(280px, calc(100vw - 36px)); z-index: 20;
+    box-shadow: 0 4px 18px #0004;
+  }
+  #app:not(.is-mobile) #panel-left { left: 18px; }
+  #app:not(.is-mobile) #panel-right { right: 18px; }
+  #app:not(.is-mobile) .panel-handle--left { left: 0; }
+  #app:not(.is-mobile) .panel-handle--right { right: 0; }
+  #app:not([data-app="view"]):not(.is-mobile) #app-header {
+    grid-template-columns: minmax(0, 1fr); gap: 5px; padding-block: 6px;
+  }
+  #app:not(.is-mobile) #header-start,
+  #app:not(.is-mobile) #header-end { flex-wrap: wrap; justify-content: center; }
+  #app:not(.is-mobile) #workspace-nav { grid-column: 1; grid-row: 2; }
+  #app:not(.is-mobile) #header-end { grid-row: 3; }
+  #app:not(.is-mobile) #workspace-nav .canvas-modes__btn { padding-inline: 9px; }
+  #app:not([data-app="view"]) #header-search .search {
+    position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8px; width: auto;
+  }
+  #app:not([data-app="view"]) #header-search .search__drop { left: 0; right: 0; width: auto; }
+}

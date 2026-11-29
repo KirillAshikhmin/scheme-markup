@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { workspaceContext, workspaceRoomSelection } from "../src/workspace.js";
+import { workspaceContext, workspaceRoomSelection, workspaceToolDock, workspaceFocusTransition } from "../src/workspace.js";
 import { addRoom, createProject, updateRoom } from "../src/model.js";
 import { roomsSelection } from "../src/panels/rooms.js";
 
@@ -10,6 +10,28 @@ const project = {
   outlines: [{ id: "1", schemeId: "1", roomId: "1" }],
 };
 const state = { project, schemeId: "1", screen: "scheme", layout: "desktop", selectedMarkIds: [] };
+
+test("инструменты поля остаются в колонке на телефоне и без открытой схемы", () => {
+  const editor = { ...state, project: { ...project, schemes: [{ id: "1" }] } };
+  assert.equal(workspaceToolDock(editor), true);
+  assert.equal(workspaceToolDock({ ...editor, screen: "drawing" }), true);
+  for (const patch of [{ layout: "mobile" }, { app: "view" }, { screen: "volume" }, { screen: "scenarios" }, { project: null }, { schemeId: null }, { schemeId: "gone" }]) {
+    assert.equal(workspaceToolDock({ ...editor, ...patch }), false);
+  }
+});
+
+test("только план возвращает прежнюю видимость колонок, включая одну скрытую", () => {
+  assert.deepEqual(workspaceFocusTransition([]), { hidden: ["left", "right"], previous: [] });
+  assert.deepEqual(workspaceFocusTransition(["left", "right"], []), { hidden: [], previous: null });
+  assert.deepEqual(workspaceFocusTransition(["left"]), { hidden: ["left", "right"], previous: ["left"] });
+  assert.deepEqual(workspaceFocusTransition(["left", "right"], ["left"]), { hidden: ["left"], previous: null });
+});
+
+test("ручка колонки и сохранённые скрытые колонки не запирают только план", () => {
+  assert.deepEqual(workspaceFocusTransition(["left", "right"]), { hidden: [], previous: null });
+  // Пользователь вышел ручкой: новый вход запоминает уже изменённую раскладку.
+  assert.deepEqual(workspaceFocusTransition(["right"], []), { hidden: ["left", "right"], previous: ["right"] });
+});
 
 test("свойства не показывают первую метку вместо выбранной группы", () => {
   assert.deepEqual(workspaceContext({ ...state, selectedMarkIds: ["1", "2", "1"] }), { kind: "group", ids: ["1", "2"] });

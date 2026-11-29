@@ -272,6 +272,7 @@ function toolsSlider(value, range, onInput, onCommit) {
 function mountToolsPanel(host, api) {
   const { getState, setState, subscribe, notify } = api;
   const box = uiEl("div", { class: "tools" });
+  const selectedActions = document.getElementById("workspace-mark-actions");
   host.replaceChildren(box);
 
   function activeType(state) {
@@ -304,6 +305,7 @@ function mountToolsPanel(host, api) {
   // дырой — так распечатка вчерашнего дня не протухает.
   async function changeSelectedType() {
     const state = getState();
+    if (!appAllows("editMarks", state) || state.simRunning) return;
     const markId = state.selectedMarkIds.length === 1 ? state.selectedMarkIds[0] : null;
     if (!state.project || !markId) return;
     const mark = findMark(state.project, markId);
@@ -466,28 +468,29 @@ function mountToolsPanel(host, api) {
     if (type) blockSelect.value = type.blockMode || "each";
     blockSelect.disabled = blockOff;
 
-    // Пустые места отсеиваются: «Сменить тип» появляется только при выделенной
-    // метке, а replaceChildren на null вставил бы в панель слово «null».
+    const changeButton = selectedMark && !markIsComment(selectedMark) && appAllows("editMarks", state) && !state.simRunning
+      ? uiButton(text("tools.changeTypeOf", { label: labelOf(state.project, selectedMark.id) }), {
+          class: "ui-btn ui-btn--wide",
+          title: strings.tools.changeTypeHint,
+          on: { click: () => changeSelectedType() },
+        })
+      : null;
+    const inInspector = selectedActions && state.layout === "desktop" && state.screen === "scheme";
+    if (selectedActions) selectedActions.replaceChildren(...(inInspector && changeButton ? [changeButton] : []));
     const parts = [
-      uiEl("p", { class: "tools__label", text: strings.tools.type }),
-      typeButton,
-      // «Сменить тип» у комментария не показывается вовсе: тип у него один и
-      // встроенный (G173), менять его не на что, а окно выбора открылось бы
-      // пустым. Модель думает так же — `changeMarkType` держит комментарий
-      // внутри его вида.
-      selectedMark && !markIsComment(selectedMark)
-        ? uiButton(text("tools.changeTypeOf", { label: labelOf(state.project, selectedMark.id) }), {
-            class: "ui-btn ui-btn--wide",
-            title: strings.tools.changeTypeHint,
-            on: { click: () => changeSelectedType() },
-          })
-        : null,
-      uiEl("p", { class: "tools__label", text: strings.tools.mode }),
-      modeRow,
+      uiEl("div", { class: "tools__group tools__group--type" }, [
+        uiEl("p", { class: "tools__label", text: strings.tools.addType }), typeButton,
+      ]),
+      !inInspector ? changeButton : null,
+      uiEl("div", { class: "tools__group tools__group--mode" }, [
+        uiEl("p", { class: "tools__label", text: strings.tools.mode }), modeRow,
+      ]),
+      uiEl("div", { class: "tools__group tools__group--block", attrs: blockOff ? { hidden: "" } : {} }, [
+        uiEl("label", { class: "tools__label", text: strings.tools.block, attrs: { for: "tools-block-mode" } }), blockSelect,
+      ]),
       uiEl("p", { class: "tools__note", text: modeNote }),
-      uiEl("p", { class: "tools__label" + (blockOff ? " tools__label--off" : ""), text: strings.tools.block }),
-      blockSelect,
     ];
+    blockSelect.id = "tools-block-mode";
     box.replaceChildren(...parts.filter(Boolean));
   }
 
@@ -498,6 +501,7 @@ function mountToolsPanel(host, api) {
       "mode" in changed ||
       "selectedMarkIds" in changed ||
       "schemeId" in changed
+      || "layout" in changed || "screen" in changed || "simRunning" in changed
     ) {
       render();
     }

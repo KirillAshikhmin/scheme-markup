@@ -1,4 +1,18 @@
 // Контекст панели — состояние сеанса. Он не записывается в объект или файл.
+export function workspaceToolDock(state) {
+  return state.layout === "desktop" && state.app !== "view" &&
+    ["drawing", "scheme"].includes(state.screen) &&
+    Boolean(state.project?.schemes.some((scheme) => scheme.id === state.schemeId));
+}
+
+// Передаём фактическую видимость: пользователь мог вернуть колонку ручкой.
+export function workspaceFocusTransition(hidden, previous = null) {
+  const current = ["left", "right"].filter((side) => hidden.includes(side));
+  return current.length === 2
+    ? { hidden: previous ? [...previous] : [], previous: null }
+    : { hidden: ["left", "right"], previous: current };
+}
+
 export function workspaceContext(state) {
   const project = state.project;
   if (!project || state.layout !== "desktop" || state.app === "view" || state.screen !== "scheme") {

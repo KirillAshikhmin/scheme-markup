@@ -6858,6 +6858,187 @@ color: var(--canvas-text); background: #fff; border-color: #cad3df;
 #screen-scenarios .ui-btn:hover:not(:disabled) { background: #e3ecf8; color: #233957; }
 .scn-prepare__slot > select.ui-select { width: 100%; max-width: none; }
 #app.is-mobile:not([data-app="view"]) #sim-journal.is-collapsed { left: 68px; right: 100px; }
+#app:not([data-app="view"]):not(.is-field-bare) {
+grid-template-rows: minmax(48px, auto) minmax(0, 1fr) 24px;
+grid-template-areas: "header header header" "left canvas right" "status status status";
+}
+#app:not([data-app="view"]) #app-header {
+display: grid;
+grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+gap: 12px;
+padding: 5px 10px;
+min-height: 48px;
+}
+#header-start, #header-end { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#header-end { justify-content: flex-end; }
+#app:not([data-app="view"]) #app-title { display: none; }
+#header-start #project-actions { flex: 1 1 auto; min-width: 0; max-width: 220px; }
+#header-start #project-actions > .ui-select { min-width: 72px; width: 100%; max-width: 180px; flex: 1 1 auto; }
+#header-start > .mount:not(#project-actions), #header-end > .mount { flex: none; }
+#header-end #header-actions, #header-end #file-actions { margin: 0; }
+#header-end #file-actions { order: 1; }
+#header-end #header-actions { order: 2; }
+#header-end #header-links, #header-end #header-measure, #header-end #header-sizes { order: 3; }
+#header-end #layout-toggle { order: 4; }
+#app:not([data-app="view"]) #workspace-nav {
+grid-area: auto;
+min-width: 0;
+min-height: 0;
+padding: 0;
+gap: 0;
+border: 0;
+background: transparent;
+justify-self: center;
+}
+#workspace-nav .canvas-modes { gap: 2px; }
+#workspace-nav .canvas-modes__btn { min-height: 34px; padding: 6px 12px; }
+#workspace-status {
+grid-area: status;
+min-width: 0;
+display: flex;
+align-items: center;
+justify-content: flex-end;
+gap: 12px;
+padding: 2px 12px;
+border-top: 1px solid var(--panel-line);
+background: var(--panel-bg-deep);
+color: var(--panel-muted);
+}
+#workspace-status .file__status { display: block; max-width: none; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#workspace-status .file__status[hidden] { display: none; }
+#workspace-file-status { min-width: 0; }
+#app .file__projectDrop { left: 0; right: auto; display: grid; gap: 5px; min-width: 230px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 70px); overflow-y: auto; }
+#app .file__projectDrop .ui-btn { width: 100%; justify-content: flex-start; text-align: left; white-space: normal; }
+#app .file__projectDrop .ui-btn__word { display: inline; white-space: normal; }
+#app .file__projectDrop .ui-btn { overflow-wrap: anywhere; }
+#app .file__projectFiles { display: grid; gap: 5px; padding-block: 6px; border-block: 1px solid var(--panel-line); }
+#app .file__projectDrop .file__utility { gap: 8px; }
+#app .file__projectFiles .ui-btn.is-on { border-color: var(--ok); color: var(--ok); }
+#app:not([data-app="view"]) #sim-bar { top: 12px; left: 64px; right: 100px; }
+#app.is-field-bare #workspace-status { display: none; }
+@media (max-width: 1280px) {
+#app:not([data-app="view"]) #app-header { gap: 8px; padding-inline: 8px; }
+#header-start, #header-end, #header-end .file { gap: 4px; }
+#header-end .ui-btn--label .ui-btn__word { display: none; }
+#header-end .file__save .ui-btn__word { display: inline; }
+#header-start #project-actions > .ui-select { max-width: 130px; }
+#workspace-nav .canvas-modes__btn { padding-inline: 9px; }
+}
+#app.is-mobile:not([data-app="view"]):not(.is-field-bare) {
+grid-template-columns: 1fr;
+grid-template-rows: auto minmax(0, 1fr) auto auto;
+grid-template-areas: "header" "canvas" "bar" "status";
+}
+#app.is-mobile:not([data-app="view"]) #app-header {
+grid-template-columns: minmax(0, 1fr) auto;
+gap: 5px;
+}
+#app.is-mobile #workspace-nav { grid-column: 1 / -1; grid-row: 2; }
+#app.is-mobile #header-start { min-width: 0; }
+#app.is-mobile #header-start #project-actions > .ui-select { min-width: 0; }
+#app.is-mobile #header-end { gap: 3px; }
+#app.is-mobile #workspace-nav .canvas-modes__btn { min-height: 40px; padding: 7px 15px; }
+#app.is-mobile #workspace-status { min-height: 22px; padding-inline: 8px; }
+#app.is-mobile #workspace-status .file__status { max-width: 100%; font-size: 11px; }
+#app.is-mobile:not([data-app="view"]) #sim-bar { top: 50px; left: 12px; right: 12px; }
+#workspace-tool-dock {
+position: absolute; z-index: 12; bottom: 12px; left: 50%; transform: translateX(-50%);
+display: flex; align-items: flex-start; gap: 10px; width: max-content;
+max-width: calc(100% - 36px); padding: 10px 12px; box-sizing: border-box;
+border: 1px solid var(--panel-line); border-radius: 12px;
+background: var(--panel-bg); color: var(--panel-text);
+box-shadow: 0 5px 22px #0d111726;
+}
+#workspace-tool-dock[hidden] { display: none; }
+#workspace-dock-tools { flex: 1 1 auto; min-width: 0; max-width: 680px; }
+#workspace-dock-common { display: flex; flex-direction: column; gap: 5px; flex: none; }
+#workspace-dock-common .ui-btn { min-height: 34px; }
+#workspace-tool-dock .panel__body { padding: 0; }
+#app.has-tool-dock [data-section-id="marks"],
+#app.has-tool-dock [data-section-id="drawTools"] { display: none; }
+#workspace-tool-dock .tools { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.tools__group { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.tools__group[hidden] { display: none; }
+#workspace-tool-dock .tools__group--type { flex: 1 1 160px; max-width: 240px; }
+#workspace-tool-dock .tools__group--mode { flex: 0 1 auto; }
+#workspace-tool-dock .tools__group--block { flex: 1 1 140px; max-width: 190px; }
+#workspace-tool-dock .tools__label { margin: 0; font-size: 11px; }
+#workspace-tool-dock .tools__type { min-height: 34px; padding: 5px 7px; gap: 5px; }
+#workspace-tool-dock .tools__pick { padding: 2px 4px; }
+#workspace-tool-dock .tools__code { font-size: 13px; }
+#workspace-tool-dock .tools__type .shape-icon,
+#workspace-tool-dock .tools__type .line-icon { width: 22px; height: 22px; }
+#workspace-tool-dock .tools__row--modes { flex-wrap: nowrap; gap: 4px; }
+#workspace-tool-dock .tools__row--modes .ui-btn { min-height: 34px; padding: 6px 8px; }
+#workspace-tool-dock .tools__note { flex: 1 1 240px; margin: 0; line-height: 1.3; }
+#workspace-tool-dock .tools__group--block select { width: 100%; min-width: 0; }
+#workspace-tool-dock .workshop__panel { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
+#workspace-tool-dock .workshop__toolsLabel { display: none; }
+#workspace-tool-dock .workshop__thing--add { flex: 1 1 170px; width: auto; max-width: 300px; min-height: 38px; }
+#workspace-tool-dock .workshop__tools { flex: none; gap: 4px; }
+#workspace-tool-dock .workshop__note { flex: 1 1 100%; }
+#workspace-tool-dock #panel-draw-tools + #workspace-dock-common { padding-top: 0; }
+#app.has-tool-dock[data-screen="drawing"] #workspace-dock-common { padding-top: 2px; }
+#app.has-tool-dock #sim-journal { bottom: var(--workspace-dock-inset, 120px); }
+#app.has-tool-dock .elev--bottom { bottom: var(--workspace-dock-inset, 120px); }
+#app.has-tool-dock #canvas-overlay .elev--top { top: var(--workspace-sim-inset, 8px); }
+#app.is-field-bare #workspace-tool-dock { display: none; }
+#workspace-focus { order: 5; }
+#workspace-focus .ui-btn.is-on { color: #c3ddff; border-color: #477ab8; background: #243d60; }
+#app.is-mobile #workspace-focus { display: none; }
+.workspace-inspector.is-empty { padding: 10px 12px; }
+.workspace-inspector.is-empty .workspace__title { margin-bottom: 4px; font-size: 12px; }
+.workspace__empty { font-size: 12px; line-height: 1.4; }
+#workspace-mark-actions:not(:empty) { margin-bottom: 10px; }
+#workspace-mark-properties:not(:empty) + #workspace-card.is-live-details .mark-card__body > .mark-card__row:not(.mark-card__row--act):not(.mark-card__row--object),
+#workspace-mark-properties:not(:empty) + #workspace-card.is-live-details .mark-card__empty { display: none; }
+#workspace-card.is-live-details { margin-top: 10px; }
+#panel-rooms .rooms__add { margin-top: 0; margin-bottom: 12px; }
+#panel-properties .dict-panel .ui-btn--wide { margin-bottom: 0; }
+#app.is-mobile #workspace-status { display: none; }
+#app.is-mobile #workspace-nav { display: flex; align-items: center; gap: 5px; }
+#app.is-mobile #workspace-nav > .mount { flex: none; }
+#app.is-field-bare #app-header { display: none; }
+@media (max-width: 380px) {
+#app.is-mobile #workspace-nav .canvas-modes__btn { padding-inline: 9px; }
+}
+#app:not([data-app="view"]) #header-search { position: relative; width: 34px; min-width: 34px; height: 30px; }
+#app:not([data-app="view"]) #header-search .search {
+position: absolute; top: calc(100% + 8px); left: 0; width: 320px; min-width: 0;
+padding: 8px; border: 1px solid var(--panel-line); border-radius: 8px;
+background: var(--panel-bg); box-shadow: 0 8px 24px #0003; z-index: 50;
+}
+#app:not([data-app="view"]) #header-search .search__input { width: 100%; }
+#app.is-mobile:not([data-app="view"]) #header-search { width: 36px; min-width: 36px; height: 40px; }
+#app.is-mobile:not([data-app="view"]) #header-search .search {
+position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8px; width: auto;
+}
+@media (max-width: 860px) {
+#app:not([data-app="view"]):not(.is-mobile):not(.is-field-bare) {
+grid-template-columns: 18px minmax(0, 1fr) 18px;
+}
+#app:not([data-app="view"]):not(.is-mobile) > .panel {
+position: absolute; top: calc(var(--workspace-header-inset, 54px) - 6px); bottom: 24px;
+width: min(280px, calc(100vw - 36px)); z-index: 20;
+box-shadow: 0 4px 18px #0004;
+}
+#app:not(.is-mobile) #panel-left { left: 18px; }
+#app:not(.is-mobile) #panel-right { right: 18px; }
+#app:not(.is-mobile) .panel-handle--left { left: 0; }
+#app:not(.is-mobile) .panel-handle--right { right: 0; }
+#app:not([data-app="view"]):not(.is-mobile) #app-header {
+grid-template-columns: minmax(0, 1fr); gap: 5px; padding-block: 6px;
+}
+#app:not(.is-mobile) #header-start,
+#app:not(.is-mobile) #header-end { flex-wrap: wrap; justify-content: center; }
+#app:not(.is-mobile) #workspace-nav { grid-column: 1; grid-row: 2; }
+#app:not(.is-mobile) #header-end { grid-row: 3; }
+#app:not(.is-mobile) #workspace-nav .canvas-modes__btn { padding-inline: 9px; }
+#app:not([data-app="view"]) #header-search .search {
+position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8px; width: auto;
+}
+#app:not([data-app="view"]) #header-search .search__drop { left: 0; right: 0; width: auto; }
+}
 
     </style>
 </head>
@@ -6949,7 +7130,7 @@ color: var(--canvas-text); background: #fff; border-color: #cad3df;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 3303670;
+    var PAGE_BYTES = 3319813;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -7339,7 +7520,9 @@ color: var(--canvas-text); background: #fff; border-color: #cad3df;
 const strings = {
 workspace: {
 properties: "Свойства",
-empty: "Выберите метку на плане или помещение слева. Здесь появятся его свойства.",
+empty: "Выберите метку или помещение для правки.",
+focus: "Только план — скрыть боковые панели",
+restorePanels: "Вернуть боковые панели",
 roomName: "Название помещения",
 roomActions: "Геометрия и отделка",
 selectedRoom: "Открыть свойства помещения",
@@ -7728,6 +7911,7 @@ each: "Каждая точка — своя метка",
 single: "Одна метка на блок",
 },
 tools: {
+addType: "Тип для добавления",
 type: "Тип метки",
 noType: "Тип не выбран",
 chooseType: "Выбрать тип",
@@ -7756,8 +7940,8 @@ kindPointHint: "Тип точечный: клик по плану ставит �
 kindLineHint: "Тип линейный: клики рисуют ломаную, двойной клик заканчивает",
 kindCommentHint: "Тип-комментарий: клик по плану ставит плашку с текстом",
 modeSelectNote: "Режим «Выделение»: клик выделяет метку, а не ставит. Чтобы ставить {label}, нажмите «Добавление»",
-block: "Блок точек",
-blockHint: "Режим блока хранится у типа: так встают его метки, когда их ставят ручкой «+»",
+block: "Нумерация в блоке",
+blockHint: "Умолчание выбранного типа. Определяет нумерацию добавляемой точки; существующие точки и номера не меняет",
 blockLineHint: "Блок собирается только из точек — у линейного типа его нет",
 blockCommentHint: "Блок собирается только из точек — у комментария его нет",
 markSize: "Метки",
@@ -27361,6 +27545,17 @@ return true;
 }
 
 // src/workspace.js
+function workspaceToolDock(state) {
+return state.layout === "desktop" && state.app !== "view" &&
+["drawing", "scheme"].includes(state.screen) &&
+Boolean(state.project?.schemes.some((scheme) => scheme.id === state.schemeId));
+}
+function workspaceFocusTransition(hidden, previous = null) {
+const current = ["left", "right"].filter((side) => hidden.includes(side));
+return current.length === 2
+? { hidden: previous ? [...previous] : [], previous: null }
+: { hidden: ["left", "right"], previous: current };
+}
 function workspaceContext(state) {
 const project = state.project;
 if (!project || state.layout !== "desktop" || state.app === "view" || state.screen !== "scheme") {
@@ -50445,6 +50640,7 @@ fileSave: ["M12 4.5v11", "M8 11.5 12 15.5l4-4", "M4.5 15.5v4h15v-4"],
 planPick: ["M4 5h16v14H4z", "M12 5v5", "M12 13v6", "M12 12h8"],
 fullscreen: ["M4 9.5V4h5.5", "M20 9.5V4h-5.5", "M4 14.5V20h5.5", "M20 14.5V20h-5.5"],
 fullscreenExit: ["M9.5 4v5.5H4", "M14.5 4v5.5H20", "M9.5 20v-5.5H4", "M14.5 20v-5.5H20"],
+panels: ["M3 5h18v14H3z", "M8 5v14", "M16 5v14"],
 printer: ["M7.5 9.5V4.5h9v5", "M4.5 9.5h15v7h-3", "M7.5 16.5h-3v-7", "M7.5 13.5h9v6h-9z"],
 measure: ["M4.5 12h15", "M8 9L4.5 12L8 15", "M16 9L19.5 12L16 15", "M4.5 7v10", "M19.5 7v10"],
 sliders: ["M4 9h16", "M4 15h16", "M10.8 9a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0", "M16.8 15a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0"],
@@ -65921,7 +66117,16 @@ if (chosen) await openFromFile(chosen);
 },
 },
 });
-const row = uiEl("div", { class: "file" }, [folderButton, openButton, saveBox, saveLinkItem, saveStatus, picker]);
+const fileTools = document.getElementById("project-file-tools");
+if (fileTools) {
+fileTools.replaceChildren(folderButton, openButton);
+}
+const statusHost = document.getElementById("workspace-file-status");
+if (statusHost) statusHost.replaceChildren(saveStatus);
+const row = uiEl("div", { class: "file" }, [
+...(!fileTools ? [folderButton, openButton] : []), saveBox, saveLinkItem,
+...(!statusHost ? [saveStatus] : []), picker,
+]);
 host.replaceChildren(row);
 fileOpenDialog = () => picker.click();
 async function saveToFile() {
@@ -66313,7 +66518,7 @@ project: state.project, exportFailure: fileExportFailure });
 saveStatus.textContent = written.label;
 saveStatus.title = written.label;
 saveStatus.dataset.state = written.state;
-saveStatus.hidden = !saving;
+saveStatus.hidden = !saving || !state.project;
 openButton.hidden = !appAllows("openFile", state);
 const exported = autosaveLastExport(projectId);
 const stamp = exported ? Date.parse(exported) : Number.NaN;
@@ -66407,7 +66612,7 @@ renderStatus();
 renderStatus();
 }
 function startFilePanel() {
-const header = document.getElementById("app-header");
+const header = document.getElementById("header-end") || document.getElementById("app-header");
 if (!header || document.getElementById("file-actions")) return;
 const host = uiEl("div", { class: "mount" });
 host.id = "file-actions";
@@ -66578,7 +66783,7 @@ title: strings.rooms.addAndTraceHint,
 on: { click: () => addAndTrace() },
 });
 const addRow = uiEl("div", { class: "rooms__add" }, [input, addButton, traceButton]);
-host.replaceChildren(list, addRow);
+host.replaceChildren(addRow, list);
 function project() {
 return getState().project;
 }
@@ -69129,9 +69334,9 @@ const view = marksRowModel(project, row, { open: true, controllers: marksControl
 const fields = view.fields || {};
 const room = fields.roomId ? findRoom(project, fields.roomId) : null;
 const rows = [];
-const add = (label, value, title) => {
+const add = (label, value, title, kind) => {
 if (value === null || value === undefined || value === "") return;
-rows.push({ label, value: String(value), title: title || "" });
+rows.push({ label, value: String(value), title: title || "", ...(kind ? { kind } : {}) });
 };
 if (markIsComment(mark)) {
 add(strings.marks.comment, markCommentText(mark));
@@ -69149,7 +69354,7 @@ rows,
 };
 }
 const linkedObject = findSchemeObject(project, markObjectId(mark));
-add(strings.markCard.objectRow.label, linkedObject ? schemeObjectNameOf(project, linkedObject) : "");
+add(strings.markCard.objectRow.label, linkedObject ? schemeObjectNameOf(project, linkedObject) : "", "", "object");
 add(strings.marks.room, room ? room.name : "");
 add(strings.marks.location, fields.location);
 if (!viewer) add(strings.marks.comment, fields.original);
@@ -69200,7 +69405,7 @@ body.append(uiEl("p", { class: "mark-card__empty", text: strings.markCard.empty 
 }
 for (const row of model.rows) {
 body.append(
-uiEl("div", { class: "mark-card__row", title: row.title }, [
+uiEl("div", { class: "mark-card__row" + (row.kind === "object" ? " mark-card__row--object" : ""), title: row.title }, [
 uiEl("span", { class: "mark-card__name", text: row.label }),
 uiEl("span", { class: "mark-card__value", text: row.value }),
 ]),
@@ -70053,12 +70258,10 @@ if (id && id !== currentId()) openProjectById(id);
 },
 },
 });
-const propsButton = uiIconButton("edit", {
-label: strings.projects.props,
+const propsButton = uiIconLabelButton("edit", strings.projects.props, {
 on: { click: () => projectPropsDialog(api) },
 });
-const createButton = uiIconButton("plus", {
-label: strings.projects.create,
+const createButton = uiIconLabelButton("plus", strings.projects.create, {
 on: { click: () => createAndOpen() },
 });
 const removeButton = uiButton(strings.projects.remove, {
@@ -70068,10 +70271,18 @@ on: { click: () => removeCurrent() },
 const projectMenu = uiEl("details", { class: "file__projectMenu" }, [
 uiEl("summary", { class: "ui-btn", text: "⋯", title: strings.workflowUi.projectMenu,
 attrs: { "aria-label": strings.workflowUi.projectMenu } }),
-uiEl("div", { class: "file__projectDrop" }, [removeButton]),
+uiEl("div", { class: "file__projectDrop" }, [
+createButton, propsButton,
+uiEl("div", { class: "file__projectFiles", attrs: { id: "project-file-tools" } }),
+removeButton,
+]),
 ]);
-removeButton.addEventListener("click", () => { projectMenu.open = false; });
-host.replaceChildren(select, createButton, propsButton, projectMenu);
+projectMenu.addEventListener("click", (event) => {
+if (!event.target.closest("button")) return;
+projectMenu.open = false;
+projectMenu.querySelector("summary").focus({ preventScroll: true });
+}, true);
+host.replaceChildren(select, projectMenu);
 function currentId() {
 const state = getState();
 return state.project ? state.project.id : "";
@@ -70101,7 +70312,7 @@ const editable = appAllows("editProject", getState());
 createButton.hidden = !editable;
 propsButton.hidden = !editable;
 removeButton.hidden = !editable;
-projectMenu.hidden = !editable;
+projectMenu.hidden = !editable && !appAllows("openFile", state) && !appAllows("saveFile", state);
 }
 async function refreshList() {
 const list = await listProjects();
@@ -84000,6 +84211,7 @@ change: () => onCommit(),
 function mountToolsPanel(host, api) {
 const { getState, setState, subscribe, notify } = api;
 const box = uiEl("div", { class: "tools" });
+const selectedActions = document.getElementById("workspace-mark-actions");
 host.replaceChildren(box);
 function activeType(state) {
 return state.project && state.activeTypeId ? findType(state.project, state.activeTypeId) : null;
@@ -84023,6 +84235,7 @@ notify(text("picker.created", { code: type.code, name: type.name }), "success");
 }
 async function changeSelectedType() {
 const state = getState();
+if (!appAllows("editMarks", state) || state.simRunning) return;
 const markId = state.selectedMarkIds.length === 1 ? state.selectedMarkIds[0] : null;
 if (!state.project || !markId) return;
 const mark = findMark(state.project, markId);
@@ -84144,22 +84357,29 @@ uiEl("option", { text: strings.blockMode[mode], value: mode, attrs: { value: mod
 );
 if (type) blockSelect.value = type.blockMode || "each";
 blockSelect.disabled = blockOff;
-const parts = [
-uiEl("p", { class: "tools__label", text: strings.tools.type }),
-typeButton,
-selectedMark && !markIsComment(selectedMark)
+const changeButton = selectedMark && !markIsComment(selectedMark) && appAllows("editMarks", state) && !state.simRunning
 ? uiButton(text("tools.changeTypeOf", { label: labelOf(state.project, selectedMark.id) }), {
 class: "ui-btn ui-btn--wide",
 title: strings.tools.changeTypeHint,
 on: { click: () => changeSelectedType() },
 })
-: null,
-uiEl("p", { class: "tools__label", text: strings.tools.mode }),
-modeRow,
+: null;
+const inInspector = selectedActions && state.layout === "desktop" && state.screen === "scheme";
+if (selectedActions) selectedActions.replaceChildren(...(inInspector && changeButton ? [changeButton] : []));
+const parts = [
+uiEl("div", { class: "tools__group tools__group--type" }, [
+uiEl("p", { class: "tools__label", text: strings.tools.addType }), typeButton,
+]),
+!inInspector ? changeButton : null,
+uiEl("div", { class: "tools__group tools__group--mode" }, [
+uiEl("p", { class: "tools__label", text: strings.tools.mode }), modeRow,
+]),
+uiEl("div", { class: "tools__group tools__group--block", attrs: blockOff ? { hidden: "" } : {} }, [
+uiEl("label", { class: "tools__label", text: strings.tools.block, attrs: { for: "tools-block-mode" } }), blockSelect,
+]),
 uiEl("p", { class: "tools__note", text: modeNote }),
-uiEl("p", { class: "tools__label" + (blockOff ? " tools__label--off" : ""), text: strings.tools.block }),
-blockSelect,
 ];
+blockSelect.id = "tools-block-mode";
 box.replaceChildren(...parts.filter(Boolean));
 }
 subscribe((state, changed) => {
@@ -84169,6 +84389,7 @@ if (
 "mode" in changed ||
 "selectedMarkIds" in changed ||
 "schemeId" in changed
+|| "layout" in changed || "screen" in changed || "simRunning" in changed
 ) {
 render();
 }
@@ -85663,22 +85884,104 @@ registerPanel(PANEL_IDS.headerWarnings, mountWarningsPanel);
 
 // src/panels/workspace.js
 function mountWorkspace(host, api) {
+const app = document.getElementById("app");
 const card = document.getElementById(PANEL_IDS.canvasCard);
 const canvas = document.getElementById("canvas-area");
 const dock = document.getElementById("workspace-card");
 const empty = host.querySelector(".workspace__empty");
 const rooms = document.getElementById("workspace-room-properties");
 const marks = document.getElementById("workspace-mark-properties");
+const tools = document.getElementById("workspace-dock-tools");
+const common = document.getElementById("workspace-dock-common");
+const toolbar = document.getElementById("workspace-tool-dock");
+const nav = document.getElementById("workspace-nav");
+const moves = [
+["panel-tools", tools, "scheme"], ["panel-draw-tools", tools, "drawing"],
+["header-measure", common], ["header-links", common, null, nav],
+["header-search", null, null, nav],
+].map(([id, target, screen, mobileTarget]) => {
+const node = document.getElementById(id);
+if (!node || (!target && !mobileTarget)) return null;
+const anchor = document.createComment(id);
+node.before(anchor);
+return { node, anchor, target, screen, mobileTarget };
+}).filter(Boolean);
+let previousPanels = null;
+let previousLayout = api.getState().layout;
+const focus = uiIconButton("panels", {
+title: strings.workspace.focus,
+on: { click: () => {
+const next = workspaceFocusTransition(PANEL_SIDES.filter(panelHidden), previousPanels);
+previousPanels = next.previous;
+for (const side of PANEL_SIDES) setPanelHidden(side, next.hidden.includes(side));
+syncFocus();
+} },
+});
+document.getElementById("workspace-focus")?.append(focus);
+function syncFocus() {
+const state = api.getState();
+focus.hidden = state.layout !== "desktop" || state.screen === "scenarios";
+const active = PANEL_SIDES.every(panelHidden);
+focus.title = active ? strings.workspace.restorePanels : strings.workspace.focus;
+focus.setAttribute("aria-label", focus.title);
+focus.setAttribute("aria-pressed", String(active));
+focus.classList.toggle("is-on", active);
+}
+new MutationObserver(syncFocus).observe(app, { attributes: true, attributeFilter: ["class"] });
+if (toolbar) new ResizeObserver(() => {
+app.style.setProperty("--workspace-dock-inset", toolbar.hidden ? "12px" : `${toolbar.offsetHeight + 24}px`);
+}).observe(toolbar);
+const header = document.getElementById("app-header");
+if (header) new ResizeObserver(() => {
+app.style.setProperty("--workspace-header-inset", `${header.offsetHeight + 6}px`);
+}).observe(header);
+const simulation = document.getElementById("sim-bar");
+if (simulation) new ResizeObserver(() => {
+app.style.setProperty("--workspace-sim-inset", simulation.hidden ? "8px" : `${simulation.offsetHeight + 24}px`);
+}).observe(simulation);
 const render = () => {
 const state = api.getState();
+if (previousLayout === "mobile" && state.layout === "desktop" && window.innerWidth <= LAYOUT_NARROW_WIDTH) {
+const hidden = PANEL_SIDES.filter(panelHidden);
+if (hidden.length !== PANEL_SIDES.length) {
+previousPanels = hidden;
+for (const side of PANEL_SIDES) setPanelHidden(side, true);
+}
+}
+previousLayout = state.layout;
+const onField = workspaceToolDock(state);
+app.classList.toggle("has-tool-dock", onField);
+if (toolbar) toolbar.hidden = !onField;
+const active = document.activeElement;
+const selection = active && typeof active.selectionStart === "number"
+? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
+let movedFocus = false;
+for (const move of moves) {
+const target = state.layout === "mobile" && move.mobileTarget ? move.mobileTarget
+: onField && (!move.screen || move.screen === state.screen) ? move.target : null;
+if (target && move.node.parentNode !== target) {
+movedFocus ||= move.node.contains(active);
+target.append(move.node);
+} else if (!target && move.node.parentNode !== move.anchor.parentNode) {
+movedFocus ||= move.node.contains(active);
+move.anchor.after(move.node);
+}
+}
+if (movedFocus && active.isConnected && active.getClientRects().length) {
+active.focus({ preventScroll: true });
+if (selection) active.setSelectionRange(...selection);
+}
+syncFocus();
 const context = workspaceContext(state);
 host.hidden = context.kind === "hidden";
+host.classList.toggle("is-empty", context.kind === "empty");
 empty.hidden = context.kind !== "empty";
 rooms.hidden = context.kind !== "room";
 marks.hidden = context.kind !== "mark";
 const selected = context.kind === "mark" ? state.project.marks.find((mark) => mark.id === context.ids[0]) : null;
 dock.hidden = context.kind === "empty" || context.kind === "room";
 dock.classList.toggle("is-details", Boolean(selected) && !markIsComment(selected) && !state.simRunning);
+dock.classList.toggle("is-live-details", Boolean(selected) && !markIsComment(selected) && state.simRunning);
 if (card) {
 const parent = context.kind === "hidden" ? canvas : dock;
 if (parent && card.parentNode !== parent) parent.append(card);

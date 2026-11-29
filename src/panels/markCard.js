@@ -138,9 +138,9 @@ export function markCardModel(project, markId, { viewer = false } = {}) {
   const fields = view.fields || {};
   const room = fields.roomId ? findRoom(project, fields.roomId) : null;
   const rows = [];
-  const add = (label, value, title) => {
+  const add = (label, value, title, kind) => {
     if (value === null || value === undefined || value === "") return;
-    rows.push({ label, value: String(value), title: title || "" });
+    rows.push({ label, value: String(value), title: title || "", ...(kind ? { kind } : {}) });
   };
   // Комментарий — короткая карточка: текст плашки и указатель, и больше
   // ничего. Помещение, размеры, связи и оборудование к нему не относятся (их
@@ -169,7 +169,7 @@ export function markCardModel(project, markId, { viewer = false } = {}) {
   }
   // Связанная вещь чертежа — именем (R01.2): пара читается одним прибором.
   const linkedObject = findSchemeObject(project, markObjectId(mark));
-  add(strings.markCard.objectRow.label, linkedObject ? schemeObjectNameOf(project, linkedObject) : "");
+  add(strings.markCard.objectRow.label, linkedObject ? schemeObjectNameOf(project, linkedObject) : "", "", "object");
   add(strings.marks.room, room ? room.name : "");
   add(strings.marks.location, fields.location);
   // Комментарий метки — рабочая запись интегратора; заказчику, смотрящему
@@ -275,7 +275,7 @@ export function markCardParts(model, { headButton = null, extra = null, order = 
   }
   for (const row of model.rows) {
     body.append(
-      uiEl("div", { class: "mark-card__row", title: row.title }, [
+      uiEl("div", { class: "mark-card__row" + (row.kind === "object" ? " mark-card__row--object" : ""), title: row.title }, [
         uiEl("span", { class: "mark-card__name", text: row.label }),
         uiEl("span", { class: "mark-card__value", text: row.value }),
       ]),
