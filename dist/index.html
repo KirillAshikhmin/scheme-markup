@@ -5679,7 +5679,8 @@ z-index: 5;
 .volume__savedRow { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .volume__savedSelect { flex: 1 1 0; width: 0; min-width: 0; height: var(--volume-saved-control-height, 34px); }
 .volume__savedRow > .ui-btn { flex: 0 0 32px; min-width: 32px; padding: 5px; }
-#app.is-mobile .volume__savedRow > .ui-btn { padding: 5px; }
+#app.is-mobile .volume__savedRow > .ui-btn,
+#app.is-mobile .volume__saved--field .volume__savedExpand { padding: 5px; }
 .volume__savedActions { display: flex; flex-wrap: wrap; gap: 4px; }
 .volume__savedActions > .ui-btn { flex: 1 1 auto; }
 .volume__saved--field {
@@ -5688,22 +5689,36 @@ z-index: 6;
 left: calc(50% - (var(--canvas-corner-size) + 8px) / 2);
 top: var(--canvas-corner-edge);
 transform: translateX(-50%);
-width: min(340px, calc(100% - 3 * var(--canvas-corner-size) - 2 * (var(--canvas-corner-edge) + var(--canvas-corner-gap) + var(--volume-saved-plate-inset, 0px)) - 8px));
+width: min(376px, calc(100% - 3 * var(--canvas-corner-size) - 2 * (var(--canvas-corner-edge) + var(--canvas-corner-gap) + var(--volume-saved-plate-inset, 0px)) - 8px));
 padding: 0;
 border: 1px solid var(--panel-line);
 border-radius: 7px;
 background: var(--panel-bg);
 color: var(--panel-text);
 }
-.volume__saved--field .volume__savedSelect,
+#app .volume__saved--field .volume__savedSelect {
+border: 0;
+border-radius: 0;
+background: transparent;
+color: var(--panel-text);
+}
 .volume__saved--field .volume__savedSelect option {
 background: var(--panel-bg-deep);
 color: var(--panel-text);
-border-color: var(--panel-line);
 }
-.volume__saved[hidden], .volume__savedActions[hidden] { display: none; }
+.volume__saved--field.is-collapsed { width: auto; }
+.volume__saved--field .volume__savedExpand {
+width: var(--volume-saved-control-height);
+height: var(--volume-saved-control-height);
+padding: 5px;
+border: 0;
+background: transparent;
+}
+.volume__saved[hidden], .volume__savedActions[hidden],
+.volume__savedRow[hidden], .volume__savedExpand[hidden] { display: none; }
 .volume__savedPrevious .ui-icon { transform: rotate(90deg); }
 .volume__savedNext .ui-icon { transform: rotate(-90deg); }
+.volume__savedCollapse .ui-icon { transform: rotate(180deg); }
 .volume__stage {
 container: volume-saved-field / inline-size;
 --volume-saved-control-height: 34px;
@@ -7234,7 +7249,7 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 3406932;
+    var PAGE_BYTES = 3410908;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -7984,6 +7999,8 @@ updateMessage: "Заменить ракурс «{name}» текущей каме
 previous: "Предыдущий вид",
 next: "Следующий вид",
 manage: "Список и действия с видами",
+expand: "Показать сохранённые виды",
+collapse: "Свернуть сохранённые виды",
 missingScheme: "Схема этого вида удалена",
 invalid: "Укажите название до 120 символов и корректный ракурс",
 notFound: "Сохранённый вид не найден",
@@ -16198,7 +16215,7 @@ function slopeInTriangle(point, a, b, c) {
 const side = (p, q) => (q.x - p.x) * (point.y - p.y) - (q.y - p.y) * (point.x - p.x);
 return side(a, b) > 1e-9 && side(b, c) > 1e-9 && side(c, a) > -1e-9;
 }
-function slopeConvexParts(points) {
+function slopeConvexParts(points, minAreaMm2 = SLOPE_AREA_MIN_MM2) {
 const list = slopeOriented(points || []);
 if (list.length < 3) return [];
 if (slopeConvex(list)) return [list];
@@ -16222,9 +16239,9 @@ break;
 if (!cut) break;
 }
 if (rest.length >= 3) parts.push(rest);
-return parts.filter((part) => slopeArea(part) > SLOPE_AREA_MIN_MM2);
+return parts.filter((part) => slopeArea(part) > minAreaMm2);
 }
-function slopeClipHalf(points, value) {
+function slopeClipHalf(points, value, minAreaMm2 = SLOPE_AREA_MIN_MM2) {
 const out = [];
 for (let index = 0; index < points.length; index += 1) {
 const a = points[index];
@@ -16237,18 +16254,18 @@ const t = va / (va - vb);
 out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 }
 }
-return out.length >= 3 && slopeArea(out) > SLOPE_AREA_MIN_MM2 ? out : null;
+return out.length >= 3 && slopeArea(out) > minAreaMm2 ? out : null;
 }
-function slopeSplitBy(piece, part) {
+function slopeSplitBy(piece, part, minAreaMm2 = SLOPE_AREA_MIN_MM2) {
 const outside = [];
 let rest = piece;
 for (let index = 0; index < part.length && rest; index += 1) {
 const a = part[index];
 const b = part[(index + 1) % part.length];
 const side = (point) => (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
-const out = slopeClipHalf(rest, (point) => -side(point));
+const out = slopeClipHalf(rest, (point) => -side(point), minAreaMm2);
 if (out) outside.push(out);
-rest = slopeClipHalf(rest, side);
+rest = slopeClipHalf(rest, side, minAreaMm2);
 }
 return { inside: rest, outside };
 }
@@ -16349,7 +16366,7 @@ if (points.length >= 3) out.push({ points });
 }
 return out;
 }
-function slopePiecesCut(pieces, holeMm) {
+function slopePiecesCut(pieces, holeMm, minAreaMm2 = SLOPE_AREA_MIN_MM2) {
 const hole = slopeOriented(holeMm || []);
 const kept = [];
 const cut = [];
@@ -16364,7 +16381,7 @@ if (hole.length < 3) {
 kept.push(piece);
 continue;
 }
-const { inside, outside } = slopeSplitBy(flat, hole);
+const { inside, outside } = slopeSplitBy(flat, hole, minAreaMm2);
 if (!inside) {
 kept.push(piece);
 continue;
@@ -45531,6 +45548,53 @@ if (!faces[index].line) faces[index].thing = thing;
 }
 }
 
+// src/volume/floorSurfaces.js
+const FLOOR_SURFACE_AREA_MIN_MM2 = 1e-6;
+function floorSurfaceBounds(points) {
+return {
+minX: Math.min(...points.map(point => point.x)), maxX: Math.max(...points.map(point => point.x)),
+minY: Math.min(...points.map(point => point.y)), maxY: Math.max(...points.map(point => point.y)),
+};
+}
+function floorSurfaceOverlap(a, b) {
+return Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX) > 1e-6 &&
+Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY) > 1e-6;
+}
+function volumeFloorSurfaceFaces(faces) {
+const covered = [];
+const result = [];
+for (const face of faces) {
+const z = face.p?.[0]?.z;
+if (face.line || face.thing || face.markId || face.layer === VOLUME_LAYER_BASE || !volumeIsFloor(face) ||
+!(face.n?.z > 0.999999) || !face.p?.every(point => Math.abs(point.z - z) < 1e-6)) {
+result.push(face);
+continue;
+}
+const bounds = floorSurfaceBounds(face.p);
+const overlaps = covered.filter(item => Math.abs(item.z - z) < 1e-6 && floorSurfaceOverlap(bounds, item.bounds));
+const points = face.p.filter((point, index, list) => {
+const previous = list[(index + list.length - 1) % list.length];
+return point.x !== previous.x || point.y !== previous.y;
+});
+const parts = slopeConvexParts(points, FLOOR_SURFACE_AREA_MIN_MM2);
+let pieces = null;
+let changed = false;
+for (const prior of overlaps) {
+if (!pieces) pieces = parts.map(points => ({ points: points.map(point => ({ x: point.x, y: point.y, z })) }));
+for (const cut of prior.parts) {
+const clipped = slopePiecesCut(pieces, cut, FLOOR_SURFACE_AREA_MIN_MM2);
+if (clipped.cut.length) { changed = true; pieces = clipped.pieces; }
+if (!pieces.length) break;
+}
+if (!pieces.length) break;
+}
+if (changed) for (const piece of pieces) result.push({ ...face, p: piece.points });
+else result.push(face);
+covered.push({ z, bounds, parts });
+}
+return result;
+}
+
 // src/volume/scene.js
 function volumeStackScene(project, plan, optionsOf, was = null) {
 const floors = (plan && plan.floors) || [];
@@ -45844,7 +45908,7 @@ for (const room of rooms) if (room.floorRgb) floorRgbOf.set(volumeRoomKey(room),
 const holeKeys = new Set(rooms.filter((room) => room.hasFloor === false).map(volumeRoomKey).filter(Boolean));
 const schemeHeight = volumeHeightMm(project, schemeId, null);
 if (!schemeHeight.known && !rooms.some((room) => room.heightKnown)) notes.push("noHeight");
-const faces = [];
+let faces = [];
 const bounds = drawingBoundsMm(project, schemeId);
 const lift = bounds && options.upper !== true && options.order !== false ? volumeHouseLift(project, schemeId, schemeHeight.mm) : null;
 const lifted = Boolean(lift && lift.raiseMm > 0);
@@ -46252,6 +46316,7 @@ if (rooms.length > 0) volumeTagRoom(faces, markFrom, where, volumeMarkProbe(plac
 volumeTagThing(faces, markFrom);
 if (markImages || !place.model) volumeMarkViewLines(place, faces);
 }
+faces = volumeFloorSurfaceFaces(faces);
 volumeTagIndoor(faces, rooms);
 const openKeys = new Set(rooms.filter((room) => room.hasCeiling === false).map(volumeRoomKey).filter(Boolean));
 if (openKeys.size > 0) {
@@ -77936,6 +78001,8 @@ return { canvas, draw, drop, lost: () => lost, triangles: () => triangles };
 // src/panels/volume.js
 const VOLUME_HINT_SETTING = "volumeHintCollapsed";
 const VOLUME_SUMMARY_SETTING = "volumeSummaryCollapsed";
+const VOLUME_SAVED_SETTING = "volumeSavedViewsCollapsed";
+const volumeSavedPlateState = { collapsed: false, touched: false, ready: null };
 function volumeKeyMove(code) {
 if (code === "KeyW" || code === "ArrowUp") return { forward: 1, side: 0, turn: 0 };
 if (code === "KeyS" || code === "ArrowDown") return { forward: -1, side: 0, turn: 0 };
@@ -78646,6 +78713,17 @@ if (fpsNode.textContent !== said) fpsNode.textContent = said;
 : null;
 const savedField = createSavedViewControls("field");
 const savedColumn = createSavedViewControls("column");
+if (!volumeSavedPlateState.ready) {
+volumeSavedPlateState.ready = Promise.resolve()
+.then(() => getSetting(VOLUME_SAVED_SETTING))
+.then((saved) => {
+if (!volumeSavedPlateState.touched && typeof saved === "boolean") volumeSavedPlateState.collapsed = saved;
+})
+.catch(() => {});
+}
+volumeSavedPlateState.ready.then(() => {
+if (!closed) syncSavedViews();
+});
 const stage = uiEl("div", { class: "volume__stage", attrs: { tabindex: "-1" } }, [
 node,
 rain.node,
@@ -78891,6 +78969,12 @@ onCancel: dispose,
 });
 syncSavedViews();
 }
+function setSavedViewsCollapsed(collapsed) {
+volumeSavedPlateState.touched = true;
+volumeSavedPlateState.collapsed = collapsed;
+setSetting(VOLUME_SAVED_SETTING, collapsed);
+syncSavedViews();
+}
 function createSavedViewControls(kind) {
 const previous = uiIconButton("chevron", { class: "ui-btn volume__savedPrevious", label: strings.savedViews.previous, on: { click: () => stepSavedView(-1) } });
 const next = uiIconButton("chevron", { class: "ui-btn volume__savedNext", label: strings.savedViews.next, on: { click: () => stepSavedView(1) } });
@@ -78898,8 +78982,23 @@ const select = uiEl("select", { class: "ui-input volume__savedSelect", attrs: { 
 const row = uiEl("div", { class: "volume__savedRow" }, [previous, select, next]);
 const editButtons = [];
 let save = null;
+let expand = null;
 if (kind === "field") {
-row.append(uiIconButton("view", { label: strings.savedViews.manage, on: { click: openSavedManager } }));
+expand = uiIconButton("view", {
+class: "ui-btn volume__savedExpand",
+label: strings.savedViews.expand,
+attrs: { "aria-expanded": "false" },
+on: { click: () => { setSavedViewsCollapsed(false); select.focus({ preventScroll: true }); } },
+});
+row.append(
+uiIconButton("view", { label: strings.savedViews.manage, on: { click: openSavedManager } }),
+uiIconButton("chevron", {
+class: "ui-btn volume__savedCollapse",
+label: strings.savedViews.collapse,
+attrs: { "aria-expanded": "true" },
+on: { click: () => { setSavedViewsCollapsed(true); expand.focus({ preventScroll: true }); } },
+}),
+);
 } else {
 save = uiButton(strings.savedViews.save, { on: { click: () => void saveCurrentView() } });
 editButtons.push(
@@ -78911,10 +79010,11 @@ uiButton(strings.savedViews.remove, { on: { click: () => void removeSavedView() 
 const actions = save ? uiEl("div", { class: "volume__savedActions" }, [save, ...editButtons]) : null;
 const node = uiEl("div", { class: "volume__saved" + (kind === "field" ? " volume__saved--field" : "") }, [
 kind === "column" ? uiEl("span", { class: "volume__toolsLabel", text: strings.savedViews.title }) : null,
+expand,
 row,
 actions,
 ]);
-const controls = { node, select, previous, next, save, editButtons, actions, signature: "" };
+const controls = { node, row, select, previous, next, save, editButtons, actions, expand, signature: "" };
 savedControls.add(controls);
 return controls;
 }
@@ -78934,6 +79034,12 @@ const available = entries.filter((entry) => savedViewApplyPlan(project, entry).o
 const signature = JSON.stringify(entries.map((entry) => [entry.id, entry.name, entry.schemeId, Boolean(findScheme(project, entry.schemeId))]));
 for (const controls of savedControls) {
 controls.node.hidden = !editable && entries.length === 0;
+if (controls.expand) {
+const collapsed = volumeSavedPlateState.collapsed;
+controls.node.classList.toggle("is-collapsed", collapsed);
+controls.row.hidden = collapsed;
+controls.expand.hidden = !collapsed;
+}
 if (controls.signature !== signature) {
 const options = [uiEl("option", { text: entries.length ? strings.savedViews.choose : strings.savedViews.empty, attrs: { value: "" } })];
 for (const entry of entries) {

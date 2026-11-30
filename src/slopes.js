@@ -182,10 +182,11 @@ function slopeInTriangle(point, a, b, c) {
 }
 
 /**
+ * minAreaMm2 — отсев вырожденных кусков; у пола точность выше, чем у скатов.
  * Выпуклые части многоугольника: выпуклый — сам, иначе треугольники
  * (отрезание ушей). Обход частей — в одну сторону.
  */
-export function slopeConvexParts(points) {
+export function slopeConvexParts(points, minAreaMm2 = SLOPE_AREA_MIN_MM2) {
   const list = slopeOriented(points || []);
   if (list.length < 3) return [];
   if (slopeConvex(list)) return [list];
@@ -209,11 +210,11 @@ export function slopeConvexParts(points) {
     if (!cut) break;
   }
   if (rest.length >= 3) parts.push(rest);
-  return parts.filter((part) => slopeArea(part) > SLOPE_AREA_MIN_MM2);
+  return parts.filter((part) => slopeArea(part) > minAreaMm2);
 }
 
 // Часть выпуклого многоугольника, где `value(point) >= 0`.
-function slopeClipHalf(points, value) {
+function slopeClipHalf(points, value, minAreaMm2 = SLOPE_AREA_MIN_MM2) {
   const out = [];
   for (let index = 0; index < points.length; index += 1) {
     const a = points[index];
@@ -226,20 +227,20 @@ function slopeClipHalf(points, value) {
       out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
     }
   }
-  return out.length >= 3 && slopeArea(out) > SLOPE_AREA_MIN_MM2 ? out : null;
+  return out.length >= 3 && slopeArea(out) > minAreaMm2 ? out : null;
 }
 
 // Выпуклый `piece` делится выпуклым `part`: что внутри и куски снаружи.
-function slopeSplitBy(piece, part) {
+function slopeSplitBy(piece, part, minAreaMm2 = SLOPE_AREA_MIN_MM2) {
   const outside = [];
   let rest = piece;
   for (let index = 0; index < part.length && rest; index += 1) {
     const a = part[index];
     const b = part[(index + 1) % part.length];
     const side = (point) => (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
-    const out = slopeClipHalf(rest, (point) => -side(point));
+    const out = slopeClipHalf(rest, (point) => -side(point), minAreaMm2);
     if (out) outside.push(out);
-    rest = slopeClipHalf(rest, side);
+    rest = slopeClipHalf(rest, side, minAreaMm2);
   }
   return { inside: rest, outside };
 }
@@ -379,7 +380,7 @@ export function slopeCheeks(pieces) {
  * `{pieces, cut}` — что осталось и что вырезано; высоты пересчитаны по
  * плоскости своего куска.
  */
-export function slopePiecesCut(pieces, holeMm) {
+export function slopePiecesCut(pieces, holeMm, minAreaMm2 = SLOPE_AREA_MIN_MM2) {
   const hole = slopeOriented(holeMm || []);
   const kept = [];
   const cut = [];
@@ -395,7 +396,7 @@ export function slopePiecesCut(pieces, holeMm) {
       kept.push(piece);
       continue;
     }
-    const { inside, outside } = slopeSplitBy(flat, hole);
+    const { inside, outside } = slopeSplitBy(flat, hole, minAreaMm2);
     if (!inside) {
       kept.push(piece);
       continue;

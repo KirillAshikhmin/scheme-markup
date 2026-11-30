@@ -1051,7 +1051,8 @@
 .volume__savedRow { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .volume__savedSelect { flex: 1 1 0; width: 0; min-width: 0; height: var(--volume-saved-control-height, 34px); }
 .volume__savedRow > .ui-btn { flex: 0 0 32px; min-width: 32px; padding: 5px; }
-#app.is-mobile .volume__savedRow > .ui-btn { padding: 5px; }
+#app.is-mobile .volume__savedRow > .ui-btn,
+#app.is-mobile .volume__saved--field .volume__savedExpand { padding: 5px; }
 .volume__savedActions { display: flex; flex-wrap: wrap; gap: 4px; }
 .volume__savedActions > .ui-btn { flex: 1 1 auto; }
 .volume__saved--field {
@@ -1062,23 +1063,37 @@
   left: calc(50% - (var(--canvas-corner-size) + 8px) / 2);
   top: var(--canvas-corner-edge);
   transform: translateX(-50%);
-  width: min(340px, calc(100% - 3 * var(--canvas-corner-size) - 2 * (var(--canvas-corner-edge) + var(--canvas-corner-gap) + var(--volume-saved-plate-inset, 0px)) - 8px));
+  width: min(376px, calc(100% - 3 * var(--canvas-corner-size) - 2 * (var(--canvas-corner-edge) + var(--canvas-corner-gap) + var(--volume-saved-plate-inset, 0px)) - 8px));
   padding: 0;
   border: 1px solid var(--panel-line);
   border-radius: 7px;
   background: var(--panel-bg);
   color: var(--panel-text);
 }
-.volume__saved--field .volume__savedSelect,
+#app .volume__saved--field .volume__savedSelect {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--panel-text);
+}
 .volume__saved--field .volume__savedSelect option {
   background: var(--panel-bg-deep);
   color: var(--panel-text);
-  border-color: var(--panel-line);
 }
-.volume__saved[hidden], .volume__savedActions[hidden] { display: none; }
+.volume__saved--field.is-collapsed { width: auto; }
+.volume__saved--field .volume__savedExpand {
+  width: var(--volume-saved-control-height);
+  height: var(--volume-saved-control-height);
+  padding: 5px;
+  border: 0;
+  background: transparent;
+}
+.volume__saved[hidden], .volume__savedActions[hidden],
+.volume__savedRow[hidden], .volume__savedExpand[hidden] { display: none; }
 
 .volume__savedPrevious .ui-icon { transform: rotate(90deg); }
 .volume__savedNext .ui-icon { transform: rotate(-90deg); }
+.volume__savedCollapse .ui-icon { transform: rotate(180deg); }
 
 
 /* Плашки могут быть шире половины узкого поля (их читаемый минимум —

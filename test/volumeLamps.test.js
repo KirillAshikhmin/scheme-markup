@@ -334,9 +334,12 @@ test("откосы, перемычка и порог — пополам по с�
     // Полоса пола под перегородкой с напуском: половина у коридора — коридора,
     // и в гостиную она не заходит.
     const strip = scene.faces.filter(
-      (face) => face.rgb === VOLUME_FLOOR_RGB && face.n.z > 0 && face.p.every((point) => Math.abs(point.x) <= 150 + 0.01),
+      (face) => face.rgb === VOLUME_FLOOR_RGB && face.n.z > 0 && face.p.every((point) => Math.abs(point.x) <= 150 + 0.01) &&
+        // Сечение дверного проёма: обрезки поперечных стен у y = ±1400
+        // после резки тоже узкие по x, но к этому порогу не относятся.
+        Math.min(...face.p.map(point => point.y)) < 0 && Math.max(...face.p.map(point => point.y)) > 0,
     );
-    assert.equal(strip.length, 2, "полоса под перегородкой не двумя половинами");
+    assert.deepEqual(new Set(strip.map(face => face.room)), new Set([box.rooms.living, box.rooms.hall]), "обе половины порога принадлежат своим помещениям после разрезания напусков");
     for (const face of strip) {
       const xs = face.p.map((point) => point.x);
       assert.ok(Math.min(...xs) >= -0.01 || Math.max(...xs) <= 0.01, "половина полосы перешла середину стены");

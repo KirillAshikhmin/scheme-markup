@@ -468,10 +468,12 @@ test("у комнаты есть пол, потолок и стены с тол�
   // Верх полосы под стеной — **две половины по сторонам стены** (правка после
   // сборки сценариев: «В проёмах и у стены какая странная тень»): у каждой
   // половины помещение своей стороны. Тело у полосы прежнее — одно.
-  assert.equal(ground.length, (2 + 4 * 2) + (1 + 4), "пол, потолок, полосы под стенами и низ каждой плиты");
+  assert.equal(ground.filter(face => face.n.z < 0 && face.p[0].z >= 0).length, 1, "свой потолок комнаты");
   const floorFaces = ground.filter((face) => face.n.z > 0);
   const slabBottoms = ground.filter((face) => face.n.z < 0 && face.p[0].z < 0);
-  assert.equal(floorFaces.length, 1 + 4 * 2, "пол комнаты и четыре полосы под стенами, по две половины");
+  // Полосы под стенами разрезаны по уже занятой площади; считаем покрытие,
+  // а не зависящее от разбиения число граней.
+  assert.equal(floorFaces.reduce((sum, face) => sum + volumeArea(face.p), 0), 14_150_000, "площадь комнаты и полос без двойного напуска");
   assert.equal(slabBottoms.length, 5, "у каждого — свой низ на глубине перекрытия");
   assert.ok(slabBottoms.every((face) => face.p.every((point) => point.z === -VOLUME_SLAB_MM)));
   // Кромка плиты стоит вертикально и идёт в дерево порядка, как стена.
@@ -496,7 +498,7 @@ test("у комнаты есть пол, потолок и стены с тол�
   ]);
   const ceiling = ground.find((face) => face.n.z < 0 && face.p[0].z > 0);
   const floors = ground.filter((face) => face.n.z > 0);
-  assert.equal(floors.length, 1 + 4 * 2, "у пола нормаль вверх, у потолка вниз");
+  assert.ok(floors.length > 0 && floors.every(face => face.n.z === 1), "у пола нормаль вверх, у потолка вниз");
   assert.ok(floors.every((face) => face.p.every((point) => point.z === 0)), "весь пол лежит на нуле");
   assert.ok(ceiling.p.every((point) => point.z === 2700), "потолок — на высоте схемы");
   // Под ними — плита по габариту чертежа. Полом она больше не работает: пол у
@@ -7605,12 +7607,12 @@ test("снятый пол — дыра в перекрытии, и край её
   const floors = (built) => built.faces.filter((face) => face.n.z > 0 && face.rgb === VOLUME_FLOOR_RGB);
   // Полоса под стеной — двумя половинами по сторонам стены (правка после
   // сборки сценариев): у каждой помещение своей стороны.
-  assert.equal(floors(withFloor).length, 1 + 4 * 2, "пол комнаты и четыре полосы под стенами");
+  assert.equal(floors(withFloor).reduce((sum, face) => sum + volumeArea(face.p), 0), 14_150_000, "пол комнаты и полосы без двойного напуска");
   const off = setRoomFloor(scene.project, scene.roomId, false).project;
   const holed = volumeScene(off, scene.schemeId);
   // Со стороны дыры у полосы нет и половины (правка 2026-10-27: «не должно быть
   // видно стыка этажей в виде части пола в стене») — остались наружные.
-  assert.equal(floors(holed).length, 4, "пола комнаты нет — остались только наружные половины полос под стенами");
+  assert.equal(floors(holed).reduce((sum, face) => sum + volumeArea(face.p), 0), 2_150_000, "пола комнаты нет — остались только наружные половины полос без наложений в углах");
   // А торца перекрытия, смотрящего в дыру, нет вовсе: плита кончается
   // заподлицо со стеной, и стена от пола нижнего этажа до потолка двусвета
   // ровная. Смотрящие наружу торцы на месте.

@@ -88,6 +88,7 @@ import {
   volumeWallsTopMm,
 } from "./floors.js";
 import { volumeTagIndoor, volumeTagRoom, volumeTagThing } from "./walk.js";
+import { volumeFloorSurfaceFaces } from "./floorSurfaces.js";
 
 /**
  * Сцена из нескольких этажей (таск 202).
@@ -647,7 +648,7 @@ function volumeSceneBuild(project, schemeId, options = {}) {
   const holeKeys = new Set(rooms.filter((room) => room.hasFloor === false).map(volumeRoomKey).filter(Boolean));
   const schemeHeight = volumeHeightMm(project, schemeId, null);
   if (!schemeHeight.known && !rooms.some((room) => room.heightKnown)) notes.push("noHeight");
-  const faces = [];
+  let faces = [];
   const bounds = drawingBoundsMm(project, schemeId);
   // **Объект в многоэтажном доме** (правка 2026-11-20): у названного дома
   // («Этажей в доме») схема стоит на своём этаже. Сама сцена не двигается —
@@ -1342,6 +1343,7 @@ function volumeSceneBuild(project, schemeId, options = {}) {
     volumeTagThing(faces, markFrom);
     if (markImages || !place.model) volumeMarkViewLines(place, faces);
   }
+  faces = volumeFloorSurfaceFaces(faces);
   volumeTagIndoor(faces, rooms);
   // Помещение без потолка — под открытым небом (правка после сборки
   // сценариев): его грани светит небо, как улицу, и снег на них идёт.

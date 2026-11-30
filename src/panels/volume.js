@@ -199,7 +199,7 @@ import {
   simClimateSet,
   simWatch,
 } from "../simulation.js";
-import { getSetting } from "../store.js";
+import { getSetting, setSetting } from "../store.js";
 import { uiButton, uiConfirm, uiDialogDepth, uiEl, uiFieldTarget, uiIcon, uiIconButton, uiModal, uiPrompt, uiSpaceTarget } from "./ui.js";
 
 // ——— подсказка плашкой (G218) ————————————————————————————————————————————
@@ -216,6 +216,10 @@ import { uiButton, uiConfirm, uiDialogDepth, uiEl, uiFieldTarget, uiIcon, uiIcon
 // настройках браузера, то есть переживают перезагрузку.
 const VOLUME_HINT_SETTING = "volumeHintCollapsed";
 const VOLUME_SUMMARY_SETTING = "volumeSummaryCollapsed";
+const VOLUME_SAVED_SETTING = "volumeSavedViewsCollapsed";
+// Как у общих плашек, память переживает пересборку поверхности. Это настройка
+// браузера, не часть проекта; позднее чтение не отменяет уже сделанный выбор.
+const volumeSavedPlateState = { collapsed: false, touched: false, ready: null };
 
 /** Клавиша → куда шагаем: вперёд/назад и в сторону, в осях камеры. */
 export function volumeKeyMove(code) {
@@ -2183,6 +2187,17 @@ function createVolume({ api, hosts }) {
       : null;
   const savedField = createSavedViewControls("field");
   const savedColumn = createSavedViewControls("column");
+  if (!volumeSavedPlateState.ready) {
+    volumeSavedPlateState.ready = Promise.resolve()
+      .then(() => getSetting(VOLUME_SAVED_SETTING))
+      .then((saved) => {
+        if (!volumeSavedPlateState.touched && typeof saved === "boolean") volumeSavedPlateState.collapsed = saved;
+      })
+      .catch(() => {});
+  }
+  volumeSavedPlateState.ready.then(() => {
+    if (!closed) syncSavedViews();
+  });
   const stage = uiEl("div", { class: "volume__stage", attrs: { tabindex: "-1" } }, [
     node,
     rain.node,
@@ -2515,6 +2530,13 @@ function createVolume({ api, hosts }) {
     syncSavedViews();
   }
 
+  function setSavedViewsCollapsed(collapsed) {
+    volumeSavedPlateState.touched = true;
+    volumeSavedPlateState.collapsed = collapsed;
+    setSetting(VOLUME_SAVED_SETTING, collapsed);
+    syncSavedViews();
+  }
+
   function createSavedViewControls(kind) {
     const previous = uiIconButton("chevron", { class: "ui-btn volume__savedPrevious", label: strings.savedViews.previous, on: { click: () => stepSavedView(-1) } });
     const next = uiIconButton("chevron", { class: "ui-btn volume__savedNext", label: strings.savedViews.next, on: { click: () => stepSavedView(1) } });
@@ -2522,8 +2544,23 @@ function createVolume({ api, hosts }) {
     const row = uiEl("div", { class: "volume__savedRow" }, [previous, select, next]);
     const editButtons = [];
     let save = null;
+    let expand = null;
     if (kind === "field") {
-      row.append(uiIconButton("view", { label: strings.savedViews.manage, on: { click: openSavedManager } }));
+      expand = uiIconButton("view", {
+        class: "ui-btn volume__savedExpand",
+        label: strings.savedViews.expand,
+        attrs: { "aria-expanded": "false" },
+        on: { click: () => { setSavedViewsCollapsed(false); select.focus({ preventScroll: true }); } },
+      });
+      row.append(
+        uiIconButton("view", { label: strings.savedViews.manage, on: { click: openSavedManager } }),
+        uiIconButton("chevron", {
+          class: "ui-btn volume__savedCollapse",
+          label: strings.savedViews.collapse,
+          attrs: { "aria-expanded": "true" },
+          on: { click: () => { setSavedViewsCollapsed(true); expand.focus({ preventScroll: true }); } },
+        }),
+      );
     } else {
       save = uiButton(strings.savedViews.save, { on: { click: () => void saveCurrentView() } });
       editButtons.push(
@@ -2535,10 +2572,11 @@ function createVolume({ api, hosts }) {
     const actions = save ? uiEl("div", { class: "volume__savedActions" }, [save, ...editButtons]) : null;
     const node = uiEl("div", { class: "volume__saved" + (kind === "field" ? " volume__saved--field" : "") }, [
       kind === "column" ? uiEl("span", { class: "volume__toolsLabel", text: strings.savedViews.title }) : null,
+      expand,
       row,
       actions,
     ]);
-    const controls = { node, select, previous, next, save, editButtons, actions, signature: "" };
+    const controls = { node, row, select, previous, next, save, editButtons, actions, expand, signature: "" };
     savedControls.add(controls);
     return controls;
   }
@@ -2559,6 +2597,12 @@ function createVolume({ api, hosts }) {
     const signature = JSON.stringify(entries.map((entry) => [entry.id, entry.name, entry.schemeId, Boolean(findScheme(project, entry.schemeId))]));
     for (const controls of savedControls) {
       controls.node.hidden = !editable && entries.length === 0;
+      if (controls.expand) {
+        const collapsed = volumeSavedPlateState.collapsed;
+        controls.node.classList.toggle("is-collapsed", collapsed);
+        controls.row.hidden = collapsed;
+        controls.expand.hidden = !collapsed;
+      }
       if (controls.signature !== signature) {
         const options = [uiEl("option", { text: entries.length ? strings.savedViews.choose : strings.savedViews.empty, attrs: { value: "" } })];
         for (const entry of entries) {
