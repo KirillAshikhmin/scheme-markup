@@ -36,7 +36,7 @@ test("пункт «Ссылкой» гаснет без объекта и жив
 });
 
 test("сохранение файла и ссылка — раздельные действия; Ctrl+S сохраняет файл", () => {
-  assert.match(strings.workflowUi.save, /^Сохранить/);
+  assert.equal(strings.workflowUi.save, "Скачать ZIP");
   assert.equal(strings.workflowUi.share, "Поделиться");
   const source = readFileSync(new URL("../src/panels/file.js", import.meta.url), "utf8");
   assert.match(source, /strings\.workflowUi\.save/);

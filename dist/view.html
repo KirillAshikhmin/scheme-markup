@@ -1150,6 +1150,28 @@ border-color: var(--panel-line);
 .file__projectMenu > summary::-webkit-details-marker { display: none; }
 .file__projectDrop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 50; padding: 8px; border: 1px solid var(--panel-line); border-radius: 8px; background: var(--panel-bg); box-shadow: 0 8px 24px #0003; }
 @media (max-width: 1100px) { .file__status { max-width: 110px; font-size: 10px; } }
+.file__folder { display: inline-flex; align-items: center; min-width: 0; max-width: 180px; padding: 3px 8px; gap: 7px; text-align: left; }
+.file__folder > .ui-icon { flex: none; }
+.file__folderCopy { display: grid; min-width: 0; gap: 1px; line-height: 1.2; }
+.file__folderName, .file__folderStatus { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file__folderName { font-size: 12px; }
+.file__folderStatus { font-size: 10px; color: var(--panel-muted); }
+.file__folder[data-state="ready"] .file__folderStatus,
+.file__folder[data-state="saved"] .file__folderStatus { color: #7ee787; }
+.file__folder[data-state="access"] .file__folderStatus,
+.file__folder[data-state="pending"] .file__folderStatus { color: #ffd33d; }
+.file__folder[data-state="error"] .file__folderStatus { color: #ff929b; }
+@media (max-width: 1280px) { .file__folder { max-width: 145px; padding-inline: 6px; gap: 5px; } }
+.file__zipShort { display: none; }
+@media (max-width: 1280px) {
+#app-header #file-actions .file > .ui-btn--label .ui-btn__word { display: none; }
+}
+@media (max-width: 1000px) {
+#app-header #file-actions .file__save .ui-btn__word { display: none; }
+#app-header .file__zipShort { display: inline; }
+.file__folder { max-width: 135px; }
+#app-header #workspace-nav .canvas-modes__btn { padding-inline: 6px; }
+}
 .filters {
 display: flex;
 flex-direction: column;
@@ -7243,7 +7265,7 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 3410908;
+    var PAGE_BYTES = 3415192;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -7948,7 +7970,8 @@ templateUnassigned: "Не назначено",
 templateNoDevices: "Совместимых устройств пока нет",
 engineering: "Инженерный вид",
 engineeringHint: "Нейтральное освещение для проверки геометрии. Часы и работа дома продолжаются без изменений.",
-save: "Сохранить",
+save: "Скачать ZIP",
+saveShort: "ZIP",
 share: "Поделиться",
 documentation: "Документация",
 projectMenu: "Меню объекта",
@@ -9026,7 +9049,7 @@ readme: `Разметка схем — файл проекта
   project.json читается любым текстовым редактором, а схемы открываются как
   обычные картинки: данные не пропадут, даже если программы не окажется.`,
 save: "Экспорт",
-saveHint: "Сохранить объект: в файл или ссылкой (Ctrl+S — сразу в файл)",
+saveHint: "Скачать объект одним ZIP-архивом (Ctrl+S)",
 saveToFile: "В файл",
 saveToFileHint: "Скачать объект одним zip-архивом (Ctrl+S)",
 saveLink: "Ссылкой",
@@ -9088,10 +9111,25 @@ close: "Понятно",
 },
 autosave: {
 checkFailed:
-"Снимок в папке не прошёл проверку — файлу там доверять нельзя. Объект в браузере цел: сохраните его кнопкой «Сохранить в файл».",
+"Снимок в папке не прошёл проверку — файлу там доверять нельзя. Объект в браузере цел: сохраните его кнопкой «Скачать ZIP».",
 pick: "Сохранять в папку",
 pickHint: "Выбрать папку — дальше объект будет сохраняться туда сам после каждой правки",
 folder: "Папка: {name}",
+shortTitle: "Автосохранение",
+settings: "Настройки автосохранения",
+manageHint: "Настроить автосохранение: сменить папку или выключить",
+status: {
+unsupported: "Недоступно",
+off: "Не настроено",
+access: "Разрешить папку",
+ready: "Включено",
+pending: "Запись…",
+saved: "Сохранено в папку",
+error: "Ошибка записи",
+choosing: "Выбор папки…",
+},
+pickDenied: "Браузер не разрешил доступ. Нажмите на папку ещё раз и выберите её в системном окне. Копию объекта можно скачать кнопкой «Скачать ZIP».",
+pickFailed: "Не удалось выбрать папку. Попробуйте ещё раз или скачайте объект кнопкой «Скачать ZIP».",
 dialogTitle: "Автосохранение в папку",
 dialogText:
 "Объект сам сохраняется в папку «{name}» файлом {file} — после каждой правки, с задержкой. Файл на объект один: он переписывается, а не заводится заново.",
@@ -9108,11 +9146,11 @@ change: "Сменить папку",
 off: "Выключить",
 offDone: "Автосохранение в папку выключено",
 allow: "Разрешить папку",
-allowHint: "Браузер спросит разрешение записывать в папку «{name}»",
+allowHint: "Открыть выбор папки: выберите «{name}» заново или другую папку и разрешите запись",
 noAccess: "Нет доступа к папке «{name}»: браузер не разрешил запись. Автосохранение в папку не включено. Нажмите «Сменить папку» и выберите эту папку заново или другую.",
 failed: "Не удалось записать в папку — сохраните объект в файл",
 unsupported:
-"Этот браузер не сохраняет в папку сам — выгружайте объект кнопкой «Сохранить в файл». Так бывает, когда страница открыта с диска (file://).",
+"Этот браузер не сохраняет в папку сам — выгружайте объект кнопкой «Скачать ZIP». Так бывает, когда страница открыта с диска (file://).",
 ago: {
 justNow: "только что",
 never: "ещё ни разу",
@@ -27850,6 +27888,7 @@ const AUTOSAVE_DELAY_MS = 1500;
 const AUTOSAVE_VERIFY_MS = 10 * 60 * 1000;
 const AUTOSAVE_WATCH_MS = 5000;
 let autosaveHandle = null;
+let autosaveFolderEpoch = 0;
 let autosavePermission = "none";
 let autosaveMember = null;
 let autosaveExports = null;
@@ -27983,6 +28022,7 @@ return Boolean(autosaveHandle) && autosavePermission === "granted";
 function autosaveStatus() {
 return {
 supported: autosaveSupported(),
+epoch: autosaveFolderEpoch,
 folder: autosaveHandle ? autosaveHandle.name : null,
 permission: autosavePermission,
 busy: autosaveRunning,
@@ -28021,6 +28061,8 @@ handle = await getSetting(AUTOSAVE_FOLDER_KEY);
 } catch (error) {
 handle = null;
 }
+autosaveFolderEpoch += 1;
+autosaveRunning = false;
 if (!handle || typeof handle.getFileHandle !== "function") {
 autosaveHandle = null;
 autosavePermission = "none";
@@ -28034,6 +28076,8 @@ return autosaveStatus();
 async function autosavePickFolder() {
 if (!autosaveSupported()) return autosaveStatus();
 const handle = await window.showDirectoryPicker({ id: "scheme-markup", mode: "readwrite" });
+autosaveFolderEpoch += 1;
+autosaveRunning = false;
 autosaveHandle = handle;
 autosavePermission = await autosaveQueryPermission(handle);
 if (autosavePermission !== "granted") await autosaveGrant();
@@ -28055,6 +28099,8 @@ autosaveAnnounce();
 return autosaveStatus();
 }
 async function autosaveForget() {
+autosaveFolderEpoch += 1;
+autosaveRunning = false;
 autosaveHandle = null;
 autosavePermission = "none";
 autosaveLastError = null;
@@ -28073,6 +28119,10 @@ return autosaveStatus();
 async function autosaveWrite(project, options = {}) {
 if (!project) return { ok: false, reason: "noProject" };
 if (!autosaveReady()) return { ok: false, reason: "noFolder" };
+const folderHandle = autosaveHandle;
+const epoch = autosaveFolderEpoch;
+const current = () => epoch === autosaveFolderEpoch;
+const stale = () => ({ ok: false, reason: "folderChanged", epoch });
 autosaveRunning = true;
 autosaveAnnounce();
 try {
@@ -28080,10 +28130,12 @@ const date = options.date instanceof Date ? options.date : new Date();
 const member = await autosaveMemberId();
 const packedFile = await autosavePack(project, { ...options, date, member, verify: false });
 const name = autosaveSnapshotName(project, member);
-const fileHandle = await autosaveHandle.getFileHandle(name, { create: true });
+if (!current()) return stale();
+const fileHandle = await folderHandle.getFileHandle(name, { create: true });
 const writable = await fileHandle.createWritable();
 await writable.write(packedFile.blob);
 await writable.close();
+if (!current()) return stale();
 const due =
 options.verify === true ||
 (options.verify !== false && autosaveVerifyDue(project, packedFile.images, date));
@@ -28091,26 +28143,33 @@ if (due) {
 const written =
 typeof fileHandle.getFile === "function" ? await fileHandle.getFile() : packedFile.blob;
 await verifyProjectFile(written, project, packedFile.images, { member });
+if (!current()) return stale();
 autosaveMarkVerified(project, packedFile.images, date);
 }
 autosaveLastError = null;
 await autosaveKeepBase(project);
+if (!current()) return stale();
 if (typeof fileHandle.getFile === "function") {
 const stamp = await fileHandle.getFile();
+if (!current()) return stale();
 autosaveSyncSince = Math.max(autosaveSyncSince, stamp.lastModified || 0);
 autosaveSeen.set(name, stamp.lastModified || 0);
 } else {
 autosaveSyncSince = Math.max(autosaveSyncSince, date.getTime());
 }
 const at = await autosaveNoteExport(project.id, options.at);
-return { ok: true, name, at, project };
+if (!current()) return stale();
+return { ok: true, name, at, project, epoch };
 } catch (error) {
+if (!current()) return stale();
 if (error && error.name === "NotAllowedError") autosavePermission = "prompt";
 autosaveLastError = error;
-return { ok: false, error };
+return { ok: false, error, epoch };
 } finally {
+if (current()) {
 autosaveRunning = false;
 autosaveAnnounce();
+}
 }
 }
 function autosaveSchedule(project, options = {}) {
@@ -66990,6 +67049,16 @@ const failure = error || exportError;
 const state = failure ? "error" : pending || busy ? "pending" : !dirty && folderSaved && folder && permission === "granted" ? "saved" : "local";
 return { state, label: downloaded && state === "local" && !dirty ? strings.workflowUi.download : strings.workflowUi[state] };
 }
+function fileFolderState({ supported = false, folder = null, permission = null, choosing = false,
+dirty = false, pending = false, busy = false, error = null, folderSaved = false } = {}) {
+const state = choosing ? "choosing" : !supported ? "unsupported" : !folder ? "off"
+: permission !== "granted" ? "access" : error ? "error" : pending || busy ? "pending"
+: folderSaved && !dirty ? "saved" : "ready";
+const hint = state === "unsupported" ? strings.autosave.unsupported
+: state === "access" ? text("autosave.allowHint", { name: folder })
+: folder ? strings.autosave.manageHint : strings.autosave.pickHint;
+return { state, title: folder || strings.autosave.shortTitle, label: strings.autosave.status[state], hint };
+}
 function fileAskMode(project, hasCurrent) {
 return new Promise((resolve) => {
 let modal;
@@ -67035,6 +67104,8 @@ function mountFilePanel(host, api) {
 const { getState, setState, notify, subscribe } = api;
 let fileSavedProject = null;
 let fileFolderProject = null;
+let fileFolderEpoch = null;
+let fileFolderChoosing = false;
 let fileDownloadProject = null;
 let fileExportFailure = null;
 let fileFailReported = false;
@@ -67047,6 +67118,7 @@ class: "ui-btn ui-btn--accent",
 title: strings.file.saveHint,
 on: { click: () => saveToFile() },
 });
+saveButton.append(uiEl("span", { class: "file__zipShort", text: strings.workflowUi.saveShort, attrs: { "aria-hidden": "true" } }));
 const saveLinkItem = uiIconLabelButton("link", strings.workflowUi.share, {
 title: strings.file.saveLinkHint,
 on: { click: () => { if (!saveLinkItem.disabled) exportLinkDialog(api); } },
@@ -67060,10 +67132,16 @@ class: "ui-btn file__utility",
 title: strings.file.openHint,
 on: { click: () => picker.click() },
 });
-const folderButton = uiIconLabelButton("folder", strings.autosave.pick, {
-class: "ui-btn file__utility",
-title: strings.autosave.pickHint,
+const folderName = uiEl("span", { class: "file__folderName" });
+const folderStatus = uiEl("span", { class: "file__folderStatus" });
+const folderButton = uiButton("", {
+class: "ui-btn file__folder",
 on: { click: () => folderClick() },
+});
+folderButton.append(uiIcon("folder"), uiEl("span", { class: "file__folderCopy" }, [folderName, folderStatus]));
+const folderSettings = uiIconLabelButton("folder", strings.autosave.settings, {
+class: "ui-btn file__utility file__folderSettings",
+on: { click: () => folderDialog() },
 });
 const picker = uiEl("input", {
 class: "file__picker",
@@ -67079,12 +67157,12 @@ if (chosen) await openFromFile(chosen);
 });
 const fileTools = document.getElementById("project-file-tools");
 if (fileTools) {
-fileTools.replaceChildren(folderButton, openButton);
+fileTools.replaceChildren(openButton, folderSettings);
 }
 const statusHost = document.getElementById("workspace-file-status");
 if (statusHost) statusHost.replaceChildren(saveStatus);
 const row = uiEl("div", { class: "file" }, [
-...(!fileTools ? [folderButton, openButton] : []), saveBox, saveLinkItem,
+...(!fileTools ? [openButton, folderSettings] : []), folderButton, saveBox, saveLinkItem,
 ...(!statusHost ? [saveStatus] : []), picker,
 ]);
 host.replaceChildren(row);
@@ -67196,37 +67274,41 @@ renderStatus();
 }
 }
 async function folderClick() {
+if (fileFolderChoosing) return;
 const status = autosaveStatus();
 if (!status.supported) {
 notify(strings.autosave.unsupported, "info");
 return;
 }
-if (status.folder && status.permission !== "granted") {
-await autosaveGrant();
-if (autosaveReady()) await writeToFolder();
-else folderDialog();
-renderStatus();
-return;
-}
-if (status.folder) {
+if (status.folder && status.permission === "granted") {
 folderDialog();
 return;
 }
 await pickFolder();
 }
 async function pickFolder() {
-fileAdoptedKey = null;
-fileSnapshotName = null;
+if (fileFolderChoosing) return;
+fileFolderChoosing = true;
+renderStatus();
 try {
 await autosavePickFolder();
+fileFolderProject = null;
+fileAdoptedKey = null;
+fileSnapshotName = null;
 } catch (error) {
 const name = error && error.name;
-if (name === "SecurityError" || name === "NotAllowedError") notify(strings.autosave.unsupported, "info");
-else if (name !== "AbortError") notify(strings.autosave.failed, "error");
-renderStatus();
+if (name !== "AbortError") {
+fileFolderProject = null;
+notify(name === "SecurityError" || name === "NotAllowedError"
+? strings.autosave.pickDenied : strings.autosave.pickFailed, "error");
+}
 return;
+} finally {
+fileFolderChoosing = false;
+renderStatus();
 }
 if (autosaveReady()) await writeToFolder();
+else notify(strings.autosave.pickDenied, "info");
 renderStatus();
 }
 function folderDialog() {
@@ -67275,10 +67357,12 @@ if (!project || !autosaveReady()) return;
 onFolderWritten(await autosaveWrite(project));
 }
 function onFolderWritten(result) {
+if (result && result.epoch != null && result.epoch !== autosaveStatus().epoch) return;
 if (result && result.ok) {
 fileFailReported = false;
 if (result.project) {
 fileFolderProject = result.project;
+fileFolderEpoch = result.epoch;
 if (fileExportFailure && fileExportFailure.project === result.project) fileExportFailure = null;
 markSaved(result.project);
 }
@@ -67473,7 +67557,7 @@ const linkReason = exportLinkAvailability(state);
 saveLinkItem.disabled = Boolean(linkReason);
 saveLinkItem.title = linkReason || strings.file.saveLinkHint;
 const written = fileSaveState({ ...status, dirty: state.dirty, pending: autosavePendingWrite(),
-folderSaved: fileFolderProject === state.project, downloaded: fileDownloadProject === state.project,
+folderSaved: fileFolderProject === state.project && fileFolderEpoch === status.epoch, downloaded: fileDownloadProject === state.project,
 project: state.project, exportFailure: fileExportFailure });
 saveStatus.textContent = written.label;
 saveStatus.title = written.label;
@@ -67496,20 +67580,18 @@ strings.file.saveHint + " · " + said + (status.supported ? "" : " · " + string
 );
 row.classList.toggle("is-busy", Boolean(status.busy));
 row.classList.toggle("is-dirty", Boolean(state.dirty));
-folderButton.hidden = !status.supported || !saving;
-if (!status.supported || !saving) return;
-if (!status.folder) {
-uiButtonLabel(folderButton, strings.autosave.pick, strings.autosave.pickHint);
-folderButton.classList.remove("is-on");
-return;
-}
-if (status.permission !== "granted") {
-uiButtonLabel(folderButton, strings.autosave.allow, text("autosave.allowHint", { name: status.folder }));
-folderButton.classList.remove("is-on");
-return;
-}
-uiButtonLabel(folderButton, text("autosave.folder", { name: status.folder }), strings.autosave.dialogTitle);
-folderButton.classList.add("is-on");
+const folder = fileFolderState({ ...status, dirty: state.dirty, pending: autosavePendingWrite(),
+folderSaved: Boolean(state.project) && fileFolderProject === state.project && fileFolderEpoch === status.epoch, choosing: fileFolderChoosing });
+folderSettings.hidden = !saving || !status.folder;
+folderSettings.disabled = fileFolderChoosing;
+folderButton.hidden = !saving;
+folderButton.disabled = fileFolderChoosing;
+folderButton.dataset.state = folder.state;
+folderButton.setAttribute("aria-busy", String(fileFolderChoosing));
+folderButton.setAttribute("aria-label", folder.title + ". " + folder.label);
+folderButton.title = folder.title + " · " + folder.label + ". " + folder.hint;
+folderName.textContent = folder.title;
+folderStatus.textContent = folder.label;
 }
 function syncProjectSelect(project) {
 const select = document.querySelector("#project-actions select");

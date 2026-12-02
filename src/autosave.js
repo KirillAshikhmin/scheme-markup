@@ -65,6 +65,8 @@ const AUTOSAVE_VERIFY_MS = 10 * 60 * 1000;
 const AUTOSAVE_WATCH_MS = 5000;
 
 let autosaveHandle = null;
+// Поколение подключения: поздняя запись не подтверждает другую папку.
+let autosaveFolderEpoch = 0;
 let autosavePermission = "none"; // none | prompt | granted | denied
 // Идентификатор участника — этого браузера. Читается из настроек один раз за
 // сеанс: имя снимка собирается на каждой записи, а ходить за ним в хранилище
@@ -333,6 +335,7 @@ export function autosaveReady() {
 export function autosaveStatus() {
   return {
     supported: autosaveSupported(),
+    epoch: autosaveFolderEpoch,
     folder: autosaveHandle ? autosaveHandle.name : null,
     permission: autosavePermission,
     busy: autosaveRunning,
@@ -367,8 +370,7 @@ async function autosaveQueryPermission(handle) {
 }
 
 // При старте: ручка из прошлого сеанса ещё жива, но разрешение могло
-// «остыть» — тогда панель покажет кнопку «Разрешить», и второй раз выбирать
-// папку не придётся.
+// «остыть» — тогда панель предложит заново выбрать папку прямым кликом.
 export async function autosaveRestore() {
   // Имя снимка собирается синхронно (панель показывает его в диалоге), а
   // участник живёт в хранилище — значит, прочитать его надо до того, как имя
@@ -382,6 +384,8 @@ export async function autosaveRestore() {
   } catch (error) {
     handle = null;
   }
+  autosaveFolderEpoch += 1;
+  autosaveRunning = false;
   if (!handle || typeof handle.getFileHandle !== "function") {
     autosaveHandle = null;
     autosavePermission = "none";
@@ -397,6 +401,8 @@ export async function autosaveRestore() {
 export async function autosavePickFolder() {
   if (!autosaveSupported()) return autosaveStatus();
   const handle = await window.showDirectoryPicker({ id: "scheme-markup", mode: "readwrite" });
+  autosaveFolderEpoch += 1;
+  autosaveRunning = false;
   autosaveHandle = handle;
   autosavePermission = await autosaveQueryPermission(handle);
   if (autosavePermission !== "granted") await autosaveGrant();
@@ -420,6 +426,8 @@ export async function autosaveGrant() {
 }
 
 export async function autosaveForget() {
+  autosaveFolderEpoch += 1;
+  autosaveRunning = false;
   autosaveHandle = null;
   autosavePermission = "none";
   autosaveLastError = null;
@@ -441,6 +449,10 @@ export async function autosaveForget() {
 export async function autosaveWrite(project, options = {}) {
   if (!project) return { ok: false, reason: "noProject" };
   if (!autosaveReady()) return { ok: false, reason: "noFolder" };
+  const folderHandle = autosaveHandle;
+  const epoch = autosaveFolderEpoch;
+  const current = () => epoch === autosaveFolderEpoch;
+  const stale = () => ({ ok: false, reason: "folderChanged", epoch });
   autosaveRunning = true;
   autosaveAnnounce();
   try {
@@ -451,10 +463,12 @@ export async function autosaveWrite(project, options = {}) {
     const member = await autosaveMemberId();
     const packedFile = await autosavePack(project, { ...options, date, member, verify: false });
     const name = autosaveSnapshotName(project, member);
-    const fileHandle = await autosaveHandle.getFileHandle(name, { create: true });
+    if (!current()) return stale();
+    const fileHandle = await folderHandle.getFileHandle(name, { create: true });
     const writable = await fileHandle.createWritable();
     await writable.write(packedFile.blob);
     await writable.close();
+    if (!current()) return stale();
     const due =
       options.verify === true ||
       (options.verify !== false && autosaveVerifyDue(project, packedFile.images, date));
@@ -462,6 +476,7 @@ export async function autosaveWrite(project, options = {}) {
       const written =
         typeof fileHandle.getFile === "function" ? await fileHandle.getFile() : packedFile.blob;
       await verifyProjectFile(written, project, packedFile.images, { member });
+      if (!current()) return stale();
       autosaveMarkVerified(project, packedFile.images, date);
     }
     autosaveLastError = null;
@@ -470,8 +485,10 @@ export async function autosaveWrite(project, options = {}) {
     // ложится в хранилище браузера: вкладку он переживает, а распаковывать
     // ради него свой архив больше не надо (таск 287).
     await autosaveKeepBase(project);
+    if (!current()) return stale();
     if (typeof fileHandle.getFile === "function") {
       const stamp = await fileHandle.getFile();
+      if (!current()) return stale();
       autosaveSyncSince = Math.max(autosaveSyncSince, stamp.lastModified || 0);
       autosaveSeen.set(name, stamp.lastModified || 0);
     } else {
@@ -480,16 +497,20 @@ export async function autosaveWrite(project, options = {}) {
     const at = await autosaveNoteExport(project.id, options.at);
     // Объект возвращается вместе с результатом: пока шла запись, пользователь
     // мог успеть поправить ещё раз — панели надо знать, что именно легло в файл.
-    return { ok: true, name, at, project };
+    if (!current()) return stale();
+    return { ok: true, name, at, project, epoch };
   } catch (error) {
+    if (!current()) return stale();
     // Разрешение могли отозвать между правками — тогда панель снова покажет
     // кнопку «Разрешить», а не будет молча терять записи.
     if (error && error.name === "NotAllowedError") autosavePermission = "prompt";
     autosaveLastError = error;
-    return { ok: false, error };
+    return { ok: false, error, epoch };
   } finally {
-    autosaveRunning = false;
-    autosaveAnnounce();
+    if (current()) {
+      autosaveRunning = false;
+      autosaveAnnounce();
+    }
   }
 }
 

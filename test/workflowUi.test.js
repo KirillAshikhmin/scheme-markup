@@ -91,3 +91,23 @@ test('поздняя ошибка упаковки снимка A не загр�
   assert.equal(files.fileSaveState({ project: { id: 'B' }, exportFailure }).state, 'local');
   assert.equal(files.fileSaveState({ project: { id: 'A' }, exportFailure, pending: true }).state, 'pending');
 });
+
+
+test('постоянный статус папки различает настройку, доступ и подтверждённую запись', () => {
+  assert.equal(typeof files.fileFolderState, 'function');
+  const base = { supported: true, folder: 'Проекты', permission: 'granted' };
+  assert.equal(files.fileFolderState({}).state, 'unsupported');
+  assert.equal(files.fileFolderState({ supported: true }).state, 'off');
+  assert.equal(files.fileFolderState({ ...base, permission: 'prompt' }).state, 'access');
+  assert.equal(files.fileFolderState(base).state, 'ready');
+  assert.equal(files.fileFolderState({ ...base, downloaded: true }).state, 'ready');
+  assert.equal(files.fileFolderState({ ...base, folderSaved: true }).state, 'saved');
+  assert.equal(files.fileFolderState({ ...base, folderSaved: true, dirty: true }).state, 'ready');
+  assert.equal(files.fileFolderState({ ...base, pending: true }).state, 'pending');
+  assert.equal(files.fileFolderState({ ...base, busy: true }).state, 'pending');
+  assert.equal(files.fileFolderState({ ...base, error: new Error('disk full') }).state, 'error');
+  assert.equal(files.fileFolderState({ ...base, choosing: true }).state, 'choosing');
+  assert.equal(files.fileFolderState({ ...base, permission: 'denied', error: new Error() }).state, 'access');
+  assert.match(files.fileFolderState(base).title, /Проекты/);
+  assert.match(files.fileFolderState({ ...base, permission: 'prompt' }).label, /Разрешить/);
+});

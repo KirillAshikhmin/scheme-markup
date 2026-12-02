@@ -44,7 +44,7 @@ function folderAccessDocument() {
   doc.createElementNS = (namespace, tag) => make(tag);
   doc.getElementById = id => doc.querySelector("#" + id);
   doc.readyState = "loading";
-  for (const id of ["app-header", "dialog-host"]) { const host = make("div"); host.id = id; doc.append(host); }
+  for (const id of ["app-header", "dialog-host", "project-file-tools"]) { const host = make("div"); host.id = id; doc.append(host); }
   return doc;
 }
 
@@ -71,7 +71,7 @@ function folderAccessHandle(permission, request) {
   };
 }
 
-test("отказ доступа к сохранённой папке оставляет явный путь к повторному выбору", async () => {
+test("восстановление доступа сразу открывает выбор папки и не ждёт старого разрешения", async () => {
   const previousDocument = globalThis.document;
   const previousWindow = globalThis.window;
   const previousInterval = globalThis.setInterval;
@@ -80,57 +80,121 @@ test("отказ доступа к сохранённой папке остав�
   const project = createProject({ name: "Проверка доступа" });
   const before = JSON.stringify(project);
   let picked = 0;
-  let nextFolder = folderAccessHandle("granted");
+  let requested = 0;
   let picking = false;
+  let finishPick;
+  let nextPick = () => new Promise(resolve => { finishPick = resolve; });
+  const staleFolder = folderAccessHandle("prompt", () => {
+    requested += 1;
+    return new Promise(() => {}); // Браузер не отвечает на старое разрешение.
+  });
+  const nextFolder = folderAccessHandle("granted");
   globalThis.document = doc;
   setState({ project });
-  globalThis.window = { addEventListener() {}, showDirectoryPicker: async () => {
-    // Выбор разрешён только внутри явного клика, а не после await разрешения.
+  globalThis.window = { addEventListener() {}, showDirectoryPicker: () => {
     assert.equal(picking, true, "выбор папки потерял пользовательский жест");
     picked += 1;
-    return nextFolder;
+    return nextPick();
   } };
   globalThis.setInterval = (...args) => { const timer = previousInterval(...args); timer.unref(); intervals.push(timer); return timer; };
   const buttons = () => folderAccessNodes(doc).filter(node => node.tagName === "BUTTON");
   const button = label => buttons().find(node => (node.getAttribute("aria-label") || node.textContent) === label);
   const closeDialog = async () => { if (uiDialogDepth()) await button(strings.dialog.close).click(); };
+  const clickToPick = node => {
+    picking = true;
+    const result = node.click();
+    picking = false;
+    return result;
+  };
   try {
-    await setSetting("autosaveFolder", folderAccessHandle("denied"));
+    await setSetting("autosaveFolder", staleFolder);
     await import("../src/panels/file.js?folder-access-test");
     await doc.fire("DOMContentLoaded");
     await autosaveRestore();
-
-    for (const [permission, request] of [
-      ["denied"],
-      ["prompt", async () => "denied"],
-      ["prompt", async () => { throw new DOMException("Permission revoked", "NotAllowedError"); }],
-    ]) {
-      await setSetting("autosaveFolder", folderAccessHandle(permission, request));
-      await autosaveRestore();
-      await button(strings.autosave.allow).click();
-      assert.equal(uiDialogDepth(), 1, "отказ разрешения остался молчаливым: окно восстановления не открыто");
-      const body = folderAccessNodes(doc).find(node => node.className === "modal__text");
-      assert.match(body.textContent, /нет доступа/i);
-      assert.equal(picked, 0, "системный выбор открылся без отдельного клика");
-      assert.ok(button(strings.autosave.change), "из недоступной папки невозможно выйти");
-      assert.equal(nextFolder.files.size, 0);
-      await closeDialog();
-    }
-
-    await button(strings.autosave.allow).click();
-    picking = true;
-    const changed = button(strings.autosave.change).click();
-    picking = false;
-    await changed;
-    assert.equal(picked, 1);
+    const folder = doc.querySelector(".file__folder") || button(strings.autosave.allow);
+    const pending = clickToPick(folder);
+    assert.equal(picked, 1, "клик ждёт старое разрешение вместо прямого выбора папки");
+    assert.equal(requested, 0);
+    assert.equal(folder.disabled, true);
+    assert.equal(folder.dataset.state, "choosing");
+    await clickToPick(folder);
+    assert.equal(picked, 1, "повторный клик открыл второе окно");
+    finishPick(nextFolder);
+    await pending;
     assert.equal(autosaveStatus().permission, "granted");
     assert.equal(uiDialogDepth(), 0);
+    assert.equal(folder.disabled, false);
+    assert.equal(folder.dataset.state, "saved");
+    assert.equal(folder.parentNode.className, "file", "статус спрятан в меню объекта");
+    assert.equal(doc.getElementById("project-file-tools").children.filter(node => node.classList.contains("file__folder")).length, 0, "в меню остался дубликат статуса");
     assert.equal(nextFolder.files.size, 1, "новая папка не получила снимок сразу после выбора");
     const loaded = await unpackProject([...nextFolder.files.values()][0]);
-    assert.deepEqual(loaded.project, project, "записан другой объект");
+    assert.deepEqual(loaded.project, project);
     assert.equal(await getSetting("autosaveFolder"), nextFolder);
+
+    // Отмена смены папки сохраняет действующую настройку и её подтверждение.
+    await folder.click();
+    assert.equal(uiDialogDepth(), 1);
+    nextPick = async () => { throw new DOMException("Cancelled", "AbortError"); };
+    await clickToPick(button(strings.autosave.change));
+    assert.equal(await getSetting("autosaveFolder"), nextFolder);
+    assert.equal(folder.dataset.state, "saved");
+    assert.equal(folder.disabled, false);
+
+    // Ошибка выбора не блокирует повторную попытку и не обещает сохранение.
+    await setSetting("autosaveFolder", staleFolder);
+    await autosaveRestore();
+    nextPick = async () => { throw new DOMException("Denied", "NotAllowedError"); };
+    await clickToPick(folder);
+    assert.equal(folder.dataset.state, "access");
+    assert.equal(folder.disabled, false);
+    nextPick = async () => nextFolder;
+    await clickToPick(folder);
+    assert.equal(folder.dataset.state, "saved");
+    assert.equal(requested, 0);
+    await setSetting("autosaveFolder", staleFolder);
+    await autosaveRestore();
+    const settings = doc.querySelector(".file__folderSettings");
+    assert.ok(settings, "нет настройки для отключения недоступной папки");
+    assert.equal(settings.hidden, false);
+    await settings.click();
+    assert.equal(uiDialogDepth(), 1);
+    await button(strings.autosave.off).click();
+    assert.equal(autosaveStatus().folder, null);
+    assert.equal(folder.dataset.state, "off");
+    assert.equal(requested, 0, "отключение запросило доступ");
+    // Старая запись A завершается после неудачной записи в B: B не сохранена.
+    let finishOldWrite;
+    let oldWriteStarted;
+    const started = new Promise(resolve => { oldWriteStarted = resolve; });
+    const oldFolder = folderAccessHandle("granted");
+    const oldFileHandle = oldFolder.getFileHandle.bind(oldFolder);
+    oldFolder.getFileHandle = async name => {
+      const handle = await oldFileHandle(name);
+      const writable = await handle.createWritable();
+      return { ...handle, createWritable: async () => ({
+        write: blob => writable.write(blob),
+        close: async () => { oldWriteStarted(); await new Promise(resolve => { finishOldWrite = resolve; }); await writable.close(); },
+      }) };
+    };
+    nextPick = async () => oldFolder;
+    const oldWrite = clickToPick(folder);
+    await started;
+    const failedFolder = folderAccessHandle("granted");
+    failedFolder.getFileHandle = async () => ({ createWritable: async () => ({
+      write: async () => {}, close: async () => { throw new Error("disk full"); },
+    }) });
+    await folder.click();
+    nextPick = async () => failedFolder;
+    await clickToPick(button(strings.autosave.change));
+    assert.equal(folder.dataset.state, "error");
+    finishOldWrite();
+    await oldWrite;
+    assert.equal(failedFolder.files.size, 0);
+    assert.equal(folder.dataset.state, "error", "старая папка подтвердила новую, в которую запись не удалась");
+    assert.match(autosaveStatus().error?.message || "", /disk full/);
     assert.equal(getState().project, project);
-    assert.equal(JSON.stringify(project), before, "включение автосохранения изменило объект");
+    assert.equal(JSON.stringify(project), before, "настройка папки изменила объект");
   } finally {
     await closeDialog();
     await autosaveForget();

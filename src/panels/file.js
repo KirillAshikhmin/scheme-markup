@@ -16,7 +16,7 @@ import { exportDownload } from "../exporter.js";
 import { exportLinkAvailability, exportLinkDialog } from "./export.js";
 import { clearHistory } from "../history.js";
 import { strings, text } from "../strings.js";
-import { uiButton, uiButtonLabel, uiConfirm, uiDialogDepth, uiEl, uiIconLabelButton, uiModal } from "./ui.js";
+import { uiButton, uiButtonLabel, uiConfirm, uiDialogDepth, uiEl, uiIcon, uiIconLabelButton, uiModal } from "./ui.js";
 import {
   adoptLoadedProject,
   autosaveAdoptFolder,
@@ -24,7 +24,6 @@ import {
   autosaveDropBase,
   autosaveFlush,
   autosaveForget,
-  autosaveGrant,
   autosaveLastExport,
   autosaveNoteExport,
   autosaveNoteStaleKept,
@@ -68,6 +67,18 @@ export function fileSaveState({ dirty = false, pending = false, busy = false, er
   const failure = error || exportError;
   const state = failure ? "error" : pending || busy ? "pending" : !dirty && folderSaved && folder && permission === "granted" ? "saved" : "local";
   return { state, label: downloaded && state === "local" && !dirty ? strings.workflowUi.download : strings.workflowUi[state] };
+}
+
+/** Подключение папки отдельно от скачивания ZIP и подтверждения записи. */
+export function fileFolderState({ supported = false, folder = null, permission = null, choosing = false,
+  dirty = false, pending = false, busy = false, error = null, folderSaved = false } = {}) {
+  const state = choosing ? "choosing" : !supported ? "unsupported" : !folder ? "off"
+    : permission !== "granted" ? "access" : error ? "error" : pending || busy ? "pending"
+      : folderSaved && !dirty ? "saved" : "ready";
+  const hint = state === "unsupported" ? strings.autosave.unsupported
+    : state === "access" ? text("autosave.allowHint", { name: folder })
+      : folder ? strings.autosave.manageHint : strings.autosave.pickHint;
+  return { state, title: folder || strings.autosave.shortTitle, label: strings.autosave.status[state], hint };
 }
 
 // Выбор при загрузке: по умолчанию новый объект, перезапись — отдельной
@@ -127,6 +138,8 @@ function mountFilePanel(host, api) {
   // честнее флага — правка, пришедшая во время упаковки, оставит dirty.
   let fileSavedProject = null;
   let fileFolderProject = null;
+  let fileFolderEpoch = null;
+  let fileFolderChoosing = false;
   let fileDownloadProject = null;
   let fileExportFailure = null;
   let fileFailReported = false;
@@ -150,6 +163,7 @@ function mountFilePanel(host, api) {
     title: strings.file.saveHint,
     on: { click: () => saveToFile() },
   });
+  saveButton.append(uiEl("span", { class: "file__zipShort", text: strings.workflowUi.saveShort, attrs: { "aria-hidden": "true" } }));
   const saveLinkItem = uiIconLabelButton("link", strings.workflowUi.share, {
     title: strings.file.saveLinkHint,
     on: { click: () => { if (!saveLinkItem.disabled) exportLinkDialog(api); } },
@@ -166,10 +180,16 @@ function mountFilePanel(host, api) {
     title: strings.file.openHint,
     on: { click: () => picker.click() },
   });
-  const folderButton = uiIconLabelButton("folder", strings.autosave.pick, {
-    class: "ui-btn file__utility",
-    title: strings.autosave.pickHint,
+  const folderName = uiEl("span", { class: "file__folderName" });
+  const folderStatus = uiEl("span", { class: "file__folderStatus" });
+  const folderButton = uiButton("", {
+    class: "ui-btn file__folder",
     on: { click: () => folderClick() },
+  });
+  folderButton.append(uiIcon("folder"), uiEl("span", { class: "file__folderCopy" }, [folderName, folderStatus]));
+  const folderSettings = uiIconLabelButton("folder", strings.autosave.settings, {
+    class: "ui-btn file__utility file__folderSettings",
+    on: { click: () => folderDialog() },
   });
   const picker = uiEl("input", {
     class: "file__picker",
@@ -184,16 +204,15 @@ function mountFilePanel(host, api) {
     },
   });
 
-  // Редкие файловые операции — в меню объекта. Это те же кнопки: выбор
-  // папки остаётся внутри явного клика, без пересылки через async-команду.
+  // Открытие файла остаётся в меню объекта, состояние папки видно в шапке.
   const fileTools = document.getElementById("project-file-tools");
   if (fileTools) {
-    fileTools.replaceChildren(folderButton, openButton);
+    fileTools.replaceChildren(openButton, folderSettings);
   }
   const statusHost = document.getElementById("workspace-file-status");
   if (statusHost) statusHost.replaceChildren(saveStatus);
   const row = uiEl("div", { class: "file" }, [
-    ...(!fileTools ? [folderButton, openButton] : []), saveBox, saveLinkItem,
+    ...(!fileTools ? [openButton, folderSettings] : []), folderButton, saveBox, saveLinkItem,
     ...(!statusHost ? [saveStatus] : []), picker,
   ]);
   host.replaceChildren(row);
@@ -333,45 +352,46 @@ function mountFilePanel(host, api) {
   // ——— папка автосохранения ————————————————————————————————————————
 
   async function folderClick() {
+    if (fileFolderChoosing) return;
     const status = autosaveStatus();
     if (!status.supported) {
       notify(strings.autosave.unsupported, "info");
       return;
     }
-    if (status.folder && status.permission !== "granted") {
-      await autosaveGrant();
-      if (autosaveReady()) await writeToFolder();
-      // Отказ браузера не должен оставлять кнопку молчаливой ловушкой.
-      // Повторный выбор идёт отдельным кликом в окне — со своим жестом.
-      else folderDialog();
-      renderStatus();
-      return;
-    }
-    if (status.folder) {
+    if (status.folder && status.permission === "granted") {
       folderDialog();
       return;
     }
+    // Старый handle может ждать requestPermission без видимого окна.
+    // Выбор открываем прямо в клике, пока браузер сохраняет пользовательский жест.
     await pickFolder();
   }
 
   async function pickFolder() {
-    // Другая папка — другая история: и общий предок, и разговор о прежних
-    // файлах начинаются заново.
-    fileAdoptedKey = null;
-    fileSnapshotName = null;
+    if (fileFolderChoosing) return;
+    fileFolderChoosing = true;
+    renderStatus();
     try {
       await autosavePickFolder();
+      // Подтверждение старой папки не говорит о записи в только что выбранную.
+      fileFolderProject = null;
+      fileAdoptedKey = null;
+      fileSnapshotName = null;
     } catch (error) {
-      // Отмена в системном окне выбора папки — не ошибка. Отказ по file://
-      // (SecurityError) — не поломка, а известное ограничение: страница,
-      // открытая с диска, в папку сохранять не умеет.
       const name = error && error.name;
-      if (name === "SecurityError" || name === "NotAllowedError") notify(strings.autosave.unsupported, "info");
-      else if (name !== "AbortError") notify(strings.autosave.failed, "error");
-      renderStatus();
+      // Отмена выбора оставляет прежнюю папку и подтверждённую запись в ней.
+      if (name !== "AbortError") {
+        fileFolderProject = null;
+        notify(name === "SecurityError" || name === "NotAllowedError"
+          ? strings.autosave.pickDenied : strings.autosave.pickFailed, "error");
+      }
       return;
+    } finally {
+      fileFolderChoosing = false;
+      renderStatus();
     }
     if (autosaveReady()) await writeToFolder();
+    else notify(strings.autosave.pickDenied, "info");
     renderStatus();
   }
 
@@ -427,10 +447,12 @@ function mountFilePanel(host, api) {
 
   // Об отказавшей записи говорим один раз — правок много, а беда одна.
   function onFolderWritten(result) {
+    if (result && result.epoch != null && result.epoch !== autosaveStatus().epoch) return;
     if (result && result.ok) {
       fileFailReported = false;
       if (result.project) {
         fileFolderProject = result.project;
+        fileFolderEpoch = result.epoch;
         if (fileExportFailure && fileExportFailure.project === result.project) fileExportFailure = null;
         markSaved(result.project);
       }
@@ -690,7 +712,7 @@ function mountFilePanel(host, api) {
     saveLinkItem.disabled = Boolean(linkReason);
     saveLinkItem.title = linkReason || strings.file.saveLinkHint;
     const written = fileSaveState({ ...status, dirty: state.dirty, pending: autosavePendingWrite(),
-      folderSaved: fileFolderProject === state.project, downloaded: fileDownloadProject === state.project,
+      folderSaved: fileFolderProject === state.project && fileFolderEpoch === status.epoch, downloaded: fileDownloadProject === state.project,
       project: state.project, exportFailure: fileExportFailure });
     saveStatus.textContent = written.label;
     saveStatus.title = written.label;
@@ -708,8 +730,6 @@ function mountFilePanel(host, api) {
     }
     exportDot.className = "file__dot is-" + mark;
     const said = text(FILE_EXPORT_STATE[mark], { ago: autosaveAgoText(exported) });
-    // Папка автосохранения бывает недоступна (страница открыта с диска) — и
-    // сказать об этом больше негде: кнопки папки в этом случае нет вовсе.
     uiButtonLabel(
       saveButton,
       strings.workflowUi.save,
@@ -718,20 +738,18 @@ function mountFilePanel(host, api) {
     row.classList.toggle("is-busy", Boolean(status.busy));
     row.classList.toggle("is-dirty", Boolean(state.dirty));
 
-    folderButton.hidden = !status.supported || !saving;
-    if (!status.supported || !saving) return;
-    if (!status.folder) {
-      uiButtonLabel(folderButton, strings.autosave.pick, strings.autosave.pickHint);
-      folderButton.classList.remove("is-on");
-      return;
-    }
-    if (status.permission !== "granted") {
-      uiButtonLabel(folderButton, strings.autosave.allow, text("autosave.allowHint", { name: status.folder }));
-      folderButton.classList.remove("is-on");
-      return;
-    }
-    uiButtonLabel(folderButton, text("autosave.folder", { name: status.folder }), strings.autosave.dialogTitle);
-    folderButton.classList.add("is-on");
+    const folder = fileFolderState({ ...status, dirty: state.dirty, pending: autosavePendingWrite(),
+      folderSaved: Boolean(state.project) && fileFolderProject === state.project && fileFolderEpoch === status.epoch, choosing: fileFolderChoosing });
+    folderSettings.hidden = !saving || !status.folder;
+    folderSettings.disabled = fileFolderChoosing;
+    folderButton.hidden = !saving;
+    folderButton.disabled = fileFolderChoosing;
+    folderButton.dataset.state = folder.state;
+    folderButton.setAttribute("aria-busy", String(fileFolderChoosing));
+    folderButton.setAttribute("aria-label", folder.title + ". " + folder.label);
+    folderButton.title = folder.title + " · " + folder.label + ". " + folder.hint;
+    folderName.textContent = folder.title;
+    folderStatus.textContent = folder.label;
   }
 
   // Список объектов держит своя панель и перечитывает его по своим поводам:
