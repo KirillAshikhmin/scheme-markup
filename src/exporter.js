@@ -7,6 +7,10 @@
 //
 // Zip берётся из `projectFile.writeZip` — второй реализации zip в сборке нет.
 import {
+  drawingBoundsMm,
+  labelOf,
+  markPlace,
+  planFractionToMm,
   findGroup,
   findRoom,
   outlinesInOrder,
@@ -21,7 +25,11 @@ import {
 } from "./model.js";
 import {
   ELEVATION_UNIT_MM,
+  FONT_SYSTEM,
+  fontFamilyOf,
   drawElevation,
+  drawDrawing,
+  drawingUnitBridge,
   drawFont,
   drawFontReady,
   drawScheme,
@@ -187,6 +195,330 @@ async function exportPage(canvas, mm) {
 export function exportPdf(pages, meta = {}) {
   const bytes = pdfDocument(pages, { ...meta, producer: strings.app.title });
   return new Blob([bytes], { type: "application/pdf" });
+}
+
+// Координаты трасс уже вычислены для рабочей модели. На листе меняется
+// только проекция общих XY в систему выбранного этажа и масштаб растра.
+const ROUTING_PAGE_MM = Object.freeze({ width:297, height:210 });
+const ROUTING_PAGE_PX = 5;
+const ROUTING_PAGE_MARGIN = 58;
+const ROUTING_PAGE_DETAILS_RULE = 83;
+const ROUTING_TABLE_TOP = 181;
+const ROUTING_TABLE_HEADER_HEIGHT = 41;
+const routingPrintFont = (size,weight) => drawFont(size,weight,fontFamilyOf(FONT_SYSTEM));
+const ROUTING_ROUTE_COLOR = {power:"#1d4f97",signal:"#655018",dali:"#06756a",modbusRtu:"#862e8f",ledDc:"#ad365f"};
+const ROUTING_TABLE_WIDTHS = {
+  heights:[.19,.17,.25,.25,.14], passages:[.15,.15,.21,.21,.13,.15],
+  connections:[.14,.21,.14,.21,.30], schedule:[.19,.17,.19,.19,.13,.13], problems:[.18,.22,.60],
+};
+
+function exportRoutingHeader(ctx, width, height, sheet, project, index, total) {
+  const words = strings.routingOutput;
+  const margin = ROUTING_PAGE_MARGIN;
+  ctx.fillStyle="#ffffff";
+  ctx.fillRect(0,0,width,height);
+  ctx.fillStyle="#14263c";
+  ctx.font=routingPrintFont(36,700);
+  ctx.fillText(sheet.title,margin,79,width-margin*2);
+  ctx.font=routingPrintFont(21);
+  ctx.fillText([project.name,sheet.subtitle].filter(Boolean).join(" · "),margin,111,width-margin*2);
+  ctx.font=routingPrintFont(18,650);
+  ctx.fillStyle=sheet.state==="draft" ? "#a01e28" : "#15503e";
+  const state = sheet.state==="draft" ? strings.routing.checkStatuses.draft : words.checked;
+  ctx.fillText(state+" · "+words.note,margin,142,width-margin*2);
+  ctx.fillStyle="#607086";
+  ctx.fillRect(margin,height-ROUTING_PAGE_DETAILS_RULE,width-margin*2,1);
+  ctx.font=routingPrintFont(17);
+  const pageDetails = [text("routingOutput.date",{date:sheet.madeAt || "—"}),text("routingOutput.revision",{revision:sheet.revision || "—"}),
+    text("routingOutput.sheet",{page:index+1,count:total})].join("     •     ");
+  ctx.fillText(pageDetails,margin,height-50,width-margin*2);
+}
+
+function routingPdfView(project, sheet, image, width, height) {
+  const origin = sheet.floor.originMm || {x:0,y:0};
+  const local = p => ({x:p.x-origin.x,y:p.y-origin.y});
+  const points = [...sheet.routePoints.flat(),...sheet.passages.map(p=>p.point).filter(Boolean)].map(local);
+  const bounds = drawingBoundsMm(project,sheet.floor.schemeId);
+  if (bounds) points.push({x:bounds.minX,y:bounds.minY},{x:bounds.maxX,y:bounds.maxY});
+  const imageCorners = image ? [{x:0,y:0},{x:1,y:0},{x:0,y:1},{x:1,y:1}].map(p=>planFractionToMm(project,sheet.floor.schemeId,p)) : [];
+  if (imageCorners.every(Boolean)) points.push(...imageCorners);
+  if (!points.length) points.push({x:0,y:0},{x:1000,y:1000});
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  for (const {x,y} of points) { minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y); }
+  const box={x:ROUTING_PAGE_MARGIN+22,y:191,width:width-2*(ROUTING_PAGE_MARGIN+22),height:height-366};
+  const zoom=Math.min(box.width/Math.max(1,maxX-minX),box.height/Math.max(1,maxY-minY));
+  const view={zoom,offsetX:box.x+(box.width-(maxX-minX)*zoom)/2-minX*zoom,offsetY:box.y+(box.height-(maxY-minY)*zoom)/2-minY*zoom};
+  const bridge=drawingUnitBridge(view);
+  return {bridge,screen:p=>bridge.toScreen(local(p)),imageCorners};
+}
+
+function exportRoutingPlan(ctx, project, sheet, image, width, height) {
+  const margin=ROUTING_PAGE_MARGIN;
+  const {bridge,screen,imageCorners}=routingPdfView(project,sheet,image,width,height);
+  if (image && imageCorners.every(Boolean)) {
+    const [a,b,c]=imageCorners.map(p=>bridge.toScreen(p));
+    ctx.save();
+    ctx.globalAlpha=.36;
+    ctx.transform((b.x-a.x)/image.width,(b.y-a.y)/image.width,(c.x-a.x)/image.height,(c.y-a.y)/image.height,a.x,a.y);
+    ctx.drawImage(image,0,0);
+    ctx.restore();
+  }
+  drawDrawing(ctx,{project,schemeId:sheet.floor.schemeId,bridge,letters:false});
+  ctx.font=routingPrintFont(15);
+  ctx.fillStyle="#4e586a";
+  for (const mark of project.marks || []) {
+    if (!sheet.markIds.includes(mark.id)) continue;
+    const mm=markPlace(project,mark)?.atMm;
+    if (!mm) continue;
+    const p=bridge.toScreen(mm);
+    ctx.fillRect(p.x-2,p.y-2,4,4);
+    ctx.fillText(labelOf(project,mark.id),p.x+5,p.y-5,130);
+  }
+  const labels = new Map();
+  const systems = new Set();
+  for (const route of sheet.routes) {
+    if (route.points.length<2) continue;
+    const points=route.points.map(screen);
+    const color=ROUTING_ROUTE_COLOR[route.system] || "#334155";
+    if (route.system) systems.add(route.system);
+    ctx.beginPath();
+    points.forEach((p,i)=>i ? ctx.lineTo(p.x,p.y) : ctx.moveTo(p.x,p.y));
+    ctx.lineWidth=3;
+    ctx.strokeStyle=color;
+    ctx.setLineDash(route.status==="reserve" || route.schemeId!==route.toSchemeId ? [9,6] : []);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const [a,b]=[points[0],points.at(-1)];
+    const [first,last]=[route.points[0],route.points.at(-1)];
+    const at={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+    const key=Math.round(at.x/20)+"/"+Math.round(at.y/18);
+    const stack=labels.get(key) || {at,entries:new Map()};
+    const heightLabel=Math.round(first.z)+(first.z===last.z ? "" : " → "+Math.round(last.z));
+    if (!stack.entries.has(route.label+" "+heightLabel)) stack.entries.set(route.label+" "+heightLabel,{label:route.label+" · Z "+heightLabel,color});
+    labels.set(key,stack);
+  }
+  ctx.font=routingPrintFont(16,650);
+  for (const {at,entries} of labels.values()) {
+    const x=Math.min(width-360,at.x+8);
+    const y=Math.max(175,Math.min(height-205-entries.size*18,at.y-8));
+    let index=0;
+    for (const {label,color} of entries.values()) {
+      const row=y+index++*18;
+      ctx.fillStyle="#ffffffea";
+      ctx.fillRect(x-2,row-15,Math.min(width-margin-x,ctx.measureText(label).width+5),18);
+      ctx.fillStyle=color;
+      ctx.fillText(label,x,row,Math.min(455,width-margin-x));
+    }
+  }
+  sheet.passages.forEach(passage=>{
+    if (!passage.point) return;
+    const p=screen(passage.point);
+    ctx.strokeStyle=passage.confirmed ? "#007265" : "#bb4822";
+    ctx.lineWidth=3;
+    ctx.strokeRect(p.x-8,p.y-8,16,16);
+    ctx.fillStyle=ctx.strokeStyle;
+    ctx.fillText(passage.label,Math.min(width-160,p.x+12),p.y+20,110);
+  });
+  const metric = value=>Number.isFinite(value) ? value : "—";
+  const notes = [
+    text("routingOutput.base",{height:metric(sheet.floor.baseMm)}),
+    text("routingOutput.anchor",{x:metric(sheet.floor.originMm?.x),y:metric(sheet.floor.originMm?.y)}),
+  ];
+  ctx.fillStyle="#172e46";
+  ctx.font=routingPrintFont(18);
+  ctx.fillText(notes.join("    •    "),margin,height-145,width-margin*2);
+  let legendX=margin;
+  for (const system of systems) {
+    const label=strings.routing.systems[system];
+    ctx.fillStyle=ROUTING_ROUTE_COLOR[system];
+    ctx.fillRect(legendX,height-127,20,4);
+    ctx.fillText(label,legendX+27,height-121);
+    legendX+=ctx.measureText(label).width+48;
+  }
+  ctx.fillStyle="#172e46";
+  ctx.fillText(strings.routingOutput.legend,legendX,height-121,width-margin-legendX);
+  ctx.fillText(strings.routingOutput.scale,margin,height-97,width-margin*2);
+}
+
+function exportRoutingDiagram(ctx, sheet, width, height) {
+  const words=strings.routingOutput;
+  const margin=ROUTING_PAGE_MARGIN;
+  const color=ROUTING_ROUTE_COLOR[sheet.system] || "#334155";
+  const columns=new Map();
+  for (const node of sheet.nodes) {
+    if (!columns.has(node.depth)) columns.set(node.depth,[]);
+    columns.get(node.depth).push(node);
+  }
+  const depth=Math.max(0,...columns.keys());
+  const spacing=(width-margin*2)/(depth+1);
+  const boxWidth=Math.min(220,spacing*.74);
+  const boxHeight=59;
+  const byId=new Map();
+  for (const [level,nodes] of columns) {
+    const step=Math.min(104,(height-285)/nodes.length);
+    nodes.forEach((node,index)=>byId.set(node.id,{...node,
+      x:margin+spacing*(level+.5),y:height/2+36+(index-(nodes.length-1)/2)*step}));
+  }
+  ctx.strokeStyle=color;
+  ctx.lineWidth=2.5;
+  ctx.font=routingPrintFont(16,550);
+  ctx.textAlign="center";
+  for (const edge of sheet.edges) {
+    const from=byId.get(edge.from),to=byId.get(edge.to);
+    if (!from || !to) continue;
+    const direction=to.x<from.x ? -1 : 1;
+    const a=from.x+direction*boxWidth/2,b=to.x-direction*boxWidth/2;
+    const forward=from.x!==to.x;
+    const midpoint=forward ? (a+b)/2 : from.x+boxWidth/2+16;
+    ctx.setLineDash(edge.status==="reserve" ? [6,5] : []);
+    ctx.beginPath();
+    ctx.moveTo(a,from.y);
+    ctx.lineTo(midpoint,from.y);
+    ctx.lineTo(midpoint,to.y);
+    const end=forward ? b : to.x+boxWidth/2;
+    ctx.lineTo(end,to.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(end,to.y);
+    const tip=forward ? -direction*8 : 8;
+    ctx.lineTo(end+tip,to.y-5);
+    ctx.moveTo(end,to.y);
+    ctx.lineTo(end+tip,to.y+5);
+    ctx.stroke();
+    const y=to.y-8;
+    const labelWidth=Math.min(210,ctx.measureText(edge.label).width+12);
+    ctx.fillStyle="#fff";
+    ctx.fillRect(midpoint-labelWidth/2,y-16,labelWidth,20);
+    ctx.fillStyle=color;
+    ctx.fillText(edge.label,midpoint,y,labelWidth-6);
+  }
+  for (const node of byId.values()) {
+    const left=node.x-boxWidth/2, top=node.y-boxHeight/2;
+    ctx.fillStyle=node.kind==="junction" ? "#d7ecf5" : node.source ? "#e2edf9" : "#f1f5f9";
+    ctx.fillRect(left,top,boxWidth,boxHeight);
+    ctx.strokeStyle=node.kind==="missing" ? "#b84740" : color;
+    ctx.strokeRect(left,top,boxWidth,boxHeight);
+    ctx.fillStyle="#14263c";
+    ctx.font=routingPrintFont(17,650);
+    ctx.fillText(node.label,node.x,node.y-1,boxWidth-14);
+    const kind=node.source ? strings.routing.source : node.kind==="junction" ? strings.routing.junction : strings.routing.nodeKinds[node.kind];
+    if (kind && kind!==node.label) {
+      ctx.font=routingPrintFont(13);
+      ctx.fillText(kind,node.x,node.y+17,boxWidth-14);
+    }
+  }
+  ctx.textAlign="start";
+  ctx.fillStyle="#43566b";
+  ctx.font=routingPrintFont(17);
+  const hint=sheet.edges.length ? (sheet.continued ? words.diagramContinued : words.diagramLegend) : words.diagramEmpty;
+  ctx.fillText(hint,margin,height-105,width-2*margin);
+}
+
+function routingPdfWrap(ctx, value, width) {
+  return String(value ?? "—").split("\n").flatMap(line => {
+    const result=[];
+    let part="";
+    for (const chunk of line.split(/(\s+)/)) {
+      if (part && ctx.measureText(part+chunk).width>width) { result.push(part.trimEnd()); part=""; }
+      for (const char of chunk) {
+        if (part && ctx.measureText(part+char).width>width) { result.push(part.trimEnd()); part=""; }
+        part+=char;
+      }
+    }
+    return [...result,part.trimEnd()];
+  });
+}
+
+function routingPdfTable(sheet, width, height) {
+  const ctx=exportCanvas(1,1).getContext("2d");
+  ctx.font=routingPrintFont(18);
+  const span=width-ROUTING_PAGE_MARGIN*2;
+  const columns=ROUTING_TABLE_WIDTHS[sheet.kind].map(weight=>span*weight);
+  const capacity=height-ROUTING_PAGE_DETAILS_RULE-ROUTING_TABLE_TOP-ROUTING_TABLE_HEADER_HEIGHT-4;
+  const rowPadding=sheet.kind==="connections" ? 23 : 14;
+  const pages=[];
+  let rows=[], used=0;
+  for (const row of sheet.rows) {
+    let cells=row.map((value,i)=>routingPdfWrap(ctx,value,columns[i]-24));
+    // A very long cell continues together with the rest of its row and its
+    // named designation. The header is redrawn on every physical PDF page.
+    while (cells.some(cell=>cell.length)) {
+      const lineCount=Math.max(...cells.map(cell=>cell.length));
+      const count=Math.min(lineCount,Math.floor((capacity-rowPadding)/23));
+      const rowHeight=count*23+rowPadding;
+      if (used+rowHeight>capacity && rows.length) { pages.push({...sheet,columns,tableRows:rows}); rows=[];used=0; }
+      const portion=cells.map(cell=>cell.slice(0,count));
+      rows.push({cells:portion,height:rowHeight});
+      used+=rowHeight;
+      cells=cells.map(cell=>cell.slice(count));
+      if (!cells[0].length && cells.slice(1).some(cell=>cell.length)) cells[0]=portion[0];
+    }
+  }
+  if (rows.length) pages.push({...sheet,columns,tableRows:rows});
+  return pages;
+}
+
+function exportRoutingTable(ctx, sheet) {
+  let y=ROUTING_TABLE_TOP;
+  const margin=ROUTING_PAGE_MARGIN;
+  const width=sheet.columns.reduce((sum,column)=>sum+column,0);
+  const drawRow=(cells,height,fill,header)=>{
+    ctx.fillStyle=fill;
+    ctx.fillRect(margin,y,width,height);
+    ctx.font=routingPrintFont(header ? 17 : 18,header ? 650 : 400);
+    let x=margin;
+    cells.forEach((lines,i)=>{
+      const column=sheet.columns[i];
+      if (!header && sheet.kind==="connections" && [1,3].includes(i)) {
+        ctx.fillStyle="#e1eaf4";
+        ctx.fillRect(x+5,y+5,column-10,height-10);
+        ctx.strokeStyle="#9cb2c7";
+        ctx.strokeRect(x+5,y+5,column-10,height-10);
+      }
+      if (!header && sheet.kind==="connections" && i===2) {
+        ctx.beginPath();
+        ctx.moveTo(x+1,y+height-15);
+        ctx.lineTo(x+column-7,y+height-15);
+        ctx.lineTo(x+column-14,y+height-20);
+        ctx.moveTo(x+column-7,y+height-15);
+        ctx.lineTo(x+column-14,y+height-10);
+        ctx.strokeStyle="#59738a";
+        ctx.stroke();
+      }
+      ctx.fillStyle=header ? "#fff" : "#172e46";
+      for (const [index,line] of lines.entries()) ctx.fillText(line,x+12,y+25+index*23,column-24);
+      if (i) {
+        ctx.fillStyle=header ? "#607891" : "#dbe3ec";
+        ctx.fillRect(x,y,1,height);
+      }
+      x+=column;
+    });
+    y+=height;
+  };
+  drawRow(sheet.headers.map(value=>[value]),ROUTING_TABLE_HEADER_HEIGHT,"#25425d",true);
+  for (const [i,row] of sheet.tableRows.entries()) {
+    drawRow(row.cells,row.height,i%2 ? "#edf3f8" : "#f8fafc",false);
+  }
+}
+
+export async function exportRoutingPdf(project, sheets, options = {}) {
+  if (!sheets.length) throw new Error(strings.routingOutput.empty);
+  await drawFontReady();
+  const {width,height}=ROUTING_PAGE_MM;
+  const px={width:width*ROUTING_PAGE_PX,height:height*ROUTING_PAGE_PX};
+  const physical=sheets.flatMap(sheet=>sheet.headers ? routingPdfTable(sheet,px.width,px.height) : [sheet]);
+  const pages=[];
+  for (const [index,sheet] of physical.entries()) {
+    const canvas=exportCanvas(px.width,px.height);
+    const ctx=canvas.getContext("2d");
+    exportRoutingHeader(ctx,px.width,px.height,sheet,project,index,physical.length);
+    if (sheet.kind==="plan") exportRoutingPlan(ctx,project,sheet,options.images?.get(sheet.floor.schemeId)?.image,px.width,px.height);
+    else if (sheet.kind==="diagram") exportRoutingDiagram(ctx,sheet,px.width,px.height);
+    else exportRoutingTable(ctx,sheet);
+    pages.push(await exportPage(canvas,ROUTING_PAGE_MM));
+  }
+  return exportPdf(pages,{title:[project.name,strings.routingOutput.title].filter(Boolean).join(" · ")});
 }
 
 // Область выгрузки в пикселях плана: вся схема или прямоугольник, который

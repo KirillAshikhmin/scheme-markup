@@ -10,6 +10,8 @@ import { brotliCompress, brotliReachable } from "../brotliCodec.js";
 import { scenarioLibIndex, scenarioLibRefOf } from "../scenarioLib.js";
 import { strings, text } from "../strings.js";
 import { VIEW_LINK_PARAM, viewLinkPack } from "../viewLink.js";
+import { buildRoutingView, buildRoutingSheets } from "../routing/presentation.js";
+import { routingWorkspaceChecks } from "../projectChecks.js";
 import {
   elevationPlan,
   findRoom,
@@ -39,6 +41,7 @@ import {
   exportFileName,
   exportFitArea,
   exportPdf,
+  exportRoutingPdf,
   exportRoomArea,
   exportRoomFilter,
   exportRoomName,
@@ -1317,6 +1320,52 @@ export function exportLinkAvailability(state) {
   return !project ? strings.exportPanel.linkNoProject : !brotliReachable() ? strings.exportPanel.linkNoCodec : null;
 }
 
+function hasRoutingOutput(project) {
+  return Boolean(project?.routingNodes?.some(node=>node.position) || project?.routingLines?.length || project?.routingCables?.length || project?.routingLedSections?.length);
+}
+
+function exportRoutingDialog(api) {
+  const {project}=api.getState();
+  const words=strings.routingOutput;
+  const schemes=schemesInOrder(project);
+  const choices=schemes.map(scheme=>{
+    const input=uiEl("input",{attrs:{type:"checkbox",checked:"checked"}});
+    return {scheme,input,label:uiEl("label",{class:"ui-check"},[input,uiEl("span",{text:scheme.name})])};
+  });
+  const status=uiEl("p",{class:"modal__text",attrs:{role:"status"}});
+  const body=uiEl("div",{},[
+    uiEl("fieldset",{},[uiEl("legend",{text:words.pickFloors}),...choices.map(choice=>choice.label)]),
+    status,
+  ]);
+  const download=uiButton(words.download,{class:"ui-btn ui-btn--accent",on:{click:async()=>{
+    const schemeIds=choices.filter(choice=>choice.input.checked).map(choice=>choice.scheme.id);
+    if (!schemeIds.length) { status.textContent=words.selectFloor; return; }
+    download.disabled=true;
+    status.textContent=words.preparing;
+    const images=new Map();
+    try {
+      const madeAt=new Date().toLocaleDateString("ru-RU");
+      const revision=project.updatedAt || project.createdAt;
+      const view=buildRoutingView(project,null,{reports:routingWorkspaceChecks.reports(project)});
+      const sheets=buildRoutingSheets(view,null,{schemes,schemeIds,madeAt,revision});
+      for (const {scheme} of choices) {
+        if (!schemeIds.includes(scheme.id) || !scheme.imageId) continue;
+        const blob=await getImage(scheme.imageId);
+        if (blob) images.set(scheme.id,await decodePlanImage(blob));
+      }
+      const file=await exportRoutingPdf(project,sheets,{images});
+      exportDownload(file,exportFileName(project,words.suffix,"pdf"));
+      modal.close();
+    } catch (error) {
+      status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});
+    } finally {
+      for (const image of images.values()) releasePlanImage(image);
+      download.disabled=false;
+    }
+  }}});
+  const modal=uiModal({title:words.title,body,actions:[uiButton(strings.dialog.close,{on:{click:()=>modal.close()}}),download]});
+}
+
 export function exportMenuItems(state) {
   const project = state && state.project ? state.project : null;
   const marks = project ? project.marks.length : 0;
@@ -1343,6 +1392,8 @@ export function exportMenuItems(state) {
       hint: strings.elevationSheet.dialog,
       reason: walls === 0 ? strings.elevationSheet.noWalls : null,
     },
+    ...(hasRoutingOutput(project) ? [{id:"routing",label:strings.routingOutput.title,hint:strings.routingOutput.hint,
+      reason:project.schemes.length ? null : strings.routingOutput.empty}] : []),
     {
       id: "link",
       label: strings.exportPanel.link,
@@ -1376,6 +1427,8 @@ export async function exportLinkBuild(project, options = {}) {
     compress: options.compress,
     libraryIndex: { refOf: (source) => scenarioLibRefOf(source, index) },
     madeAt: options.madeAt,
+    includeRouting: options.includeRouting,
+    reports: options.reports,
   });
   return {
     url: String(options.base || EXPORT_LINK_PAGE) + "#" + VIEW_LINK_PARAM + "=" + packed.text,
@@ -1392,21 +1445,27 @@ function exportLinkBase() {
 export function exportLinkDialog(api) {
   const project = api.getState().project;
   if (!project) return;
-  const body = uiEl("div", { class: "export__link" }, [uiEl("p", { class: "modal__text", text: strings.exportPanel.linkBusy })]);
+  const include = uiEl("input",{attrs:{type:"checkbox"}});
+  const contents = uiEl("div");
+  const option = uiEl("label",{class:"ui-check"},[include,uiEl("span",{text:strings.routingOutput.includeRouting})]);
+  option.hidden=!hasRoutingOutput(project);
+  const body = uiEl("div", { class: "export__link" }, [option,contents]);
+  const reports=routingWorkspaceChecks.reports(project);
   const modal = uiModal({
     title: strings.exportPanel.linkDialog,
     body,
     actions: [uiButton(strings.dialog.close, { class: "ui-btn", on: { click: () => modal.close() } })],
   });
-  (async () => {
+  const library = scenarioLibIndex().catch(()=>new Map());
+  let generation=0;
+  async function renderLink() {
+    const requested=++generation;
+    const includeRouting=include.checked;
+    contents.replaceChildren(uiEl("p",{class:"modal__text",text:strings.exportPanel.linkBusy}));
     try {
-      let index = new Map();
-      try {
-        index = await scenarioLibIndex();
-      } catch (error) {
-        /* реестра нет — исходники поедут текстом, потерь нет */
-      }
-      const built = await exportLinkBuild(project, { compress: brotliCompress, index, base: exportLinkBase() });
+      const index=await library;
+      const built = await exportLinkBuild(project, { compress: brotliCompress, index, base: exportLinkBase(), includeRouting,reports });
+      if (requested!==generation) return;
       const field = uiEl("textarea", { class: "export__linkText", attrs: { readonly: "readonly", rows: "4" } });
       field.value = built.url;
       const copy = uiButton(strings.exportPanel.linkCopy, {
@@ -1437,13 +1496,17 @@ export function exportLinkDialog(api) {
         uiEl("p", { class: "modal__text", text: strings.exportPanel.linkSkipped }),
       ];
       if (exportLinkLong(built.chars)) lines.push(uiEl("p", { class: "modal__text export__linkLong", text: strings.exportPanel.linkLong }));
-      body.replaceChildren(...lines, field, uiEl("div", { class: "modal__actions" }, [copy, openTab]));
+      if (includeRouting) lines.push(uiEl("p",{class:"modal__text",text:strings.routingOutput.routingIncluded}));
+      contents.replaceChildren(...lines, field, uiEl("div", { class: "modal__actions" }, [copy, openTab]));
     } catch (error) {
-      body.replaceChildren(
+      if (requested!==generation) return;
+      contents.replaceChildren(
         uiEl("p", { class: "modal__text", text: text("exportPanel.linkFailed", { message: String((error && error.message) || error) }) }),
       );
     }
-  })();
+  }
+  include.addEventListener("change",renderLink);
+  renderLink();
 }
 
 function mountExportPanel(host, api) {
@@ -1455,6 +1518,7 @@ function mountExportPanel(host, api) {
     scheme: () => exportSchemeDialog(api),
     elevation: () => exportElevationDialog(api),
     link: () => exportLinkDialog(api),
+    routing: () => exportRoutingDialog(api),
   };
 
   const toggle = uiIconLabelButton("printer", strings.workflowUi.documentation, {

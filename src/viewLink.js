@@ -66,6 +66,8 @@ import { projectFormatVersion } from "./model.js";
 // ссылки, которой в объекте не существует, — и заказчик остался бы без
 // сценария вовсе (ревью ветки, F1).
 import { scenarioLibOf } from "./model.js";
+import { routingFloorStamp, routingLedHostStamp, routingPassageStamp } from "./routing/geometry.js";
+import { routingIssueState } from "./routing/checks.js";
 import { strings, text } from "./strings.js";
 
 /**
@@ -466,6 +468,102 @@ export function viewLinkStrip(project, opts = {}) {
   return viewLinkStripped(project, opts).project;
 }
 
+function routingPublicFields(source, keys) {
+  return Object.fromEntries(keys.filter(key => source?.[key] === null || ["number","string","boolean"].includes(typeof source?.[key])).map(key => [key, source[key]]));
+}
+
+function routingPublicPosition(position) {
+  return position ? routingPublicFields(position, ["xMm", "yMm", "zRef", "offsetMm"]) : null;
+}
+
+function routingPublicEndpoint(endpoint) {
+  return routingPublicFields(endpoint, ["nodeId", "portId", "signal"]);
+}
+
+function routingPublicCore(core) {
+  return {
+    ...routingPublicFields(core, ["core", "function"]),
+    ...(core.from ? { from:routingPublicEndpoint(core.from) } : {}),
+    ...(core.to ? { to:routingPublicEndpoint(core.to) } : {}),
+  };
+}
+
+function routingPublicIssue(issue) {
+  const key = typeof issue.messageKey === "string" && /^routing(?:Bus|Connections)?\.[A-Za-z.]+$/.test(issue.messageKey)
+    ? issue.messageKey : "";
+  return {severity:["error","warning","incomplete"].includes(issue.severity) ? issue.severity : "incomplete",
+    messageKey:key && text(key)!==key && !/\{[^}]+\}/.test(text(key)) ? key : "routingOutput.publicIssue"};
+}
+
+export function routingShareProjection(project, options = {}) {
+  if (!options.includeRouting || !(project.routingNodes?.some(n=>n.position) || project.routingCables?.length || project.routingLines?.length || project.routingLedSections?.length)) return {};
+  // Stamps are rebuilt from the actual projected geometry. An unconfirmed
+  // original stays unconfirmed even if a fresh public stamp can be computed.
+  const base = options.base || project;
+  const nodes = (project.routingNodes || []).filter(n=>n.position).map(n=>({
+    ...routingPublicFields(n, ["id","label","kind","schemeId"]),
+    position:routingPublicPosition(n.position),
+    ...(n.host ? {host:routingPublicFields(n.host, ["markId","objectId","wallId","binding"])} : {}),
+    ports:(n.ports || []).map(port=>({...routingPublicFields(port, ["id","label","kind","channel","protocol"]),signals:(port.signals || []).map(signal=>routingPublicFields(signal, ["signal","purpose"])).filter(contact=>typeof contact.signal==="string")})),
+  }));
+  const projection = {
+    routingVersion:1,
+    routingNodes:nodes,
+    routingSegments:(project.routingSegments || []).map(s=>({...routingPublicFields(s, ["id","fromNodeId","toNodeId","passageId"]),locked:false})),
+    routingLines:(project.routingLines || []).map(line=>({
+      ...routingPublicFields(line, ["id","label","system","topology"]),
+      source:routingPublicEndpoint(line.source),
+      members:(line.members || []).map(routingPublicEndpoint),
+      settings:routingPublicFields(line.settings, ["group"]),
+      review:{},
+    })),
+    routingCables:(project.routingCables || []).map(cable=>({
+      ...routingPublicFields(cable, ["id","label","status"]),
+      from:routingPublicEndpoint(cable.from), to:routingPublicEndpoint(cable.to),
+      walk:(cable.walk || []).map(step=>routingPublicFields(step, ["segmentId","reverse"])),
+      roles:(cable.roles || []).map(role=>({lineId:role.lineId,coreMap:(role.coreMap || []).map(routingPublicCore)})),
+      allowance:{}, review:{},
+    })),
+    routingSettings:{floorDatums:(project.routingSettings?.floorDatums || []).map(datum=>({
+      ...routingPublicFields(datum, ["schemeId","baseMm","slabMm"]),
+      alignmentConfirmed:datum.alignmentConfirmed===true && datum.geometryStamp===routingFloorStamp(project,datum.schemeId),
+      geometryStamp:routingFloorStamp(base,datum.schemeId),
+    }))},
+  };
+  const projected = {...base,...projection};
+  projection.routingConstraints = (project.routingConstraints || []).filter(c=>c.kind==="passage").map(c=>{
+    const geometry = {...routingPublicFields(c.geometry, ["wallId","toSchemeId","widthMm","heightMm"]),
+      entry:routingPublicPosition(c.geometry.entry),exit:routingPublicPosition(c.geometry.exit)};
+    const passage = {...routingPublicFields(c, ["id","kind","schemeId"]),geometry,settings:{},confirmation:{
+      confirmed:c.confirmation?.confirmed===true && c.confirmation.geometryStamp===routingPassageStamp(project,c),
+    }};
+    if (passage.confirmation.confirmed) passage.confirmation.geometryStamp = routingPassageStamp(projected,passage);
+    return passage;
+  });
+  projection.routingLedSections = (project.routingLedSections || []).map(section=>{
+    const original = routingLedHostStamp(project,section.markId);
+    const stamp = routingLedHostStamp(projected,section.markId);
+    const boundary = item=>({alongMm:item.alongMm,hostGeometryStamp:item.hostGeometryStamp===original ? stamp : ""});
+    return {...routingPublicFields(section, ["id","markId","powerSupplyNodeId","controllerNodeId"]),start:boundary(section.start),end:boundary(section.end),
+      feedNodeIds:[...section.feedNodeIds],profileSnapshot:{},channelMap:[]};
+  });
+  const activeReports = options.reports || project.routingReports || [];
+  const reports = activeReports.length ? activeReports : [{createdAt:"",issuedState:"draft"}];
+  projection.routingReports = reports.map((report,index)=>{
+    const localCheck = ["geometry","topology"].includes(report.kind);
+    const issuedState = report.issuedState==="checked" && (!localCheck || routingIssueState(project,report)==="current") ? "checked" : "draft";
+    const checkKind = localCheck && !Object.keys(report.inputSnapshot?.selection || {}).length ? report.kind : ["geometry","topology"].includes(report.results?.checkKind) ? report.results.checkKind : null;
+    const results = {checkKind,
+      issues:(report.results?.issues || []).map(routingPublicIssue),
+      tables:(report.results?.tables || []).map(row=>routingPublicFields(row, ["cableId","lineId","label","lengthMm","status"]))};
+    // This serialization only covers allowed fields and never embeds the
+    // inputStamp, inputSnapshot or source versions of the local calculation.
+    const inputStamp = JSON.stringify({issuedState,results});
+    return {id:String(index+1),createdAt:report.createdAt || "",kind:"publicSummary",inputStamp,issuedState,results};
+  });
+  return projection;
+}
+
 function viewLinkStripped(project, opts = {}) {
   if (!project || typeof project !== "object") throw viewLinkFail("shape");
   const next = {};
@@ -504,6 +602,11 @@ function viewLinkStripped(project, opts = {}) {
     if (cleaned[key] !== undefined) continue;
     if (Array.isArray(next[key])) cleaned[key] = [];
     else if (next[key] && typeof next[key] === "object") cleaned[key] = {};
+  }
+  const routing = routingShareProjection(project, {...opts,base:cleaned});
+  if (routing.routingVersion) {
+    Object.assign(cleaned, routing);
+    cleaned.formatVersion = projectFormatVersion(cleaned);
   }
   return { project: cleaned, scenarios: { linked, inlined } };
 }

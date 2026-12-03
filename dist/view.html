@@ -7316,7 +7316,7 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 3772981;
+    var PAGE_BYTES = 3809273;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -7650,10 +7650,11 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
 
       <main id="canvas-area">
         <div id="canvas-host" class="mount"></div>
-        <!-- Поверхностей две, а не четыре: «Чертежа» и «Сценариев» на этой
+        <!-- «Чертежа» и «Сценариев» на этой
              странице нет вовсе. Режимы переключает тот же ряд кнопок, что в
              «Разметке» (`screensFor` спрашивает те же умения). -->
         <div id="screen-volume" class="screen mount"></div>
+        <div id="screen-routing" class="screen mount"></div>
         <div id="canvas-overlay" class="mount"></div>
         <div id="canvas-modes" class="mount"></div>
         <!-- Карточка метки снизу поля: в просмотре она и есть способ прочитать
@@ -8995,6 +8996,7 @@ lengthGuide: "{line} · Расстояние между устройствами
 serialMissing: "{line} · Укажите скорость, чётность, биты данных и стоп-биты.",
 serialFormat: "{line} · Формат RTU: 8 бит данных, один стоп-бит с чётностью, два без чётности.",
 serialMismatch: "{line} · Настройки участника отличаются от настроек линии.",
+sourceConflict: "{line} · Выход источника уже назначен другой шине.",
 segments: "{line} · Укажите магистральные порты сегмента RS-485.",
 segmentOrder: "{line} · Кабели и порядок портов на сегменте не совпадают.",
 segmentAssignment: "{line} · Участник не назначен связанному сегменту.",
@@ -9025,6 +9027,34 @@ box: "Метка коробки", place: "Место управления {numbe
 preset: "Образец подключений", presetHint: "Применяется при создании метки. Источники и реальные порты назначаются в карточке.", unassigned: "Источник не назначен",
 bulk: "Общие подключения", chooseFields: "Отметьте поля для изменения.", coreMap: "Назначение жил и контактов", splice: "Соединение {number} · {purpose}",
 contacts: { phase: "Постоянная фаза L", switchedPhase: "Коммутируемая фаза L′", neutral: "Нейтраль N", earth: "Защитный проводник PE", common: "Общий контакт", switched: "Выход выключателя", traveller1: "Перекидной контакт 1", traveller2: "Перекидной контакт 2", in1: "Вход 1", in2: "Вход 2", out1: "Выход 1", out2: "Выход 2" },
+},
+routingOutput: {
+suffix: "монтажный комплект", title: "Монтажный комплект PDF", hint: "Поэтажные трассы, подключения и таблица линий",
+empty: "Добавьте монтажные линии или узлы, чтобы сформировать комплект.",
+pickFloors: "Этажи и схемы", selectFloor: "Выберите хотя бы один этаж или схему.",
+failed: "Комплект не сформирован: {message}", download: "Скачать монтажный PDF", preparing: "Формируем монтажный комплект…",
+plan: "Поэтажный план трасс", heights: "Высоты и привязки", passages: "Монтажные проходы",
+connections: "Схема подключений", terminations: "Жилы и контакты", schedule: "Таблица линий", problems: "Замечания и неполные проверки",
+unnamed: "Без обозначения", unassigned: "Конец не назначен", checked: "Проверки этапа I пройдены",
+base: "Отметка пола от базы проекта: {height} мм", anchor: "Общее начало XY: {x} / {y} мм",
+legend: "Пунктир — резерв или переход между этажами. Квадрат — проход.",
+note: "Электрическая проверка не выполнялась.", scale: "Масштаб подобран для листа. Координаты и высоты приведены в мм.",
+sheet: "Лист {page} из {count}", revision: "Редакция: {revision}", date: "Дата: {date}",
+passageMark: "Проход {number}", confirmed: "Подтверждён", unconfirmed: "Требует подтверждения",
+publicIssue: "Есть замечание в выданной копии.",
+contact: "Контакт",
+contacts: { dali: "Шина DALI", d0: "Линия D0", d1: "Линия D1", common: "Общий провод" },
+diagramLegend: "Стрелка показывает концы физического кабеля. Пунктиром обозначен резерв. Назначения жил см. в таблице контактов.",
+diagramContinued: "Фрагмент схемы. Продолжения и назначения жил см. на остальных листах линии.",
+diagramEmpty: "Физические кабели линии ещё не назначены.",
+includeRouting: "Включить трассы",
+routingIncluded: "Передаются маршруты и монтажные обозначения, а также состояние проверок на момент выдачи.",
+severity: { error: "Ошибка", warning: "Предупреждение", incomplete: "Неполная проверка" },
+heightHeaders: ["Точка", "Привязка к метке", "Общие X / Y / Z, мм", "База высоты", "Отступ, мм"],
+passageHeaders: ["Проход и этаж входа", "Этаж выхода", "Вход X / Y / Z, мм", "Выход X / Y / Z, мм", "Размер, мм", "Подтверждение"],
+connectionHeaders: ["Линия", "Откуда", "Кабель", "Куда", "Жилы и контакты"],
+scheduleHeaders: ["Обозначение", "Система", "Откуда", "Куда", "Состояние", "Длина пути, м"],
+problemHeaders: ["Статус", "Где", "Что уточнить"],
 },
 routing: {
 plan: "План", properties: "Свойства", close: "Закрыть", mm: "мм", measure: "Линейка",
@@ -47586,13 +47616,21 @@ return {state,issues,applicable,ready:state === "current" && applicable && !issu
 }
 function buildRoutingView(project, selection = null, context = {}) {
 const state = routingState(project), geometry = context.geometry || buildRoutingGeometry(project), reports = context.reports || state.routingReports;
-const checks = {geometry:routingViewCheck(project,reports,"geometry"),topology:routingViewCheck(project,reports,"topology"),electrical:{state:"idle",ready:false,reason:"stageI"}};
-const problems = [...new Map(validateRouting(project,{geometry}).map(issue => [issue.key,issue])).values()].map(issue => ({...issue,target:routingIssueTarget(project,issue)}));
+const issued = reports.every(report=>report.kind==="publicSummary") ? reports : [];
+function check(kind, cable) {
+if (!issued.length) return routingViewCheck(project,reports,kind,cable);
+const summaries = issued.filter(report=>report.results?.checkKind===kind);
+return {state:summaries.length ? "current" : "idle",issues:[],applicable:summaries.length>0,
+ready:summaries.length>0 && summaries.every(report=>report.issuedState==="checked")};
+}
+const checks = {geometry:check("geometry"),topology:check("topology"),electrical:{state:"idle",ready:false,reason:"stageI"}};
+const findings = issued.length ? issued.flatMap(report=>report.results?.issues || []) : context.readonly ? reports.flatMap(report=>report.results?.issues || []) : validateRouting(project,{geometry});
+const problems = [...new Map(findings.map(issue => [issue.key || issue.messageKey,issue])).values()].map(issue => ({...issue,target:routingIssueTarget(project,issue)}));
 const cables = state.routingCables.map(cable => {
 const lines = state.routingLines.filter(item => cable.roles.some(role => role.lineId === item.id));
 const from = state.routingNodes.find(item => item.id === cable.from.nodeId), to = state.routingNodes.find(item => item.id === cable.to.nodeId);
 const path = routingCablePath(project,cable.id,geometry);
-const cableChecks = {geometry:routingViewCheck(project,reports,"geometry",cable),topology:routingViewCheck(project,reports,"topology",cable)};
+const cableChecks = {geometry:check("geometry",cable),topology:check("topology",cable)};
 return {...cable,system:lines[0]?.system || null,systems:lines.map(l=>l.system),groups:lines.map(l=>l.settings.group).filter(Boolean),
 fromLabel:from?.label || null,toLabel:to?.label || null,fromMarkId:from?.host?.markId,toMarkId:to?.host?.markId,schemeId:from?.schemeId,
 schemeIds:[...new Set([from?.schemeId,to?.schemeId,...path.spans.flatMap(s=>[s.schemeId,s.toSchemeId])].filter(Boolean))],
@@ -47605,10 +47643,179 @@ const visibleCables = cables.filter(c => (!filters.schemeId || c.schemeIds.inclu
 && [c.label,c.fromLabel,c.toLabel,...c.groups,...state.routingLines.filter(l=>c.roles.some(r=>r.lineId===l.id)).map(l=>l.label)].join(" ").toLocaleLowerCase().includes(query));
 const segmentIds = new Set(visibleCables.flatMap(c=>c.walk.map(s=>s.segmentId)));
 const segmentPointsWorld = geometry.segments.filter(s=>segmentIds.has(s.id)).map(s=>({segmentId:s.id,points:s.points}));
-const ledSections = state.routingLedSections.map(s=>({...s,geometry:routingLedGeometry(project,s.id,geometry)})), nodes = state.routingNodes.filter(node=>!node.data?.connectionDraft);
+const ledSections = state.routingLedSections.map(s=>({...s,schemeId:project.marks?.find(mark=>mark.id===s.markId)?.schemeId,label:labelOf(project,s.markId),geometry:routingLedGeometry(project,s.id,geometry)})), nodes = state.routingNodes.filter(node=>!node.data?.connectionDraft);
 const selected = selection?.kind === "node" ? nodes.find(n=>n.id===selection.id) : selection?.kind === "ledSection" ? ledSections.find(s=>s.id===selection.id) : selection?.kind === "line" ? state.routingLines.find(l=>l.id===selection.id) : cables.find(c=>c.selected);
-return {geometry,cables,visibleCables,lines:state.routingLines,nodes,ledSections,segmentPointsWorld,groups:[...new Set(cables.flatMap(c=>c.groups))],
+const passages = state.routingConstraints.filter(c=>c.kind==="passage").map((c,index)=>{
+const g = c.geometry;
+const point = (schemeId,position)=>position && routingPointWorld(project,{id:c.id,schemeId,position},{surfaces:geometry.surfaces}).xyzMm;
+return {id:c.id,label:c.label || text("routingOutput.passageMark",{number:index+1}),schemeId:c.schemeId,toSchemeId:g.toSchemeId || c.schemeId,
+entry:point(c.schemeId,g.entry),exit:point(g.toSchemeId || c.schemeId,g.exit),wallId:g.wallId,
+widthMm:g.widthMm,heightMm:g.heightMm,confirmed:c.confirmation?.confirmed===true && c.confirmation.geometryStamp===routingPassageStamp(project,c)};
+});
+const endpoints = nodes.map(node=>({...node,hostLabel:node.host?.markId ? labelOf(project,node.host.markId) : null}));
+return {geometry,cables,visibleCables,lines:state.routingLines,nodes:endpoints,ledSections,passages,segmentPointsWorld,groups:[...new Set(cables.flatMap(c=>c.groups))],
 empty:cables.length===0 && !ledSections.length,selected:selected || null,selection,problems,checks,status:checks.geometry.ready && checks.topology.ready ? "checked":"draft"};
+}
+function routingSheetNumber(value) {
+return Number.isFinite(value) ? new Intl.NumberFormat("ru-RU", { maximumFractionDigits:2 }).format(value) : "—";
+}
+function routingSheetXYZ(point) {
+return point ? [point.x,point.y,point.z].map(routingSheetNumber).join(" / ") : "—";
+}
+function routingDiagram(line, cables, nodes, cableLabel) {
+const words = strings.routingOutput;
+const endpoint = (end,index,side) => {
+const node = nodes.get(end?.nodeId);
+return node ? {id:node.id,label:node.label || node.hostLabel || words.unnamed,kind:node.kind}
+: {id:index+"/"+side,label:words.unassigned,kind:"missing"};
+};
+const edges = cables.map((cable,index)=>({from:endpoint(cable.from,index,"from"),to:endpoint(cable.to,index,"to"),
+label:cableLabel(cable),status:cable.status}));
+const pages=[];
+const perPage=9;
+for(let begin=0;begin<Math.max(1,edges.length);begin+=perPage) {
+const part=edges.slice(begin,begin+perPage);
+const contacts=part.length ? part.flatMap(edge=>[edge.from,edge.to]) : [endpoint(line.source,0,"from"),...line.members.slice(0,9).map((member,index)=>endpoint(member,index,"to"))];
+const unique=new Map(contacts.map(node=>[node.id,node]));
+const neighbours=new Map([...unique.keys()].map(id=>[id,[]]));
+for (const edge of part) {
+neighbours.get(edge.from.id).push(edge.to.id);
+neighbours.get(edge.to.id).push(edge.from.id);
+}
+const depths=new Map();
+const start=line.source?.nodeId;
+for (const root of [start,...unique.keys()]) {
+if (!unique.has(root) || depths.has(root)) continue;
+const queue=[root];
+depths.set(root,0);
+for (let i=0;i<queue.length;i++) {
+const id=queue[i];
+for (const next of neighbours.get(id)) {
+if (depths.has(next)) continue;
+depths.set(next,depths.get(id)+1);
+queue.push(next);
+}
+}
+}
+const resultNodes=[...unique.values()].map(node=>({...node,depth:depths.get(node.id),source:node.id===start}));
+const resultEdges=part.map(edge=>({...edge,from:edge.from.id,to:edge.to.id}));
+pages.push({nodes:resultNodes,edges:resultEdges,continued:begin>0 || begin+perPage<edges.length});
+}
+return pages;
+}
+function routingPrintContact(nodes, end) {
+if (!end?.signal) return "";
+const words=strings.routingConnections;
+const port=nodes.get(end.nodeId)?.ports?.find(p=>p.id===end.portId);
+const contact=port?.signals?.find(item=>item.signal===end.signal);
+const splice=/^splice([1-9][0-9]*)$/.exec(end.signal);
+const purpose=words.contacts[contact?.purpose];
+const name=splice ? text("routingConnections.splice",{number:splice[1],purpose:purpose || strings.routingOutput.contact})
+: words.contacts[end.signal] || strings.routingOutput.contacts[end.signal] || strings.routingOutput.contact;
+return [name,contact?.terminal].filter(Boolean).join(" · ");
+}
+function buildRoutingSheets(view, schedule = null, options = {}) {
+const words = strings.routingOutput;
+const schemes = options.schemes || [];
+const schemeTitle = id => {
+const scheme = schemes.find(item=>item.id===id);
+return scheme?.title || scheme?.name || "—";
+};
+const nodes = new Map(view.nodes.map(node=>[node.id,node]));
+const physical = new Map(view.geometry.nodes.map(node=>[node.id,node]));
+const lines = new Map(view.lines.map(line=>[line.id,line]));
+const state = view.status==="checked" ? "checked" : "draft";
+const metadata = {state,madeAt:options.madeAt || "",revision:options.revision || ""};
+const pages = [];
+const rowsPerPage = 19;
+function tabulate(kind,title,headers,rows,subtitle = "") {
+for (let offset=0; offset<rows.length; offset+=rowsPerPage) {
+pages.push({...metadata,kind,title,subtitle,headers,rows:rows.slice(offset,offset+rowsPerPage)});
+}
+}
+function endpointLabel(endpoint) {
+const node=nodes.get(endpoint?.nodeId);
+const port=node?.ports?.find(port=>port.id===endpoint?.portId);
+return [...new Set([node?.label || node?.hostLabel,port?.label].filter(Boolean))].join(" · ") || words.unassigned;
+}
+const describe = cable => cable.roles.map(role=>lines.get(role.lineId)?.label).filter(Boolean).join(", ");
+const systems = cable => [...new Set(cable.roles.map(role=>lines.get(role.lineId)?.system).filter(Boolean))]
+.map(system=>strings.routing.systems[system] || system).join(", ");
+const status = cable => strings.routing[cable.status] || "—";
+const cableLabel = cable => cable.label || describe(cable) || words.unnamed;
+const selected = options.schemeIds ? new Set(options.schemeIds) : null;
+for (const geometryFloor of view.geometry.floors) {
+const {schemeId,datum,originMm}=geometryFloor;
+if (selected && !selected.has(schemeId)) continue;
+const floor = {schemeId,originMm,baseMm:datum ? datum.baseMm : view.geometry.floors.length===1 ? 0 : null};
+const subtitle = schemeTitle(schemeId);
+const routes = view.cables.flatMap(cable=>cable.path.spans.filter(span=>span.schemeId===schemeId || span.toSchemeId===schemeId)
+.map(span=>({...span,label:cableLabel(cable),status:cable.status,system:lines.get(cable.roles[0]?.lineId)?.system})));
+for (const section of view.ledSections || []) {
+if (section.schemeId !== schemeId || !section.geometry.points.length) continue;
+routes.push({schemeId,toSchemeId:schemeId,points:section.geometry.points,label:section.label,system:"ledDc",status:"connected"});
+}
+const routePoints = routes.map(route=>route.points);
+const passages = (view.passages || []).filter(p=>p.schemeId===schemeId || p.toSchemeId===schemeId)
+.map(p=>({...p,point:p.schemeId===schemeId ? p.entry : p.exit}));
+const floorNodes=view.nodes.filter(node=>node.schemeId===schemeId && node.position);
+const markIds=[...new Set([...floorNodes.map(node=>node.host?.markId),...(view.ledSections || []).filter(section=>section.schemeId===schemeId).map(section=>section.markId)].filter(Boolean))];
+const heightRows = floorNodes.map(node=>[
+node.label || strings.routing.nodeKinds?.[node.kind] || words.unnamed,
+node.hostLabel || "—",
+routingSheetXYZ(physical.get(node.id)?.xyzMm),
+strings.routing.zRefs[node.position.zRef] || "—",
+routingSheetNumber(node.position.offsetMm),
+]);
+pages.push({...metadata,kind:"plan",title:words.plan,subtitle,floor,routes,routePoints,passages,markIds});
+tabulate("heights",words.heights,words.heightHeaders,heightRows,subtitle);
+const passageRows = passages.map(p=>[[p.label,schemeTitle(p.schemeId)].filter(Boolean).join("\n"),schemeTitle(p.toSchemeId),routingSheetXYZ(p.entry),
+routingSheetXYZ(p.exit),[p.widthMm,p.heightMm].map(routingSheetNumber).join(" × "),p.confirmed ? words.confirmed : words.unconfirmed]);
+tabulate("passages",words.passages,words.passageHeaders,passageRows,subtitle);
+}
+const outputCables = view.cables.filter(cable=>!selected || cable.schemeIds.some(id=>selected.has(id)));
+const lineIds = new Set(outputCables.flatMap(cable=>cable.roles.map(role=>role.lineId)));
+const connectionRows = [];
+for (const line of view.lines) {
+if (selected && !lineIds.has(line.id) && ![line.source,...line.members].some(end=>selected.has(nodes.get(end?.nodeId)?.schemeId))) continue;
+const name = [line.label || words.unnamed,[strings.routing.systems[line.system],strings.routing.topologies?.[line.topology]].filter(Boolean).join(" · ")].filter(Boolean).join("\n");
+const related = outputCables.filter(cable=>cable.roles.some(role=>role.lineId===line.id));
+for (const diagram of routingDiagram(line,related,nodes,cableLabel)) {
+pages.push({...metadata,kind:"diagram",title:words.connections,subtitle:name.replace("\n"," · "),system:line.system,...diagram});
+}
+const rows = related.flatMap(cable=>cable.roles.filter(role=>role.lineId===line.id).map(role=>[
+name,endpointLabel(cable.from),cableLabel(cable),endpointLabel(cable.to),
+[status(cable),...(role.coreMap || []).map(core=>{
+const contacts=[routingPrintContact(nodes,core.from),routingPrintContact(nodes,core.to)].filter(Boolean).join(" → ");
+const purpose=strings.routingConnections.contacts[core.function] || words.contacts[core.function];
+return [core.core,contacts || purpose || words.contact].filter(Boolean).join(" · ");
+})].join("\n"),
+]));
+if (!rows.length) rows.push([name,endpointLabel(line.source),"—",line.members.map(endpointLabel).join("\n") || words.unassigned,"—"]);
+connectionRows.push(...rows);
+}
+tabulate("connections",words.terminations,words.connectionHeaders,connectionRows);
+const supplied = schedule || outputCables.map(cable=>({label:cableLabel(cable),system:systems(cable),from:cable.fromLabel || endpointLabel(cable.from),
+to:cable.toLabel || endpointLabel(cable.to),status:status(cable),length:routingSheetNumber(cable.path.lengthMm==null ? null : cable.path.lengthMm/1000)}));
+tabulate("schedule",words.schedule,words.scheduleHeaders,supplied.map(row=>[row.label,row.system,row.from,row.to,row.status,row.length]));
+const bad = (view.problems || []).filter(issue=>["error","incomplete","warning"].includes(issue.severity));
+const problemRows = bad.map(issue=>[
+words.severity[issue.severity],
+view.cables.find(cable=>cable.id===issue.target?.cableId)?.label || nodes.get(issue.target?.nodeId)?.label || lines.get(issue.target?.lineId)?.label || schemeTitle(issue.target?.schemeId),
+issue.message || (issue.messageKey && text(issue.messageKey)!==issue.messageKey ? text(issue.messageKey,issue.args) : words.publicIssue),
+]);
+if (state==="draft") {
+for (const kind of ["geometry","topology"]) {
+if (view.checks[kind]?.ready) continue;
+const label=strings.routing.checkKinds[kind];
+const status=strings.routing.checkStates[view.checks[kind]?.state || "idle"];
+problemRows.unshift([words.severity.incomplete,label,status]);
+}
+}
+const first = pages.length;
+tabulate("problems",words.problems,words.problemHeaders,problemRows);
+pages.unshift(...pages.splice(first));
+return pages;
 }
 
 // src/volume/routing.js
@@ -54451,6 +54658,7 @@ const LAYOUT_NARROW_WIDTH = 860;
 const LAYOUT_PHONE_SIDE = 560;
 const LAYOUT_ABILITIES = {
 viewRouting: ["desktop", "mobile"],
+checkRouting: ["desktop", "mobile"],
 editRouting: ["desktop"],
 calculateRouting: ["desktop"],
 reviewNotes: ["desktop", "mobile"],
@@ -54516,6 +54724,7 @@ const VIEW_ABILITIES = Object.freeze([
 "reviewNotes",
 "viewPlan",
 "viewVolume",
+"viewRouting",
 "switchScheme",
 "markList",
 "search",
@@ -54537,11 +54746,15 @@ storeUse(appKindValue);
 appClockUseKind(appKindValue);
 return appKindValue;
 }
+function routingContent(project) {
+return Boolean(project && (project.routingNodes?.some(node=>node.position) || project.routingLines?.length || project.routingCables?.length || project.routingLedSections?.length));
+}
 function appAllows(ability, state) {
 const source = state || {};
 const kind = APP_KINDS.includes(source.app) ? source.app : appKindValue;
 if (kind === "view") {
 if (!VIEW_ABILITIES.includes(ability)) return false;
+if (ability === "viewRouting" && !routingContent(source.project)) return false;
 if (VIEW_GRANTS.includes(ability)) return true;
 }
 return layoutAllowsState(ability, source);
@@ -54558,8 +54771,8 @@ function screenAllowed(screen, state) {
 const ability = SCREEN_ABILITIES[screen];
 return Boolean(ability) && appAllows(ability, typeof state === "string" ? { layout: state } : state);
 }
-function screensFor(layout) {
-return SCREEN_MODES.filter((screen) => screenAllowed(screen, layout));
+function screensFor(state) {
+return SCREEN_MODES.filter((screen) => screenAllowed(screen, state));
 }
 function screenAfterLayout(screen, layout) {
 return screenAllowed(screen, layout) ? screen : SCREEN_DEFAULT;
@@ -54658,7 +54871,8 @@ return entry;
 function viewMemoryPatch(entry, project, layout, options = {}) {
 const patch = {};
 if (!options.picked) {
-patch.screen = entry && screenAllowed(entry.screen, layout) ? entry.screen : SCREEN_DEFAULT;
+const state = typeof layout === "string" ? {layout,project} : {...layout,project};
+patch.screen = entry && screenAllowed(entry.screen, state) ? entry.screen : SCREEN_DEFAULT;
 }
 const schemes = (project && project.schemes) || [];
 if (entry && entry.schemeId && schemes.some((scheme) => scheme.id === entry.schemeId)) {
@@ -54727,6 +54941,11 @@ changed[key] = value;
 }
 syncHiddenObjects(changed);
 syncViewMemory(changed);
+const allowedScreen = screenAfterLayout(appState.screen, appState);
+if (allowedScreen !== appState.screen) {
+appState.screen = allowedScreen;
+changed.screen = allowedScreen;
+}
 if ("project" in changed) simSync(appState.project);
 if ("screen" in changed) screenPlaceScreen(appState.screen);
 if ("schemeId" in changed && projectBefore && appState.project && appState.project.id === projectBefore) {
@@ -57939,6 +58158,317 @@ image: await pdfImage(pixels.data, canvas.width, canvas.height),
 function exportPdf(pages, meta = {}) {
 const bytes = pdfDocument(pages, { ...meta, producer: strings.app.title });
 return new Blob([bytes], { type: "application/pdf" });
+}
+const ROUTING_PAGE_MM = Object.freeze({ width:297, height:210 });
+const ROUTING_PAGE_PX = 5;
+const ROUTING_PAGE_MARGIN = 58;
+const ROUTING_PAGE_DETAILS_RULE = 83;
+const ROUTING_TABLE_TOP = 181;
+const ROUTING_TABLE_HEADER_HEIGHT = 41;
+const routingPrintFont = (size,weight) => drawFont(size,weight,fontFamilyOf(FONT_SYSTEM));
+const ROUTING_ROUTE_COLOR = {power:"#1d4f97",signal:"#655018",dali:"#06756a",modbusRtu:"#862e8f",ledDc:"#ad365f"};
+const ROUTING_TABLE_WIDTHS = {
+heights:[.19,.17,.25,.25,.14], passages:[.15,.15,.21,.21,.13,.15],
+connections:[.14,.21,.14,.21,.30], schedule:[.19,.17,.19,.19,.13,.13], problems:[.18,.22,.60],
+};
+function exportRoutingHeader(ctx, width, height, sheet, project, index, total) {
+const words = strings.routingOutput;
+const margin = ROUTING_PAGE_MARGIN;
+ctx.fillStyle="#ffffff";
+ctx.fillRect(0,0,width,height);
+ctx.fillStyle="#14263c";
+ctx.font=routingPrintFont(36,700);
+ctx.fillText(sheet.title,margin,79,width-margin*2);
+ctx.font=routingPrintFont(21);
+ctx.fillText([project.name,sheet.subtitle].filter(Boolean).join(" · "),margin,111,width-margin*2);
+ctx.font=routingPrintFont(18,650);
+ctx.fillStyle=sheet.state==="draft" ? "#a01e28" : "#15503e";
+const state = sheet.state==="draft" ? strings.routing.checkStatuses.draft : words.checked;
+ctx.fillText(state+" · "+words.note,margin,142,width-margin*2);
+ctx.fillStyle="#607086";
+ctx.fillRect(margin,height-ROUTING_PAGE_DETAILS_RULE,width-margin*2,1);
+ctx.font=routingPrintFont(17);
+const pageDetails = [text("routingOutput.date",{date:sheet.madeAt || "—"}),text("routingOutput.revision",{revision:sheet.revision || "—"}),
+text("routingOutput.sheet",{page:index+1,count:total})].join("     •     ");
+ctx.fillText(pageDetails,margin,height-50,width-margin*2);
+}
+function routingPdfView(project, sheet, image, width, height) {
+const origin = sheet.floor.originMm || {x:0,y:0};
+const local = p => ({x:p.x-origin.x,y:p.y-origin.y});
+const points = [...sheet.routePoints.flat(),...sheet.passages.map(p=>p.point).filter(Boolean)].map(local);
+const bounds = drawingBoundsMm(project,sheet.floor.schemeId);
+if (bounds) points.push({x:bounds.minX,y:bounds.minY},{x:bounds.maxX,y:bounds.maxY});
+const imageCorners = image ? [{x:0,y:0},{x:1,y:0},{x:0,y:1},{x:1,y:1}].map(p=>planFractionToMm(project,sheet.floor.schemeId,p)) : [];
+if (imageCorners.every(Boolean)) points.push(...imageCorners);
+if (!points.length) points.push({x:0,y:0},{x:1000,y:1000});
+let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+for (const {x,y} of points) { minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y); }
+const box={x:ROUTING_PAGE_MARGIN+22,y:191,width:width-2*(ROUTING_PAGE_MARGIN+22),height:height-366};
+const zoom=Math.min(box.width/Math.max(1,maxX-minX),box.height/Math.max(1,maxY-minY));
+const view={zoom,offsetX:box.x+(box.width-(maxX-minX)*zoom)/2-minX*zoom,offsetY:box.y+(box.height-(maxY-minY)*zoom)/2-minY*zoom};
+const bridge=drawingUnitBridge(view);
+return {bridge,screen:p=>bridge.toScreen(local(p)),imageCorners};
+}
+function exportRoutingPlan(ctx, project, sheet, image, width, height) {
+const margin=ROUTING_PAGE_MARGIN;
+const {bridge,screen,imageCorners}=routingPdfView(project,sheet,image,width,height);
+if (image && imageCorners.every(Boolean)) {
+const [a,b,c]=imageCorners.map(p=>bridge.toScreen(p));
+ctx.save();
+ctx.globalAlpha=.36;
+ctx.transform((b.x-a.x)/image.width,(b.y-a.y)/image.width,(c.x-a.x)/image.height,(c.y-a.y)/image.height,a.x,a.y);
+ctx.drawImage(image,0,0);
+ctx.restore();
+}
+drawDrawing(ctx,{project,schemeId:sheet.floor.schemeId,bridge,letters:false});
+ctx.font=routingPrintFont(15);
+ctx.fillStyle="#4e586a";
+for (const mark of project.marks || []) {
+if (!sheet.markIds.includes(mark.id)) continue;
+const mm=markPlace(project,mark)?.atMm;
+if (!mm) continue;
+const p=bridge.toScreen(mm);
+ctx.fillRect(p.x-2,p.y-2,4,4);
+ctx.fillText(labelOf(project,mark.id),p.x+5,p.y-5,130);
+}
+const labels = new Map();
+const systems = new Set();
+for (const route of sheet.routes) {
+if (route.points.length<2) continue;
+const points=route.points.map(screen);
+const color=ROUTING_ROUTE_COLOR[route.system] || "#334155";
+if (route.system) systems.add(route.system);
+ctx.beginPath();
+points.forEach((p,i)=>i ? ctx.lineTo(p.x,p.y) : ctx.moveTo(p.x,p.y));
+ctx.lineWidth=3;
+ctx.strokeStyle=color;
+ctx.setLineDash(route.status==="reserve" || route.schemeId!==route.toSchemeId ? [9,6] : []);
+ctx.stroke();
+ctx.setLineDash([]);
+const [a,b]=[points[0],points.at(-1)];
+const [first,last]=[route.points[0],route.points.at(-1)];
+const at={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+const key=Math.round(at.x/20)+"/"+Math.round(at.y/18);
+const stack=labels.get(key) || {at,entries:new Map()};
+const heightLabel=Math.round(first.z)+(first.z===last.z ? "" : " → "+Math.round(last.z));
+if (!stack.entries.has(route.label+" "+heightLabel)) stack.entries.set(route.label+" "+heightLabel,{label:route.label+" · Z "+heightLabel,color});
+labels.set(key,stack);
+}
+ctx.font=routingPrintFont(16,650);
+for (const {at,entries} of labels.values()) {
+const x=Math.min(width-360,at.x+8);
+const y=Math.max(175,Math.min(height-205-entries.size*18,at.y-8));
+let index=0;
+for (const {label,color} of entries.values()) {
+const row=y+index++*18;
+ctx.fillStyle="#ffffffea";
+ctx.fillRect(x-2,row-15,Math.min(width-margin-x,ctx.measureText(label).width+5),18);
+ctx.fillStyle=color;
+ctx.fillText(label,x,row,Math.min(455,width-margin-x));
+}
+}
+sheet.passages.forEach(passage=>{
+if (!passage.point) return;
+const p=screen(passage.point);
+ctx.strokeStyle=passage.confirmed ? "#007265" : "#bb4822";
+ctx.lineWidth=3;
+ctx.strokeRect(p.x-8,p.y-8,16,16);
+ctx.fillStyle=ctx.strokeStyle;
+ctx.fillText(passage.label,Math.min(width-160,p.x+12),p.y+20,110);
+});
+const metric = value=>Number.isFinite(value) ? value : "—";
+const notes = [
+text("routingOutput.base",{height:metric(sheet.floor.baseMm)}),
+text("routingOutput.anchor",{x:metric(sheet.floor.originMm?.x),y:metric(sheet.floor.originMm?.y)}),
+];
+ctx.fillStyle="#172e46";
+ctx.font=routingPrintFont(18);
+ctx.fillText(notes.join("    •    "),margin,height-145,width-margin*2);
+let legendX=margin;
+for (const system of systems) {
+const label=strings.routing.systems[system];
+ctx.fillStyle=ROUTING_ROUTE_COLOR[system];
+ctx.fillRect(legendX,height-127,20,4);
+ctx.fillText(label,legendX+27,height-121);
+legendX+=ctx.measureText(label).width+48;
+}
+ctx.fillStyle="#172e46";
+ctx.fillText(strings.routingOutput.legend,legendX,height-121,width-margin-legendX);
+ctx.fillText(strings.routingOutput.scale,margin,height-97,width-margin*2);
+}
+function exportRoutingDiagram(ctx, sheet, width, height) {
+const words=strings.routingOutput;
+const margin=ROUTING_PAGE_MARGIN;
+const color=ROUTING_ROUTE_COLOR[sheet.system] || "#334155";
+const columns=new Map();
+for (const node of sheet.nodes) {
+if (!columns.has(node.depth)) columns.set(node.depth,[]);
+columns.get(node.depth).push(node);
+}
+const depth=Math.max(0,...columns.keys());
+const spacing=(width-margin*2)/(depth+1);
+const boxWidth=Math.min(220,spacing*.74);
+const boxHeight=59;
+const byId=new Map();
+for (const [level,nodes] of columns) {
+const step=Math.min(104,(height-285)/nodes.length);
+nodes.forEach((node,index)=>byId.set(node.id,{...node,
+x:margin+spacing*(level+.5),y:height/2+36+(index-(nodes.length-1)/2)*step}));
+}
+ctx.strokeStyle=color;
+ctx.lineWidth=2.5;
+ctx.font=routingPrintFont(16,550);
+ctx.textAlign="center";
+for (const edge of sheet.edges) {
+const from=byId.get(edge.from),to=byId.get(edge.to);
+if (!from || !to) continue;
+const direction=to.x<from.x ? -1 : 1;
+const a=from.x+direction*boxWidth/2,b=to.x-direction*boxWidth/2;
+const forward=from.x!==to.x;
+const midpoint=forward ? (a+b)/2 : from.x+boxWidth/2+16;
+ctx.setLineDash(edge.status==="reserve" ? [6,5] : []);
+ctx.beginPath();
+ctx.moveTo(a,from.y);
+ctx.lineTo(midpoint,from.y);
+ctx.lineTo(midpoint,to.y);
+const end=forward ? b : to.x+boxWidth/2;
+ctx.lineTo(end,to.y);
+ctx.stroke();
+ctx.setLineDash([]);
+ctx.beginPath();
+ctx.moveTo(end,to.y);
+const tip=forward ? -direction*8 : 8;
+ctx.lineTo(end+tip,to.y-5);
+ctx.moveTo(end,to.y);
+ctx.lineTo(end+tip,to.y+5);
+ctx.stroke();
+const y=to.y-8;
+const labelWidth=Math.min(210,ctx.measureText(edge.label).width+12);
+ctx.fillStyle="#fff";
+ctx.fillRect(midpoint-labelWidth/2,y-16,labelWidth,20);
+ctx.fillStyle=color;
+ctx.fillText(edge.label,midpoint,y,labelWidth-6);
+}
+for (const node of byId.values()) {
+const left=node.x-boxWidth/2, top=node.y-boxHeight/2;
+ctx.fillStyle=node.kind==="junction" ? "#d7ecf5" : node.source ? "#e2edf9" : "#f1f5f9";
+ctx.fillRect(left,top,boxWidth,boxHeight);
+ctx.strokeStyle=node.kind==="missing" ? "#b84740" : color;
+ctx.strokeRect(left,top,boxWidth,boxHeight);
+ctx.fillStyle="#14263c";
+ctx.font=routingPrintFont(17,650);
+ctx.fillText(node.label,node.x,node.y-1,boxWidth-14);
+const kind=node.source ? strings.routing.source : node.kind==="junction" ? strings.routing.junction : strings.routing.nodeKinds[node.kind];
+if (kind && kind!==node.label) {
+ctx.font=routingPrintFont(13);
+ctx.fillText(kind,node.x,node.y+17,boxWidth-14);
+}
+}
+ctx.textAlign="start";
+ctx.fillStyle="#43566b";
+ctx.font=routingPrintFont(17);
+const hint=sheet.edges.length ? (sheet.continued ? words.diagramContinued : words.diagramLegend) : words.diagramEmpty;
+ctx.fillText(hint,margin,height-105,width-2*margin);
+}
+function routingPdfWrap(ctx, value, width) {
+return String(value ?? "—").split("\n").flatMap(line => {
+const result=[];
+let part="";
+for (const chunk of line.split(/(\s+)/)) {
+if (part && ctx.measureText(part+chunk).width>width) { result.push(part.trimEnd()); part=""; }
+for (const char of chunk) {
+if (part && ctx.measureText(part+char).width>width) { result.push(part.trimEnd()); part=""; }
+part+=char;
+}
+}
+return [...result,part.trimEnd()];
+});
+}
+function routingPdfTable(sheet, width, height) {
+const ctx=exportCanvas(1,1).getContext("2d");
+ctx.font=routingPrintFont(18);
+const span=width-ROUTING_PAGE_MARGIN*2;
+const columns=ROUTING_TABLE_WIDTHS[sheet.kind].map(weight=>span*weight);
+const capacity=height-ROUTING_PAGE_DETAILS_RULE-ROUTING_TABLE_TOP-ROUTING_TABLE_HEADER_HEIGHT-4;
+const rowPadding=sheet.kind==="connections" ? 23 : 14;
+const pages=[];
+let rows=[], used=0;
+for (const row of sheet.rows) {
+let cells=row.map((value,i)=>routingPdfWrap(ctx,value,columns[i]-24));
+while (cells.some(cell=>cell.length)) {
+const lineCount=Math.max(...cells.map(cell=>cell.length));
+const count=Math.min(lineCount,Math.floor((capacity-rowPadding)/23));
+const rowHeight=count*23+rowPadding;
+if (used+rowHeight>capacity && rows.length) { pages.push({...sheet,columns,tableRows:rows}); rows=[];used=0; }
+const portion=cells.map(cell=>cell.slice(0,count));
+rows.push({cells:portion,height:rowHeight});
+used+=rowHeight;
+cells=cells.map(cell=>cell.slice(count));
+if (!cells[0].length && cells.slice(1).some(cell=>cell.length)) cells[0]=portion[0];
+}
+}
+if (rows.length) pages.push({...sheet,columns,tableRows:rows});
+return pages;
+}
+function exportRoutingTable(ctx, sheet) {
+let y=ROUTING_TABLE_TOP;
+const margin=ROUTING_PAGE_MARGIN;
+const width=sheet.columns.reduce((sum,column)=>sum+column,0);
+const drawRow=(cells,height,fill,header)=>{
+ctx.fillStyle=fill;
+ctx.fillRect(margin,y,width,height);
+ctx.font=routingPrintFont(header ? 17 : 18,header ? 650 : 400);
+let x=margin;
+cells.forEach((lines,i)=>{
+const column=sheet.columns[i];
+if (!header && sheet.kind==="connections" && [1,3].includes(i)) {
+ctx.fillStyle="#e1eaf4";
+ctx.fillRect(x+5,y+5,column-10,height-10);
+ctx.strokeStyle="#9cb2c7";
+ctx.strokeRect(x+5,y+5,column-10,height-10);
+}
+if (!header && sheet.kind==="connections" && i===2) {
+ctx.beginPath();
+ctx.moveTo(x+1,y+height-15);
+ctx.lineTo(x+column-7,y+height-15);
+ctx.lineTo(x+column-14,y+height-20);
+ctx.moveTo(x+column-7,y+height-15);
+ctx.lineTo(x+column-14,y+height-10);
+ctx.strokeStyle="#59738a";
+ctx.stroke();
+}
+ctx.fillStyle=header ? "#fff" : "#172e46";
+for (const [index,line] of lines.entries()) ctx.fillText(line,x+12,y+25+index*23,column-24);
+if (i) {
+ctx.fillStyle=header ? "#607891" : "#dbe3ec";
+ctx.fillRect(x,y,1,height);
+}
+x+=column;
+});
+y+=height;
+};
+drawRow(sheet.headers.map(value=>[value]),ROUTING_TABLE_HEADER_HEIGHT,"#25425d",true);
+for (const [i,row] of sheet.tableRows.entries()) {
+drawRow(row.cells,row.height,i%2 ? "#edf3f8" : "#f8fafc",false);
+}
+}
+async function exportRoutingPdf(project, sheets, options = {}) {
+if (!sheets.length) throw new Error(strings.routingOutput.empty);
+await drawFontReady();
+const {width,height}=ROUTING_PAGE_MM;
+const px={width:width*ROUTING_PAGE_PX,height:height*ROUTING_PAGE_PX};
+const physical=sheets.flatMap(sheet=>sheet.headers ? routingPdfTable(sheet,px.width,px.height) : [sheet]);
+const pages=[];
+for (const [index,sheet] of physical.entries()) {
+const canvas=exportCanvas(px.width,px.height);
+const ctx=canvas.getContext("2d");
+exportRoutingHeader(ctx,px.width,px.height,sheet,project,index,physical.length);
+if (sheet.kind==="plan") exportRoutingPlan(ctx,project,sheet,options.images?.get(sheet.floor.schemeId)?.image,px.width,px.height);
+else if (sheet.kind==="diagram") exportRoutingDiagram(ctx,sheet,px.width,px.height);
+else exportRoutingTable(ctx,sheet);
+pages.push(await exportPage(canvas,ROUTING_PAGE_MM));
+}
+return exportPdf(pages,{title:[project.name,strings.routingOutput.title].filter(Boolean).join(" · ")});
 }
 function exportArea(scheme, area) {
 const width = schemeWidthPx(scheme);
@@ -67862,6 +68392,92 @@ return { scenarios, linked, inlined };
 function viewLinkStrip(project, opts = {}) {
 return viewLinkStripped(project, opts).project;
 }
+function routingPublicFields(source, keys) {
+return Object.fromEntries(keys.filter(key => source?.[key] === null || ["number","string","boolean"].includes(typeof source?.[key])).map(key => [key, source[key]]));
+}
+function routingPublicPosition(position) {
+return position ? routingPublicFields(position, ["xMm", "yMm", "zRef", "offsetMm"]) : null;
+}
+function routingPublicEndpoint(endpoint) {
+return routingPublicFields(endpoint, ["nodeId", "portId", "signal"]);
+}
+function routingPublicCore(core) {
+return {
+...routingPublicFields(core, ["core", "function"]),
+...(core.from ? { from:routingPublicEndpoint(core.from) } : {}),
+...(core.to ? { to:routingPublicEndpoint(core.to) } : {}),
+};
+}
+function routingPublicIssue(issue) {
+const key = typeof issue.messageKey === "string" && /^routing(?:Bus|Connections)?\.[A-Za-z.]+$/.test(issue.messageKey)
+? issue.messageKey : "";
+return {severity:["error","warning","incomplete"].includes(issue.severity) ? issue.severity : "incomplete",
+messageKey:key && text(key)!==key && !/\{[^}]+\}/.test(text(key)) ? key : "routingOutput.publicIssue"};
+}
+function routingShareProjection(project, options = {}) {
+if (!options.includeRouting || !(project.routingNodes?.some(n=>n.position) || project.routingCables?.length || project.routingLines?.length || project.routingLedSections?.length)) return {};
+const base = options.base || project;
+const nodes = (project.routingNodes || []).filter(n=>n.position).map(n=>({
+...routingPublicFields(n, ["id","label","kind","schemeId"]),
+position:routingPublicPosition(n.position),
+...(n.host ? {host:routingPublicFields(n.host, ["markId","objectId","wallId","binding"])} : {}),
+ports:(n.ports || []).map(port=>({...routingPublicFields(port, ["id","label","kind","channel","protocol"]),signals:(port.signals || []).map(signal=>routingPublicFields(signal, ["signal","purpose"])).filter(contact=>typeof contact.signal==="string")})),
+}));
+const projection = {
+routingVersion:1,
+routingNodes:nodes,
+routingSegments:(project.routingSegments || []).map(s=>({...routingPublicFields(s, ["id","fromNodeId","toNodeId","passageId"]),locked:false})),
+routingLines:(project.routingLines || []).map(line=>({
+...routingPublicFields(line, ["id","label","system","topology"]),
+source:routingPublicEndpoint(line.source),
+members:(line.members || []).map(routingPublicEndpoint),
+settings:routingPublicFields(line.settings, ["group"]),
+review:{},
+})),
+routingCables:(project.routingCables || []).map(cable=>({
+...routingPublicFields(cable, ["id","label","status"]),
+from:routingPublicEndpoint(cable.from), to:routingPublicEndpoint(cable.to),
+walk:(cable.walk || []).map(step=>routingPublicFields(step, ["segmentId","reverse"])),
+roles:(cable.roles || []).map(role=>({lineId:role.lineId,coreMap:(role.coreMap || []).map(routingPublicCore)})),
+allowance:{}, review:{},
+})),
+routingSettings:{floorDatums:(project.routingSettings?.floorDatums || []).map(datum=>({
+...routingPublicFields(datum, ["schemeId","baseMm","slabMm"]),
+alignmentConfirmed:datum.alignmentConfirmed===true && datum.geometryStamp===routingFloorStamp(project,datum.schemeId),
+geometryStamp:routingFloorStamp(base,datum.schemeId),
+}))},
+};
+const projected = {...base,...projection};
+projection.routingConstraints = (project.routingConstraints || []).filter(c=>c.kind==="passage").map(c=>{
+const geometry = {...routingPublicFields(c.geometry, ["wallId","toSchemeId","widthMm","heightMm"]),
+entry:routingPublicPosition(c.geometry.entry),exit:routingPublicPosition(c.geometry.exit)};
+const passage = {...routingPublicFields(c, ["id","kind","schemeId"]),geometry,settings:{},confirmation:{
+confirmed:c.confirmation?.confirmed===true && c.confirmation.geometryStamp===routingPassageStamp(project,c),
+}};
+if (passage.confirmation.confirmed) passage.confirmation.geometryStamp = routingPassageStamp(projected,passage);
+return passage;
+});
+projection.routingLedSections = (project.routingLedSections || []).map(section=>{
+const original = routingLedHostStamp(project,section.markId);
+const stamp = routingLedHostStamp(projected,section.markId);
+const boundary = item=>({alongMm:item.alongMm,hostGeometryStamp:item.hostGeometryStamp===original ? stamp : ""});
+return {...routingPublicFields(section, ["id","markId","powerSupplyNodeId","controllerNodeId"]),start:boundary(section.start),end:boundary(section.end),
+feedNodeIds:[...section.feedNodeIds],profileSnapshot:{},channelMap:[]};
+});
+const activeReports = options.reports || project.routingReports || [];
+const reports = activeReports.length ? activeReports : [{createdAt:"",issuedState:"draft"}];
+projection.routingReports = reports.map((report,index)=>{
+const localCheck = ["geometry","topology"].includes(report.kind);
+const issuedState = report.issuedState==="checked" && (!localCheck || routingIssueState(project,report)==="current") ? "checked" : "draft";
+const checkKind = localCheck && !Object.keys(report.inputSnapshot?.selection || {}).length ? report.kind : ["geometry","topology"].includes(report.results?.checkKind) ? report.results.checkKind : null;
+const results = {checkKind,
+issues:(report.results?.issues || []).map(routingPublicIssue),
+tables:(report.results?.tables || []).map(row=>routingPublicFields(row, ["cableId","lineId","label","lengthMm","status"]))};
+const inputStamp = JSON.stringify({issuedState,results});
+return {id:String(index+1),createdAt:report.createdAt || "",kind:"publicSummary",inputStamp,issuedState,results};
+});
+return projection;
+}
 function viewLinkStripped(project, opts = {}) {
 if (!project || typeof project !== "object") throw viewLinkFail("shape");
 const next = {};
@@ -67895,6 +68511,11 @@ for (const key of VIEW_LINK_KEPT) {
 if (cleaned[key] !== undefined) continue;
 if (Array.isArray(next[key])) cleaned[key] = [];
 else if (next[key] && typeof next[key] === "object") cleaned[key] = {};
+}
+const routing = routingShareProjection(project, {...opts,base:cleaned});
+if (routing.routingVersion) {
+Object.assign(cleaned, routing);
+cleaned.formatVersion = projectFormatVersion(cleaned);
 }
 return { project: cleaned, scenarios: { linked, inlined } };
 }
@@ -68004,6 +68625,101 @@ version,
 warnings: [],
 };
 }
+
+// src/projectChecks.js
+const PROJECT_CHECK_CODES = Object.freeze([
+"checkMissingHeight", "checkMissingEquipment", "checkMissingLightControl", "checkFurnitureOverlap",
+]);
+function projectCheckIssue(code, project, mark, object) {
+return {
+code,
+key: code + ":" + mark.id + (object ? "#" + object.id : ""),
+kind: "warning",
+level: "ask",
+recommendation: true,
+ref: mark.id,
+markId: mark.id,
+schemeId: mark.schemeId,
+message: text("problems." + code, { label: labelOf(project, mark.id), object: object ? schemeObjectNameOf(project, object) : "" }),
+};
+}
+function projectChecks(project) {
+if (!project) return [];
+const result = [];
+const furnitureByScheme = new Map();
+const followers = deviceFollowers(project);
+const accessoryMembers = new Map();
+const accessoryControls = new Map();
+for (const mark of project.marks || []) {
+const leader = followers.get(mark.id) || mark.id;
+if (!accessoryMembers.has(leader)) accessoryMembers.set(leader, []);
+accessoryMembers.get(leader).push(mark.id);
+}
+for (const mark of project.marks || []) {
+if (markIsComment(mark) || !findScheme(project, mark.schemeId)) continue;
+const device = markDeviceOf(project, mark.id);
+if (!device || device.kind === "virtualSwitch") continue;
+const place = markPlace(project, mark);
+const height = place.heightAboveFloor;
+if (!Number.isFinite(height)) result.push(projectCheckIssue("checkMissingHeight", project, mark));
+const placements = [...placementsAt(project, mark.id), ...placementsLinkedTo(project, mark.id)];
+if (!placements.some((placement) => findEquipment(project, placement.equipmentId))) {
+result.push(projectCheckIssue("checkMissingEquipment", project, mark));
+}
+const light = (device.services || []).some((service) => service.type === "Lightbulb");
+if (light) {
+const leader = followers.get(mark.id) || mark.id;
+if (!accessoryControls.has(leader)) {
+accessoryControls.set(leader, accessoryMembers.get(leader).some((id) => markControlledBy(project, id).length > 0));
+}
+if (!accessoryControls.get(leader)) result.push(projectCheckIssue("checkMissingLightControl", project, mark));
+}
+if (mark.kind !== "point" || (mark.points || []).length !== 1 || !Number.isFinite(height)) continue;
+if (!planFractionToMm(project, mark.schemeId, mark.points[0]) || !place.atMm) continue;
+if (!furnitureByScheme.has(mark.schemeId)) {
+furnitureByScheme.set(mark.schemeId, schemeObjectsOnScheme(project, mark.schemeId).filter((object) => {
+const entry = objectCatalogEntry(schemeObjectKeyOf(project, object));
+return entry && entry.category === "furniture" && object.shape === "rect" && Number.isFinite(object.heightMm) && object.heightMm > 0;
+}));
+}
+for (const object of furnitureByScheme.get(mark.schemeId)) {
+if (object.id === markObjectId(mark)) continue;
+const bottom = object.heightAboveFloorMm;
+const top = schemeObjectTopMm(object);
+if (!Number.isFinite(bottom) || !Number.isFinite(top) || !(height > bottom && height < top)) continue;
+if (pointInOutline(place.atMm, schemeObjectCorners(object))) result.push(projectCheckIssue("checkFurnitureOverlap", project, mark, object));
+}
+}
+return result;
+}
+function createProjectCheckSession() {
+let checked = null;
+let result = [];
+return {
+run(project) {
+result = projectChecks(project);
+checked = project;
+return result;
+},
+issues: (project) => checked === project ? result : [],
+status: (project) => checked === project && project ? "ready" : checked && project && checked.id === project.id ? "stale" : "idle",
+};
+}
+function createRoutingCheckSession() {
+const reports = new Map();
+return {
+run(project) {
+const result = [];
+const context = {issues:validateRouting(project)};
+for (const cable of project.routingCables || []) for (const kind of ["geometry","topology"]) result.push(buildRoutingReport(project,kind,{cableIds:[cable.id]},context));
+for (const section of project.routingLedSections || []) result.push(buildRoutingReport(project,"geometry",{sectionIds:[section.id]},context));
+reports.set(project.id,result);
+return result;
+},
+reports(project) { return project ? reports.get(project.id) || project.routingReports || [] : []; },
+};
+}
+const routingWorkspaceChecks = createRoutingCheckSession();
 
 // src/panels/projectProps.js
 const STAMP_LABELS = {
@@ -69055,6 +69771,50 @@ function exportLinkAvailability(state) {
 const project = state && state.project ? state.project : null;
 return !project ? strings.exportPanel.linkNoProject : !brotliReachable() ? strings.exportPanel.linkNoCodec : null;
 }
+function hasRoutingOutput(project) {
+return Boolean(project?.routingNodes?.some(node=>node.position) || project?.routingLines?.length || project?.routingCables?.length || project?.routingLedSections?.length);
+}
+function exportRoutingDialog(api) {
+const {project}=api.getState();
+const words=strings.routingOutput;
+const schemes=schemesInOrder(project);
+const choices=schemes.map(scheme=>{
+const input=uiEl("input",{attrs:{type:"checkbox",checked:"checked"}});
+return {scheme,input,label:uiEl("label",{class:"ui-check"},[input,uiEl("span",{text:scheme.name})])};
+});
+const status=uiEl("p",{class:"modal__text",attrs:{role:"status"}});
+const body=uiEl("div",{},[
+uiEl("fieldset",{},[uiEl("legend",{text:words.pickFloors}),...choices.map(choice=>choice.label)]),
+status,
+]);
+const download=uiButton(words.download,{class:"ui-btn ui-btn--accent",on:{click:async()=>{
+const schemeIds=choices.filter(choice=>choice.input.checked).map(choice=>choice.scheme.id);
+if (!schemeIds.length) { status.textContent=words.selectFloor; return; }
+download.disabled=true;
+status.textContent=words.preparing;
+const images=new Map();
+try {
+const madeAt=new Date().toLocaleDateString("ru-RU");
+const revision=project.updatedAt || project.createdAt;
+const view=buildRoutingView(project,null,{reports:routingWorkspaceChecks.reports(project)});
+const sheets=buildRoutingSheets(view,null,{schemes,schemeIds,madeAt,revision});
+for (const {scheme} of choices) {
+if (!schemeIds.includes(scheme.id) || !scheme.imageId) continue;
+const blob=await getImage(scheme.imageId);
+if (blob) images.set(scheme.id,await decodePlanImage(blob));
+}
+const file=await exportRoutingPdf(project,sheets,{images});
+exportDownload(file,exportFileName(project,words.suffix,"pdf"));
+modal.close();
+} catch (error) {
+status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});
+} finally {
+for (const image of images.values()) releasePlanImage(image);
+download.disabled=false;
+}
+}}});
+const modal=uiModal({title:words.title,body,actions:[uiButton(strings.dialog.close,{on:{click:()=>modal.close()}}),download]});
+}
 function exportMenuItems(state) {
 const project = state && state.project ? state.project : null;
 const marks = project ? project.marks.length : 0;
@@ -69079,6 +69839,8 @@ label: strings.elevationSheet.button,
 hint: strings.elevationSheet.dialog,
 reason: walls === 0 ? strings.elevationSheet.noWalls : null,
 },
+...(hasRoutingOutput(project) ? [{id:"routing",label:strings.routingOutput.title,hint:strings.routingOutput.hint,
+reason:project.schemes.length ? null : strings.routingOutput.empty}] : []),
 {
 id: "link",
 label: strings.exportPanel.link,
@@ -69098,6 +69860,8 @@ const packed = await viewLinkPack(project, {
 compress: options.compress,
 libraryIndex: { refOf: (source) => scenarioLibRefOf(source, index) },
 madeAt: options.madeAt,
+includeRouting: options.includeRouting,
+reports: options.reports,
 });
 return {
 url: String(options.base || EXPORT_LINK_PAGE) + "#" + VIEW_LINK_PARAM + "=" + packed.text,
@@ -69111,20 +69875,27 @@ return location.href.replace(/[#?].*$/, "").replace(/[^/]*$/, "") + EXPORT_LINK_
 function exportLinkDialog(api) {
 const project = api.getState().project;
 if (!project) return;
-const body = uiEl("div", { class: "export__link" }, [uiEl("p", { class: "modal__text", text: strings.exportPanel.linkBusy })]);
+const include = uiEl("input",{attrs:{type:"checkbox"}});
+const contents = uiEl("div");
+const option = uiEl("label",{class:"ui-check"},[include,uiEl("span",{text:strings.routingOutput.includeRouting})]);
+option.hidden=!hasRoutingOutput(project);
+const body = uiEl("div", { class: "export__link" }, [option,contents]);
+const reports=routingWorkspaceChecks.reports(project);
 const modal = uiModal({
 title: strings.exportPanel.linkDialog,
 body,
 actions: [uiButton(strings.dialog.close, { class: "ui-btn", on: { click: () => modal.close() } })],
 });
-(async () => {
+const library = scenarioLibIndex().catch(()=>new Map());
+let generation=0;
+async function renderLink() {
+const requested=++generation;
+const includeRouting=include.checked;
+contents.replaceChildren(uiEl("p",{class:"modal__text",text:strings.exportPanel.linkBusy}));
 try {
-let index = new Map();
-try {
-index = await scenarioLibIndex();
-} catch (error) {
-}
-const built = await exportLinkBuild(project, { compress: brotliCompress, index, base: exportLinkBase() });
+const index=await library;
+const built = await exportLinkBuild(project, { compress: brotliCompress, index, base: exportLinkBase(), includeRouting,reports });
+if (requested!==generation) return;
 const field = uiEl("textarea", { class: "export__linkText", attrs: { readonly: "readonly", rows: "4" } });
 field.value = built.url;
 const copy = uiButton(strings.exportPanel.linkCopy, {
@@ -69155,13 +69926,17 @@ text: text("exportPanel.linkScenarios", { linked: built.stats.scenarios.linked, 
 uiEl("p", { class: "modal__text", text: strings.exportPanel.linkSkipped }),
 ];
 if (exportLinkLong(built.chars)) lines.push(uiEl("p", { class: "modal__text export__linkLong", text: strings.exportPanel.linkLong }));
-body.replaceChildren(...lines, field, uiEl("div", { class: "modal__actions" }, [copy, openTab]));
+if (includeRouting) lines.push(uiEl("p",{class:"modal__text",text:strings.routingOutput.routingIncluded}));
+contents.replaceChildren(...lines, field, uiEl("div", { class: "modal__actions" }, [copy, openTab]));
 } catch (error) {
-body.replaceChildren(
+if (requested!==generation) return;
+contents.replaceChildren(
 uiEl("p", { class: "modal__text", text: text("exportPanel.linkFailed", { message: String((error && error.message) || error) }) }),
 );
 }
-})();
+}
+include.addEventListener("change",renderLink);
+renderLink();
 }
 function mountExportPanel(host, api) {
 const { getState, subscribe } = api;
@@ -69171,6 +69946,7 @@ table: () => exportTableDialog(api),
 scheme: () => exportSchemeDialog(api),
 elevation: () => exportElevationDialog(api),
 link: () => exportLinkDialog(api),
+routing: () => exportRoutingDialog(api),
 };
 const toggle = uiIconLabelButton("printer", strings.workflowUi.documentation, {
 class: "ui-btn export__menu",
@@ -83025,101 +83801,6 @@ homeEnsure();
 }
 registerPanel(PANEL_IDS.screenVolume, mountVolumeScreen);
 
-// src/projectChecks.js
-const PROJECT_CHECK_CODES = Object.freeze([
-"checkMissingHeight", "checkMissingEquipment", "checkMissingLightControl", "checkFurnitureOverlap",
-]);
-function projectCheckIssue(code, project, mark, object) {
-return {
-code,
-key: code + ":" + mark.id + (object ? "#" + object.id : ""),
-kind: "warning",
-level: "ask",
-recommendation: true,
-ref: mark.id,
-markId: mark.id,
-schemeId: mark.schemeId,
-message: text("problems." + code, { label: labelOf(project, mark.id), object: object ? schemeObjectNameOf(project, object) : "" }),
-};
-}
-function projectChecks(project) {
-if (!project) return [];
-const result = [];
-const furnitureByScheme = new Map();
-const followers = deviceFollowers(project);
-const accessoryMembers = new Map();
-const accessoryControls = new Map();
-for (const mark of project.marks || []) {
-const leader = followers.get(mark.id) || mark.id;
-if (!accessoryMembers.has(leader)) accessoryMembers.set(leader, []);
-accessoryMembers.get(leader).push(mark.id);
-}
-for (const mark of project.marks || []) {
-if (markIsComment(mark) || !findScheme(project, mark.schemeId)) continue;
-const device = markDeviceOf(project, mark.id);
-if (!device || device.kind === "virtualSwitch") continue;
-const place = markPlace(project, mark);
-const height = place.heightAboveFloor;
-if (!Number.isFinite(height)) result.push(projectCheckIssue("checkMissingHeight", project, mark));
-const placements = [...placementsAt(project, mark.id), ...placementsLinkedTo(project, mark.id)];
-if (!placements.some((placement) => findEquipment(project, placement.equipmentId))) {
-result.push(projectCheckIssue("checkMissingEquipment", project, mark));
-}
-const light = (device.services || []).some((service) => service.type === "Lightbulb");
-if (light) {
-const leader = followers.get(mark.id) || mark.id;
-if (!accessoryControls.has(leader)) {
-accessoryControls.set(leader, accessoryMembers.get(leader).some((id) => markControlledBy(project, id).length > 0));
-}
-if (!accessoryControls.get(leader)) result.push(projectCheckIssue("checkMissingLightControl", project, mark));
-}
-if (mark.kind !== "point" || (mark.points || []).length !== 1 || !Number.isFinite(height)) continue;
-if (!planFractionToMm(project, mark.schemeId, mark.points[0]) || !place.atMm) continue;
-if (!furnitureByScheme.has(mark.schemeId)) {
-furnitureByScheme.set(mark.schemeId, schemeObjectsOnScheme(project, mark.schemeId).filter((object) => {
-const entry = objectCatalogEntry(schemeObjectKeyOf(project, object));
-return entry && entry.category === "furniture" && object.shape === "rect" && Number.isFinite(object.heightMm) && object.heightMm > 0;
-}));
-}
-for (const object of furnitureByScheme.get(mark.schemeId)) {
-if (object.id === markObjectId(mark)) continue;
-const bottom = object.heightAboveFloorMm;
-const top = schemeObjectTopMm(object);
-if (!Number.isFinite(bottom) || !Number.isFinite(top) || !(height > bottom && height < top)) continue;
-if (pointInOutline(place.atMm, schemeObjectCorners(object))) result.push(projectCheckIssue("checkFurnitureOverlap", project, mark, object));
-}
-}
-return result;
-}
-function createProjectCheckSession() {
-let checked = null;
-let result = [];
-return {
-run(project) {
-result = projectChecks(project);
-checked = project;
-return result;
-},
-issues: (project) => checked === project ? result : [],
-status: (project) => checked === project && project ? "ready" : checked && project && checked.id === project.id ? "stale" : "idle",
-};
-}
-function createRoutingCheckSession() {
-const reports = new Map();
-return {
-run(project) {
-const result = [];
-const context = {issues:validateRouting(project)};
-for (const cable of project.routingCables || []) for (const kind of ["geometry","topology"]) result.push(buildRoutingReport(project,kind,{cableIds:[cable.id]},context));
-for (const section of project.routingLedSections || []) result.push(buildRoutingReport(project,"geometry",{sectionIds:[section.id]},context));
-reports.set(project.id,result);
-return result;
-},
-reports(project) { return project ? reports.get(project.id) || project.routingReports || [] : []; },
-};
-}
-const routingWorkspaceChecks = createRoutingCheckSession();
-
 // src/routing/planner.js
 const routeEpsilon = .001;
 const routeIdOrder = (a, b) => Number(a.id) - Number(b.id);
@@ -84361,7 +85042,8 @@ const datum = project.routingSettings?.floorDatums?.find(d => d.schemeId === sta
 const anchor = schemeAnchorOf(project, state.schemeId);
 const base = numberInput(datum ? datum.baseMm : project.schemes.length === 1 ? 0 : null, "baseMm", false);
 const slab = numberInput(datum?.slabMm, "slabMm", false); slab.min = "0";
-const height = numberInput(wallHeightOf(project, { schemeId: state.schemeId }), "ceilingMm", false); height.min = "0";
+const existingHeight = wallHeightOf(project, { schemeId: state.schemeId });
+const height = numberInput(existingHeight, "ceilingMm", false); height.min = "0";
 const x = numberInput(anchor?.x, "anchorX", false); const y = numberInput(anchor?.y, "anchorY", false);
 const check = uiEl("input", { type: "checkbox", attrs: { name: "alignmentConfirmed" } }); check.checked = !!(datum?.alignmentConfirmed && datum.geometryStamp === routingFloorStamp(project, state.schemeId));
 const error = errorNode();
@@ -84372,7 +85054,8 @@ event.preventDefault(); if (!editor.reportValidity()) return;
 try {
 const before = getState().project;
 if (before !== project) { error.textContent = words.problems.stale; return; }
-let after = setSchemeWallHeight(before, state.schemeId, numberValue(height)).project;
+const enteredHeight = numberValue(height);
+let after = enteredHeight === existingHeight ? before : setSchemeWallHeight(before, state.schemeId, enteredHeight).project;
 after = setSchemeAnchor(after, state.schemeId, { x: numberValue(x), y: numberValue(y) }).project;
 if (check.checked && !schemeAnchorOf(after, state.schemeId)) { error.textContent = words.problems.alignment; x.focus(); return; }
 const newDatum = { schemeId: state.schemeId, baseMm: numberValue(base), slabMm: numberValue(slab), alignmentConfirmed: check.checked, geometryStamp: routingFloorStamp(after, state.schemeId) };
@@ -84501,12 +85184,20 @@ function cancelGesture() {
 if (!gesture) return;
 gesture = null; notice = ""; fingers.clear(); nav.dragEnd(); nav.pinchEnd(); paint();
 }
-function routingReportsNow() { return routingWorkspaceChecks.reports(getState().project); }
+function routingReportsNow() {
+const state = getState();
+return appAllows("checkRouting",state) ? routingWorkspaceChecks.reports(state.project) : state.project.routingReports || [];
+}
 function refreshView(source = getState().project) {
-return buildRoutingView(source,getState().routingSelection,{reports:routingReportsNow(),filters:{query,system,group,reserve:status,status:checkStatus,schemeId:floorFilter}});
+return buildRoutingView(source,getState().routingSelection,{reports:routingReportsNow(),readonly:!appAllows("checkRouting",getState()),filters:{query,system,group,reserve:status,status:checkStatus,schemeId:floorFilter}});
 }
 function togglePane(name) { root.dataset.pane = root.dataset.pane === name ? "" : name; }
-function runChecks() { routingWorkspaceChecks.run(getState().project); render(); }
+function runChecks() {
+const state = getState();
+if (!appAllows("checkRouting",state)) return;
+routingWorkspaceChecks.run(state.project);
+render();
+}
 function switchDisplay(next) {
 cancelGesture(); volumeDrag=null; nav.dragEnd();
 display=next; root.dataset.display=display;
@@ -84710,7 +85401,7 @@ for(const button of left.querySelectorAll("[data-routing-create-node],[data-rout
 dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("minus", { title: strings.routing.zoomOut, on: { click: () => changeZoom(1 / 1.2) } }), uiIconButton("plus", { title: strings.routing.zoomIn, on: { click: () => changeZoom(1.2) } }), uiButton(root.classList.contains("is-plan-only") ? words.panels : words.planOnly, { on: { click: () => { if (getState().layout === "desktop") document.querySelector("#workspace-focus button")?.click(); else root.classList.toggle("is-plan-only"); render(); } } }));
 if (appAllows("editRouting", state)) dock.append(uiButton(words.create, { class: "ui-btn ui-btn--primary", on: { click: showForm } }), uiButton(words.plannerTitle, { attrs: { "data-routing-plan": "" }, on: { click: () => showPlanner() } }));
 dock.prepend(uiButton(words.plan,{attrs:{"data-routing-display":"plan","aria-pressed":String(display==="plan")},on:{click:()=>switchDisplay("plan")}}),uiButton("3D",{attrs:{"data-routing-display":"volume","aria-pressed":String(display==="volume")},on:{click:()=>{switchDisplay("volume");fitVolume();}}}));
-dock.append(uiButton(words.check,{attrs:{"data-routing-check":""},on:{click:runChecks}}));
+if (appAllows("checkRouting",state)) dock.append(uiButton(words.check,{attrs:{"data-routing-check":""},on:{click:runChecks}}));
 if(display==="plan")dock.append(uiButton(words.measure,{attrs:{"aria-pressed":String(measuring),"data-routing-measure":""},on:{click:()=>{measuring=!measuring;measureDrop("drawing");render();}}}));
 if(state.layout!=="desktop")dock.append(uiButton(words.search,{attrs:{"data-routing-search-open":""},on:{click:()=>{root.dataset.pane="lines";left.querySelector("input[type=search]")?.focus();}}}),uiButton(words.properties,{attrs:{"data-routing-properties-open":""},on:{click:()=>togglePane("properties")}}));
 if(display==="volume")for(const button of dock.querySelectorAll("[data-routing-plan],.ui-btn--primary"))button.disabled=true;

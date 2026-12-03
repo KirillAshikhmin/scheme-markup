@@ -481,7 +481,8 @@ function mountRouting(host, api) {
     const anchor = schemeAnchorOf(project, state.schemeId);
     const base = numberInput(datum ? datum.baseMm : project.schemes.length === 1 ? 0 : null, "baseMm", false);
     const slab = numberInput(datum?.slabMm, "slabMm", false); slab.min = "0";
-    const height = numberInput(wallHeightOf(project, { schemeId: state.schemeId }), "ceilingMm", false); height.min = "0";
+    const existingHeight = wallHeightOf(project, { schemeId: state.schemeId });
+    const height = numberInput(existingHeight, "ceilingMm", false); height.min = "0";
     const x = numberInput(anchor?.x, "anchorX", false); const y = numberInput(anchor?.y, "anchorY", false);
     const check = uiEl("input", { type: "checkbox", attrs: { name: "alignmentConfirmed" } }); check.checked = !!(datum?.alignmentConfirmed && datum.geometryStamp === routingFloorStamp(project, state.schemeId));
     const error = errorNode();
@@ -492,7 +493,9 @@ function mountRouting(host, api) {
       try {
         const before = getState().project;
         if (before !== project) { error.textContent = words.problems.stale; return; }
-        let after = setSchemeWallHeight(before, state.schemeId, numberValue(height)).project;
+        // Настройка общей отметки не переустанавливает высоту чертежа.
+        const enteredHeight = numberValue(height);
+        let after = enteredHeight === existingHeight ? before : setSchemeWallHeight(before, state.schemeId, enteredHeight).project;
         after = setSchemeAnchor(after, state.schemeId, { x: numberValue(x), y: numberValue(y) }).project;
         if (check.checked && !schemeAnchorOf(after, state.schemeId)) { error.textContent = words.problems.alignment; x.focus(); return; }
         const newDatum = { schemeId: state.schemeId, baseMm: numberValue(base), slabMm: numberValue(slab), alignmentConfirmed: check.checked, geometryStamp: routingFloorStamp(after, state.schemeId) };
@@ -625,12 +628,20 @@ function mountRouting(host, api) {
     gesture = null; notice = ""; fingers.clear(); nav.dragEnd(); nav.pinchEnd(); paint();
   }
 
-  function routingReportsNow() { return routingWorkspaceChecks.reports(getState().project); }
+  function routingReportsNow() {
+    const state = getState();
+    return appAllows("checkRouting",state) ? routingWorkspaceChecks.reports(state.project) : state.project.routingReports || [];
+  }
   function refreshView(source = getState().project) {
-    return buildRoutingView(source,getState().routingSelection,{reports:routingReportsNow(),filters:{query,system,group,reserve:status,status:checkStatus,schemeId:floorFilter}});
+    return buildRoutingView(source,getState().routingSelection,{reports:routingReportsNow(),readonly:!appAllows("checkRouting",getState()),filters:{query,system,group,reserve:status,status:checkStatus,schemeId:floorFilter}});
   }
   function togglePane(name) { root.dataset.pane = root.dataset.pane === name ? "" : name; }
-  function runChecks() { routingWorkspaceChecks.run(getState().project); render(); }
+  function runChecks() {
+    const state = getState();
+    if (!appAllows("checkRouting",state)) return;
+    routingWorkspaceChecks.run(state.project);
+    render();
+  }
   function switchDisplay(next) {
     cancelGesture(); volumeDrag=null; nav.dragEnd();
     display=next; root.dataset.display=display;
@@ -839,7 +850,7 @@ function mountRouting(host, api) {
     dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("minus", { title: strings.routing.zoomOut, on: { click: () => changeZoom(1 / 1.2) } }), uiIconButton("plus", { title: strings.routing.zoomIn, on: { click: () => changeZoom(1.2) } }), uiButton(root.classList.contains("is-plan-only") ? words.panels : words.planOnly, { on: { click: () => { if (getState().layout === "desktop") document.querySelector("#workspace-focus button")?.click(); else root.classList.toggle("is-plan-only"); render(); } } }));
     if (appAllows("editRouting", state)) dock.append(uiButton(words.create, { class: "ui-btn ui-btn--primary", on: { click: showForm } }), uiButton(words.plannerTitle, { attrs: { "data-routing-plan": "" }, on: { click: () => showPlanner() } }));
     dock.prepend(uiButton(words.plan,{attrs:{"data-routing-display":"plan","aria-pressed":String(display==="plan")},on:{click:()=>switchDisplay("plan")}}),uiButton("3D",{attrs:{"data-routing-display":"volume","aria-pressed":String(display==="volume")},on:{click:()=>{switchDisplay("volume");fitVolume();}}}));
-    dock.append(uiButton(words.check,{attrs:{"data-routing-check":""},on:{click:runChecks}}));
+    if (appAllows("checkRouting",state)) dock.append(uiButton(words.check,{attrs:{"data-routing-check":""},on:{click:runChecks}}));
     if(display==="plan")dock.append(uiButton(words.measure,{attrs:{"aria-pressed":String(measuring),"data-routing-measure":""},on:{click:()=>{measuring=!measuring;measureDrop("drawing");render();}}}));
     if(state.layout!=="desktop")dock.append(uiButton(words.search,{attrs:{"data-routing-search-open":""},on:{click:()=>{root.dataset.pane="lines";left.querySelector("input[type=search]")?.focus();}}}),uiButton(words.properties,{attrs:{"data-routing-properties-open":""},on:{click:()=>togglePane("properties")}}));
     if(display==="volume")for(const button of dock.querySelectorAll("[data-routing-plan],.ui-btn--primary"))button.disabled=true;

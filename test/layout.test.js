@@ -209,7 +209,7 @@ test("в просмотре правка запрещена и на широко
   }
 });
 
-test("в просмотре можно смотреть: план, объём, схемы, список меток, поиск, открыть файл, связи", () => {
+test("в просмотре можно смотреть: план, объём, схемы, список меток, поиск, открыть файл, связи и трассы проекта", () => {
   // Седьмым умением пришёл показ связей (таск 07 просмотра, G30): он один
   // стоит и в даре `VIEW_GRANTS` — в «Разметке» кнопка осталась только на
   // компьютере (G242), а у заказчика шапка короче и место для неё есть на всех
@@ -217,12 +217,18 @@ test("в просмотре можно смотреть: план, объём, �
   // `test/viewPageDefaults.test.js`.
   assert.deepEqual(
     [...VIEW_ABILITIES].sort(),
-    ["markLinks", "markList", "openFile", "reviewNotes", "search", "switchScheme", "viewPlan", "viewVolume"],
+    ["markLinks", "markList", "openFile", "reviewNotes", "search", "switchScheme", "viewPlan", "viewRouting", "viewVolume"],
   );
+  const project = { routingNodes:[{position:{xMm:0,yMm:0,zRef:"absolute",offsetMm:0}}] };
   for (const ability of VIEW_ABILITIES) {
     for (const layout of LAYOUT_MODES) {
-      assert.equal(appAllows(ability, { app: "view", layout }), true, ability + " в раскладке " + layout);
+      assert.equal(appAllows(ability, { app: "view", layout, project }), true, ability + " в раскладке " + layout);
     }
+  }
+  for (const layout of LAYOUT_MODES) {
+    assert.equal(appAllows("viewRouting", {app:"view",layout,project:{schemes:[]}}),false);
+    assert.equal(appAllows("checkRouting", {app:"view",layout,project}),false);
+    assert.equal(appAllows("checkRouting", {app:"edit",layout,project}),true);
   }
   // Белый список раскладку не расширяет: расширяет только дар, и только то, что
   // в нём названо. Умения, которого нет в таблице, в просмотре нет и с даром.

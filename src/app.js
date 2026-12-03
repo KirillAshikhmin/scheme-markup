@@ -385,6 +385,7 @@ export const LAYOUT_PHONE_SIDE = 560;
 // умение нужно назвать здесь, иначе оно считается правкой и на телефон не идёт.
 export const LAYOUT_ABILITIES = {
   viewRouting: ["desktop", "mobile"],
+  checkRouting: ["desktop", "mobile"],
   editRouting: ["desktop"],
   calculateRouting: ["desktop"],
   reviewNotes: ["desktop", "mobile"],
@@ -566,6 +567,7 @@ export const VIEW_ABILITIES = Object.freeze([
   "reviewNotes",
   "viewPlan",
   "viewVolume",
+  "viewRouting",
   "switchScheme",
   "markList",
   "search",
@@ -643,11 +645,16 @@ export function appUseKind(kind) {
  * состояние о нём молчит — у самой страницы: панели, собранные на заглушках
  * DOM, и тесты раскладки о роде не знают и правку терять не должны.
  */
+function routingContent(project) {
+  return Boolean(project && (project.routingNodes?.some(node=>node.position) || project.routingLines?.length || project.routingCables?.length || project.routingLedSections?.length));
+}
+
 export function appAllows(ability, state) {
   const source = state || {};
   const kind = APP_KINDS.includes(source.app) ? source.app : appKindValue;
   if (kind === "view") {
     if (!VIEW_ABILITIES.includes(ability)) return false;
+    if (ability === "viewRouting" && !routingContent(source.project)) return false;
     if (VIEW_GRANTS.includes(ability)) return true;
   }
   return layoutAllowsState(ability, source);
@@ -691,8 +698,8 @@ export function screenAllowed(screen, state) {
 // Что показывает переключатель в этой раскладке. На узком экране кнопок две:
 // «Чертёж» там не умеет ничего, и кнопка, которая ничего не делает, хуже
 // отсутствующей — то же правило, по которому на телефоне нет кнопки отмены.
-export function screensFor(layout) {
-  return SCREEN_MODES.filter((screen) => screenAllowed(screen, layout));
+export function screensFor(state) {
+  return SCREEN_MODES.filter((screen) => screenAllowed(screen, state));
 }
 
 // Экран сузили, а человек стоял в чертеже — его возвращают на схему. То же
@@ -855,7 +862,8 @@ export function viewMemoryEntry(state, place) {
 export function viewMemoryPatch(entry, project, layout, options = {}) {
   const patch = {};
   if (!options.picked) {
-    patch.screen = entry && screenAllowed(entry.screen, layout) ? entry.screen : SCREEN_DEFAULT;
+    const state = typeof layout === "string" ? {layout,project} : {...layout,project};
+    patch.screen = entry && screenAllowed(entry.screen, state) ? entry.screen : SCREEN_DEFAULT;
   }
   const schemes = (project && project.schemes) || [];
   if (entry && entry.schemeId && schemes.some((scheme) => scheme.id === entry.schemeId)) {
@@ -957,6 +965,11 @@ export function setState(patch) {
   }
   syncHiddenObjects(changed);
   syncViewMemory(changed);
+  const allowedScreen = screenAfterLayout(appState.screen, appState);
+  if (allowedScreen !== appState.screen) {
+    appState.screen = allowedScreen;
+    changed.screen = allowedScreen;
+  }
   // Дом перестраивается на каждую смену объекта (правка, открытие, другой
   // объект) — состояние живых устройств он при этом сохраняет.
   if ("project" in changed) simSync(appState.project);
