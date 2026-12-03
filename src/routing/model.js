@@ -18,7 +18,7 @@ export const ROUTING_ID_OWNERS = [
   { key: "routingCables", refs: { profileId: "routingProfiles" }, paths: { "from.nodeId": "routingNodes", "from.portId": "routingPorts", "to.nodeId": "routingNodes", "to.portId": "routingPorts", "walk.*.segmentId": "routingSegments", "roles.*.lineId": "routingLines", "roles.*.coreMap.*.from.nodeId": "routingNodes", "roles.*.coreMap.*.from.portId": "routingPorts", "roles.*.coreMap.*.to.nodeId": "routingNodes", "roles.*.coreMap.*.to.portId": "routingPorts", "profileSnapshot.id": "routingProfiles", "profileSnapshot.equipmentId": "equipment" } },
   { key: "routingConstraints", refs: { schemeId: "schemes" }, paths: { "geometry.wallId": "walls", "geometry.schemeId": "schemes", "geometry.toSchemeId": "schemes", "geometry.nodeId": "routingNodes" } },
   { key: "routingProfiles", refs: { equipmentId: "equipment" }, paths: { "data.equipmentId": "equipment" } },
-  { key: "routingLedSections", refs: { markId: "marks", powerSupplyNodeId: "routingNodes", controllerNodeId: "routingNodes" }, lists: { feedNodeIds: "routingNodes" }, paths: { "profileSnapshot.id": "routingProfiles", "profileSnapshot.equipmentId": "equipment", "channelMap.*.nodeId": "routingNodes", "channelMap.*.portId": "routingPorts" } },
+  { key: "routingLedSections", refs: { markId: "marks", powerSupplyNodeId: "routingNodes", controllerNodeId: "routingNodes" }, lists: { feedNodeIds: "routingNodes" }, paths: { "profileSnapshot.id": "routingProfiles", "profileSnapshot.equipmentId": "equipment", "calculation.feedShares.*.nodeId": "routingNodes", "channelMap.*.nodeId": "routingNodes", "channelMap.*.portId": "routingPorts" } },
   { key: "routingReports", paths: { "results.lineStates.*.lineId": "routingLines", "results.tables.*.cableId": "routingCables", "results.tables.*.lineId": "routingLines" } },
 ];
 
@@ -26,6 +26,7 @@ export const ROUTING_ID_OWNERS = [
 const ROUTING_PASSPORT_SNAPSHOTS = [
   ["routingNodes", "data.loadSnapshot"],
   ["routingNodes", "data.powerSupplySnapshot"],
+  ["routingCables", "dcProtectionSnapshot"],
   ["routingSegments", "installationProfileSnapshot"],
   ["routingLines", "settings.loadOverrideSnapshot"],
   ["routingLines", "settings.protectionSnapshot"],
@@ -293,7 +294,7 @@ export function routingPreparePatch(project, input, options, mint) {
 export function routingReportReferences(report, move) {
   const known = new Set([...ROUTING_COLLECTIONS, "routingPorts", "marks", "schemes", "walls", "schemeObjects", "equipment", "markTypes", "rooms"]);
   const mapRef = ref => ref && known.has(ref.collection) ? { ...ref, id: move(ref.collection, ref.id) } : ref;
-  if (report.kind === 'electrical') return { ...report, inputSnapshot: routingCalculationSnapshotReferences(report.inputSnapshot, move), results: routingCalculationResultReferences(report.results, move, known) };
+  if (report.kind === 'electrical' || report.kind === 'ledSupply') return { ...report, inputSnapshot: routingCalculationSnapshotReferences(report.inputSnapshot, move), results: routingCalculationResultReferences(report.results, move, known) };
   if (!report.results || !Array.isArray(report.results.issues)) return report;
   return { ...report, results: { ...report.results, issues: report.results.issues.map(issue => ({ ...issue, ...(Array.isArray(issue.refs) ? { refs: issue.refs.map(mapRef) } : {}) })) } };
 }
@@ -443,12 +444,12 @@ export function routingDependencies(project, changes = {}) {
 // Поля паспортов общие для проверки ввода и именованных форм. Не типовые
 // значения: незаполненное число остаётся null, источник сохраняется со снимком.
 export const ROUTING_PROFILE_FIELDS = Object.freeze({
-  cable: {execution:"text",material:"text",insulation:"text",ratedVoltageV:"number",maximumTemperatureC:"number",conductorShapeConfirmed:"boolean",resistanceModelConfirmed:"boolean",resistanceMinC:"number",resistanceMaxC:"number",soldered:"boolean",conductorConditionsConfirmed:"boolean",loadedConductors:"positive",diameterMm:"number",firePerformance:"text",shield:"text",pairs:"number",cores:{label:"text",function:"text",material:"text",sectionMm2:"positive",r20OhmKm:"number",alphaPerC:"number",xOhmKm:"number",temperatureC:"number",faultTemperatureC:"number"}},
+  cable: {dcConditionsConfirmed:"boolean",dcMethod:"text",dcAmbientMaxC:"number",dcCircuitsMax:"positive",dcLoadedConductors:"positive",execution:"text",material:"text",insulation:"text",ratedVoltageV:"number",maximumTemperatureC:"number",conductorShapeConfirmed:"boolean",resistanceModelConfirmed:"boolean",resistanceMinC:"number",resistanceMaxC:"number",soldered:"boolean",conductorConditionsConfirmed:"boolean",loadedConductors:"positive",diameterMm:"number",firePerformance:"text",shield:"text",pairs:"number",cores:{dcAmpacityA:"positive",shortCircuitWithstandA2s:"number",label:"text",function:"text",material:"text",sectionMm2:"positive",r20OhmKm:"number",alphaPerC:"number",xOhmKm:"number",temperatureC:"number",faultTemperatureC:"number"}},
   installation: {method:"text",medium:"text",ambientC:"number",arrangement:"text",circuits:"positive",spacingMm:"number",spacingConditionConfirmed:"boolean",soilThermalKmW:"positive",depthMm:"number",soilDrying:"boolean",thermalInsulation:"text",sameType:"boolean",equallyLoaded:"boolean",confirmed:"boolean",groupingFactor:"positive",temperatureFactor:"positive",notes:"text"},
   load: {inputKind:"text",network:"text",powerW:"number",currentA:"number",voltageV:"positive",cosPhi:"fraction",efficiency:"fraction",simultaneity:"fractionZero",phase:"text",balanced:"boolean",thirdHarmonicPercent:"percent",inrushA:"number",inrushMs:"number",leakageMa:"number",requiredRcdType:"text",voltageDropPercent:"percent",notes:"text"},
-  protection: {kind:"text",standard:"text",curve:"text",ratedVoltageV:"positive",ratedA:"positive",settingA:"positive",I2A:"positive",breakingCapacityA:"positive",poles:"positive",deltaMa:"positive",rcdType:"text",delay:"text",calibrationC:"number",I2tA2s:"number",energyDurationS:"positive",energyMaxFaultA:"positive",energyConditionsConfirmed:"boolean",inrushWithstandA:"number",inrushWithstandMs:"number",permittedLeakageMa:"number",conditionalShortCircuitA:"positive",scpdStandard:"text",scpdCurve:"text",scpdRatedA:"positive",scpdI2A:"positive",scpdBreakingCapacityA:"positive",scpdCoordinationConfirmed:"boolean",pairedScpd:"text",conditionsConfirmed:"boolean",timeCurve:{currentA:"positive",maximumTimeS:"positive",waveform:"text",source:"text",upperEnvelopeConfirmed:"boolean"},notes:"text"},
-  led: {mode:"text",voltageV:"positive",powerPerMeterW:"number",cutStepMm:"positive",maximumLengthM:"positive",simultaneity:"fractionZero",commonCurrentPerMeterA:"number",minimumVoltageV:"positive",voltageDropPercent:"percent",allowedFeeds:"text",ribbonResistanceOhmM:"number",channels:{label:"text",powerPerMeterW:"number",currentPerMeterA:"number"},notes:"text"},
-  powerSupply: {outputKind:"text",outputVoltageV:"positive",ratedPowerW:"positive",ratedCurrentA:"positive",availablePowerW:"number",inputVoltageV:"positive",inputCurrentA:"number",efficiency:"fraction",powerFactor:"fraction",inrushA:"number",inrushMs:"number",powerReservePercent:"percent",ambientC:"number",cooling:"text",control:"text",outputProtection:"text",currentLimitA:"number",accessible:"boolean",derating:{ambientC:"number",availablePowerW:"number"},notes:"text"},
+  protection: {currentKind:"text",kind:"text",standard:"text",curve:"text",ratedVoltageV:"positive",ratedA:"positive",settingA:"positive",I2A:"positive",breakingCapacityA:"positive",poles:"positive",deltaMa:"positive",rcdType:"text",delay:"text",calibrationC:"number",I2tA2s:"number",energyDurationS:"positive",energyMaxFaultA:"positive",energyConditionsConfirmed:"boolean",inrushWithstandA:"number",inrushWithstandMs:"number",permittedLeakageMa:"number",conditionalShortCircuitA:"positive",scpdStandard:"text",scpdCurve:"text",scpdRatedA:"positive",scpdI2A:"positive",scpdBreakingCapacityA:"positive",scpdCoordinationConfirmed:"boolean",pairedScpd:"text",conditionsConfirmed:"boolean",timeCurve:{currentA:"positive",maximumTimeS:"positive",waveform:"text",source:"text",upperEnvelopeConfirmed:"boolean"},notes:"text"},
+  led: {powerBasis:"text",simultaneityMode:"text",operatingModes:{label:"text",channels:"text"},control:"text",internalModel:"text",internalModelConfirmed:"boolean",internalDropV:"number",internalMaximumLengthM:"positive",internalMaximumCurrentA:"positive",internalFeedScheme:"text",mode:"text",voltageV:"positive",powerPerMeterW:"number",cutStepMm:"positive",maximumLengthM:"positive",simultaneity:"fractionZero",commonCurrentPerMeterA:"number",minimumVoltageV:"positive",voltageDropPercent:"percent",allowedFeeds:"text",ribbonResistanceOhmM:"number",channels:{label:"text",powerShare:"fractionZero",powerPerMeterW:"number",currentPerMeterA:"number"},notes:"text"},
+  powerSupply: {componentKind:"text",inputKind:"text",inputPowerW:"number",availableCurrentA:"number",minimumAmbientC:"number",maximumAmbientC:"number",dcProtectionConfirmed:"boolean",outputFaultEnergyA2s:"number",idlePowerW:"number",controllerVoltageDropV:"number",channels:{label:"text",ratedCurrentA:"positive"},thirdHarmonicPercent:"percent",leakageMa:"number",requiredRcdType:"text",outputKind:"text",outputVoltageV:"positive",ratedPowerW:"positive",ratedCurrentA:"positive",availablePowerW:"number",inputVoltageV:"positive",inputCurrentA:"number",efficiency:"fraction",powerFactor:"fraction",inrushA:"number",inrushMs:"number",powerReservePercent:"percent",ambientC:"number",cooling:"text",control:"text",outputProtection:"text",currentLimitA:"number",accessible:"boolean",derating:{ambientC:"number",availablePowerW:"number"},notes:"text"},
 });
 function routingPassportDataValid(data,schema) {
   if(!data||!routingJsonValid(data)||Array.isArray(data))return false;
@@ -483,6 +484,7 @@ export function routingProfileAssignmentPatch(project,{profileId,target}={}) {
   else if(profile.family==="installation"&&target.collection==="routingSegments"){next.installationProfileId=profile.id;next.installationProfileSnapshot=snapshot;}
   else if(profile.family==="load"&&target.collection==="routingNodes")next.data={...next.data,loadSnapshot:snapshot};
   else if(profile.family==="load"&&target.collection==="routingLines")next.settings={...next.settings,loadSource:"circuitOverride",loadOverrideSnapshot:snapshot};
+  else if(profile.family==="protection"&&target.collection==="routingCables")next.dcProtectionSnapshot=snapshot;
   else if(profile.family==="protection"&&target.collection==="routingLines")next.settings={...next.settings,protectionSnapshot:snapshot};
   else if(profile.family==="powerSupply"&&target.collection==="routingNodes")next.data={...next.data,powerSupplySnapshot:snapshot};
   else if(profile.family==="led"&&target.collection==="routingLedSections")next.profileSnapshot=snapshot;
@@ -536,4 +538,25 @@ export function routingElectricalSettingsPatch(project,{lineId,data}={}){
   const line=project.routingLines?.find(row=>row.id===lineId&&row.system==='power');
   if(!line||!routingPassportDataValid(data,ROUTING_ELECTRICAL_FIELDS))return {problems:[routingIssue('passportInput','electrical')]};
   return {patch:{put:{routingLines:[{...line,settings:{...line.settings,electrical:structuredClone(data)}}]}},problems:[]};
+}
+
+
+export const ROUTING_LED_SECTION_FIELDS=Object.freeze({feedScheme:'text',distributionMode:'text',feedShares:{nodeId:'text',fraction:'fractionZero'},source:'text'});
+export const ROUTING_LED_CONDITIONS_FIELDS=Object.freeze({ambientC:'number',cooling:'text',accessible:'boolean'});
+export function routingLedCalculationPatch(project,{sectionId,data,nodeConditions=[]}={}){
+  const section=project.routingLedSections?.find(row=>row.id===sectionId);
+  const fail=()=>({problems:[routingIssue('passportInput','ledCalculation')]});
+  if(!section||!routingPassportDataValid(data,ROUTING_LED_SECTION_FIELDS)||!Array.isArray(nodeConditions))return fail();
+  if(data.feedShares?.some(row=>!section.feedNodeIds.includes(row.nodeId))||new Set((data.feedShares||[]).map(row=>row.nodeId)).size!==(data.feedShares||[]).length)return fail();
+  const nodes=[];
+  for(const condition of nodeConditions){const node=project.routingNodes?.find(n=>n.id===condition.nodeId&&['powerSupply','controller'].includes(n.kind));if(!node||!routingPassportDataValid(condition.data,ROUTING_LED_CONDITIONS_FIELDS))return fail();nodes.push({...node,data:{...node.data,ledConditions:structuredClone(condition.data)}});}
+  return {patch:{put:{routingLedSections:[{...section,calculation:structuredClone(data)}],...(nodes.length?{routingNodes:nodes}:{})}},problems:[]};
+}
+export function routingLedWiringPatch(project,{cableId,lineId,cores,dcProtectionEnd,dcFaultCurrentA}={}){
+  const cable=project.routingCables?.find(c=>c.id===cableId),line=project.routingLines?.find(l=>l.id===lineId&&l.system==='ledDc');
+  const fail=()=>({problems:[routingIssue('passportInput','coreMap')]});
+  if(!cable||!line||!cable.roles.some(r=>r.lineId===lineId)||!Array.isArray(cores)||cores.some(c=>!c.core||!c.fromSignal||!c.toSignal||!cable.profileSnapshot?.data?.cores?.some(row=>row.label===c.core))||new Set(cores.map(c=>c.core)).size!==cores.length)return fail();
+  if(dcProtectionEnd!=null&&!['from','to'].includes(dcProtectionEnd)||dcFaultCurrentA!=null&&(!Number.isFinite(dcFaultCurrentA)||dcFaultCurrentA<=0))return fail();
+  const coreMap=cores.map(c=>({core:c.core,function:c.function||c.fromSignal,from:{...cable.from,signal:c.fromSignal},to:{...cable.to,signal:c.toSignal}}));
+  return {patch:{put:{routingCables:[{...cable,roles:cable.roles.map(r=>r.lineId===lineId?{...r,coreMap}:r),dcProtectionEnd:dcProtectionEnd??null,dcFaultCurrentA:dcFaultCurrentA??null}]}},problems:[]};
 }

@@ -285,8 +285,9 @@ function mountRouting(host, api) {
     right.append(uiEl("h3", { text: cable.label }), uiEl("p", { text: (cable.fromLabel || words.missing) + " → " + (cable.toLabel || words.missing) }), uiEl("p", { text: cable.path.lengthMm === null ? words.missing : text("routing.length", { value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(cable.path.lengthMm / 1000) }) }), uiEl("p", { text: words[cable.status] }));
     const contacts = routingCableContacts(api, cable);
     if (contacts) right.append(contacts);
+    const actions=uiEl("div",{class:"routing-panel-actions",attrs:{role:"group","aria-label":words.panelActions}});right.append(actions);
     const bus = data.lines.find(line => ["dali", "modbusRtu"].includes(line.system) && cable.roles.some(role => role.lineId === line.id));
-    if (bus) right.append(
+    if (bus) actions.append(
       uiButton(text("routingBus.title", { system: words.systems[bus.system] }), { attrs: { "data-routing-bus": bus.id }, on: { click: () => routingBusDialog(api, bus.id) } }),
       uiButton(strings.routingBus.cable, { attrs: { "data-routing-bus-cable": cable.id }, on: { click: () => routingBusCableDialog(api, cable.id, bus) } }),
     );
@@ -294,13 +295,13 @@ function mountRouting(host, api) {
       const button = routingConnectionsButton(getState(), api, markId, { showCable: showConnectionCable });
       if (button) {
         button.textContent += " · " + labelOf(getState().project, markId);
-        right.append(button);
+        actions.append(button);
       }
     }
     for (const issue of cable.path.problems) right.append(uiEl("p", { class: "routing-error", text: text(issue.messageKey, issue.args) }));
     if (appAllows("editRouting", getState())) {
-      right.append(uiButton(words.plannerBuild, { attrs: { "data-routing-plan-selected": "" }, on: { click: () => showPlanner([cable.id]) } }));
-      right.append(uiButton(strings.routingCalculation.passports,{attrs:{"data-routing-cable-passports":cable.id},on:{click:()=>openRoutingCalculation(api,{cableId:cable.id})}}));
+      actions.append(uiButton(words.plannerBuild, { attrs: { "data-routing-plan-selected": "" }, on: { click: () => showPlanner([cable.id]) } }));
+      actions.append(uiButton(strings.routingCalculation.passports,{attrs:{"data-routing-cable-passports":cable.id},on:{click:()=>openRoutingCalculation(api,{cableId:cable.id})}}));
       showRouteEditor(cable);
       right.append(uiButton(words.delete, { class: "ui-btn ui-btn--danger", on: { click: () => {
         const state = getState();
@@ -320,12 +321,14 @@ function mountRouting(host, api) {
   function showList() {
     const state = getState();
     left.replaceChildren(uiEl("h2", { text: words.title }));
-    if(appAllows("editRouting",state))left.append(uiButton(strings.routingCalculation.passports,{attrs:{"data-routing-passports":""},on:{click:()=>openRoutingCalculation(api)}}),uiButton(strings.routingCalculation.journal,{attrs:{"data-routing-journal":""},on:{click:()=>openRoutingCalculation(api,{page:"journal"})}}),uiButton(strings.routingCalculation.allowances,{attrs:{"data-routing-allowances":""},on:{click:()=>openRoutingCalculation(api,{page:"allowances"})}}));
+    const actions=uiEl("div",{class:"routing-panel-actions",attrs:{role:"group","aria-label":words.panelActions}});
+    if(appAllows("viewRouting",state))actions.append(uiButton(strings.routingCalculation.passports,{attrs:{"data-routing-passports":""},on:{click:()=>openRoutingCalculation(api)}}),uiButton(strings.routingCalculation.journal,{attrs:{"data-routing-journal":""},on:{click:()=>openRoutingCalculation(api,{page:"journal"})}}),uiButton(strings.routingCalculation.allowances,{attrs:{"data-routing-allowances":""},on:{click:()=>openRoutingCalculation(api,{page:"allowances"})}}));
     const schemes = routingSelectControl(schemesInOrder(state.project).map(scheme => [scheme.id, scheme.name]), state.schemeId, event => setState({ schemeId: event.target.value }));
     const search = uiEl("input", { class: "ui-input", type:"search", value: query, placeholder: words.search, attrs: { "aria-label": words.search }, on: { input: event => { query = event.target.value; showRows(); paint(); } } });
     const systems = routingSelectControl([["", words.all], ...ROUTING_SYSTEMS.map(key => [key, words.systems[key]])], system, event => { system = event.target.value; showRows(); paint(); });
     const statuses = routingSelectControl([["", words.allStatuses], ["connected", words.connected], ["reserve", words.reserve]], status, event => { status = event.target.value; showRows(); paint(); });
-    if (appAllows("editRouting", state) || state.project.routingNodes?.length) left.append(uiButton(strings.routingConnections.title, { on: { click: () => routingConnectionsPicker(api, showConnectionCable) } }));
+    if (appAllows("editRouting", state) || state.project.routingNodes?.length) actions.append(uiButton(strings.routingConnections.title, { on: { click: () => routingConnectionsPicker(api, showConnectionCable) } }));
+    left.append(actions);
     const floorChoice=routingSelectControl([["",words.allFloors],...schemesInOrder(state.project).map(s=>[s.id,s.name])],floorFilter,event=>{floorFilter=event.target.value;showRows();paint();});floorChoice.name="floorFilter";
     const groups=routingSelectControl([["",words.allGroups],...data.groups.map(g=>[g,g])],group,event=>{group=event.target.value;showRows();paint();});groups.name="groupFilter";
     const checked=routingSelectControl([["",words.allChecks],...Object.entries(words.checkStatuses)],checkStatus,event=>{checkStatus=event.target.value;showRows();paint();});checked.name="checkFilter";
@@ -345,9 +348,10 @@ function mountRouting(host, api) {
     showRows();left.append(checkBox);
     const led=detailBox(words.ledTitle,true);
     if(appAllows("editRouting",state)) {
-      for(const kind of ["powerSupply","controller"])led.append(uiButton(words.addNode[kind],{attrs:{"data-routing-create-node":kind},on:{click:()=>showNodeForm(kind)}}));
-      led.append(uiButton(words.addLed,{attrs:{"data-routing-create-led":""},on:{click:()=>showLedForm()}}));
-      led.append(uiButton(words.equipmentZone,{on:{click:()=>showConstraintForm("equipmentZone")}}));
+      const createActions=uiEl("div",{class:"routing-panel-actions",attrs:{role:"group","aria-label":words.ledTitle}});
+      for(const kind of ["powerSupply","controller"])createActions.append(uiButton(words.addNode[kind],{attrs:{"data-routing-create-node":kind},on:{click:()=>showNodeForm(kind)}}));
+      createActions.append(uiButton(words.addLed,{attrs:{"data-routing-create-led":""},on:{click:()=>showLedForm()}}));
+      createActions.append(uiButton(words.equipmentZone,{attrs:{"data-routing-create-zone":""},on:{click:()=>showConstraintForm("equipmentZone")}}));led.append(createActions);
     }
     for(const node of data.nodes.filter(n=>["powerSupply","controller","ledFeed"].includes(n.kind)))led.append(uiButton(node.label || words.nodeKinds[node.kind],{class:"ui-btn routing-cable",attrs:{"data-routing-node-select":node.id},on:{click:()=>{cancelForm(false);setState({routingSelection:{kind:"node",id:node.id},schemeId:node.schemeId});revealProperties();}}}));
     for(const section of data.ledSections)led.append(uiButton(labelOf(state.project,section.markId)+" · "+section.start.alongMm+"–"+section.end.alongMm+" "+words.mm,{class:"ui-btn routing-cable",attrs:{"data-routing-led-select":section.id},on:{click:()=>{cancelForm(false);setState({routingSelection:{kind:"ledSection",id:section.id},schemeId:state.project.marks.find(m=>m.id===section.markId)?.schemeId || state.schemeId});revealProperties();}}}));
@@ -475,7 +479,7 @@ function mountRouting(host, api) {
     target.append(issues);
     const editable = appAllows("editRouting", state);
     const constraints = detailBox(words.constraints);
-    for (const c of project.routingConstraints || []) if (!c.schemeId || c.schemeId === state.schemeId) constraints.append(uiButton(c.label || words.constraintKinds[c.kind], { class: "ui-btn routing-cable", on: { click: () => { if (editable) showConstraintForm(c.kind, c); } } }));
+    for (const c of project.routingConstraints || []) if (!c.schemeId || c.schemeId === state.schemeId) constraints.append(uiButton(c.label || words.constraintKinds[c.kind], { class: "ui-btn routing-cable", attrs: !editable||display!=="plan"?{disabled:""}:{}, on: { click: () => { if (editable) showConstraintForm(c.kind, c); } } }));
     if (editable) constraints.append(uiButton(words.newConstraint, { attrs: { "data-routing-constraint": "" }, on: { click: () => showConstraintForm("forbiddenZone") } }));
     target.append(constraints);
     if (!editable) return;
@@ -849,7 +853,7 @@ function mountRouting(host, api) {
     data = refreshView(state.project);
     showList(); showProperties();
     right.inert=display==="volume";
-    for(const button of left.querySelectorAll("[data-routing-create-node],[data-routing-create-led]"))button.disabled=display!=="plan";
+    for(const button of left.querySelectorAll("[data-routing-create-node],[data-routing-create-led],[data-routing-create-zone],[data-routing-constraint]"))button.disabled=display!=="plan";
     dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("minus", { title: strings.routing.zoomOut, on: { click: () => changeZoom(1 / 1.2) } }), uiIconButton("plus", { title: strings.routing.zoomIn, on: { click: () => changeZoom(1.2) } }), uiButton(root.classList.contains("is-plan-only") ? words.panels : words.planOnly, { on: { click: () => { if (getState().layout === "desktop") document.querySelector("#workspace-focus button")?.click(); else root.classList.toggle("is-plan-only"); render(); } } }));
     if (appAllows("editRouting", state)) dock.append(uiButton(words.create, { class: "ui-btn ui-btn--primary", on: { click: showForm } }), uiButton(words.plannerTitle, { attrs: { "data-routing-plan": "" }, on: { click: () => showPlanner() } }));
     dock.prepend(uiButton(words.plan,{attrs:{"data-routing-display":"plan","aria-pressed":String(display==="plan")},on:{click:()=>switchDisplay("plan")}}),uiButton("3D",{attrs:{"data-routing-display":"volume","aria-pressed":String(display==="volume")},on:{click:()=>{switchDisplay("volume");fitVolume();}}}));

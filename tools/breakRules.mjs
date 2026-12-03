@@ -47,6 +47,11 @@
 // (`test/breakRules.test.js`), а не тот, кто вспомнил позвать снасть.
 
 export const BREAK_RULES = [
+  {"rule": "routingLedShares", "said": "ручная доля подачи остаётся привязана к своему feed после переноса и удаления", "file": "src/routing/model.js", "was": "\"calculation.feedShares.*.nodeId\": \"routingNodes\"", "now": "\"calculation.feedShares.*.nodeId\": \"routingCables\"", "tests": ["test/routingLedPartial.test.js"]},
+  {"rule": "routingLedProtection", "said": "паспорт отдельной DC-защиты переносится с физическим кабелем", "file": "src/routing/model.js", "was": "[\"routingCables\", \"dcProtectionSnapshot\"]", "now": "[\"routingCables\", \"dcProtectionIgnored\"]", "tests": ["test/routingLedPartial.test.js"]},
+  {"rule": "routingLedReportDoor", "said": "общий перенос не затирает номера секций и кабелей LED-снимка", "file": "src/model.js", "was": "    if (report.kind === \"ledSupply\") return next;", "now": "", "tests": ["test/routingLedPartial.test.js"]},
+  {"rule": "routingLedReportKind", "said": "LED-снимок проходит зарегистрированный перенос расчётных входов и результатов", "file": "src/routing/model.js", "was": " || report.kind === 'ledSupply'", "now": "", "tests": ["test/routingLedPartial.test.js"]},
+
   {"rule": "routingElectricalOwners", "said": "номера сущностей электрического снимка переезжают вместе с живым объектом", "file": "src/routing/model.js", "was": "id:move(kind,item.id)", "now": "id:item.id", "tests": ["test/routingCircuit.test.js"]},
   {"rule": "routingElectricalPorts", "said": "вложенный порт расчётного снимка остаётся портом своего узла", "file": "src/routing/model.js", "was": "id:move(owner.nestedKey,child.id)", "now": "id:child.id", "tests": ["test/routingCircuit.test.js"]},
   {"rule": "routingElectricalSpan", "said": "пространственный пролёт расчётного снимка ссылается на свой участок после переноса", "file": "src/routing/model.js", "was": "['cables.*.path.spans.*.segmentId','routingSegments']", "now": "['cables.*.path.spans.*.segmentId','routingNodes']", "tests": ["test/routingCircuit.test.js"]},

@@ -53,7 +53,7 @@
   --canvas-bg: #f6f8fa;
   --canvas-line: #d0d7de;
   --canvas-text: #1f2328;
-  --accent: #357de2;
+  --accent: #2f70cf;
   --danger: #d1242f;
   --ok: #2da44e;
   --panel-width: 244px;
@@ -399,6 +399,8 @@ body {
    человеку всё равно нужно (так прячут список меток, чтобы добраться до
    справочника). Поле слева прежнее заголовочное, справа — просвет до имени. */
 .panel__fold {
+  min-width: 28px;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   margin: 0;
@@ -1131,15 +1133,15 @@ body {
 #app.is-mobile:not([data-app="view"]) #sim-journal.is-collapsed { left: 58px; right: 96px; width: auto; }
 #app.is-mobile:not([data-app="view"]) #sim-journal.is-collapsed .sim-journal__toggle { padding-inline: 6px; font-size: 11px; min-width: 0; }
 #app.is-mobile:not([data-app="view"]) #sim-journal:not(.is-collapsed) { left: 12px; right: 12px; width: auto; }
-#screen-scenarios .ui-input, #screen-scenarios .ui-select {
+#screen-scenarios :is(.scn__center,.scn__bar,.scn__journal) .ui-input, #screen-scenarios :is(.scn__center,.scn__bar,.scn__journal) .ui-select {
   color: var(--canvas-text); background: #fff; border-color: #cad3df;
 }
-#screen-scenarios .ui-input::placeholder { color: #607086; }
-#screen-scenarios .ui-btn { color: #33445c; background: #f3f6fa; border-color: #cad3df; }
-#screen-scenarios .ui-btn.is-on, #screen-scenarios .ui-btn.is-active,
-#screen-scenarios .ui-btn--accent, #screen-scenarios .ui-btn--primary { color: #fff; background: var(--accent); border-color: var(--accent); }
-#screen-scenarios .ui-btn--danger { color: #a62323; }
-#screen-scenarios .ui-btn:hover:not(:disabled) { background: #e3ecf8; color: #233957; }
+#screen-scenarios :is(.scn__center,.scn__bar,.scn__journal) .ui-input::placeholder { color: #607086; }
+#screen-scenarios :is(.scn__center,.scn__bar,.scn__journal) .ui-btn { color: #33445c; background: #f3f6fa; border-color: #cad3df; }
+#screen-scenarios :is(.scn__center,.scn__bar,.scn__journal) .ui-btn.is-on, #screen-scenarios :is(.scn__center,.scn__bar,.scn__journal) .ui-btn.is-active,
+#screen-scenarios :is(.scn__center,.scn__bar,.scn__journal) .ui-btn--accent, #screen-scenarios :is(.scn__center,.scn__bar,.scn__journal) .ui-btn--primary { color: #fff; background: var(--accent); border-color: var(--accent); }
+#screen-scenarios :is(.scn__center,.scn__bar,.scn__journal) .ui-btn--danger { color: #a62323; }
+#screen-scenarios :is(.scn__center,.scn__bar,.scn__journal) .ui-btn:hover:not(:disabled) { background: #e3ecf8; color: #233957; }
 .scn-prepare__slot > select.ui-select { width: 100%; max-width: none; }
 #app.is-mobile:not([data-app="view"]) #sim-journal.is-collapsed { left: 68px; right: 100px; }
 
@@ -1344,13 +1346,13 @@ body {
 #app[data-screen="routing"] .panel-handle { display: none; }
 #screen-routing { position: absolute; inset: 0; }
 .routing-workspace { display: grid; grid-template-columns: 240px minmax(160px, 1fr) 280px; height: 100%; min-height: 0; color: #25374f; background: #fff; }
-.routing-pane { min-width: 0; overflow: auto; padding: 16px; border-right: 1px solid #dbe3ed; }
-.routing-properties { border-right: 0; border-left: 1px solid #dbe3ed; }
+.routing-pane { min-width: 0; overflow: auto; padding: 16px; border-right: 1px solid var(--panel-line); background:var(--panel-bg); color:var(--panel-text); }
+.routing-properties { border-right: 0; border-left: 1px solid var(--panel-line); }
 .routing-pane h2, .routing-pane h3 { margin: 0 0 14px; }
 .routing-pane .ui-select, .routing-pane .ui-input, .routing-form fieldset { width: 100%; min-width: 0; box-sizing: border-box; }
 .routing-pane .ui-field, .routing-pane > .ui-input, .routing-pane > .ui-select { margin-bottom: 10px; }
 .routing-cable { display: block; width: 100%; text-align: left; margin-top: 8px; min-height: 40px; white-space: normal; }
-.routing-cable.is-on { color: #1b477b; border-color: #1565c0; background: #eaf3ff; }
+.routing-cable.is-on { color:var(--panel-text); border-color:var(--accent); background:#203e62; }
 .routing-plan { min-height: 0; min-width: 0; position: relative; overflow: hidden; }
 .routing-canvas { display: block; width: 100%; height: 100%; touch-action: none; outline-offset: -3px; }
 .routing-plan-note { position: absolute; top: 8px; left: 12px; right: 12px; margin: 0; padding: 6px; font-size: 12px; pointer-events: none; background: #ffffffdc; }
@@ -1380,7 +1382,7 @@ body {
 .routing-workspace[data-display="volume"] .routing-properties { opacity:.8; }
 #app.is-mobile .routing-workspace { display:block; position:relative; }
 #app.is-mobile .routing-plan { height:100%; }
-#app.is-mobile .routing-pane { display:none; position:absolute; z-index:3; bottom:118px; left:8px; right:8px; max-height:58%; border:1px solid #cbd5e1; border-radius:12px; padding:14px; background:#fff; box-shadow:0 8px 30px #14284030; }
+#app.is-mobile .routing-pane { display:none; position:absolute; z-index:3; bottom:118px; left:8px; right:8px; max-height:58%; border:1px solid var(--panel-line); border-radius:12px; padding:14px; background:var(--panel-bg); box-shadow:0 8px 30px #14284030; }
 #app.is-mobile .routing-workspace[data-pane="lines"]:not(.is-plan-only) .routing-lines,
 #app.is-mobile .routing-workspace[data-pane="properties"]:not(.is-plan-only) .routing-properties { display:block; }
 #app.is-mobile .routing-dock { z-index:4; left:6px;right:6px;bottom:6px;gap:4px;padding:6px; }
@@ -1390,3 +1392,124 @@ body {
 .routing-filters .ui-field { min-width:0; }
 .routing-filters .ui-select { min-height:34px; }
 #app.is-mobile .routing-filters .ui-select { min-height:44px; }
+
+
+/* Сводка расчёта LED: таблица сохраняет все каналы в одной области. */
+.routing-led-output { min-width:0; margin-top:12px; }
+.routing-led-status { margin:8px 0 12px; padding:8px 12px; border:1px solid var(--panel-line); border-radius:6px; font-weight:600; }
+.routing-led-status[data-led-status="complete"] { border-left:3px solid var(--ok); }
+.routing-led-status[data-led-status="partial"],
+.routing-led-status[data-led-status="invalid"] { border-left:3px solid #f0b557; }
+.routing-led-section { min-width:0; margin:0 0 16px; }
+.routing-led-output h4 { margin:0 0 10px; font-size:14px; }
+.routing-led-output h5 { margin:12px 0 6px; font-size:13px; }
+.routing-led-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px 20px; margin:10px 0 12px; }
+.routing-led-metrics > div { min-width:0; }
+.routing-led-metrics dt { color:var(--panel-muted); font-size:12px; }
+.routing-led-metrics dd { margin:2px 0 0; font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.routing-led-metrics[data-led-summary] { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.routing-led-table-wrap { max-width:100%; overflow-x:auto; border:1px solid var(--panel-line); border-radius:6px; }
+.routing-led-table-wrap:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.routing-led-table { width:100%; min-width:288px; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+.routing-led-table th, .routing-led-table td { padding:8px 12px; text-align:right; }
+.routing-led-table thead th { background:var(--panel-bg-deep); color:var(--panel-muted); font-size:12px; font-weight:500; }
+.routing-led-table th:first-child { text-align:left; }
+.routing-led-table tbody th { font-weight:600; }
+.routing-led-table tbody th, .routing-led-table td { border-top:1px solid var(--panel-line); white-space:nowrap; }
+.routing-led-note { margin:8px 0; font-size:12px; color:var(--panel-muted); }
+.routing-led-output .routing-error { color:#f5b4b9; }
+.routing-led-details { margin:8px 0; padding:8px 10px; border:1px solid var(--panel-line); border-radius:6px; }
+.routing-led-details > summary { cursor:pointer; font-weight:500; }
+.routing-led-details > p { margin:8px 0; }
+.routing-led-checks > details { padding:8px 0; border-top:1px solid var(--panel-line); }
+.routing-led-checks > details:first-of-type { margin-top:8px; }
+.routing-led-checks > details > summary { cursor:pointer; }
+.routing-led-checks [data-check-status="fail"] > summary,
+.routing-led-checks [data-check-status="incomplete"] > summary { color:#f5c683; }
+.routing-led-checks dl { display:grid; grid-template-columns:minmax(100px,1fr) minmax(0,2fr); gap:4px 12px; margin:10px 0; }
+.routing-led-checks dd { margin:0; overflow-wrap:anywhere; }
+.routing-led-checks .ui-btn { margin:4px 6px 0 0; }
+@media (max-width:540px) {
+  .routing-led-metrics { gap:8px 12px; }
+  .routing-led-table th, .routing-led-table td { padding:7px 8px; }
+  .routing-led-details { padding:8px; }
+  .routing-led-checks dl { grid-template-columns:1fr; }
+  .routing-led-checks dd { margin-bottom:6px; }
+}
+
+
+/* Боковые панели пяти режимов используют одну палитру; план остаётся светлым. */
+.routing-pane .routing-error { color:#ff9aa2; }
+.routing-pane .routing-form fieldset { border-color:var(--panel-line); }
+#screen-scenarios :is(.scn__list,.scn__side) { --canvas-line:var(--panel-line); background:var(--panel-bg); color:var(--panel-text); border-color:var(--panel-line); }
+#screen-scenarios :is(.scn__list,.scn__side) .ui-input::placeholder { color:var(--panel-muted); }
+#screen-scenarios :is(.scn__list,.scn__side) :is(.ui-btn.is-on,.ui-btn.is-active,.ui-btn--primary) { color:#fff; background:var(--accent); border-color:var(--accent); }
+#screen-scenarios :is(.scn-list__title,.scn-side__title,.scn-types__title,.scn-list__empty,.scn-row__phrase,.scn-types__hint,.scn-types__marks,.scn-side__empty) { color:var(--panel-muted); }
+#screen-scenarios .scn-row { border-bottom-color:var(--panel-line); }
+#screen-scenarios .scn-row:hover, #screen-scenarios .scn-device:hover { background:#263449; }
+#screen-scenarios .scn-row.is-selected, #screen-scenarios .scn-device.is-picked { background:#203e62; }
+#screen-scenarios .scn-row.is-inactive :is(.scn-row__name,.scn-row__phrase) { color:var(--panel-muted); }
+#screen-scenarios .scn-row__kind { background:#344153; color:var(--panel-text); }
+#screen-scenarios .scn-row__kind.is-logic { background:#4a3a12; color:#f0d68f; }
+#screen-scenarios .scn-row__kind.is-global { background:#42263d; color:#f0bedb; }
+#screen-scenarios .scn-row__issues { color:#ff9aa2; }
+#screen-scenarios .scn-types { background:#302a1e; border-top-color:#80652c; }
+#screen-scenarios .scn-side__devices, #screen-scenarios .scn-device { border-color:var(--panel-line); }
+#screen-scenarios .scn-room__name, #screen-scenarios .scn-device__services { background:var(--panel-bg-deep); color:var(--panel-muted); }
+#screen-scenarios .scn-device span { color:var(--panel-muted); }
+
+#screen-scenarios .scn__side :is(.sim-card__head,.sim-card__keystate,.sim-card__charname,.scr-logic__empty,.scr-bind__service,.scr-field__label) { color:var(--panel-muted); }
+#screen-scenarios .scn__side .scr-bind { background:var(--panel-bg-deep); }
+#screen-scenarios :is(.scn-row__fault,.scn__side .scr-bind__fault) { color:#ff9aa2; }
+
+
+/* Частые команды панели разделены; закрытие расчёта не уезжает с длинной формой. */
+.routing-panel-actions { display:flex; flex-direction:column; gap:6px; margin:0 0 14px; }
+.routing-panel-actions:empty { display:none; }
+.routing-panel-actions > .ui-btn { width:100%; min-height:36px; text-align:left; white-space:normal; }
+.routing-pane .ui-field__label { color:var(--panel-muted); }
+.routing-pane .ui-btn:hover:not(:disabled) { background:#29384c; }
+.routing-pane .routing-cable.is-on:hover { background:#294c74; }
+.routing-pane :is(.ui-btn,.ui-input,.ui-select):focus-visible,
+.routing-calculation-modal :is(.ui-btn,.ui-input,.ui-select,summary):focus-visible { outline:2px solid #8ebeff; outline-offset:2px; }
+.routing-pane .ui-btn:disabled { opacity:1; color:#8b98aa; background:var(--panel-bg-deep); border-color:#344153; }
+.routing-calculation .routing-actions { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 12px; }
+.routing-calculation .routing-actions .ui-btn { min-height:34px; }
+.routing-calculation-modal { display:flex; flex-direction:column; overflow:hidden; }
+.routing-calculation-head { flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid var(--panel-line); }
+.routing-calculation-head > .modal__title { min-width:0; margin:0; }
+.routing-calculation-modal > .modal__body { min-height:0; overflow:auto; scrollbar-gutter:stable; padding:2px 4px 2px 2px; }
+.routing-calculation-head > .modal__actions { flex:none; margin:0; }
+.routing-calculation-modal [data-routing-calculation-close] { min-height:40px; padding-inline:20px; border-color:var(--panel-muted); }
+@media (max-width:540px) {
+  .routing-panel-actions > .ui-btn { min-height:48px; }
+  .routing-calculation-modal .routing-actions .ui-btn,
+  .routing-calculation-modal [data-routing-calculation-close] { min-height:48px; }
+}
+
+#app.is-mobile .routing-panel-actions > .ui-btn,
+#app.is-mobile .routing-calculation-modal .routing-actions .ui-btn,
+#app.is-mobile .routing-calculation-modal [data-routing-calculation-close] { min-height:48px; }
+
+.routing-properties > .ui-btn, .routing-properties .routing-form > .ui-btn { display:block; min-height:36px; margin:6px 0; }
+/* Селектор и меню объекта сохраняют общую минимальную ширину во всех режимах. */
+@media (min-width:861px) {
+#app:not(.is-mobile):not([data-app="view"]) #app-header { grid-template-columns:minmax(114px,1fr) auto minmax(max-content,1fr); gap:6px; }
+#app:not(.is-mobile):not([data-app="view"]) #header-start { flex-wrap:wrap; }
+#app:not(.is-mobile):not([data-app="view"]) #header-start #project-actions { min-width:114px; flex-basis:114px; }
+#app:not(.is-mobile):not([data-app="view"]) #workspace-nav .canvas-modes__btn { padding-inline:5px; }
+}
+
+/* Локальный ритм именованных расчётных форм. */
+.routing-calculation .ui-field { margin:0 0 10px; gap:4px; }
+.routing-calculation .ui-field__label { color:var(--panel-muted); }
+.routing-calculation fieldset { min-width:0; margin:12px 0; padding:12px; border:1px solid var(--panel-line); border-radius:8px; }
+.routing-calculation legend { padding:0 6px; color:var(--panel-muted); }
+.routing-calculation .routing-form details[open] > summary { margin-bottom:10px; }
+
+/* Плавающие команды читаются и на светлом небе объёмной сцены. */
+#app .volume__stanceBtn { color:var(--panel-text); background:#263449; border-color:#8b98aa; }
+#app .volume__stanceBtn:hover:not(:disabled):not(.is-on) { background:#344153; }
+#app .volume__stanceBtn:active:not(:disabled), #app .volume__stanceBtn.is-on { color:#fff; background:var(--accent); border-color:#b7d5ff; }
+#app .volume__stanceBtn:disabled { color:var(--panel-muted); background:var(--panel-bg-deep); border-color:#5f6e82; opacity:1; }
+#app.is-mobile .volume__stanceBtn.volume__cardBtn { --volume-card-size:48px; min-width:48px; min-height:48px; }

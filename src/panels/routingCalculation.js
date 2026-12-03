@@ -1,12 +1,14 @@
 import { appAllows } from "../app.js";
 import { applyRoutingPatch, labelOf } from "../model.js";
 import { canvasCommit } from "../canvas.js";
-import { ROUTING_PROFILE_FIELDS, ROUTING_ELECTRICAL_FIELDS, routingElectricalSettingsPatch, routingProfilePatch, routingProfileAssignmentPatch } from "../routing/model.js";
-import { ROUTING_ALLOWANCE_FIELDS, buildCalculationInput, calculateCableQuantities, buildElectricalReport, routingElectricalReportState, suggestElectricalCharacteristics } from "../routing/calculations.js";
+import { ROUTING_PROFILE_FIELDS, ROUTING_ELECTRICAL_FIELDS, ROUTING_LED_CONDITIONS_FIELDS, routingLedCalculationPatch, routingLedWiringPatch, routingElectricalSettingsPatch, routingProfilePatch, routingProfileAssignmentPatch } from "../routing/model.js";
+import { ROUTING_ALLOWANCE_FIELDS, buildCalculationInput, calculateCableQuantities, buildElectricalReport, routingElectricalReportState, buildLedSupplyReport, routingLedReportState, suggestElectricalCharacteristics } from "../routing/calculations.js";
 import { buildCableSchedule } from "../routing/presentation.js";
 import { routingRuleSet } from "../routing/rules.js";
 import { strings, text } from "../strings.js";
 import { uiEl, uiButton, uiField, uiModal } from "./ui.js";
+
+const routingLedDraftSessions=new Map();
 
 function calculationSelect(choices,value,name,change) {
   const control=uiEl("select",{class:"ui-select",attrs:{name},on:change?{change}:{}},choices.map(([key,label])=>uiEl("option",{value:key,text:label})));
@@ -16,12 +18,26 @@ function calculationSelect(choices,value,name,change) {
 export function openRoutingCalculation(api,options={}) {
   const w=strings.routingCalculation,body=uiEl("div",{class:"routing-calculation",attrs:{"data-routing-calculation":""}});
   let quantityView=null;
+  const ledKey=api.getState().project.id;
+  if(!routingLedDraftSessions.has(ledKey))routingLedDraftSessions.set(ledKey,{drafts:new Map(),preview:null,sectionId:options.sectionId||''});
+  const ledSession=routingLedDraftSessions.get(ledKey);
   const electricalDrafts=new Map();let electricalPreview=null;let electricalLineId=options.lineId||"";
   let mode=options.page||"library",family=options.family||"cable",targetValue=options.target?options.target.collection+":"+options.target.id:"",unsubscribe=()=>{},closed=false;
   const error=uiEl("p",{class:"routing-error",attrs:{role:"alert","data-passport-error":""}});
-  const close=()=>{closed=true;unsubscribe();modal.close();};
-  const modal=uiModal({title:w.title,body,actions:[uiButton(w.close,{on:{click:close}})],onCancel:close});
+  const close=()=>{closed=true;unsubscribe();document.removeEventListener("keydown",trapCalculationFocus);modal.close();};
+  const modal=uiModal({title:w.title,body,actions:[uiButton(w.close,{attrs:{"data-routing-calculation-close":""},on:{click:close}})],onCancel:close});
+  modal.card.classList.add("routing-calculation-modal");
+  const modalHead=uiEl("div",{class:"routing-calculation-head"});
+  modalHead.append(modal.card.querySelector(".modal__title"),modal.card.querySelector(".modal__actions"));modal.card.prepend(modalHead);
   modal.card.style.width="min(920px, 94vw)";modal.card.style.maxWidth="94vw";
+  modal.card.setAttribute("role","dialog");modal.card.setAttribute("aria-modal","true");modal.card.setAttribute("aria-label",w.title);
+  function trapCalculationFocus(event){
+    if(event.key!=="Tab"||event.defaultPrevented||modal.card.hidden||!modal.card.isConnected)return;
+    const controls=[...modal.card.querySelectorAll('button,input,select,textarea,a[href],summary,[tabindex]')].filter(control=>control.tabIndex>=0&&!control.matches(':disabled')&&!control.closest('[hidden],[inert]')&&control.getClientRects().length&&window.getComputedStyle(control).visibility!=='hidden'&&(typeof control.checkVisibility!=='function'||control.checkVisibility()));
+    const first=controls[0];const last=controls.at(-1);const active=document.activeElement;
+    if(!controls.includes(active)||event.shiftKey&&active===first||!event.shiftKey&&active===last){event.preventDefault();(event.shiftKey?last:first)?.focus();}
+  }
+  document.addEventListener("keydown",trapCalculationFocus);
   function project(){return api.getState().project;}
   function editable(){return appAllows("editRouting",api.getState());}
   function commit(prepared,label,base=null){
@@ -39,6 +55,7 @@ export function openRoutingCalculation(api,options={}) {
       uiButton(w.journal,{attrs:{"data-calculation-page":"journal"},on:{click:()=>{mode="journal";render();}}}),
       uiButton(w.allowances,{attrs:{"data-calculation-page":"allowances"},on:{click:()=>{mode="allowances";render();}}}),
       uiButton(w.electrical,{attrs:{"data-calculation-page":"electrical"},on:{click:()=>{mode="electrical";render();}}}),
+      uiButton(w.ledSupply,{attrs:{"data-calculation-page":"led"},on:{click:()=>{mode="led";render();}}}),
       uiButton(w.method,{attrs:{"data-calculation-page":"method"},on:{click:()=>{mode="method";render();}}}),
     ]));error.textContent="";
   }
@@ -48,8 +65,8 @@ export function openRoutingCalculation(api,options={}) {
     if(family==="installation")return (p.routingSegments||[]).map(s=>({collection:"routingSegments",id:s.id,label:w.segmentTarget+" · "+nodeName(s.fromNodeId)+" → "+nodeName(s.toNodeId),snapshot:s.installationProfileSnapshot}));
     if(family==="led")return (p.routingLedSections||[]).map(s=>({collection:"routingLedSections",id:s.id,label:w.sectionTarget+" · "+labelOf(p,s.markId),snapshot:s.profileSnapshot}));
     const lines=(p.routingLines||[]).map(l=>({collection:"routingLines",id:l.id,label:w.lineTarget+" · "+l.label,snapshot:family==="load"?l.settings.loadOverrideSnapshot:l.settings.protectionSnapshot}));
-    if(family==="protection")return lines;
-    const devices=nodes.filter(n=>!n.data?.connectionDraft&&(family!=="powerSupply"||n.kind==="powerSupply")).map(n=>({collection:"routingNodes",id:n.id,label:w.nodeTarget+" · "+n.label,snapshot:family==="load"?n.data?.loadSnapshot:n.data?.powerSupplySnapshot}));
+    if(family==="protection")return [...lines,...(p.routingCables||[]).filter(c=>c.roles.some(r=>p.routingLines?.some(l=>l.id===r.lineId&&l.system==="ledDc"))).map(c=>({collection:"routingCables",id:c.id,label:w.cable+" · "+c.label,snapshot:c.dcProtectionSnapshot}))];
+    const devices=nodes.filter(n=>!n.data?.connectionDraft&&(family!=="powerSupply"||["powerSupply","controller"].includes(n.kind))).map(n=>({collection:"routingNodes",id:n.id,label:w.nodeTarget+" · "+n.label,snapshot:family==="load"?n.data?.loadSnapshot:n.data?.powerSupplySnapshot}));
     return family==="load"?[...devices,...lines]:devices;
   }
   function describeSnapshot(snapshot){
@@ -95,7 +112,7 @@ export function openRoutingCalculation(api,options={}) {
     }
     body.append(error);
   }
-  function dataFields(parent,schema,initial,prefix){
+  function dataFields(parent,schema,initial,prefix,labels={}){
     const getters=[];
     for(const [field,type] of Object.entries(schema)){
       if(typeof type==="object"){
@@ -119,7 +136,7 @@ export function openRoutingCalculation(api,options={}) {
         if(type!=="text"){if(!/C$/.test(field))control.min=type==="positive"||type==="fraction"?"0.000000001":"0";if(type.startsWith("fraction"))control.max="1";if(type==="percent")control.max="100";}
         read=()=>type==="text"?control.value:control.value.trim()===""?null:Number(control.value);
       }
-      parent.append(uiField(w.fields[field],control));getters.push(()=>[field,read()]);
+      parent.append(uiField(labels[field]||w.fields[field],control));getters.push(()=>[field,read()]);
     }
     return ()=>({...initial,...Object.fromEntries(getters.map(get=>get()))});
   }
@@ -128,6 +145,7 @@ export function openRoutingCalculation(api,options={}) {
     const form=uiEl("form",{class:"routing-form",attrs:{"data-passport-form":profile?.id||"new"}});
     const name=uiEl("input",{class:"ui-input",value:profile?.label||"",attrs:{name:"passportName",required:""}});
     form.append(uiEl("h4",{text:w.families[family]}),uiField(w.name,name));
+    if(family==="led")form.append(uiEl("p",{text:w.ledProfileHint}));
     const readData=dataFields(form,ROUTING_PROFILE_FIELDS[family],profile?.data||{},"passport.");
     const source=profile?.source||{};const sourceControls={};form.append(uiEl("h4",{text:w.sourceTitle}),uiEl("p",{text:w.sourceHint}));
     for(const [key,label] of [["document",w.sourceDocument],["url",w.sourceUrl],["revision",w.sourceRevision],["page",w.sourcePage]]){
@@ -202,24 +220,25 @@ export function openRoutingCalculation(api,options={}) {
     targetValue=ref?.collection==='routingCables'&&family==='cable'?'routingCables:'+ref.id:ref?.collection==='routingSegments'?'routingSegments:'+ref.id:family==='load'&&line?.settings.loadSource!=='circuitOverride'?'routingNodes:'+(line?.members.find(m=>project().routingNodes?.find(n=>n.id===m.nodeId)?.data?.loadSnapshot)?.nodeId||line?.members[0]?.nodeId):'routingLines:'+electricalLineId;
     mode='library';render();
   }
-  function electricalChecks(container,result){
-    const states=w.electricalStatuses;
-    container.append(uiEl('p',{attrs:{'data-electrical-status':result.status},text:states[result.status]}));
+  function electricalChecks(container,result,options={}){
+    const states=w.electricalStatuses,format=options.led?ledFormat:calculationFormat;
+    if(!options.led)container.append(uiEl('p',{attrs:{'data-electrical-status':result.status},text:states[result.status]}));
     for(const line of result.values.lines){
       const list=uiEl('dl',{attrs:{'data-electrical-values':line.ref.id}});
-      for(const [key,unit] of [['loadA','A'],['ampacityA','A'],['voltageDropV','V'],['upstreamDropV','V'],['totalVoltageDropV','V'],['voltageDropPercent','%'],['faultMinA','A'],['disconnectionTimeS','s']])list.append(uiEl('dt',{text:w.electricalInputs[key]}),uiEl('dd',{text:calculationFormat(line[key])+' '+unit}));
+      for(const [key,unit] of [['loadA','A'],['ampacityA','A'],['voltageDropV','V'],['upstreamDropV','V'],['totalVoltageDropV','V'],['voltageDropPercent','%'],['faultMinA','A'],['disconnectionTimeS','s']])list.append(uiEl('dt',{text:w.electricalInputs[key]}),uiEl('dd',{text:format(line[key])+' '+unit}));
       container.append(uiEl('h4',{text:line.label}),list);
     }
     if(result.missing.length)container.append(uiEl('p',{class:'routing-error',text:w.missing+': '+[...new Set(result.missing.map(fieldTitle))].join(', ')}));
     for(const check of result.checks){
-      const detail=uiEl('details',{attrs:{'data-electrical-check':check.ruleId,'data-check-status':check.status}},[uiEl('summary',{text:(w.ruleNames[check.ruleId]||check.ruleId)+' · '+states[check.status]}),uiEl('p',{text:w.electricalReasons[check.reason]||w.electricalReasons.missingInput})]);
+      const detail=uiEl('details',{attrs:{[options.led?'data-led-check':'data-electrical-check']:check.ruleId,'data-check-status':check.status,'data-check-reason':check.reason}},[uiEl('summary',{text:(w.ruleNames[check.ruleId]||check.ruleId)+' · '+states[check.status]}),uiEl('p',{text:w.electricalReasons[check.reason]||w.electricalReasons.missingInput})]);
       if(check.formula)detail.append(uiEl('p',{text:check.formula}));
-      if(check.value!==null)detail.append(uiEl('p',{text:w.resultValue+': '+calculationFormat(check.value)+' '+(check.unit||'')}));
-      if(check.limit!==null)detail.append(uiEl('p',{text:w.limit+': '+calculationFormat(check.limit)+' '+(check.unit||'')}));
-      const inputs=uiEl('dl');for(const input of check.inputs)inputs.append(uiEl('dt',{text:w.fields[input.name]||w.electricalInputs[input.name]||w.sourceTitle}),uiEl('dd',{text:calculationFormat(input.value)+(input.unit&& !['category','boolean','document','label','clause'].includes(input.unit)?' '+input.unit:'')}));detail.append(inputs);
+      if(check.value!==null)detail.append(uiEl('p',{text:w.resultValue+': '+format(check.value)+' '+(check.unit||'')}));
+      if(check.limit!==null)detail.append(uiEl('p',{text:w.limit+': '+format(check.limit)+' '+(check.unit||'')}));
+      const inputs=uiEl('dl');for(const input of check.inputs)inputs.append(uiEl('dt',{text:w.fields[input.name]||w.electricalInputs[input.name]||w.sourceTitle}),uiEl('dd',{text:format(input.value)+(input.unit&& !['category','boolean','document','label','clause'].includes(input.unit)?' '+input.unit:'')}));detail.append(inputs);
       detail.append(uiEl('p',{text:w.revision+' '+check.version+' · '+check.clauses.filter(Boolean).join(', ')}));
       for(const source of check.sources||[])detail.append(/^https?:/.test(source.url)?uiEl('a',{text:source.version,attrs:{href:source.url,target:'_blank',rel:'noopener noreferrer'}}):uiEl('p',{text:source.version}));
-      if(check.missing.length)detail.append(uiButton(w.fillMissing,{attrs:{'data-electrical-missing':check.missing[0]},on:{click:()=>focusElectricalMissing(check)}}));
+      if(check.missing.length)detail.append(uiButton(w.fillMissing,{attrs:{[options.led?'data-led-missing':'data-electrical-missing']:check.missing[0]},on:{click:()=>options.led?ledMissing(check):focusElectricalMissing(check)}}));
+      if(options.led&&check.refs.length)detail.append(uiButton(w.ledShowPlan,{attrs:{'data-led-plan':check.reason},on:{click:()=>{close();document.dispatchEvent(new window.CustomEvent('routing-issue',{detail:{refs:check.refs,field:check.missing[0]||'',messageKey:'routingCalculation.electricalReasons.'+check.reason}}));}}}));
       container.append(detail);
     }
   }
@@ -275,6 +294,105 @@ export function openRoutingCalculation(api,options={}) {
     form.append(error,actions);body.append(form,stateLabel,output);show();
   }
 
+  function ledMissing(check){
+    const ref=check.refs.find(r=>r.collection==='routingNodes');
+    const feedControl=check.missing.some(path=>path.endsWith('feedShares'))?[...body.querySelectorAll('[name^="led.feedShare."]')].find(c=>c.value==='')||body.querySelector('[name^="led.feedShare."]'):null;
+    const control=feedControl||check.missing.flatMap(path=>{const name=path.split('.').at(-1);return [body.querySelector('[name="led.'+name+'"]'),ref&&body.querySelector('[name="ledNode.'+ref.id+'.'+name+'"]')];}).find(Boolean);
+    if(control){for(let node=control.parentElement;node&&node!==body;node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;control.focus();control.scrollIntoView({block:'center'});return;}
+    const cable=check.refs.find(r=>r.collection==='routingCables'),section=check.refs.find(r=>r.collection==='routingLedSections');
+    if(check.reason==='ledPathMissing'||check.reason==='ledCoreMapping'||check.reason==='ledCoreConflict'){mode='ledWiring';options.ledCableId=cable?.id||'';render();return;}
+    family=cable?(check.reason==='ledDcProtection'?'protection':'cable'):ref?'powerSupply':'led';targetValue=cable?'routingCables:'+cable.id:ref?'routingNodes:'+ref.id:section?'routingLedSections:'+section.id:'';mode='library';render();
+  }
+  function ledFormat(value){
+    if(typeof value==='number'&&Number.isFinite(value))return new Intl.NumberFormat('ru-RU',value!==0&&Math.abs(value)<.001?{maximumSignificantDigits:3,notation:Math.abs(value)<.000001?'scientific':'standard'}:{maximumFractionDigits:3}).format(value);
+    if(Array.isArray(value))return value.map(ledFormat).join(' · ');
+    if(value&&typeof value==='object')return Object.values(value).map(ledFormat).join(' · ');
+    return calculationFormat(value);
+  }
+  function ledFeedLabel(p,nodeId,index){
+    const node=p.routingNodes?.find(n=>n.id===nodeId);
+    const name=w.ledFeed+' '+(index+1)+(node?.label?' · '+node.label:'');
+    return Number.isFinite(node?.data?.alongMm)?text('routingCalculation.ledFeedPosition',{name,position:ledFormat(node.data.alongMm)}):name;
+  }
+  function ledValues(parent,values,fields,attribute){
+    const list=uiEl('dl',{class:'routing-led-metrics',attrs:attribute||{}});
+    for(const [key,unit] of fields)list.append(uiEl('div',{},[uiEl('dt',{text:w.ledSummary[key]||w.electricalInputs[key]||w.fields[key]||key}),uiEl('dd',{text:ledFormat(values[key])+(unit?' '+unit:'')})]));parent.append(list);
+  }
+  function ledChannelTable(parent,channels){
+    const table=uiEl('table',{class:'routing-led-table',attrs:{'aria-label':w.ledChannelTable}});
+    table.append(uiEl('thead',{},[uiEl('tr',{},w.ledChannelHeaders.map(title=>uiEl('th',{text:title,attrs:{scope:'col'}})))]));
+    const rows=uiEl('tbody');
+    for(const channel of channels){
+      const row=uiEl('tr',{attrs:{'data-led-channel':channel.label}},[uiEl('th',{text:w.ledChannelNames[channel.label]||channel.label,attrs:{scope:'row'}})]);
+      for(const key of ['currentA','dropV','dropPercent'])row.append(uiEl('td',{text:ledFormat(channel[key]),attrs:Number.isFinite(channel[key])?{title:String(channel[key])}:{}}));rows.append(row);
+    }
+    table.append(rows);parent.append(uiEl('div',{class:'routing-led-table-wrap',attrs:{tabindex:'0',role:'region','aria-label':w.ledChannelTable}},[table]));
+  }
+  function ledOutput(parent,result){
+    const p=project(),nodeName=id=>p.routingNodes?.find(n=>n.id===id)?.label||w.nodeTarget;
+    parent.append(uiEl('p',{class:'routing-led-status',attrs:{'data-led-status':result.status},text:w.electricalStatuses[result.status]}));
+    for(const row of result.values.sections){
+      const section=uiEl('section',{class:'routing-led-section',attrs:{'data-led-section-result':row.ref.id}},[uiEl('h4',{text:w.sectionTarget+' · '+labelOf(p,row.markRef.id)+' · '+(w.choices.mode[row.mode]||row.mode||w.unknown)})]);
+      ledValues(section,{...row,stripLengthM:row.lengthM},[['stripLengthM','m'],['powerW','W'],['commonCurrentA','A']],{'data-led-summary':''});
+      ledChannelTable(section,row.channels);
+      section.append(uiEl('p',{class:'routing-led-note'+(row.internalVerified?'':' routing-error'),text:row.internalVerified?w.ledStripVerified:w.ledStripUnknown}));
+      const feeds=uiEl('details',{class:'routing-led-details'},[uiEl('summary',{text:w.ledFeed+' · '+row.feeds.length})]);
+      for(const [index,feed] of row.feeds.entries()){feeds.append(uiEl('h5',{text:ledFeedLabel(p,feed.ref.id,index)}));ledChannelTable(feeds,feed.channels);}section.append(feeds);parent.append(section);
+    }
+    const supplies=uiEl('details',{class:'routing-led-details'},[uiEl('summary',{text:w.ledSupplyValues+' · '+result.values.supplies.length})]);
+    for(const supply of result.values.supplies){supplies.append(uiEl('h5',{text:nodeName(supply.ref.id)}));ledValues(supplies,supply,[['loadW','W'],['requiredPowerW','W'],['availablePowerW','W'],['requiredCurrentA','A'],['availableCurrentA','A']]);}parent.append(supplies);
+    if(result.values.controllers.length){const controllers=uiEl('details',{class:'routing-led-details'},[uiEl('summary',{text:w.ledControllerValues+' · '+result.values.controllers.length})]);for(const controller of result.values.controllers){controllers.append(uiEl('h5',{text:nodeName(controller.ref.id)}));ledValues(controllers,controller,[['inputCurrentA','A'],['supplyCableDropV','V'],['controllerDropV','V']]);}parent.append(controllers);}
+    const cables=uiEl('details',{class:'routing-led-details'},[uiEl('summary',{text:w.ledCableValues+' · '+result.values.cables.length})]);for(const cable of result.values.cables){cables.append(uiEl('h5',{text:p.routingCables?.find(c=>c.id===cable.ref.id)?.label||w.cable}));for(const core of cable.cores)cables.append(uiEl('p',{text:core.core+' · '+ledFormat(core.currentA)+' A / '+ledFormat(core.ampacityA)+' A · '+ledFormat(core.resistanceOhm)+' Ω'}));}parent.append(cables);
+    if(result.values.acCircuits.length){const ac=uiEl('details',{class:'routing-led-details'},[uiEl('summary',{text:w.ledAcValues+' · '+result.values.acCircuits.length})]);for(const line of result.values.acCircuits){ac.append(uiEl('h5',{text:line.label}));ledValues(ac,line,[['loadA','A'],['ampacityA','A'],['voltageDropV','V'],['upstreamDropV','V'],['totalVoltageDropV','V'],['voltageDropPercent','%'],['faultMinA','A'],['disconnectionTimeS','s']]);}parent.append(ac);}
+    for(const assumption of result.assumptions)parent.append(uiEl('p',{class:'routing-led-note routing-error',text:w.electricalReasons[assumption.reason]||w.electricalReasons.missingInput}));
+    const attention=result.checks.filter(check=>['fail','incomplete'].includes(check.status)),other=result.checks.filter(check=>!['fail','incomplete'].includes(check.status));
+    for(const [checks,title,open] of [[attention,w.ledChecksAttention,true],[other,w.ledChecksOther,false]])if(checks.length){
+      const group=uiEl('details',{class:'routing-led-details routing-led-checks',attrs:{'data-led-check-group':open?'attention':'other',...(open?{open:''}:{})}},[uiEl('summary',{text:title+' · '+checks.length})]);
+      electricalChecks(group,{...result,checks,missing:open?result.missing:[],values:{lines:[]}},{led:true});parent.append(group);
+    }
+  }
+  function led(){
+    const p=project(),sections=p.routingLedSections||[];
+    body.append(uiEl('h4',{text:w.ledSupply}),uiEl('p',{text:w.ledHint}),uiEl('p',{text:w.ledDraftHint}));
+    if(!sections.length){body.append(uiEl('p',{text:w.ledNoSections}));return;}
+    if(!sections.some(s=>s.id===ledSession.sectionId))ledSession.sectionId=sections[0].id;
+    const section=sections.find(s=>s.id===ledSession.sectionId),key=section.id;
+    body.append(uiField(w.sectionTarget,calculationSelect(sections.map(s=>[s.id,labelOf(p,s.markId)]),section.id,'ledSection',event=>{ledSession.sectionId=event.target.value;render();})));
+    let draft=ledSession.drafts.get(key);if(!draft||!draft.dirty&&draft.base!==section.calculation){draft={base:section.calculation,data:structuredClone(section.calculation||{}),conditions:Object.fromEntries([section.powerSupplyNodeId,section.controllerNodeId].filter(Boolean).map(id=>[id,structuredClone(p.routingNodes?.find(n=>n.id===id)?.data?.ledConditions||{})])),dirty:false};ledSession.drafts.set(key,draft);}
+    const form=uiEl('form',{class:'routing-form',attrs:{'data-led-form':section.id}}),fields=uiEl('details',{attrs:{open:''}},[uiEl('summary',{text:w.ledConditions})]);
+    const readMain=dataFields(fields,{feedScheme:'text',distributionMode:'text',source:'text'},draft.data,'led.',{source:w.ledDistributionSource});const shares=[];
+    for(const [index,nodeId] of section.feedNodeIds.entries()){const value=draft.data.feedShares?.find(r=>r.nodeId===nodeId)?.fraction;
+      const control=uiEl('input',{class:'ui-input',type:'number',value:value??'',attrs:{name:'led.feedShare.'+nodeId,min:'0',max:'1',step:'any'}});fields.append(uiField(ledFeedLabel(p,nodeId,index)+' · '+w.fields.fraction,control));shares.push({nodeId,control});}
+    const conditions=[];for(const nodeId of [section.powerSupplyNodeId,section.controllerNodeId].filter(Boolean)){const node=p.routingNodes?.find(n=>n.id===nodeId),box=uiEl('fieldset',{},[uiEl('legend',{text:w.ledActualConditions+' · '+(node?.label||w.nodeTarget)})]);const read=dataFields(box,ROUTING_LED_CONDITIONS_FIELDS,draft.conditions[nodeId]||{},'ledNode.'+nodeId+'.');conditions.push({nodeId,read});fields.append(box);}
+    const read=()=>({data:{...readMain(),feedShares:shares.map(({nodeId,control})=>({nodeId,fraction:control.value===''?null:Number(control.value)}))},nodeConditions:conditions.map(c=>({nodeId:c.nodeId,data:c.read()}))});
+    const retain=()=>{const values=read();draft.data=values.data;draft.conditions=Object.fromEntries(values.nodeConditions.map(c=>[c.nodeId,c.data]));};
+    const status=uiEl('p',{attrs:{'data-led-current':''}}),output=uiEl('section',{class:'routing-led-output',attrs:{'data-led-output':''}}),can=()=>editable()&&appAllows('calculateRouting',api.getState());
+    const saved=()=>project().routingReports?.find(r=>r.kind==='ledSupply');
+    const show=()=>{output.replaceChildren();const preview=ledSession.preview,report=preview?.report||saved();if(!report){status.textContent=w.notCalculated;return;}
+      const current=preview?project()===preview.base&&!preview.dirty:!draft.dirty&&routingLedReportState(project(),report)==='current';status.textContent=current?(preview?w.previewCalculated:w.currentResult):w.staleResult;ledOutput(output,report.results.calculation);
+      if(preview&&can()){const save=uiButton(w.saveCalculation,{attrs:{'data-led-save':''},on:{click:()=>{if(!current||project()!==preview.base){error.textContent=w.staleResult;return;}const previous=saved(),report={...preview.report,...(previous?{id:previous.id}:{})};if(commit({patch:{...preview.patch,put:{...preview.patch.put,routingReports:[report]}}},w.ledSaved,preview.base)){ledSession.preview=null;ledSession.drafts.clear();render();}}}});save.disabled=!current;output.prepend(save);}
+    };
+    const change=()=>{retain();draft.dirty=true;status.textContent=w.staleResult;if(ledSession.preview)ledSession.preview.dirty=true;const save=output.querySelector('[data-led-save]');if(save)save.disabled=true;};form.addEventListener('input',change);form.addEventListener('change',change);
+    form.addEventListener('submit',event=>{event.preventDefault();if(!can()){error.textContent=w.readonly;return;}if(!form.reportValidity())return;retain();const base=project(),prepared=routingLedCalculationPatch(base,{sectionId:section.id,...read()});if(prepared.problems.length){error.textContent=w.invalid;return;}const prospective=applyRoutingPatch(base,prepared.patch);if(prospective.problems.length){error.textContent=w.invalid;return;}ledSession.preview={base,patch:prepared.patch,report:buildLedSupplyReport(prospective.project),dirty:false};show();});
+    const actions=uiEl('div',{class:'routing-actions'});if(can())actions.append(uiEl('button',{class:'ui-btn ui-btn--primary',type:'submit',text:w.ledRun,attrs:{'data-led-run':''}}));else actions.append(uiEl('p',{text:w.readonlyCalculation}));
+    actions.append(uiButton(w.passports,{on:{click:()=>{retain();mode='library';family='led';targetValue='routingLedSections:'+section.id;render();}}}),uiButton(w.ledWiring,{attrs:{'data-led-wiring-open':''},on:{click:()=>{retain();mode='ledWiring';render();}}}));form.append(fields,error,actions);body.append(form,status,output);show();
+  }
+  function ledWiring(){
+    const p=project(),cables=(p.routingCables||[]).filter(c=>c.roles.some(r=>p.routingLines?.some(l=>l.id===r.lineId&&l.system==='ledDc')));
+    body.append(uiEl('h4',{text:w.ledWiring}),uiEl('p',{text:w.ledWiringHint}),uiButton(w.ledSupply,{on:{click:()=>{mode='led';render();}}}));
+    if(!cables.length){body.append(uiEl('p',{text:w.ledWiringNone}));return;}
+    const cable=cables.find(c=>c.id===options.ledCableId)||cables[0];options.ledCableId=cable.id;
+    body.append(uiField(w.cable,calculationSelect(cables.map(c=>[c.id,c.label]),cable.id,'ledWiringCable',e=>{options.ledCableId=e.target.value;render();})));
+    const roles=cable.roles.filter(r=>p.routingLines?.some(l=>l.id===r.lineId&&l.system==='ledDc')),role=roles.find(r=>r.lineId===options.ledLineId)||roles[0];
+    if(roles.length>1)body.append(uiField(w.lineTarget,calculationSelect(roles.map(r=>[r.lineId,p.routingLines.find(l=>l.id===r.lineId).label]),role.lineId,'ledWiringLine',e=>{options.ledLineId=e.target.value;render();})));
+    const form=uiEl('form',{class:'routing-form',attrs:{'data-led-wiring-form':cable.id}});const readers=[];
+    for(const core of cable.profileSnapshot?.data?.cores||[]){const mapping=role.coreMap.find(m=>m.core===core.label),box=uiEl('fieldset',{},[uiEl('legend',{text:w.ledCore+' · '+core.label})]);
+      const from=uiEl('input',{class:'ui-input',value:mapping?.from.signal||core.function||'',attrs:{name:'ledWire.'+core.label+'.from'}}),to=uiEl('input',{class:'ui-input',value:mapping?.to.signal||core.function||'',attrs:{name:'ledWire.'+core.label+'.to'}});box.append(uiField(w.ledSourceSignal,from),uiField(w.ledTargetSignal,to));form.append(box);readers.push(()=>({core:core.label,function:from.value,fromSignal:from.value,toSignal:to.value}));}
+    const readProtection=dataFields(form,{dcProtectionEnd:'text',dcFaultCurrentA:'positive'},cable,'ledWire.');
+    if(!readers.length)form.append(uiEl('p',{text:w.none}));if(editable())form.append(uiEl('button',{type:'submit',class:'ui-btn ui-btn--primary',text:w.apply,attrs:{'data-led-wire-save':''}}));form.append(error);
+    form.addEventListener('submit',event=>{event.preventDefault();if(!form.reportValidity())return;const values=readProtection();if(commit(routingLedWiringPatch(p,{cableId:cable.id,lineId:role.lineId,cores:readers.map(read=>read()).filter(c=>c.fromSignal||c.toSignal),dcProtectionEnd:values.dcProtectionEnd,dcFaultCurrentA:values.dcFaultCurrentA}),w.ledWireSaved,p)){mode='led';render();}});body.append(form);
+  }
+
   function method(){
     const set=routingRuleSet();body.append(uiEl("h4",{text:w.method+" · "+set.version}),uiEl("p",{text:w.methodsHint}));
     for(const rule of set.rules){const box=uiEl("details",{},[uiEl("summary",{text:w.ruleNames[rule.id]+" · "+rule.clauses.join(", ")}),uiEl("p",{text:rule.scope}),uiEl("p",{text:rule.unknown})]);
@@ -285,6 +403,6 @@ export function openRoutingCalculation(api,options={}) {
     for(const element of body.querySelectorAll('form input, form select, form button'))element.disabled=true;
     if(!body.querySelector('[data-calculation-readonly]'))body.append(uiEl("p",{attrs:{"data-calculation-readonly":""},text:w.readonly}));
   }
-  function render(){if(closed)return;heading();if(mode==="journal")journal();else if(mode==="allowances")allowances();else if(mode==="method")method();else if(mode==="electrical")electrical();else library();readonlyFields();}
-  unsubscribe=api.subscribe((state,changed)=>{if(("project" in changed||"layout" in changed)&&mode!=="editor")render();else if("layout" in changed&&mode==="editor"){if(editable()){for(const element of body.querySelectorAll("form input, form select, form button"))element.disabled=false;body.querySelector("[data-calculation-readonly]")?.remove();}else readonlyFields();}});render();return {close};
+  function render(){if(closed)return;heading();if(mode==="journal")journal();else if(mode==="allowances")allowances();else if(mode==="method")method();else if(mode==="electrical")electrical();else if(mode==="led")led();else if(mode==="ledWiring")ledWiring();else library();readonlyFields();}
+  unsubscribe=api.subscribe((state,changed)=>{if(("project" in changed||"layout" in changed)&&mode!=="editor")render();else if("layout" in changed&&mode==="editor"){if(editable()){for(const element of body.querySelectorAll("form input, form select, form button"))element.disabled=false;body.querySelector("[data-calculation-readonly]")?.remove();}else readonlyFields();}});render();modal.card.querySelector("[data-routing-calculation-close]").focus({preventScroll:true});return {close};
 }

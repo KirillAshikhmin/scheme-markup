@@ -590,3 +590,358 @@ function electricalValidateInput(input,ruleSet,checks){
   for(const segment of input?.segments||[])validate(segment.installationProfileSnapshot?.data,ROUTING_PROFILE_FIELDS.installation,[electricalRef('routingSegments',segment.id)],'installation');
   if(input?.geometryProblems?.length)checks.push(routingCalculationCheck(ruleSet,'installation',{refs:input.geometryProblems.flatMap(p=>p.refs||[]),status:'incomplete',reason:'geometryRequired',missing:['geometry']}));
 }
+
+export const ROUTING_LED_METHOD = 'led-supply-1.0.0';
+const LED_CHANNELS = Object.freeze({mono:['mono'],cct:['cw','ww'],rgb:['r','g','b'],rgbw:['r','g','b','w'],rgbcct:['r','g','b','cw','ww']});
+const ledSum = values => values.every(electricalNonnegative) ? values.reduce((a,b)=>a+b,0) : null;
+const ledMax = values => values.length && values.every(electricalNonnegative) ? Math.max(...values) : null;
+const ledTerminal = end => JSON.stringify([end?.nodeId,end?.portId,end?.signal]);
+function ledContext(ruleSet,checks,refs,rule='led') {
+  return detail => {const check=routingCalculationCheck(ruleSet,detail.ruleId||rule,{refs,...detail});checks.push(check);return check;};
+}
+function ledSectionLoad(section,ruleSet,checks,assumptions) {
+  const ref=electricalRef('routingLedSections',section.id),add=ledContext(ruleSet,checks,[ref]);
+  const snapshot=section.profileSnapshot,d=snapshot?.data||{},lengthM=electricalPositive(section.geometry?.lengthMm)?section.geometry.lengthMm/1000:null;
+  const names=Object.hasOwn(LED_CHANNELS,d.mode)?LED_CHANNELS[d.mode]:[];const missing=[];
+  if(!lengthM)missing.push('geometry.lengthMm');if(!names.length)missing.push('led.mode');
+  if(!electricalPositive(d.voltageV))missing.push('led.voltageV');if(!electricalSource(snapshot))missing.push('led.source.document');
+  const channels=names.map(label=>{
+    const matches=(d.channels||[]).filter(c=>c.label===label),c=matches.length===1?matches[0]:{};
+    let perMeter=null;
+    if(d.powerBasis==='perChannelPower'&&electricalNonnegative(c.powerPerMeterW))perMeter=c.powerPerMeterW;
+    if(d.powerBasis==='perChannelCurrent'&&electricalNonnegative(c.currentPerMeterA)&&electricalPositive(d.voltageV))perMeter=c.currentPerMeterA*d.voltageV;
+    if(d.powerBasis==='totalPower'&&electricalNonnegative(d.powerPerMeterW)&&electricalNonnegative(c.powerShare)&&c.powerShare<=1)perMeter=d.powerPerMeterW*c.powerShare;
+    if(perMeter===null)missing.push('led.channels.'+label+'.rating');
+    const powerW=lengthM!==null&&perMeter!==null?lengthM*perMeter:null;
+    return {label,powerW,currentA:powerW!==null&&electricalPositive(d.voltageV)?powerW/d.voltageV:null,dropV:null,dropPercent:null};
+  });
+  if(d.powerBasis==='totalPower'&&(d.channels||[]).length===names.length&&(d.channels||[]).every(c=>electricalNonnegative(c.powerShare))&&Math.abs((d.channels||[]).reduce((n,c)=>n+c.powerShare,0)-1)>1e-9){missing.push('led.channels.powerShare');add({status:'fail',reason:'ledPowerShares',missing:['led.channels.powerShare']});}
+  let modes=[{label:'allChannels',channels:names}],confirmed=d.simultaneityMode==='allChannels'&&electricalSource(snapshot);
+  if(d.simultaneityMode==='operatingModes'&&d.operatingModes?.length){
+    modes=d.operatingModes.map(m=>({label:m.label,channels:String(m.channels||'').split(',').map(s=>s.trim()).filter(Boolean)}));
+    confirmed=electricalSource(snapshot)&&modes.every(m=>m.channels.length&&new Set(m.channels).size===m.channels.length&&m.channels.every(c=>names.includes(c)))&&names.every(c=>modes.some(m=>m.channels.includes(c)));
+    if(!confirmed){modes=[{label:'allChannels',channels:names}];missing.push('led.operatingModes');}
+  }
+  if(!confirmed){missing.push('led.simultaneityMode');assumptions.push({reason:'ledAllChannelsEstimate',refs:[ref]});}
+  const currents=modes.map(m=>ledSum(channels.filter(c=>m.channels.includes(c.label)).map(c=>c.currentA)));
+  let powerW=ledMax(modes.map(m=>ledSum(channels.filter(c=>m.channels.includes(c.label)).map(c=>c.powerW))));
+  if(!names.length)powerW=null;
+  if(names.length&&powerW===null&&d.powerBasis==='totalPower'&&electricalNonnegative(d.powerPerMeterW)&&lengthM!==null)powerW=d.powerPerMeterW*lengthM;
+  add({status:missing.length?'incomplete':'pass',reason:'ledNominalCurrent',formula:'Pchannel = W/m × actualLength; Ichannel = Pchannel / Unom; Icommon = Σ IactiveChannels',inputs:[electricalValue('lengthM',lengthM,'m'),electricalValue('voltageV',d.voltageV,'V'),electricalValue('powerBasis',d.powerBasis,'category'),electricalValue('simultaneityMode',d.simultaneityMode,'category'),electricalValue('passportSource',snapshot?.source,'document')],value:powerW,unit:'W',missing});
+  const out={ref,markRef:electricalRef('marks',section.markId),powerSupplyRef:section.powerSupplyNodeId?electricalRef('routingNodes',section.powerSupplyNodeId):null,controllerRef:section.controllerNodeId?electricalRef('routingNodes',section.controllerNodeId):null,voltageV:d.voltageV??null,mode:d.mode||null,lengthM,powerW,commonCurrentA:names.length?(ledMax(currents)??(powerW!==null&&electricalPositive(d.voltageV)?powerW/d.voltageV:null)):null,channels,feeds:[],model:'nominalCvCurrent',internalVerified:false};
+  if(d.commonCurrentPerMeterA!=null){const rating=lengthM!==null&&electricalNonnegative(d.commonCurrentPerMeterA)?lengthM*d.commonCurrentPerMeterA:null;add({reason:'ledCommonRating',status:rating===null||out.commonCurrentA===null?'incomplete':out.commonCurrentA<=rating?'pass':'fail',value:out.commonCurrentA,limit:rating,unit:'A',missing:rating===null?['led.commonCurrentPerMeterA']:[]});}
+  return {section,data:d,out,modes,confirmed};
+}
+function ledWireGraph(input,ruleSet,checks) {
+  const graph=new Map(),wires=new Map();
+  for(const cable of input.cables||[]){
+    if(cable.status!=='connected')continue;
+    for(const role of cable.roles||[]){
+      if(!input.lines?.some(l=>l.id===role.lineId&&l.system==='ledDc'))continue;
+      for(const mapping of role.coreMap||[]){
+        const matches=(cable.profileSnapshot?.data?.cores||[]).filter(c=>mapping.core?c.label===mapping.core:c.function===mapping.function);
+        if(matches.length!==1||!mapping.from?.signal||!mapping.to?.signal){ledContext(ruleSet,checks,[electricalRef('routingCables',cable.id)])({reason:'ledCoreMapping',missing:['coreMap']});continue;}
+        const core=matches[0],key=cable.id+':'+core.label,from=ledTerminal(mapping.from),to=ledTerminal(mapping.to),old=wires.get(key);
+        if(old){if(!([old.from,old.to].includes(from)&&[old.from,old.to].includes(to)))ledContext(ruleSet,checks,[electricalRef('routingCables',cable.id)])({status:'fail',reason:'ledCoreConflict'});continue;}
+        const wire={key,cable,core,from,to};wires.set(key,wire);
+        for(const [a,b] of [[from,to],[to,from]]){if(!graph.has(a))graph.set(a,[]);graph.get(a).push({to:b,wire});}
+      }
+    }
+  }
+  function path(from,to,refs){
+    if(!from||!to)return null;
+    const root=ledTerminal(from),target=ledTerminal(to),paths=new Map([[root,[]]]),queue=[root];let cycle=false;
+    for(const key of queue)for(const edge of graph.get(key)||[]){if(paths.get(key).at(-1)?.key===edge.wire.key)continue;if(paths.has(edge.to)){cycle=true;continue;}paths.set(edge.to,[...paths.get(key),{...edge.wire,travelFrom:key,travelTo:edge.to}]);queue.push(edge.to);}
+    if(cycle){ledContext(ruleSet,checks,refs)({reason:'ledParallelPaths',missing:['dc.currentDistribution'],applicability:'unsupported'});return null;}
+    return paths.get(target)||null;
+  }
+  return {graph,wires,path};
+}
+function ledEnd(input,section,nodeId,channel,kind) {
+  const node=input.nodes?.find(n=>n.id===nodeId),mapping=(section.channelMap||[]).find(m=>m.nodeId===nodeId&&m.channel===channel);
+  const ports=(node?.ports||[]).filter(p=>mapping?.portId?p.id===mapping.portId:p.kind===kind);
+  return ports.length===1?{nodeId,portId:ports[0].id,signal:mapping?.signal||channel}:null;
+}
+function ledResistance(wire,lengthM,ruleSet,checks){
+  const {core,cable}=wire,d=cable.profileSnapshot?.data||{},missing=[],t=core.temperatureC;
+  if(!electricalNonnegative(lengthM))missing.push('electricalM');if(!electricalNonnegative(core.r20OhmKm))missing.push('cores.r20OhmKm');
+  if(!electricalNumber(t))missing.push('cores.temperatureC');if(!electricalSource(cable.profileSnapshot))missing.push('profileSnapshot.source.document');
+  if(t!==20&&(!electricalNonnegative(core.alphaPerC)||d.resistanceModelConfirmed!==true||!electricalNumber(d.resistanceMinC)||!electricalNumber(d.resistanceMaxC)||t<d.resistanceMinC||t>d.resistanceMaxC))missing.push('resistanceModelConfirmed');
+  const r=missing.length?null:core.r20OhmKm/1000*(t===20?1:1+core.alphaPerC*(t-20));
+  const add=ledContext(ruleSet,checks,[electricalRef('routingCables',cable.id)],'resistance');
+  add({status:missing.length?'incomplete':r<0?'fail':'pass',reason:missing.length?'missingResistance':'calculated',inputs:[electricalValue('core',core.label,'label'),electricalValue('r20OhmM',core.r20OhmKm==null?null:core.r20OhmKm/1000,'Ω/m'),electricalValue('temperatureC',t,'°C'),electricalValue('lengthM',lengthM,'m'),electricalValue('passportSource',cable.profileSnapshot?.source,'document')],value:r,unit:'Ω/m',missing});
+  return r!==null&&r>=0?r*lengthM:null;
+}
+function ledDropLimit(data){
+  const limits=[];
+  if(electricalNonnegative(data.voltageDropPercent)&&electricalPositive(data.voltageV))limits.push(data.voltageV*data.voltageDropPercent/100);
+  if(electricalPositive(data.minimumVoltageV)&&electricalPositive(data.voltageV))limits.push(data.voltageV-data.minimumVoltageV);
+  return limits.length?Math.min(...limits):null;
+}
+
+export function calculateLedSupply(input={},ruleSet=routingRuleSet()){
+  input=input&&typeof input==='object'?input:{};
+  const checks=[],assumptions=[],sections=(input?.sections||[]).map(s=>ledSectionLoad(s,ruleSet,checks,assumptions));
+  ledValidate(input||{},ruleSet,checks);
+  const graph=ledWireGraph(input||{},ruleSet,checks),quantities=calculateCableQuantities(input),lengths=new Map(quantities.cables.map(c=>[c.cableId,c.electricalM]));
+  const demands=[],currents=new Map();const resistances=new Map();const modeFlows=new Map();
+  for(const row of sections){
+    const {section,data,out}=row,refs=[out.ref],add=ledContext(ruleSet,checks,refs),root=section.controllerNodeId||section.powerSupplyNodeId;
+    if(!root)add({reason:'ledSupplyMissing',missing:['powerSupplyNodeId']});
+    const shares=section.calculation?.feedShares||[],conservative=section.feedNodeIds?.length>1&&section.calculation?.distributionMode==='conservative';
+    const distributionKnown=section.feedNodeIds?.length===1&&!shares.length||section.calculation?.distributionMode==='specified'&&shares.length===section.feedNodeIds.length&&new Set(shares.map(s=>s.nodeId)).size===shares.length&&shares.every(s=>section.feedNodeIds.includes(s.nodeId)&&electricalNonnegative(s.fraction)&&s.fraction<=1)&&Math.abs(shares.reduce((n,s)=>n+s.fraction,0)-1)<1e-9;
+    if(section.calculation?.distributionMode==='specified'&&shares.length&&shares.every(s=>electricalNonnegative(s.fraction))&&!distributionKnown)add({reason:'ledDistributionInvalid',status:'fail',missing:['calculation.feedShares']});
+    row.conservative=conservative;
+    add({reason:'ledDistribution',status:distributionKnown&&!!section.calculation?.source?'pass':'incomplete',inputs:[electricalValue('distributionMode',section.calculation?.distributionMode,'category'),electricalValue('feedShares',shares.map(s=>({ref:electricalRef('routingNodes',s.nodeId),fraction:s.fraction})),'1'),electricalValue('source',section.calculation?.source,'document')],missing:distributionKnown?(section.calculation?.source?[]:['calculation.source']):['calculation.feedShares']});
+    if(conservative){assumptions.push({reason:'ledFullLoadEstimate',refs});add({reason:'ledFullLoadEstimate',missing:['calculation.feedShares']});}
+    else if(!distributionKnown)add({reason:'ledDistributionMissing',missing:['calculation.feedShares']});
+    for(const nodeId of section.feedNodeIds||[]){
+      const fraction=conservative||section.feedNodeIds.length===1&&!shares.length?1:distributionKnown?shares.find(s=>s.nodeId===nodeId)?.fraction:null;
+      const feed={ref:electricalRef('routingNodes',nodeId),fraction:electricalNonnegative(fraction)?fraction:null,channels:[]};out.feeds.push(feed);
+      for(const channel of out.channels){
+        const forward=graph.path(ledEnd(input,section,root,'common','dcOutput'),ledEnd(input,section,nodeId,'common','dcInput'),refs);
+        const backward=graph.path(ledEnd(input,section,root,channel.label,'dcOutput'),ledEnd(input,section,nodeId,channel.label,'dcInput'),refs);
+        if(!forward?.length||!backward?.length)add({refs:[...refs,feed.ref],reason:'ledPathMissing',missing:['coreMap.'+channel.label]});
+        const currentA=electricalNonnegative(channel.currentA)&&electricalNonnegative(fraction)?channel.currentA*fraction:null;
+        const demand={row,channel,feed,currentA,wires:forward&&backward?[...forward,...backward]:null};demands.push(demand);
+      }
+    }
+    if(!section.feedNodeIds?.length)add({reason:'ledFeedsMissing',missing:['feedNodeIds']});
+  }
+  const controllerRows=ledControllers(input,sections,graph,ruleSet,checks,demands,assumptions),flowRows=[...sections,...controllerRows];
+  ledSourceConnections(input,graph,sections,ruleSet,checks);
+  for(const row of flowRows){
+    const modeRows=row.modes.map(mode=>{
+      const flows=new Map();
+      for(const demand of demands.filter(d=>d.row===row&&mode.channels.includes(d.channel.label))){
+        for(const wire of demand.wires||[]){
+          if(!flows.has(wire.key))flows.set(wire.key,new Map());
+          const byChannel=flows.get(wire.key);if(!byChannel.has(demand.channel.label))byChannel.set(demand.channel.label,[]);byChannel.get(demand.channel.label).push(demand.currentA);
+        }
+      }
+      return new Map([...flows].map(([key,byChannel])=>[key,ledSum([...byChannel].map(([label,values])=>{const total=ledSum(values);const rated=row.out.channels.find(c=>c.label===label).currentA;return row.conservative&&total!==null&&rated!==null?Math.min(total,rated):total;}))]));
+    });
+    modeFlows.set(row,modeRows);
+  }
+  for(const wire of graph.wires.values()){
+    if(!flowRows.some(row=>modeFlows.get(row).some(m=>m.has(wire.key))))continue;
+    currents.set(wire.key,ledSum(flowRows.map(row=>ledMax(modeFlows.get(row).map(m=>m.has(wire.key)?m.get(wire.key):0)))));
+    resistances.set(wire.key,ledResistance(wire,lengths.get(wire.cable.id),ruleSet,checks));
+  }
+  for(const demand of demands){
+    const selected=new Map();
+    for(const row of flowRows){
+      const modes=modeFlows.get(row).map((flow,i)=>({flow,index:i})).filter(m=>row!==demand.row||row.modes[m.index].channels.includes(demand.channel.label));
+      const sums=modes.map(m=>{const values=(demand.wires||[]).map(w=>{const current=m.flow.has(w.key)?m.flow.get(w.key):0,r=resistances.get(w.key);return current!==null&&electricalNonnegative(r)?current*r:null;});return {...m,drop:ledSum(values)};});
+      selected.set(row,sums.length&&sums.every(m=>m.drop!==null)?sums.reduce((best,m)=>m.drop>best.drop?m:best):null);
+    }
+    const parts=demand.wires?.map(wire=>{
+      const currentA=ledSum(flowRows.map(row=>{const flow=selected.get(row)?.flow;return flow?(flow.has(wire.key)?flow.get(wire.key):0):null;}));
+      const resistanceOhm=resistances.get(wire.key)??null;
+      return {ref:electricalRef('routingCables',wire.cable.id),core:wire.core.label,currentA,resistanceOhm,dropV:currentA!==null&&resistanceOhm!==null?currentA*resistanceOhm:null};
+    })||[];
+    const dropV=parts.length&&demand.currentA!==null?ledSum(parts.map(p=>p.dropV)):null,limit=ledDropLimit(demand.row.data);
+    demand.feed.channels.push({label:demand.channel.label,currentA:demand.currentA,dropV,dropPercent:dropV===null?null:100*dropV/demand.row.data.voltageV,parts,estimate:demand.row.conservative});
+    if(!demand.row.controller)ledContext(ruleSet,checks,[demand.row.out.ref,demand.feed.ref,...parts.map(p=>p.ref)])({status:dropV===null||limit===null?'incomplete':dropV<=limit?'pass':'fail',reason:'ledCableDrop',formula:'ΔUchannel = Σ(Icommon × Rcommon) + Σ(Ichannel × Rchannel)',inputs:[electricalValue('channel',demand.channel.label,'label'),electricalValue('voltageV',demand.row.data.voltageV,'V')],value:dropV,limit,unit:'V',missing:[...(dropV===null?['dc.path']:[]),...(limit===null?['led.voltageDropPercent']:[])]});
+  }
+  const supplies=[];
+  for(const row of controllerRows)row.controller.supplyCableDropV=ledMax(row.out.feeds.flatMap(f=>f.channels.map(c=>c.dropV)));
+  for(const row of sections){
+    const controller=controllerRows.find(c=>c.controller.ref.id===row.section.controllerNodeId)?.controller;
+    if(controller)for(const feed of row.out.feeds)for(const channel of feed.channels){
+      channel.localDropV=channel.dropV;channel.supplyCableDropV=controller.supplyCableDropV;channel.controllerDropV=controller.controllerDropV;
+      channel.dropV=ledSum([channel.localDropV,controller.supplyCableDropV,controller.controllerDropV]);channel.dropPercent=channel.dropV===null?null:100*channel.dropV/row.data.voltageV;
+      const limit=ledDropLimit(row.data);ledContext(ruleSet,checks,[row.out.ref,controller.ref,feed.ref])({reason:'ledSupplyToFeedDrop',status:channel.dropV===null||limit===null?'incomplete':channel.dropV<=limit?'pass':'fail',value:channel.dropV,limit,unit:'V',missing:channel.dropV===null?['controller.inputPath','controller.controllerVoltageDropV']:limit===null?['led.voltageDropPercent']:[]});
+    }
+    for(const channel of row.out.channels){const values=row.out.feeds.flatMap(f=>f.channels.filter(c=>c.label===channel.label).map(c=>c.dropV));channel.dropV=ledMax(values);channel.dropPercent=channel.dropV===null?null:100*channel.dropV/row.data.voltageV;}
+    ledSectionChecks(input,row,ruleSet,checks);
+    const nodeId=row.section.powerSupplyNodeId;
+    if(nodeId&&!supplies.some(s=>s.ref.id===nodeId))supplies.push({ref:electricalRef('routingNodes',nodeId),loadW:ledSum([...sections.filter(s=>s.section.powerSupplyNodeId===nodeId&&!s.section.controllerNodeId).map(s=>s.out.powerW),...controllerRows.filter(c=>c.section.powerSupplyNodeId===nodeId).map(c=>c.controller.inputPowerW)])});
+  }
+  const cables=[];
+  for(const wire of graph.wires.values())if(currents.has(wire.key)){
+    let cable=cables.find(c=>c.ref.id===wire.cable.id);if(!cable){cable={ref:electricalRef('routingCables',wire.cable.id),cores:[]};cables.push(cable);}
+    cable.cores.push({core:wire.core.label,currentA:currents.get(wire.key),resistanceOhm:resistances.get(wire.key)});
+  }
+  ledSupplyChecks(input,sections,supplies,ruleSet,checks);
+  ledDcCableChecks(input,cables,demands,ruleSet,checks);
+  const acCircuits=ledAcCircuits(input,supplies,ruleSet,checks);
+  if(!sections.length)checks.push(routingCalculationCheck(ruleSet,'led',{reason:'ledNoSections',missing:['sections']}));
+  const invalidNumbers=[];
+  const normalize=(value,path)=>{if(typeof value==='number'&&!Number.isFinite(value)){invalidNumbers.push(path);return null;}if(Array.isArray(value))return value.map((item,i)=>normalize(item,path+'.'+i));if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([key,item])=>[key,normalize(item,path+'.'+key)]));return value;};
+  const values=normalize({sections:sections.map(s=>s.out),supplies,controllers:controllerRows.map(c=>c.controller),cables,acCircuits},'values');
+  if(invalidNumbers.length)checks.push(routingCalculationCheck(ruleSet,'led',{status:'fail',reason:'invalidInput',refs:sections.map(s=>s.out.ref),missing:invalidNumbers}));
+  return {status:electricalStatus(checks),values,checks,missing:electricalUnique(checks.flatMap(c=>c.missing)),assumptions,methodVersion:ROUTING_LED_METHOD,inputStamp:routingInputStamp(input),ruleSet:{id:ruleSet?.id||null,version:ruleSet?.version||null}};
+}
+
+function ledSupplyChecks(input,sections,supplies,ruleSet,checks){
+  for(const supply of supplies){
+    const node=input.nodes?.find(n=>n.id===supply.ref.id),snapshot=node?.data?.powerSupplySnapshot,d=snapshot?.data||{},conditions=node?.data?.ledConditions||{},refs=[supply.ref],add=ledContext(ruleSet,checks,refs,'supply');
+    const assigned=sections.filter(s=>s.section.powerSupplyNodeId===supply.ref.id);
+    const voltageKnown=electricalPositive(d.outputVoltageV)&&assigned.every(s=>electricalPositive(s.data.voltageV));
+    const voltagePass=voltageKnown&&d.outputKind==='CV'&&assigned.every(s=>s.data.voltageV===d.outputVoltageV);
+    add({reason:'ledSupplyVoltage',status:voltageKnown&&d.outputKind?voltagePass?'pass':'fail':'incomplete',inputs:[electricalValue('outputKind',d.outputKind,'category'),electricalValue('outputVoltageV',d.outputVoltageV,'V')],missing:voltageKnown&&d.outputKind?[]:['powerSupply.outputVoltageV','powerSupply.outputKind']});
+    const deratingRows=(d.derating||[]).filter(r=>r.ambientC===conditions.ambientC);const temperatureMatches=d.ambientC===conditions.ambientC;
+    const available=deratingRows.length===1?deratingRows[0].availablePowerW:temperatureMatches?d.availablePowerW:null;
+    supply.availablePowerW=electricalNonnegative(available)&&electricalPositive(d.ratedPowerW)?Math.min(available,d.ratedPowerW):null;
+    supply.availableCurrentA=electricalPositive(d.ratedCurrentA)&&electricalPositive(d.outputVoltageV)&&supply.availablePowerW!==null?Math.min(d.ratedCurrentA,supply.availablePowerW/d.outputVoltageV,...(electricalNonnegative(d.availableCurrentA)?[d.availableCurrentA]:[])):null;
+    const reserve=electricalNonnegative(d.powerReservePercent)?d.powerReservePercent:null;
+    supply.requiredPowerW=reserve!==null&&supply.loadW!==null?supply.loadW*(1+reserve/100):null;
+    supply.requiredCurrentA=supply.requiredPowerW!==null&&electricalPositive(d.outputVoltageV)?supply.requiredPowerW/d.outputVoltageV:null;
+    const missing=[];if(reserve===null)missing.push('powerSupply.powerReservePercent');if(supply.availablePowerW===null)missing.push('powerSupply.availablePowerW');if(supply.availableCurrentA===null)missing.push('powerSupply.availableCurrentA');if(supply.loadW===null)missing.push('led.loadW');if(!electricalSource(snapshot))missing.push('powerSupply.source.document');
+    add({reason:'ledSupplyCapacity',status:missing.length?'incomplete':supply.requiredPowerW<=supply.availablePowerW&&supply.requiredCurrentA<=supply.availableCurrentA?'pass':'fail',formula:'requiredW = Σ uniqueSectionW × (1 + reservePercent / 100)',value:supply.requiredPowerW,limit:supply.availablePowerW,unit:'W',inputs:[electricalValue('powerReservePercent',reserve,'%'),electricalValue('requiredCurrentA',supply.requiredCurrentA,'A'),electricalValue('availableCurrentA',supply.availableCurrentA,'A'),electricalValue('passportSource',snapshot?.source,'document')],missing});
+    const known=electricalNumber(conditions.ambientC)&&electricalNumber(d.minimumAmbientC)&&electricalNumber(d.maximumAmbientC)&&!!conditions.cooling&&!!d.cooling&&typeof conditions.accessible==='boolean';
+    const pass=known&&conditions.ambientC>=d.minimumAmbientC&&conditions.ambientC<=d.maximumAmbientC&&conditions.cooling===d.cooling&&conditions.accessible;
+    add({reason:'ledSupplyInstallation',status:known?pass?'pass':'fail':'incomplete',inputs:[electricalValue('ambientC',conditions.ambientC,'°C'),electricalValue('cooling',conditions.cooling,'category'),electricalValue('accessible',conditions.accessible,'boolean')],missing:known?[]:['ledConditions.ambientC','ledConditions.cooling','ledConditions.accessible','powerSupply.minimumAmbientC','powerSupply.maximumAmbientC']});
+    if(d.componentKind==='combined')for(const label of electricalUnique(assigned.flatMap(s=>s.out.channels.map(c=>c.label)))){
+      const currentA=ledSum(assigned.map(s=>s.out.channels.find(c=>c.label===label)?.currentA??0));const ratings=(d.channels||[]).filter(c=>c.label===label);const limit=ratings.length===1?ratings[0].ratedCurrentA:null;
+      add({reason:'ledControllerChannel',status:currentA===null||!electricalPositive(limit)||!electricalSource(snapshot)?'incomplete':currentA<=limit?'pass':'fail',inputs:[electricalValue('channel',label,'label')],value:currentA,limit,unit:'A',missing:electricalPositive(limit)?[]:['powerSupply.channels.'+label+'.ratedCurrentA']});
+    }
+    const controlsKnown=!!d.control&&assigned.every(s=>!!s.data.control);const controlsMatch=controlsKnown&&assigned.every(s=>s.section.controllerNodeId||s.data.control===d.control);
+    add({reason:'ledControlCompatibility',status:controlsKnown?controlsMatch?'pass':'fail':'incomplete',inputs:[electricalValue('control',d.control,'category')],missing:controlsKnown?[]:['powerSupply.control','led.control']});
+  }
+}
+function ledDcCableChecks(input,cables,demands,ruleSet,checks){
+  for(const value of cables){
+    const cable=input.cables.find(c=>c.id===value.ref.id),snapshot=cable.profileSnapshot,d=snapshot?.data||{},refs=[value.ref],add=ledContext(ruleSet,checks,refs,'supply');
+    const consuming=demands.filter(d=>d.wires?.some(w=>w.cable.id===cable.id));const roots=electricalUnique(consuming.map(d=>d.sourceNodeId||d.row.section.controllerNodeId||d.row.section.powerSupplyNodeId));
+    const origin=input.nodes?.find(n=>n.id===roots[0]),source=origin?.data?.powerSupplySnapshot,p=source?.data||{};
+    const segments=(cable.walk||[]).map(step=>input.segments?.find(s=>s.id===step.segmentId));
+    const actual=value.cores.filter(c=>c.currentA!==0).length;
+    const conditions=electricalSource(snapshot)&&d.dcConditionsConfirmed===true&&d.dcLoadedConductors>=actual&&segments.length>0&&segments.every(s=>{const a=s?.installationProfileSnapshot?.data||{};return a.confirmed===true&&a.method===d.dcMethod&&electricalNumber(a.ambientC)&&electricalNumber(d.dcAmbientMaxC)&&a.ambientC<=d.dcAmbientMaxC&&electricalPositive(a.circuits)&&electricalPositive(d.dcCircuitsMax)&&a.circuits<=d.dcCircuitsMax;});
+    for(const core of value.cores){
+      const c=d.cores.find(row=>row.label===core.core);const iz=conditions&&electricalPositive(c.dcAmpacityA)?c.dcAmpacityA:null;core.ampacityA=iz;
+      add({ruleId:'ampacity',reason:'ledDcAmpacity',status:iz===null||core.currentA===null?'incomplete':core.currentA<=iz?'pass':'fail',inputs:[electricalValue('core',core.core,'label'),electricalValue('dcLoadedConductors',actual,'count'),electricalValue('passportSource',snapshot?.source,'document')],value:core.currentA,limit:iz,unit:'A',missing:iz===null?['cable.dcConditionsConfirmed','cores.dcAmpacityA']:[]});
+      const thermalKnown=electricalNumber(c.temperatureC)&&electricalNumber(d.maximumTemperatureC);const thermalPass=thermalKnown&&c.temperatureC<=d.maximumTemperatureC;
+      add({ruleId:'temperature',reason:'operatingTemperature',status:thermalKnown?thermalPass?'pass':'fail':'incomplete',value:c.temperatureC,limit:d.maximumTemperatureC,unit:'°C',missing:thermalKnown?[]:['cores.temperatureC','cable.maximumTemperatureC']});
+    }
+    const voltage=ledMax(consuming.map(d=>d.row.data.voltageV)),ratingKnown=electricalPositive(d.ratedVoltageV)&&electricalPositive(voltage);
+    add({reason:'cableVoltageRating',status:ratingKnown?d.ratedVoltageV>=voltage?'pass':'fail':'incomplete',value:d.ratedVoltageV,limit:voltage,unit:'V',missing:ratingKnown?[]:['cable.ratedVoltageV']});
+    const lowest=ledMax(value.cores.map(c=>c.currentA)),iz=value.cores.length&&value.cores.every(c=>electricalPositive(c.ampacityA))?Math.min(...value.cores.map(c=>c.ampacityA)):null;
+    const energy=value.cores.length&&value.cores.every(c=>electricalNonnegative(d.cores.find(row=>row.label===c.core)?.shortCircuitWithstandA2s))?Math.min(...value.cores.map(c=>d.cores.find(row=>row.label===c.core).shortCircuitWithstandA2s)):null;
+    let known=false,pass=false;let protectionInputs=[];const branch=cable.dcProtectionSnapshot,b=branch?.data||{};
+    if(branch){
+      const directions=consuming.flatMap(d=>d.wires.filter(w=>w.cable.id===cable.id).map(w=>JSON.parse(w.travelFrom||w.from)[0]));
+      const at=cable.dcProtectionEnd==='from'?cable.from.nodeId:cable.dcProtectionEnd==='to'?cable.to.nodeId:null;
+      known=electricalSource(branch)&&!!b.currentKind&&electricalPositive(b.ratedVoltageV)&&electricalPositive(b.ratedA)&&electricalPositive(b.I2A)&&electricalPositive(b.breakingCapacityA)&&electricalPositive(cable.dcFaultCurrentA)&&electricalNonnegative(b.I2tA2s)&&electricalPositive(b.energyMaxFaultA)&&b.conditionsConfirmed===true&&b.energyConditionsConfirmed===true&&iz!==null&&energy!==null&&lowest!==null&&!!at;
+      pass=known&&b.currentKind==='DC'&&b.ratedVoltageV>=voltage&&lowest<=b.ratedA&&b.ratedA<=iz&&b.I2A<=1.45*iz&&b.breakingCapacityA>=cable.dcFaultCurrentA&&b.energyMaxFaultA>=cable.dcFaultCurrentA&&b.I2tA2s<=energy&&directions.every(n=>n===at);
+      protectionInputs=[electricalValue('currentKind',b.currentKind,'category'),electricalValue('ratedA',b.ratedA,'A'),electricalValue('I2A',b.I2A,'A'),electricalValue('dcFaultCurrentA',cable.dcFaultCurrentA,'A'),electricalValue('I2tA2s',b.I2tA2s,'A²·s'),electricalValue('passportSource',branch.source,'document')];
+    }else{
+      known=roots.length===1&&electricalSource(source)&&p.outputProtection==='continuousLimit'&&p.dcProtectionConfirmed===true&&electricalNonnegative(p.currentLimitA)&&electricalNonnegative(p.outputFaultEnergyA2s)&&iz!==null&&energy!==null&&lowest!==null;
+      pass=known&&lowest<=p.currentLimitA&&p.currentLimitA<=iz&&p.outputFaultEnergyA2s<=energy;
+      protectionInputs=[electricalValue('currentLimitA',p.currentLimitA,'A'),electricalValue('outputFaultEnergyA2s',p.outputFaultEnergyA2s,'A²·s'),electricalValue('passportSource',source?.source,'document')];
+    }
+    add({reason:'ledDcProtection',status:known?pass?'pass':'fail':'incomplete',inputs:protectionInputs,value:lowest,limit:iz,unit:'A',missing:known?[]:[branch?'dcProtectionSnapshot':'powerSupply.dcProtectionConfirmed','cores.shortCircuitWithstandA2s']});
+  }
+}
+function ledAcCircuits(input,supplies,ruleSet,checks){
+  const adapted=structuredClone(input),selected=[];
+  for(const line of adapted.lines||[]){
+    if(line.system!=='power')continue;
+    const members=(line.members||[]).filter(m=>supplies.some(s=>s.ref.id===m.nodeId));if(!members.length)continue;selected.push(line);
+    if(line.load?.source==='circuitOverride')continue;
+    const load={source:'equipment',entries:[...(line.load?.entries||[])],missing:[...(line.load?.missing||[])]};
+    for(const member of members){
+      if(load.entries.some(e=>e.nodeId===member.nodeId))continue;
+      const node=input.nodes.find(n=>n.id===member.nodeId),snapshot=node?.data?.powerSupplySnapshot,d=snapshot?.data||{},supply=supplies.find(s=>s.ref.id===member.nodeId);
+      const data={inputKind:d.inputKind,network:'singlePhaseAC',voltageV:d.inputVoltageV,currentA:d.inputCurrentA,powerW:d.inputKind==='activeInput'?d.inputPowerW:supply.loadW,cosPhi:d.powerFactor,efficiency:d.efficiency,simultaneity:1,inrushA:d.inrushA,inrushMs:d.inrushMs,thirdHarmonicPercent:d.thirdHarmonicPercent,leakageMa:d.leakageMa,requiredRcdType:d.requiredRcdType};
+      load.entries.push({nodeId:node.id,quantity:1,snapshot:{family:'load',data,source:snapshot?.source}});load.missing=load.missing.filter(m=>m!=='nodes.'+node.id+'.loadSnapshot');
+    }
+    line.load=load;
+  }
+  for(const supply of supplies)if(!selected.some(l=>l.members.some(m=>m.nodeId===supply.ref.id)))ledContext(ruleSet,checks,[supply.ref],'supply')({reason:'ledAcMissing',missing:['acInputCircuit']});
+  if(!selected.length)return [];
+  adapted.lines=selected;const ids=new Set(selected.map(l=>l.id));adapted.cables=adapted.cables.filter(c=>c.roles.some(r=>ids.has(r.lineId)));
+  const result=calculateCircuit(adapted,ruleSet);checks.push(...result.checks);return result.values.lines;
+}
+
+function ledValidate(input,ruleSet,checks){
+  const visit=(data,refs,path)=>{if(!data||typeof data!=='object')return;for(const [key,value] of Object.entries(data)){
+    if(typeof value==='number'&&(!Number.isFinite(value)||value<0&&!/C$/.test(key)))ledContext(ruleSet,checks,refs)({status:'fail',reason:'invalidInput',missing:[path+'.'+key],inputs:[electricalValue(key,value,'input')]});
+    else if(value&&typeof value==='object')visit(value,refs,path+'.'+key);
+  }};
+  if(input.geometryProblems?.length)ledContext(ruleSet,checks,input.geometryProblems.flatMap(p=>p.refs||[]))({reason:'geometryRequired',missing:['geometry']});
+  for(const row of input.sections||[])visit(row.profileSnapshot?.data,[electricalRef('routingLedSections',row.id)],'led');
+  for(const node of input.nodes||[]){visit(node.data?.powerSupplySnapshot?.data,[electricalRef('routingNodes',node.id)],'powerSupply');visit(node.data?.ledConditions,[electricalRef('routingNodes',node.id)],'ledConditions');}
+  for(const cable of input.cables||[]){visit(cable.profileSnapshot?.data,[electricalRef('routingCables',cable.id)],'cable');visit(cable.dcProtectionSnapshot?.data,[electricalRef('routingCables',cable.id)],'dcProtection');}
+}
+function ledSectionChecks(input,row,ruleSet,checks){
+  const {section,data:d,out}=row,add=ledContext(ruleSet,checks,[out.ref]),scheme=section.calculation?.feedScheme;
+  if(section.geometry?.problems?.length)add({reason:'geometryRequired',refs:[out.ref,...section.geometry.problems.flatMap(p=>p.refs||[])],missing:['geometry']});
+  const cutKnown=electricalPositive(d.cutStepMm)&&[section.start?.alongMm,section.end?.alongMm].every(electricalNonnegative);
+  const cutPass=cutKnown&&[section.start.alongMm,section.end.alongMm].every(n=>Math.abs(n/d.cutStepMm-Math.round(n/d.cutStepMm))<1e-8);
+  add({reason:'ledCutStep',status:cutKnown?cutPass?'pass':'fail':'incomplete',value:[section.start?.alongMm,section.end?.alongMm],limit:d.cutStepMm,unit:'mm',missing:cutKnown?[]:['led.cutStepMm']});
+  const maximum=d.maximumLengthM??(electricalPositive(d.maxLengthMm)?d.maxLengthMm/1000:null),lengthKnown=out.lengthM!==null&&electricalPositive(maximum);
+  add({reason:'ledMaximumLength',status:lengthKnown?out.lengthM<=maximum?'pass':'fail':'incomplete',value:out.lengthM,limit:maximum,unit:'m',missing:lengthKnown?[]:['led.maximumLengthM']});
+  const allowed=String(d.allowedFeeds||'').split(',').map(s=>s.trim()).filter(Boolean),points=section.geometry?.feedPoints||[],positions=points.map(p=>input.nodes?.find(n=>n.id===p.nodeId)?.data?.alongMm??p.alongMm);
+  let correct=false;
+  if(scheme==='singleEnd')correct=positions.length===1&&[section.start?.alongMm,section.end?.alongMm].some(n=>Math.abs(n-positions[0])<.001);
+  if(scheme==='bothEnds')correct=positions.length===2&&[section.start?.alongMm,section.end?.alongMm].every(n=>positions.some(p=>Math.abs(n-p)<.001));
+  if(scheme==='intermediate')correct=positions.length>0&&positions.every(n=>electricalNonnegative(n)&&n>=section.start?.alongMm&&n<=section.end?.alongMm);
+  const known=allowed.length&&scheme&&points.length===section.feedNodeIds?.length;
+  add({reason:'ledFeedScheme',status:known?allowed.includes(scheme)&&correct?'pass':'fail':'incomplete',inputs:[electricalValue('feedScheme',scheme,'category'),electricalValue('allowedFeeds',d.allowedFeeds,'category')],missing:known?[]:['led.allowedFeeds','calculation.feedScheme']});
+  const maximumFeedDrop=ledMax(out.feeds.flatMap(f=>f.channels.map(c=>c.dropV))),limit=ledDropLimit(d);
+  const boundKnown=d.internalModel==='documentedBound'&&d.internalModelConfirmed===true&&electricalSource(section.profileSnapshot)&&electricalNonnegative(d.internalDropV)&&electricalPositive(d.internalMaximumLengthM)&&electricalPositive(d.internalMaximumCurrentA)&&!!d.internalFeedScheme&&maximumFeedDrop!==null&&limit!==null;
+  const boundPass=boundKnown&&out.lengthM<=d.internalMaximumLengthM&&out.commonCurrentA<=d.internalMaximumCurrentA&&scheme===d.internalFeedScheme&&maximumFeedDrop+d.internalDropV<=limit&&!row.conservative;
+  out.internalVerified=!!boundPass;out.internalDropBoundV=boundKnown?d.internalDropV:null;
+  add({reason:'ledInternalModel',status:boundKnown?boundPass?'pass':row.conservative?'incomplete':'fail':'incomplete',formula:'documented internal bound + supply cable drop ≤ receiver limit; no brightness model',inputs:[electricalValue('internalModel',d.internalModel,'category'),electricalValue('internalMaximumLengthM',d.internalMaximumLengthM,'m'),electricalValue('internalMaximumCurrentA',d.internalMaximumCurrentA,'A'),electricalValue('passportSource',section.profileSnapshot?.source,'document')],value:boundKnown?maximumFeedDrop+d.internalDropV:null,limit,unit:'V',missing:boundKnown&&!row.conservative?[]:['led.internalModel']});
+}
+function ledSourceConnections(input,graph,sections,ruleSet,checks){
+  const visited=new Set();
+  for(const root of graph.graph.keys()){
+    if(visited.has(root))continue;const queue=[root],sources=[];visited.add(root);
+    for(const key of queue){
+      const [nodeId,portId,signal]=JSON.parse(key),node=input.nodes?.find(n=>n.id===nodeId),port=node?.ports?.find(p=>p.id===portId);
+      if(['powerSupply','controller'].includes(node?.kind)&&port?.kind==='dcOutput')sources.push({nodeId,portId,signal});
+      for(const edge of graph.graph.get(key)||[])if(!visited.has(edge.to)){visited.add(edge.to);queue.push(edge.to);}
+    }
+    if(sources.length>1)ledContext(ruleSet,checks,sources.map(s=>electricalRef('routingNodes',s.nodeId)))({status:'fail',reason:new Set(sources.map(s=>s.nodeId)).size>1?'ledParallelSupplies':'ledShortedChannels'});
+  }
+  for(let i=0;i<sections.length;i++)for(let j=i+1;j<sections.length;j++){
+    const a=sections[i],b=sections[j];
+    if(a.section.markId===b.section.markId&&Math.max(a.section.start.alongMm,b.section.start.alongMm)<Math.min(a.section.end.alongMm,b.section.end.alongMm))ledContext(ruleSet,checks,[a.out.ref,b.out.ref])({status:'fail',reason:'ledOverlappingSections'});
+  }
+}
+function ledControllers(input,sections,graph,ruleSet,checks,demands,assumptions){
+  const rows=[];
+  for(const id of electricalUnique(sections.map(s=>s.section.controllerNodeId).filter(Boolean))){
+    const assigned=sections.filter(s=>s.section.controllerNodeId===id),node=input.nodes?.find(n=>n.id===id),snapshot=node?.data?.powerSupplySnapshot,d=snapshot?.data||{},ref=electricalRef('routingNodes',id),add=ledContext(ruleSet,checks,[ref],'supply');
+    const supplyIds=electricalUnique(assigned.map(s=>s.section.powerSupplyNodeId));
+    const outputW=ledSum(assigned.map(s=>s.out.powerW)),voltage=d.outputVoltageV,known=electricalPositive(d.efficiency)&&d.efficiency<=1&&electricalNonnegative(d.idlePowerW)&&electricalPositive(voltage)&&outputW!==null;
+    const inputPowerW=known?outputW/d.efficiency+d.idlePowerW:null;const inputCurrentA=inputPowerW!==null&&electricalPositive(d.inputVoltageV)?inputPowerW/d.inputVoltageV:null;
+    const out={ref,outputW,inputPowerW,inputCurrentA,supplyCableDropV:null,controllerDropV:electricalNonnegative(d.controllerVoltageDropV)?d.controllerVoltageDropV:null,channels:[]};
+    const sourceOk=electricalSource(snapshot);const inputVoltageKnown=electricalPositive(d.inputVoltageV)&&supplyIds.every(id=>electricalPositive(input.nodes?.find(n=>n.id===id)?.data?.powerSupplySnapshot?.data?.outputVoltageV));
+    const compatible=sourceOk&&inputVoltageKnown&&d.inputVoltageV===voltage&&supplyIds.every(id=>input.nodes.find(n=>n.id===id).data.powerSupplySnapshot.data.outputVoltageV===d.inputVoltageV)&&d.outputKind==='CV'&&assigned.every(s=>s.data.voltageV===voltage&&!!s.data.control&&s.data.control===d.control);
+    add({reason:'ledControllerCompatibility',status:sourceOk&&inputVoltageKnown&&d.outputKind&&electricalPositive(voltage)&&d.control?compatible?'pass':'fail':'incomplete',inputs:[electricalValue('outputVoltageV',voltage,'V'),electricalValue('control',d.control,'category')],missing:compatible?[]:['controller.inputVoltageV','controller.outputVoltageV','controller.control']});
+    add({reason:'ledControllerInput',status:known&&inputCurrentA!==null?'pass':'incomplete',value:inputCurrentA,unit:'A',formula:'Iinput = (Σ uniqueSectionW / η + idleW) / Unom',inputs:[electricalValue('efficiency',d.efficiency,'1'),electricalValue('idlePowerW',d.idlePowerW,'W'),electricalValue('passportSource',snapshot?.source,'document')],missing:known&&inputCurrentA!==null?[]:['controller.efficiency','controller.idlePowerW','controller.inputVoltageV']});
+    if(supplyIds.length!==1)add({status:'fail',reason:'ledParallelSupplies'});
+    const current=ledSum(assigned.map(s=>s.out.commonCurrentA));const capacityKnown=electricalPositive(d.availableCurrentA)&&electricalNonnegative(d.availablePowerW)&&current!==null&&outputW!==null&&sourceOk;
+    add({reason:'ledControllerCapacity',status:capacityKnown?current<=d.availableCurrentA&&outputW<=d.availablePowerW?'pass':'fail':'incomplete',value:current,limit:d.availableCurrentA,unit:'A',missing:capacityKnown?[]:['controller.availableCurrentA','controller.availablePowerW']});
+    for(const label of electricalUnique(assigned.flatMap(s=>s.out.channels.map(c=>c.label)))){
+      const currentA=ledSum(assigned.map(s=>s.out.channels.find(c=>c.label===label)?.currentA??0));const rating=d.channels?.filter(c=>c.label===label),limit=rating?.length===1?rating[0].ratedCurrentA:null;
+      out.channels.push({label,currentA});add({reason:'ledControllerChannel',status:currentA===null||!electricalPositive(limit)||!sourceOk?'incomplete':currentA<=limit?'pass':'fail',inputs:[electricalValue('channel',label,'label')],value:currentA,limit,unit:'A',missing:electricalPositive(limit)&&sourceOk?[]:['controller.channels.'+label+'.ratedCurrentA']});
+    }
+    const conditions=node?.data?.ledConditions||{};const conditionKnown=electricalNumber(conditions.ambientC)&&electricalNumber(d.minimumAmbientC)&&electricalNumber(d.maximumAmbientC)&&!!conditions.cooling&&!!d.cooling&&typeof conditions.accessible==='boolean';
+    add({reason:'ledSupplyInstallation',status:conditionKnown?conditions.ambientC>=d.minimumAmbientC&&conditions.ambientC<=d.maximumAmbientC&&conditions.ambientC===d.ambientC&&conditions.cooling===d.cooling&&conditions.accessible?'pass':'fail':'incomplete',missing:conditionKnown?[]:['ledConditions','controller.minimumAmbientC','controller.maximumAmbientC']});
+    if(out.controllerDropV===null)add({reason:'ledControllerDrop',missing:['controller.controllerVoltageDropV']});
+    const section={...assigned[0].section,powerSupplyNodeId:supplyIds[0],controllerNodeId:null,channelMap:[]},row={section,data:{voltageV:voltage},out:{...out,channels:[{label:'return',currentA:inputCurrentA}],feeds:[]},modes:[{label:'controllerMaximum',channels:['return']}],conservative:false,controller:out};
+    const refs=[ref],root=supplyIds[0],forward=graph.path(ledEnd(input,section,root,'common','dcOutput'),ledEnd(input,section,id,'common','dcInput'),refs),backward=graph.path(ledEnd(input,section,root,'return','dcOutput'),ledEnd(input,section,id,'return','dcInput'),refs);
+    if(!forward?.length||!backward?.length)add({reason:'ledPathMissing',missing:['controller.inputPath']});
+    const feed={ref,channels:[]};row.out.feeds.push(feed);
+    demands.push({row,channel:row.out.channels[0],feed,currentA:inputCurrentA,wires:forward&&backward?[...forward,...backward]:null,sourceNodeId:root});
+    if(assigned.some(s=>s.modes.length>1))assumptions.push({reason:'ledControllerMaximumEstimate',refs:[ref]});
+    rows.push(row);
+  }
+  return rows;
+}
+
+export function buildLedSupplyReport(project,selection={},ruleSet=routingRuleSet(),context={}){
+  const {input}=buildCalculationInput(project,selection),result=calculateLedSupply(input,ruleSet);
+  return {createdAt:context.createdAt||new Date().toISOString(),kind:'ledSupply',methodVersion:ROUTING_LED_METHOD,inputStamp:result.inputStamp,inputSnapshot:structuredClone(input),sourceVersions:{ruleSetId:ruleSet?.id||null,ruleSetVersion:ruleSet?.version||null},results:{calculation:result,issues:result.checks.filter(c=>['fail','incomplete'].includes(c.status)).map((check,index)=>({key:'ledSupply:'+index,code:check.reason,severity:check.status==='fail'?'error':'incomplete',refs:check.refs,field:check.missing[0]||'',ruleId:check.ruleId}))},issuedState:result.status==='complete'?'checked':'draft'};
+}
+export function routingLedReportState(project,report,ruleSet=routingRuleSet()){
+  if(!report)return 'idle';
+  if(report.kind!=='ledSupply'||report.methodVersion!==ROUTING_LED_METHOD||report.sourceVersions?.ruleSetId!==ruleSet?.id||report.sourceVersions?.ruleSetVersion!==ruleSet?.version||!report.inputSnapshot)return 'stale';
+  const current=buildCalculationInput(project,report.inputSnapshot.selection||{});
+  return current.stamp===report.inputStamp&&routingInputStamp(report.inputSnapshot)===report.inputStamp?'current':'stale';
+}
