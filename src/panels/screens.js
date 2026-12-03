@@ -17,9 +17,9 @@
 // она открывала окно, а окна больше нет. Исключение одно и оно про экран, а не
 // про объект: на узком экране «Чертежа» нет вовсе — там нет никакой правки
 // (`screensFor`).
-import { PANEL_IDS, SCREEN_MODES, registerPanel, screensFor, setScreen } from "../app.js";
+import { PANEL_IDS, SCREEN_MODES, registerPanel, screensFor, setScreen, panelHidden, setPanelHidden } from "../app.js";
 import { strings } from "../strings.js";
-import { uiEl, uiButton } from "./ui.js";
+import { uiEl, uiButton, uiDialogDepth } from "./ui.js";
 
 function mountScreens(host, api) {
   const { getState, subscribe } = api;
@@ -41,8 +41,43 @@ function mountScreens(host, api) {
   row.append(...buttons.values());
   host.append(row);
 
+  // Width chooses presentation only; the chosen editing permissions stay intact.
+  const app=document.getElementById("app"), compactMedia=window.matchMedia("(max-width: 860px)");
+  let compactWas=false;
+  let panelsWereHidden=false;
+  function syncCompact() {
+    const active=compactMedia.matches&&getState().layout==="desktop";
+    if(app.classList.contains("is-compact-workspace")!==active)app.classList.toggle("is-compact-workspace",active);
+    const hidden=panelHidden("left")&&panelHidden("right");
+    if(!active||hidden)app.dataset.compactPane="";
+    else if(!compactWas||panelsWereHidden)app.dataset.compactPane=panelHidden("right")?"left":"right";
+    compactWas=active;panelsWereHidden=hidden;
+  }
+  for(const side of ["left","right"]) {
+    const panel=document.getElementById("panel-"+side),handle=document.querySelector('[data-panel-toggle="'+side+'"]');
+    const title=side==="left"?strings.mobile.schemes:strings.routing.properties;
+    handle?.append(uiEl("span",{class:"compact-panel-name",text:title}));
+    handle?.addEventListener("click",event=>{
+      if(!compactMedia.matches||getState().layout!=="desktop")return;
+      event.preventDefault();event.stopImmediatePropagation();
+      const open=app.dataset.compactPane!==side;
+      if(open)setPanelHidden(side,false);
+      app.dataset.compactPane=open?side:"";
+    },true);
+    panel?.prepend(uiEl("div",{class:"compact-pane-close"},[uiButton(strings.routing.close,{on:{click:()=>{app.dataset.compactPane="";handle?.focus();}}})]));
+  }
+  app.addEventListener("focusin",event=>{
+    if(!app.classList.contains("is-compact-workspace"))return;
+    const panel=event.target.closest("#panel-left,#panel-right");
+    if(panel)app.dataset.compactPane=panel.id==="panel-left"?"left":"right";
+  });
+  app.addEventListener("keydown",event=>{if(event.key==="Escape"&&!uiDialogDepth())app.dataset.compactPane="";});
+  compactMedia.addEventListener("change",syncCompact);
+  new MutationObserver(syncCompact).observe(app,{attributes:true,attributeFilter:["class"]});
+
   const render = () => {
     const state = getState();
+    syncCompact();
     // Без открытой схемы показывать нечего ни одному режиму: ряд уходит
     // целиком, как уходят подсказка и кнопка полного экрана.
     row.hidden = !state.schemeId;

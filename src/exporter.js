@@ -46,6 +46,7 @@ import { pdfDocument, pdfImage } from "./pdf.js";
 import { projectFileName, writeZip } from "./projectFile.js";
 import { pngWithDpi } from "./pngDpi.js";
 import { tableSections, tableRowCount } from "./tables.js";
+import { layoutRoutingLabels, drawRoutingLabels } from "./routing/render.js";
 import { routingOutputCell } from "./routing/presentation.js";
 import {
   GOST_DPI_SCALE_DEFAULT,
@@ -209,6 +210,7 @@ const ROUTING_TABLE_TOP = 181;
 const routingPrintFont = (size,weight) => drawFont(size,weight,fontFamilyOf(FONT_SYSTEM));
 const ROUTING_ROUTE_COLOR = {power:"#1d4f97",signal:"#655018",dali:"#06756a",modbusRtu:"#862e8f",ledDc:"#ad365f"};
 const ROUTING_TABLE_WIDTHS = {
+  routeLegend:[.08,.32,.46,.14],
   journal:[.12,.094,.057,.065,.056,.062,.066,.07,.069,.07,.19,.081],
   procurement:[.27,.09,.075,.075,.075,.104,.098,.10,.113],
   sources:[.4,.6],
@@ -273,6 +275,7 @@ function exportRoutingPlan(ctx, project, sheet, image, width, height) {
   }
   drawDrawing(ctx,{project,schemeId:sheet.floor.schemeId,bridge,letters:false});
   ctx.font=routingPrintFont(15);
+  const occupied=[];
   ctx.fillStyle="#4e586a";
   for (const mark of project.marks || []) {
     if (!sheet.markIds.includes(mark.id)) continue;
@@ -280,9 +283,10 @@ function exportRoutingPlan(ctx, project, sheet, image, width, height) {
     if (!mm) continue;
     const p=bridge.toScreen(mm);
     ctx.fillRect(p.x-2,p.y-2,4,4);
-    ctx.fillText(labelOf(project,mark.id),p.x+5,p.y-5,130);
+    const label=labelOf(project,mark.id);
+    ctx.fillText(label,p.x+5,p.y-5,130);
+    occupied.push({x:p.x+3,y:p.y-21,width:Math.min(130,ctx.measureText(label).width)+4,height:19});
   }
-  const labels = new Map();
   const systems = new Set();
   for (const route of sheet.routes) {
     if (route.points.length<2) continue;
@@ -296,28 +300,11 @@ function exportRoutingPlan(ctx, project, sheet, image, width, height) {
     ctx.setLineDash(route.status==="reserve" || route.schemeId!==route.toSchemeId ? [9,6] : []);
     ctx.stroke();
     ctx.setLineDash([]);
-    const [a,b]=[points[0],points.at(-1)];
-    const [first,last]=[route.points[0],route.points.at(-1)];
-    const at={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
-    const key=Math.round(at.x/20)+"/"+Math.round(at.y/18);
-    const stack=labels.get(key) || {at,entries:new Map()};
-    const heightLabel=Math.round(first.z)+(first.z===last.z ? "" : " → "+Math.round(last.z));
-    if (!stack.entries.has(route.label+" "+heightLabel)) stack.entries.set(route.label+" "+heightLabel,{label:route.label+" · Z "+heightLabel,color});
-    labels.set(key,stack);
+    occupied.push(...points.map(p=>({x:p.x-10,y:p.y-10,width:20,height:20})));
   }
   ctx.font=routingPrintFont(16,650);
-  for (const {at,entries} of labels.values()) {
-    const x=Math.min(width-360,at.x+8);
-    const y=Math.max(175,Math.min(height-205-entries.size*18,at.y-8));
-    let index=0;
-    for (const {label,color} of entries.values()) {
-      const row=y+index++*18;
-      ctx.fillStyle="#ffffffea";
-      ctx.fillRect(x-2,row-15,Math.min(width-margin-x,ctx.measureText(label).width+5),18);
-      ctx.fillStyle=color;
-      ctx.fillText(label,x,row,Math.min(455,width-margin-x));
-    }
-  }
+  const annotations=(sheet.annotations||[]).map(item=>({...item,point:screen(item.point)}));
+  drawRoutingLabels(ctx,layoutRoutingLabels(annotations,{bounds:{x:margin,y:173,width:width-2*margin,height:height-350},occupied,measure:label=>ctx.measureText(label).width,lineHeight:24}));
   sheet.passages.forEach(passage=>{
     if (!passage.point) return;
     const p=screen(passage.point);
@@ -325,12 +312,13 @@ function exportRoutingPlan(ctx, project, sheet, image, width, height) {
     ctx.lineWidth=3;
     ctx.strokeRect(p.x-8,p.y-8,16,16);
     ctx.fillStyle=ctx.strokeStyle;
-    ctx.fillText(passage.label,Math.min(width-160,p.x+12),p.y+20,110);
+
   });
   const metric = value=>Number.isFinite(value) ? value : "—";
   const notes = [
     text("routingOutput.base",{height:metric(sheet.floor.baseMm)}),
     text("routingOutput.anchor",{x:metric(sheet.floor.originMm?.x),y:metric(sheet.floor.originMm?.y)}),
+    strings.routingOutput.routeLegend,
   ];
   ctx.fillStyle="#172e46";
   ctx.font=routingPrintFont(18);

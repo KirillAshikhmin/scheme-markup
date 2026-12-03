@@ -219,7 +219,7 @@ export function openRoutingCalculation(api,options={}) {
         }
         rows.append(row);
       }
-      const grid=uiEl("div",{class:"routing-led-table-wrap",attrs:{tabindex:"0",role:"region","aria-label":table.title}},[uiEl("table",{class:"routing-led-table routing-output-table"+(journalTable?" routing-journal-table":"")},[head,rows])]);
+      const grid=uiEl("div",{class:"routing-led-table-wrap",attrs:{tabindex:"0",role:"region","aria-label":table.title}},[uiEl("table",{class:"routing-led-table routing-output-table"+(journalTable?" routing-journal-table":table.kind==="procurement"?" routing-procurement-table":"")},[head,rows])]);
       const content=[...(table.note?[uiEl("p",{class:"routing-led-note",text:table.note})]:[]),grid];
       if(["calculation","values","sources"].includes(table.kind))body.append(uiEl("details",{class:"routing-output-section"},[uiEl("summary",{text:table.title}),...content]));
       else body.append(uiEl("section",{class:"routing-output-section"},[uiEl("h4",{text:table.title}),...content]));

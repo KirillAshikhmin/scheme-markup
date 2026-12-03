@@ -1636,6 +1636,7 @@ export const strings = {
     legend: "Пунктир — резерв или переход между этажами. Квадрат — проход.",
     note: "Электрическая проверка не выполнялась.", scale: "Масштаб подобран для листа. Координаты и высоты приведены в мм.",
     sheet: "Лист {page} из {count}", revision: "Редакция: {revision}", date: "Дата: {date}",
+    routeMark: "У{number}", passageCode: "П{number}", constraintCode: "З{number}", routeLegend: "Обозначения плана", routeHeaders: ["Выноска", "Кабели / участок ленты", "Общие X / Y / Z, мм", "Фиксация"],
     passageMark: "Проход {number}", confirmed: "Подтверждён", unconfirmed: "Требует подтверждения",
     publicIssue: "Есть замечание в выданной копии.",
     contact: "Контакт",
@@ -1667,6 +1668,7 @@ export const strings = {
 
   },
   routing: {
+    planHelp: "Подсказка", linesAndSearch: "Линии / поиск",
     plan: "План", properties: "Свойства", close: "Закрыть", mm: "мм", measure: "Линейка",
     allFloors: "Все этажи", filterFloor: "Фильтр этажа", group: "Группа", allGroups: "Все группы", groupSaved: "Изменить группу линии",
     reserveFilter: "Подключение", checkStatus: "Статус проверки", allChecks: "Все статусы", noResults: "По этим условиям линий нет.",

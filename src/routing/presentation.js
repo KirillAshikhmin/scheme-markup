@@ -7,6 +7,16 @@ import { labelOf } from "../model.js";
 import { toCsv } from "../tables.js";
 import { strings, text } from "../strings.js";
 
+/** Display-only fallback: an unnamed physical node is not a missing reference. */
+export function routingNodeLabel(project, node) {
+  if (!node) return null;
+  if (node.label?.trim()) return node.label;
+  const host = project.marks?.some(mark => mark.id === node.host?.markId) ? labelOf(project,node.host.markId) : null;
+  if (node.kind === "ledFeed") return [host,strings.routing.nodeKinds.ledFeed,
+    Number.isFinite(node.data?.alongMm) ? routingSheetNumber(node.data.alongMm)+" "+strings.routing.mm : null].filter(Boolean).join(" · ");
+  return host || strings.routing.nodeKinds[node.kind] || strings.routing.node;
+}
+
 /** Address shared by the warnings popover and the workspace. */
 export function routingIssueTarget(project, issue) {
   const refs = issue.refs || [], ref = kind => refs.find(r => r.collection === kind)?.id;
@@ -108,10 +118,12 @@ export function buildRoutingView(project, selection = null, context = {}) {
   const cables = state.routingCables.map(cable => {
     const lines = state.routingLines.filter(item => cable.roles.some(role => role.lineId === item.id));
     const from = state.routingNodes.find(item => item.id === cable.from.nodeId), to = state.routingNodes.find(item => item.id === cable.to.nodeId);
+    const routingEndpointLabel = (end,node) => !node || end.portId && !node.ports?.some(port=>port.id===end.portId)
+      || cable.status!=="reserve" && !end.portId ? null : routingNodeLabel(project,node);
     const path = routingCablePath(project,cable.id,geometry);
     const cableChecks = {geometry:check("geometry",cable),topology:check("topology",cable),electrical:routingElectricalOverview(project,reports,cable,reportState)};
     return {...cable,system:lines[0]?.system || null,systems:lines.map(l=>l.system),groups:lines.map(l=>l.settings.group).filter(Boolean),
-      fromLabel:from?.label || null,toLabel:to?.label || null,fromMarkId:from?.host?.markId,toMarkId:to?.host?.markId,schemeId:from?.schemeId,
+      fromLabel:routingEndpointLabel(cable.from,from),toLabel:routingEndpointLabel(cable.to,to),fromMarkId:from?.host?.markId,toMarkId:to?.host?.markId,schemeId:from?.schemeId,
       schemeIds:[...new Set([from?.schemeId,to?.schemeId,...path.spans.flatMap(s=>[s.schemeId,s.toSchemeId])].filter(Boolean))],
       path,checks:cableChecks,checkStatus:cableChecks.geometry.ready && cableChecks.topology.ready && (cableChecks.electrical.ready || cableChecks.electrical.outputState==="notRun") ? "checked" : cableChecks.geometry.state === "stale" || cableChecks.topology.state === "stale" || cableChecks.electrical.state === "stale" ? "stale" : "draft",
       selected:selection?.kind === "cable" && selection.id === cable.id};
@@ -131,7 +143,7 @@ export function buildRoutingView(project, selection = null, context = {}) {
       entry:point(c.schemeId,g.entry),exit:point(g.toSchemeId || c.schemeId,g.exit),wallId:g.wallId,
       widthMm:g.widthMm,heightMm:g.heightMm,confirmed:c.confirmation?.confirmed===true && c.confirmation.geometryStamp===routingPassageStamp(project,c)};
   });
-  const endpoints = nodes.map(node=>({...node,hostLabel:node.host?.markId ? labelOf(project,node.host.markId) : null}));
+  const endpoints = nodes.map(node=>({...node,label:routingNodeLabel(project,node),hostLabel:node.host?.markId ? labelOf(project,node.host.markId) : null}));
   return {geometry,cables,visibleCables,lines:state.routingLines,nodes:endpoints,ledSections,passages,segmentPointsWorld,groups:[...new Set(cables.flatMap(c=>c.groups))],
     empty:cables.length===0 && !ledSections.length,selected:selected || null,selection,problems,checks,status:checks.geometry.ready && checks.topology.ready && (checks.electrical.ready || checks.electrical.outputState==="notRun") ? "checked":"draft"};
 }
@@ -234,14 +246,33 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
     const floor = {schemeId,originMm,baseMm:datum ? datum.baseMm : view.geometry.floors.length===1 ? 0 : null};
     const subtitle = schemeTitle(schemeId);
     const routes = view.cables.flatMap(cable=>cable.path.spans.filter(span=>span.schemeId===schemeId || span.toSchemeId===schemeId)
-      .map(span=>({...span,label:cableLabel(cable),status:cable.status,system:lines.get(cable.roles[0]?.lineId)?.system})));
+      .map(span=>({...span,locked:view.geometry.segments?.find(item=>item.id===span.segmentId)?.locked,label:cableLabel(cable),status:cable.status,system:lines.get(cable.roles[0]?.lineId)?.system})));
     for (const section of view.ledSections || []) {
       if (section.schemeId !== schemeId || !section.geometry.points.length) continue;
       routes.push({schemeId,toSchemeId:schemeId,points:section.geometry.points,label:section.label,system:"ledDc",status:"connected"});
     }
     const routePoints = routes.map(route=>route.points);
+    const annotations=[], routeRows=[], shared=new Map();
+    for(const route of routes) {
+      if(!route.points.length)continue;
+      const key=route.segmentId || JSON.stringify(route.points);
+      let entry=shared.get(key);
+      if(!entry) {
+        const number=route.segmentId && view.geometry.segments?.findIndex(segment=>segment.id===route.segmentId);
+        const a=route.points[0],b=route.points.at(-1);
+        entry={kind:"segment",mark:text("routingOutput.routeMark",{number:Number.isInteger(number)&&number>=0?number+1:(view.geometry.segments?.length||0)+shared.size+1}),
+          point:{x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2},labels:[],points:route.points,locked:route.locked};
+        shared.set(key,entry);
+      }
+      if(!entry.labels.includes(route.label))entry.labels.push(route.label);
+    }
+    for(const entry of shared.values()) {
+      annotations.push({kind:entry.kind,mark:entry.mark,point:entry.point});
+      routeRows.push([entry.mark,entry.labels.join("\n"),entry.points.map(routingSheetXYZ).join(" → "),entry.locked?strings.routing.locked:"—"]);
+    }
     const passages = (view.passages || []).filter(p=>p.schemeId===schemeId || p.toSchemeId===schemeId)
-      .map(p=>({...p,point:p.schemeId===schemeId ? p.entry : p.exit}));
+      .map(p=>({...p,mark:text("routingOutput.passageCode",{number:(view.passages||[]).indexOf(p)+1}),point:p.schemeId===schemeId ? p.entry : p.exit}));
+    annotations.push(...passages.filter(p=>p.point).map(p=>({kind:"passage",mark:p.mark,point:p.point})));
     const floorNodes=view.nodes.filter(node=>node.schemeId===schemeId && node.position);
     const markIds=[...new Set([...floorNodes.map(node=>node.host?.markId),...(view.ledSections || []).filter(section=>section.schemeId===schemeId).map(section=>section.markId)].filter(Boolean))];
     const heightRows = floorNodes.map(node=>[
@@ -251,9 +282,10 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
       strings.routing.zRefs[node.position.zRef] || "—",
       routingSheetNumber(node.position.offsetMm),
     ]);
-    pages.push({...metadata,kind:"plan",title:words.plan,subtitle,floor,routes,routePoints,passages,markIds});
+    pages.push({...metadata,kind:"plan",title:words.plan,subtitle,floor,routes,routePoints,passages,markIds,annotations});
+    tabulate("routeLegend",words.routeLegend,words.routeHeaders,routeRows,subtitle);
     tabulate("heights",words.heights,words.heightHeaders,heightRows,subtitle);
-    const passageRows = passages.map(p=>[[p.label,schemeTitle(p.schemeId)].filter(Boolean).join("\n"),schemeTitle(p.toSchemeId),routingSheetXYZ(p.entry),
+    const passageRows = passages.map(p=>[[p.mark+" · "+p.label,schemeTitle(p.schemeId)].filter(Boolean).join("\n"),schemeTitle(p.toSchemeId),routingSheetXYZ(p.entry),
       routingSheetXYZ(p.exit),[p.widthMm,p.heightMm].map(routingSheetNumber).join(" × "),p.confirmed ? words.confirmed : words.unconfirmed]);
     tabulate("passages",words.passages,words.passageHeaders,passageRows,subtitle);
   }

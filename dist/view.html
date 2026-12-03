@@ -7360,6 +7360,52 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
 .routing-led-feeds .routing-note { color:var(--panel-muted); font-size:12px; line-height:1.5; }
 @media (max-width:700px) { .routing-led-feed-actions .ui-btn, .routing-led-feeds > .ui-btn { min-height:44px; } }
 #app.is-mobile .routing-properties:has([data-routing-led]) { bottom:calc(var(--routing-dock-height, 180px) + 14px); max-height:min(58%, calc(100% - var(--routing-dock-height, 180px) - 30px)); }
+.routing-output-table tbody th { white-space:pre-line; overflow-wrap:anywhere; vertical-align:top; }
+.routing-procurement-table { min-width:840px; }
+.routing-procurement-table th:first-child { width:16rem; min-width:14rem; max-width:16rem; }
+.routing-procurement-table tbody td { white-space:nowrap; text-align:right; }
+.routing-procurement-table thead th { min-width:3.5rem; overflow-wrap:normal; }
+.routing-procurement-table thead th:last-child { min-width:7rem; }
+.routing-plan-note { width:max-content; max-width:calc(100% - 24px); right:auto; pointer-events:auto; border:1px solid #cbd5e1; border-radius:6px; }
+.routing-plan-note summary, .routing-plan-legend summary { cursor:pointer; min-height:28px; align-content:center; }
+.routing-plan-note[open] { z-index:2; max-width:min(600px,calc(100% - 24px)); }
+.routing-plan-note p { margin:6px 0 0; max-width:100%; }
+.routing-plan-legend { position:absolute; top:8px; right:12px; max-width:calc(100% - 24px); padding:6px; border:1px solid #cbd5e1; border-radius:6px; background:#fffffff2; color:#25374f; font-size:12px; }
+.routing-plan-legend[open] { width:360px; z-index:2; }
+.routing-plan-legend dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 10px; max-height:260px; overflow:auto; margin:6px 0 0; }
+.routing-plan-legend dt { font-weight:700; }
+.routing-plan-legend dd { margin:0; overflow-wrap:anywhere; }
+.routing-pane-head, .compact-panel-name, .compact-pane-close { display:none; }
+#app .routing-workspace.is-compact { display:block; position:relative; }
+#app .routing-workspace.is-compact .routing-plan { height:100%; }
+#app .routing-workspace.is-compact .routing-pane { display:none; position:absolute; z-index:3; left:8px; right:8px; bottom:calc(var(--routing-dock-height, 200px) + 18px); max-height:min(48%,calc(100% - var(--routing-dock-height, 200px) - 100px)); padding:12px; border:1px solid var(--panel-line); border-radius:10px; box-shadow:0 8px 30px #14284030; }
+#app .routing-workspace.is-compact[data-pane="lines"]:not(.is-plan-only) .routing-lines,
+#app .routing-workspace.is-compact[data-pane="properties"]:not(.is-plan-only) .routing-properties { display:block; }
+#app .routing-workspace.is-compact .routing-dock { z-index:4; left:6px; right:6px; bottom:6px; gap:4px; padding:6px; }
+#app .routing-workspace.is-compact .routing-dock .ui-btn { min-height:44px; padding:7px 9px; }
+#app .routing-workspace.is-compact .routing-pane-head { display:flex; justify-content:flex-end; position:sticky; top:-12px; z-index:5; margin:-12px -12px 8px; padding:4px 8px; background:var(--panel-bg); border-bottom:1px solid var(--panel-line); }
+#app .routing-workspace.is-compact .routing-pane-head .ui-btn { min-height:40px; }
+#app .routing-workspace.is-compact .routing-plan-note summary,
+#app .routing-workspace.is-compact .routing-plan-legend summary { min-height:32px; }
+@media (max-width:860px) {
+#app:not(.is-mobile):not([data-app="view"]) #app-header { grid-template-columns:minmax(0,1fr); gap:4px; }
+#app.is-compact-workspace:not([data-app="view"]):not(.is-field-bare) { grid-template-columns:minmax(0,1fr); grid-template-areas:"header" "canvas" "status"; }
+#app.is-compact-workspace :is(#panel-left,#panel-right) { display:none; top:auto; bottom:calc(var(--workspace-dock-inset, 12px) + 80px); left:8px; right:8px; width:auto; max-height:min(44%,calc(100% - var(--workspace-header-inset, 160px) - var(--workspace-dock-inset, 12px) - 176px)); border:1px solid var(--panel-line); border-radius:10px; }
+#app.is-compact-workspace[data-compact-pane="left"] #panel-left,
+#app.is-compact-workspace[data-compact-pane="right"] #panel-right { display:flex; }
+#app.is-compact-workspace .panel-handle { top:auto; bottom:27px; width:calc(50% - 12px); height:44px; transform:none; border:1px solid var(--panel-line); border-radius:8px; gap:6px; background:var(--panel-bg); color:var(--panel-text); }
+#app.is-compact-workspace .panel-handle--left { left:8px; }
+#app.is-compact-workspace .panel-handle--right { right:8px; }
+#app.is-compact-workspace .compact-panel-name { display:inline; }
+#app.is-compact-workspace .compact-pane-close { display:flex; flex:none; justify-content:flex-end; position:sticky; top:0; z-index:6; padding:4px 8px; background:var(--panel-bg); border-bottom:1px solid var(--panel-line); }
+#app.is-compact-workspace .compact-pane-close .ui-btn { min-height:40px; }
+#app.is-compact-workspace #canvas-host { min-width:0; }
+#app.is-compact-workspace #workspace-tool-dock { bottom:64px; z-index:21; }
+#app.is-compact-workspace:is([data-screen="routing"],[data-screen="scenarios"]) .panel-handle,
+#app.is-compact-workspace:is([data-screen="routing"],[data-screen="scenarios"]) :is(#panel-left,#panel-right),
+#app.is-compact-workspace[data-screen="volume"] #panel-right { display:none; }
+#app.is-compact-workspace[data-screen="volume"] #panel-left { bottom:220px; max-height:min(44%,calc(100% - var(--workspace-header-inset, 160px) - 240px)); }
+}
 
     </style>
 </head>
@@ -7451,7 +7497,7 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 4216272;
+    var PAGE_BYTES = 4229629;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -10000,6 +10046,7 @@ base: "Отметка пола от базы проекта: {height} мм", anc
 legend: "Пунктир — резерв или переход между этажами. Квадрат — проход.",
 note: "Электрическая проверка не выполнялась.", scale: "Масштаб подобран для листа. Координаты и высоты приведены в мм.",
 sheet: "Лист {page} из {count}", revision: "Редакция: {revision}", date: "Дата: {date}",
+routeMark: "У{number}", passageCode: "П{number}", constraintCode: "З{number}", routeLegend: "Обозначения плана", routeHeaders: ["Выноска", "Кабели / участок ленты", "Общие X / Y / Z, мм", "Фиксация"],
 passageMark: "Проход {number}", confirmed: "Подтверждён", unconfirmed: "Требует подтверждения",
 publicIssue: "Есть замечание в выданной копии.",
 contact: "Контакт",
@@ -10030,6 +10077,7 @@ method: "Методика", ruleSet: "Пакет правил",
 reason: "Причина", reservesIncluded: "Резерв включён в метраж и закупку.",
 },
 routing: {
+planHelp: "Подсказка", linesAndSearch: "Линии / поиск",
 plan: "План", properties: "Свойства", close: "Закрыть", mm: "мм", measure: "Линейка",
 allFloors: "Все этажи", filterFloor: "Фильтр этажа", group: "Группа", allGroups: "Все группы", groupSaved: "Изменить группу линии",
 reserveFilter: "Подключение", checkStatus: "Статус проверки", allChecks: "Все статусы", noResults: "По этим условиям линий нет.",
@@ -51620,6 +51668,14 @@ return lines.join("\n");
 }
 
 // src/routing/presentation.js
+function routingNodeLabel(project, node) {
+if (!node) return null;
+if (node.label?.trim()) return node.label;
+const host = project.marks?.some(mark => mark.id === node.host?.markId) ? labelOf(project,node.host.markId) : null;
+if (node.kind === "ledFeed") return [host,strings.routing.nodeKinds.ledFeed,
+Number.isFinite(node.data?.alongMm) ? routingSheetNumber(node.data.alongMm)+" "+strings.routing.mm : null].filter(Boolean).join(" · ");
+return host || strings.routing.nodeKinds[node.kind] || strings.routing.node;
+}
 function routingIssueTarget(project, issue) {
 const refs = issue.refs || [], ref = kind => refs.find(r => r.collection === kind)?.id;
 const section = project.routingLedSections?.find(s => s.id === ref("routingLedSections"));
@@ -51714,10 +51770,12 @@ return {...issue,messageKey,target:routingIssueTarget(project,issue)};
 const cables = state.routingCables.map(cable => {
 const lines = state.routingLines.filter(item => cable.roles.some(role => role.lineId === item.id));
 const from = state.routingNodes.find(item => item.id === cable.from.nodeId), to = state.routingNodes.find(item => item.id === cable.to.nodeId);
+const routingEndpointLabel = (end,node) => !node || end.portId && !node.ports?.some(port=>port.id===end.portId)
+|| cable.status!=="reserve" && !end.portId ? null : routingNodeLabel(project,node);
 const path = routingCablePath(project,cable.id,geometry);
 const cableChecks = {geometry:check("geometry",cable),topology:check("topology",cable),electrical:routingElectricalOverview(project,reports,cable,reportState)};
 return {...cable,system:lines[0]?.system || null,systems:lines.map(l=>l.system),groups:lines.map(l=>l.settings.group).filter(Boolean),
-fromLabel:from?.label || null,toLabel:to?.label || null,fromMarkId:from?.host?.markId,toMarkId:to?.host?.markId,schemeId:from?.schemeId,
+fromLabel:routingEndpointLabel(cable.from,from),toLabel:routingEndpointLabel(cable.to,to),fromMarkId:from?.host?.markId,toMarkId:to?.host?.markId,schemeId:from?.schemeId,
 schemeIds:[...new Set([from?.schemeId,to?.schemeId,...path.spans.flatMap(s=>[s.schemeId,s.toSchemeId])].filter(Boolean))],
 path,checks:cableChecks,checkStatus:cableChecks.geometry.ready && cableChecks.topology.ready && (cableChecks.electrical.ready || cableChecks.electrical.outputState==="notRun") ? "checked" : cableChecks.geometry.state === "stale" || cableChecks.topology.state === "stale" || cableChecks.electrical.state === "stale" ? "stale" : "draft",
 selected:selection?.kind === "cable" && selection.id === cable.id};
@@ -51737,7 +51795,7 @@ return {id:c.id,label:c.label || text("routingOutput.passageMark",{number:index+
 entry:point(c.schemeId,g.entry),exit:point(g.toSchemeId || c.schemeId,g.exit),wallId:g.wallId,
 widthMm:g.widthMm,heightMm:g.heightMm,confirmed:c.confirmation?.confirmed===true && c.confirmation.geometryStamp===routingPassageStamp(project,c)};
 });
-const endpoints = nodes.map(node=>({...node,hostLabel:node.host?.markId ? labelOf(project,node.host.markId) : null}));
+const endpoints = nodes.map(node=>({...node,label:routingNodeLabel(project,node),hostLabel:node.host?.markId ? labelOf(project,node.host.markId) : null}));
 return {geometry,cables,visibleCables,lines:state.routingLines,nodes:endpoints,ledSections,passages,segmentPointsWorld,groups:[...new Set(cables.flatMap(c=>c.groups))],
 empty:cables.length===0 && !ledSections.length,selected:selected || null,selection,problems,checks,status:checks.geometry.ready && checks.topology.ready && (checks.electrical.ready || checks.electrical.outputState==="notRun") ? "checked":"draft"};
 }
@@ -51835,14 +51893,33 @@ if (selected && !selected.has(schemeId)) continue;
 const floor = {schemeId,originMm,baseMm:datum ? datum.baseMm : view.geometry.floors.length===1 ? 0 : null};
 const subtitle = schemeTitle(schemeId);
 const routes = view.cables.flatMap(cable=>cable.path.spans.filter(span=>span.schemeId===schemeId || span.toSchemeId===schemeId)
-.map(span=>({...span,label:cableLabel(cable),status:cable.status,system:lines.get(cable.roles[0]?.lineId)?.system})));
+.map(span=>({...span,locked:view.geometry.segments?.find(item=>item.id===span.segmentId)?.locked,label:cableLabel(cable),status:cable.status,system:lines.get(cable.roles[0]?.lineId)?.system})));
 for (const section of view.ledSections || []) {
 if (section.schemeId !== schemeId || !section.geometry.points.length) continue;
 routes.push({schemeId,toSchemeId:schemeId,points:section.geometry.points,label:section.label,system:"ledDc",status:"connected"});
 }
 const routePoints = routes.map(route=>route.points);
+const annotations=[], routeRows=[], shared=new Map();
+for(const route of routes) {
+if(!route.points.length)continue;
+const key=route.segmentId || JSON.stringify(route.points);
+let entry=shared.get(key);
+if(!entry) {
+const number=route.segmentId && view.geometry.segments?.findIndex(segment=>segment.id===route.segmentId);
+const a=route.points[0],b=route.points.at(-1);
+entry={kind:"segment",mark:text("routingOutput.routeMark",{number:Number.isInteger(number)&&number>=0?number+1:(view.geometry.segments?.length||0)+shared.size+1}),
+point:{x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2},labels:[],points:route.points,locked:route.locked};
+shared.set(key,entry);
+}
+if(!entry.labels.includes(route.label))entry.labels.push(route.label);
+}
+for(const entry of shared.values()) {
+annotations.push({kind:entry.kind,mark:entry.mark,point:entry.point});
+routeRows.push([entry.mark,entry.labels.join("\n"),entry.points.map(routingSheetXYZ).join(" → "),entry.locked?strings.routing.locked:"—"]);
+}
 const passages = (view.passages || []).filter(p=>p.schemeId===schemeId || p.toSchemeId===schemeId)
-.map(p=>({...p,point:p.schemeId===schemeId ? p.entry : p.exit}));
+.map(p=>({...p,mark:text("routingOutput.passageCode",{number:(view.passages||[]).indexOf(p)+1}),point:p.schemeId===schemeId ? p.entry : p.exit}));
+annotations.push(...passages.filter(p=>p.point).map(p=>({kind:"passage",mark:p.mark,point:p.point})));
 const floorNodes=view.nodes.filter(node=>node.schemeId===schemeId && node.position);
 const markIds=[...new Set([...floorNodes.map(node=>node.host?.markId),...(view.ledSections || []).filter(section=>section.schemeId===schemeId).map(section=>section.markId)].filter(Boolean))];
 const heightRows = floorNodes.map(node=>[
@@ -51852,9 +51929,10 @@ routingSheetXYZ(physical.get(node.id)?.xyzMm),
 strings.routing.zRefs[node.position.zRef] || "—",
 routingSheetNumber(node.position.offsetMm),
 ]);
-pages.push({...metadata,kind:"plan",title:words.plan,subtitle,floor,routes,routePoints,passages,markIds});
+pages.push({...metadata,kind:"plan",title:words.plan,subtitle,floor,routes,routePoints,passages,markIds,annotations});
+tabulate("routeLegend",words.routeLegend,words.routeHeaders,routeRows,subtitle);
 tabulate("heights",words.heights,words.heightHeaders,heightRows,subtitle);
-const passageRows = passages.map(p=>[[p.label,schemeTitle(p.schemeId)].filter(Boolean).join("\n"),schemeTitle(p.toSchemeId),routingSheetXYZ(p.entry),
+const passageRows = passages.map(p=>[[p.mark+" · "+p.label,schemeTitle(p.schemeId)].filter(Boolean).join("\n"),schemeTitle(p.toSchemeId),routingSheetXYZ(p.entry),
 routingSheetXYZ(p.exit),[p.widthMm,p.heightMm].map(routingSheetNumber).join(" × "),p.confirmed ? words.confirmed : words.unconfirmed]);
 tabulate("passages",words.passages,words.passageHeaders,passageRows,subtitle);
 }
@@ -61156,6 +61234,135 @@ out.set(bytes.subarray(insertAt + replaceLength), insertAt + chunk.length);
 return out;
 }
 
+// src/routing/render.js
+function routingPlanItems(geometry, cables, schemeId, selectedCableId = null) {
+const floor = geometry.floors.find(item => item.schemeId === schemeId);
+const origin = floor?.originMm || { x: 0, y: 0 };
+const nodes = new Map(geometry.nodes.map(node => [node.id, node]));
+const onFloor = node => node?.schemeId === schemeId;
+const local = point => ({ x: point.x - origin.x, y: point.y - origin.y, z: point.z });
+const selected = cables.find(cable => cable.id === selectedCableId);
+const activeIds = new Set(selected?.walk.map(step => step.segmentId) || []);
+const segments = geometry.segments.flatMap((segment,index) => {
+const owners = cables.filter(cable => cable.walk.some(step => step.segmentId === segment.id));
+const a = nodes.get(segment.fromNodeId); const b = nodes.get(segment.toNodeId);
+if (!owners.length || !onFloor(a) && !onFloor(b)) return [];
+const points = segment.points.length ? segment.points.map(local) : [a, b].filter(Boolean).map(node => ({ x: node.position.xMm, y: node.position.yMm, z: node.xyzMm?.z ?? null }));
+const issues = geometry.problems.filter(issue => issue.refs.some(ref => ref.collection === "routingSegments" && ref.id === segment.id));
+return [{ ...segment, mark:text("routingOutput.routeMark",{number:index+1}), points, cableIds: owners.map(c => c.id), cableLabels: owners.map(c => c.label), selected: activeIds.has(segment.id), reserve: owners.every(c => c.status === "reserve"), issues }];
+});
+const activeNodes = new Set(segments.filter(s => s.selected).flatMap(s => [s.fromNodeId, s.toNodeId]));
+const handles = geometry.nodes.filter(node => activeNodes.has(node.id) && onFloor(node)).map(node => ({ kind: "node", id: node.id, point: { x: node.position.xMm, y: node.position.yMm }, xyzMm: node.xyzMm }));
+for (const segment of segments.filter(s => s.selected && s.points.length > 1 && !s.locked)) {
+const a = nodes.get(segment.fromNodeId); const b = nodes.get(segment.toNodeId);
+if (Math.hypot(b.position.xMm - a.position.xMm, b.position.yMm - a.position.yMm) < 1) continue;
+handles.push({ kind: "insert", id: segment.id, point: { x: (segment.points[0].x + segment.points.at(-1).x) / 2, y: (segment.points[0].y + segment.points.at(-1).y) / 2 } });
+}
+const passages = geometry.obstacles.filter(item=>item.kind==="passage");
+return { segments, handles, obstacles: geometry.obstacles.filter(item => item.schemeId === schemeId && item.kind !== "wall").map((item,index)=>({...item,
+mark:text(item.kind==="passage"?"routingOutput.passageCode":"routingOutput.constraintCode",{number:item.kind==="passage"?passages.indexOf(item)+1:index+1})})) };
+}
+function hitRoutingPlan(items, point, view, { handles = true } = {}) {
+const screen = p => ({ x: view.offsetX + p.x * view.zoom, y: view.offsetY + p.y * view.zoom });
+if (handles) for (const handle of items.handles) {
+const at = screen(handle.point);
+if (Math.hypot(point.x - at.x, point.y - at.y) <= 11) return { ...handle };
+}
+let best = null;
+for (const segment of items.segments) for (let i = 1; i < segment.points.length; i++) {
+const a = screen(segment.points[i - 1]); const b = screen(segment.points[i]);
+const dx = b.x - a.x; const dy = b.y - a.y; const den = dx * dx + dy * dy;
+const t = den ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / den)) : 0;
+const distance = Math.hypot(point.x - a.x - dx * t, point.y - a.y - dy * t);
+if (distance <= 9 && (!best || distance < best.distance)) best = { kind: "segment", id: segment.id, cableIds: segment.cableIds, selected: segment.selected, distance };
+}
+return best;
+}
+function routingPlanLegend(items) {
+const height = points => [...new Set(points.map(p=>Number.isFinite(p.z)?Math.round(p.z):strings.routing.unknown))].join(" → ");
+return [...items.segments.flatMap((segment,index)=>{
+const a=segment.points[0],b=segment.points.at(-1);
+if(!a||!b)return [];
+return [{key:"segment:"+segment.id,mark:segment.mark||text("routingOutput.routeMark",{number:index+1}),
+description:[...new Set(segment.cableLabels || [])].join(" / ")+" · "+text("routing.worldHeight",{value:height(segment.points)})+(segment.locked?" · "+strings.routing.locked:""),
+point:{x:(a.x+b.x)/2,y:(a.y+b.y)/2},kind:"segment"}];
+}),...items.obstacles.flatMap((obstacle,index)=>{
+const g=obstacle.geometry,at=g.position||g.entry;
+const point=at?{x:at.xMm,y:at.yMm}:g.pointsMm?.[0];
+if(!point)return [];
+return [{key:"constraint:"+obstacle.id,mark:obstacle.mark||text("routingOutput.passageCode",{number:index+1}),
+description:[obstacle.label,strings.routing.constraintKinds[obstacle.kind],Number.isFinite(g.widthMm)&&Number.isFinite(g.heightMm)?g.widthMm+" × "+g.heightMm+" "+strings.routing.mm:null].filter(Boolean).join(" · "),point,kind:obstacle.kind}];
+})];
+}
+function layoutRoutingLabels(entries,{bounds,occupied=[],measure,lineHeight=20}) {
+const boxes=occupied.slice(),result=[];
+const overlaps=(a,b)=>a.x<b.x+b.width+3&&b.x<a.x+a.width+3&&a.y<b.y+b.height+3&&b.y<a.y+a.height+3;
+const inside=b=>b.x>=bounds.x&&b.y>=bounds.y&&b.x+b.width<=bounds.x+bounds.width&&b.y+b.height<=bounds.y+bounds.height;
+for(const entry of entries) {
+const width=measure(entry.mark)+10,height=lineHeight;
+let box=null;
+const offsets=[[1,-1],[1,1],[-1,-1],[-1,1],[0,-1],[0,1],[1,0],[-1,0]];
+for(let radius=14;radius<Math.max(bounds.width,bounds.height)*2&&!box;radius+=lineHeight+4) {
+for(const [dx,dy] of offsets) {
+const candidate={x:Math.max(bounds.x,Math.min(bounds.x+bounds.width-width,entry.point.x+dx*radius-(dx<0?width:dx===0?width/2:0))),
+y:Math.max(bounds.y,Math.min(bounds.y+bounds.height-height,entry.point.y+dy*radius-(dy<=0?height:0))),width,height};
+if(inside(candidate)&&!boxes.some(other=>overlaps(candidate,other))){box=candidate;break;}
+}
+}
+if(box)boxes.push(box);
+result.push({...entry,box});
+}
+return result;
+}
+function drawRoutingLabels(ctx,labels) {
+ctx.save();ctx.setLineDash([]);ctx.lineWidth=1;
+for(const entry of labels) {
+if(!entry.box)continue;
+const b=entry.box;
+ctx.strokeStyle="#64748b";ctx.beginPath();ctx.moveTo(entry.point.x,entry.point.y);
+ctx.lineTo(Math.max(b.x,Math.min(b.x+b.width,entry.point.x)),Math.max(b.y,Math.min(b.y+b.height,entry.point.y)));ctx.stroke();
+ctx.fillStyle="#ffffffef";ctx.fillRect(b.x,b.y,b.width,b.height);ctx.strokeRect(b.x,b.y,b.width,b.height);
+ctx.fillStyle="#173952";ctx.fillText(entry.mark,b.x+5,b.y+b.height-5);
+}
+ctx.restore();
+}
+function drawRoutingPlan(ctx, items, view, { editSelection = null, editing = true, bounds = null, occupied = [] } = {}) {
+const screen = p => ({ x: view.offsetX + p.x * view.zoom, y: view.offsetY + p.y * view.zoom });
+const stroke = points => { ctx.beginPath(); points.forEach((p, i) => { const at = screen(p); if (i) ctx.lineTo(at.x, at.y); else ctx.moveTo(at.x, at.y); }); };
+ctx.save(); ctx.font = drawFont(12);
+for (const obstacle of items.obstacles) {
+const g = obstacle.geometry;
+ctx.strokeStyle = obstacle.kind === "forbiddenZone" ? "#b42330" : "#0e7490"; ctx.fillStyle = obstacle.kind === "forbiddenZone" ? "#dc262620" : "#0e749020"; ctx.lineWidth = 2;
+if (g.pointsMm?.length) { stroke(g.pointsMm); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+const p = g.position || g.entry;
+if (p) {
+const at = screen({ x: p.xMm, y: p.yMm });
+ctx.beginPath(); ctx.arc(at.x, at.y, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+if (g.exit) { stroke([{ x: p.xMm, y: p.yMm }, { x: g.exit.xMm, y: g.exit.yMm }]); ctx.stroke(); }
+}
+}
+for (const segment of items.segments) {
+const focused = editSelection?.kind === "segment" && editSelection.id === segment.id;
+ctx.strokeStyle = segment.issues.some(p => p.severity === "error") ? "#b42330" : focused ? "#ea580c" : segment.selected ? "#b66b00" : segment.reserve ? "#64748b" : "#1565c0";
+ctx.lineWidth = focused ? 5 : segment.selected ? 4 : 2;
+ctx.setLineDash(segment.reserve || segment.schemeId !== segment.toSchemeId ? [7, 5] : []);
+stroke(segment.points); ctx.stroke(); ctx.setLineDash([]);
+if(segment.selected)for(const point of segment.points.slice(1,-1)){const p=screen(point);ctx.fillStyle=ctx.strokeStyle;ctx.fillRect(p.x-3,p.y-3,6,6);}
+}
+const entries=routingPlanLegend(items).map(entry=>({...entry,point:screen(entry.point)}));
+const markers=items.segments.flatMap(segment=>segment.points.map(p=>{const at=screen(p);return {x:at.x-8,y:at.y-8,width:16,height:16};}));
+const area=bounds||{x:8,y:8,width:Math.max(0,(ctx.canvas?.clientWidth||ctx.canvas?.width||1000)-16),height:Math.max(0,(ctx.canvas?.clientHeight||ctx.canvas?.height||800)-16)};
+drawRoutingLabels(ctx,layoutRoutingLabels(entries,{bounds:area,occupied:[...occupied,...markers],measure:label=>ctx.measureText(label).width}));
+for (const handle of items.handles) {
+if (handle.kind === "insert" && !editing) continue;
+const p = screen(handle.point); const active = editSelection?.kind === handle.kind && editSelection.id === handle.id;
+ctx.fillStyle = active ? "#ea580c" : "#fff"; ctx.strokeStyle = "#b66b00"; ctx.lineWidth = 2;
+if (handle.kind === "node") { ctx.fillRect(p.x - 6, p.y - 6, 12, 12); ctx.strokeRect(p.x - 6, p.y - 6, 12, 12); }
+else { ctx.beginPath(); ctx.arc(p.x, p.y, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(p.x - 4, p.y); ctx.lineTo(p.x + 4, p.y); ctx.moveTo(p.x, p.y - 4); ctx.lineTo(p.x, p.y + 4); ctx.stroke(); }
+}
+ctx.restore();
+}
+
 // src/gostSheet.js
 const GOST_FORMATS = [
 { id: "A4", width: 210, height: 297 },
@@ -61661,6 +61868,7 @@ const ROUTING_TABLE_TOP = 181;
 const routingPrintFont = (size,weight) => drawFont(size,weight,fontFamilyOf(FONT_SYSTEM));
 const ROUTING_ROUTE_COLOR = {power:"#1d4f97",signal:"#655018",dali:"#06756a",modbusRtu:"#862e8f",ledDc:"#ad365f"};
 const ROUTING_TABLE_WIDTHS = {
+routeLegend:[.08,.32,.46,.14],
 journal:[.12,.094,.057,.065,.056,.062,.066,.07,.069,.07,.19,.081],
 procurement:[.27,.09,.075,.075,.075,.104,.098,.10,.113],
 sources:[.4,.6],
@@ -61721,6 +61929,7 @@ ctx.restore();
 }
 drawDrawing(ctx,{project,schemeId:sheet.floor.schemeId,bridge,letters:false});
 ctx.font=routingPrintFont(15);
+const occupied=[];
 ctx.fillStyle="#4e586a";
 for (const mark of project.marks || []) {
 if (!sheet.markIds.includes(mark.id)) continue;
@@ -61728,9 +61937,10 @@ const mm=markPlace(project,mark)?.atMm;
 if (!mm) continue;
 const p=bridge.toScreen(mm);
 ctx.fillRect(p.x-2,p.y-2,4,4);
-ctx.fillText(labelOf(project,mark.id),p.x+5,p.y-5,130);
+const label=labelOf(project,mark.id);
+ctx.fillText(label,p.x+5,p.y-5,130);
+occupied.push({x:p.x+3,y:p.y-21,width:Math.min(130,ctx.measureText(label).width)+4,height:19});
 }
-const labels = new Map();
 const systems = new Set();
 for (const route of sheet.routes) {
 if (route.points.length<2) continue;
@@ -61744,28 +61954,11 @@ ctx.strokeStyle=color;
 ctx.setLineDash(route.status==="reserve" || route.schemeId!==route.toSchemeId ? [9,6] : []);
 ctx.stroke();
 ctx.setLineDash([]);
-const [a,b]=[points[0],points.at(-1)];
-const [first,last]=[route.points[0],route.points.at(-1)];
-const at={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
-const key=Math.round(at.x/20)+"/"+Math.round(at.y/18);
-const stack=labels.get(key) || {at,entries:new Map()};
-const heightLabel=Math.round(first.z)+(first.z===last.z ? "" : " → "+Math.round(last.z));
-if (!stack.entries.has(route.label+" "+heightLabel)) stack.entries.set(route.label+" "+heightLabel,{label:route.label+" · Z "+heightLabel,color});
-labels.set(key,stack);
+occupied.push(...points.map(p=>({x:p.x-10,y:p.y-10,width:20,height:20})));
 }
 ctx.font=routingPrintFont(16,650);
-for (const {at,entries} of labels.values()) {
-const x=Math.min(width-360,at.x+8);
-const y=Math.max(175,Math.min(height-205-entries.size*18,at.y-8));
-let index=0;
-for (const {label,color} of entries.values()) {
-const row=y+index++*18;
-ctx.fillStyle="#ffffffea";
-ctx.fillRect(x-2,row-15,Math.min(width-margin-x,ctx.measureText(label).width+5),18);
-ctx.fillStyle=color;
-ctx.fillText(label,x,row,Math.min(455,width-margin-x));
-}
-}
+const annotations=(sheet.annotations||[]).map(item=>({...item,point:screen(item.point)}));
+drawRoutingLabels(ctx,layoutRoutingLabels(annotations,{bounds:{x:margin,y:173,width:width-2*margin,height:height-350},occupied,measure:label=>ctx.measureText(label).width,lineHeight:24}));
 sheet.passages.forEach(passage=>{
 if (!passage.point) return;
 const p=screen(passage.point);
@@ -61773,12 +61966,12 @@ ctx.strokeStyle=passage.confirmed ? "#007265" : "#bb4822";
 ctx.lineWidth=3;
 ctx.strokeRect(p.x-8,p.y-8,16,16);
 ctx.fillStyle=ctx.strokeStyle;
-ctx.fillText(passage.label,Math.min(width-160,p.x+12),p.y+20,110);
 });
 const metric = value=>Number.isFinite(value) ? value : "—";
 const notes = [
 text("routingOutput.base",{height:metric(sheet.floor.baseMm)}),
 text("routingOutput.anchor",{x:metric(sheet.floor.originMm?.x),y:metric(sheet.floor.originMm?.y)}),
+strings.routingOutput.routeLegend,
 ];
 ctx.fillStyle="#172e46";
 ctx.font=routingPrintFont(18);
@@ -73465,7 +73658,7 @@ row.append(uiEl("th",{attrs:{scope:"row"}},[uiEl("strong",{text:routingOutputCel
 }
 rows.append(row);
 }
-const grid=uiEl("div",{class:"routing-led-table-wrap",attrs:{tabindex:"0",role:"region","aria-label":table.title}},[uiEl("table",{class:"routing-led-table routing-output-table"+(journalTable?" routing-journal-table":"")},[head,rows])]);
+const grid=uiEl("div",{class:"routing-led-table-wrap",attrs:{tabindex:"0",role:"region","aria-label":table.title}},[uiEl("table",{class:"routing-led-table routing-output-table"+(journalTable?" routing-journal-table":table.kind==="procurement"?" routing-procurement-table":"")},[head,rows])]);
 const content=[...(table.note?[uiEl("p",{class:"routing-led-note",text:table.note})]:[]),grid];
 if(["calculation","values","sources"].includes(table.kind))body.append(uiEl("details",{class:"routing-output-section"},[uiEl("summary",{text:table.title}),...content]));
 else body.append(uiEl("section",{class:"routing-output-section"},[uiEl("h4",{text:table.title}),...content]));
@@ -88776,95 +88969,6 @@ const problems = ["lock", "detach"].includes(command.kind) ? [] : buildRoutingGe
 return { patch: problems.length ? null : patch, problems, affectedCableIds, selection, sourceStamp: routingInputStamp(project) };
 }
 
-// src/routing/render.js
-function routingPlanItems(geometry, cables, schemeId, selectedCableId = null) {
-const floor = geometry.floors.find(item => item.schemeId === schemeId);
-const origin = floor?.originMm || { x: 0, y: 0 };
-const nodes = new Map(geometry.nodes.map(node => [node.id, node]));
-const onFloor = node => node?.schemeId === schemeId;
-const local = point => ({ x: point.x - origin.x, y: point.y - origin.y, z: point.z });
-const selected = cables.find(cable => cable.id === selectedCableId);
-const activeIds = new Set(selected?.walk.map(step => step.segmentId) || []);
-const segments = geometry.segments.flatMap(segment => {
-const owners = cables.filter(cable => cable.walk.some(step => step.segmentId === segment.id));
-const a = nodes.get(segment.fromNodeId); const b = nodes.get(segment.toNodeId);
-if (!owners.length || !onFloor(a) && !onFloor(b)) return [];
-const points = segment.points.length ? segment.points.map(local) : [a, b].filter(Boolean).map(node => ({ x: node.position.xMm, y: node.position.yMm, z: node.xyzMm?.z ?? null }));
-const issues = geometry.problems.filter(issue => issue.refs.some(ref => ref.collection === "routingSegments" && ref.id === segment.id));
-return [{ ...segment, points, cableIds: owners.map(c => c.id), cableLabels: owners.map(c => c.label), selected: activeIds.has(segment.id), reserve: owners.every(c => c.status === "reserve"), issues }];
-});
-const activeNodes = new Set(segments.filter(s => s.selected).flatMap(s => [s.fromNodeId, s.toNodeId]));
-const handles = geometry.nodes.filter(node => activeNodes.has(node.id) && onFloor(node)).map(node => ({ kind: "node", id: node.id, point: { x: node.position.xMm, y: node.position.yMm }, xyzMm: node.xyzMm }));
-for (const segment of segments.filter(s => s.selected && s.points.length > 1 && !s.locked)) {
-const a = nodes.get(segment.fromNodeId); const b = nodes.get(segment.toNodeId);
-if (Math.hypot(b.position.xMm - a.position.xMm, b.position.yMm - a.position.yMm) < 1) continue;
-handles.push({ kind: "insert", id: segment.id, point: { x: (segment.points[0].x + segment.points.at(-1).x) / 2, y: (segment.points[0].y + segment.points.at(-1).y) / 2 } });
-}
-return { segments, handles, obstacles: geometry.obstacles.filter(item => item.schemeId === schemeId && item.kind !== "wall") };
-}
-function hitRoutingPlan(items, point, view, { handles = true } = {}) {
-const screen = p => ({ x: view.offsetX + p.x * view.zoom, y: view.offsetY + p.y * view.zoom });
-if (handles) for (const handle of items.handles) {
-const at = screen(handle.point);
-if (Math.hypot(point.x - at.x, point.y - at.y) <= 11) return { ...handle };
-}
-let best = null;
-for (const segment of items.segments) for (let i = 1; i < segment.points.length; i++) {
-const a = screen(segment.points[i - 1]); const b = screen(segment.points[i]);
-const dx = b.x - a.x; const dy = b.y - a.y; const den = dx * dx + dy * dy;
-const t = den ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / den)) : 0;
-const distance = Math.hypot(point.x - a.x - dx * t, point.y - a.y - dy * t);
-if (distance <= 9 && (!best || distance < best.distance)) best = { kind: "segment", id: segment.id, cableIds: segment.cableIds, selected: segment.selected, distance };
-}
-return best;
-}
-function drawRoutingPlan(ctx, items, view, { editSelection = null, editing = true } = {}) {
-const screen = p => ({ x: view.offsetX + p.x * view.zoom, y: view.offsetY + p.y * view.zoom });
-const stroke = points => { ctx.beginPath(); points.forEach((p, i) => { const at = screen(p); if (i) ctx.lineTo(at.x, at.y); else ctx.moveTo(at.x, at.y); }); };
-ctx.save(); ctx.font = drawFont(12);
-for (const obstacle of items.obstacles) {
-const g = obstacle.geometry;
-ctx.strokeStyle = obstacle.kind === "forbiddenZone" ? "#b42330" : "#0e7490"; ctx.fillStyle = obstacle.kind === "forbiddenZone" ? "#dc262620" : "#0e749020"; ctx.lineWidth = 2;
-if (g.pointsMm?.length) { stroke(g.pointsMm); ctx.closePath(); ctx.fill(); ctx.stroke(); }
-const p = g.position || g.entry;
-if (p) {
-const at = screen({ x: p.xMm, y: p.yMm });
-ctx.beginPath(); ctx.arc(at.x, at.y, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-ctx.fillStyle = ctx.strokeStyle; ctx.fillText(strings.routing.constraintKinds[obstacle.kind], at.x + 12, at.y - 8);
-if (g.exit) { stroke([{ x: p.xMm, y: p.yMm }, { x: g.exit.xMm, y: g.exit.yMm }]); ctx.stroke(); }
-}
-}
-for (const segment of items.segments) {
-const focused = editSelection?.kind === "segment" && editSelection.id === segment.id;
-ctx.strokeStyle = segment.issues.some(p => p.severity === "error") ? "#b42330" : focused ? "#ea580c" : segment.selected ? "#b66b00" : segment.reserve ? "#64748b" : "#1565c0";
-ctx.lineWidth = focused ? 5 : segment.selected ? 4 : 2;
-ctx.setLineDash(segment.reserve || segment.schemeId !== segment.toSchemeId ? [7, 5] : []);
-stroke(segment.points); ctx.stroke(); ctx.setLineDash([]);
-const a = segment.points[0]; const b = segment.points.at(-1);
-if (!a || !b) continue;
-const at = screen({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-const labels = segment.cableLabels.filter((label, i, all) => all.indexOf(label) === i).join(" / ");
-ctx.fillStyle = ctx.strokeStyle;
-ctx.fillText(labels + (segment.locked ? " · " + strings.routing.locked : ""), at.x + 9, at.y - 10);
-if (segment.selected) {
-const z = Number.isFinite(a.z) && Number.isFinite(b.z) ? Math.round(a.z) + (a.z !== b.z ? " → " + Math.round(b.z) : "") : strings.routing.unknown;
-ctx.fillText(text("routing.worldHeight", { value: z }), at.x + 9, at.y + 17);
-for (const point of segment.points.slice(1, -1)) {
-const p = screen(point); ctx.fillRect(p.x - 3, p.y - 3, 6, 6);
-ctx.fillText(text("routing.worldHeight", { value: Math.round(point.z) }), p.x + 9, p.y - 27);
-}
-}
-}
-for (const handle of items.handles) {
-if (handle.kind === "insert" && !editing) continue;
-const p = screen(handle.point); const active = editSelection?.kind === handle.kind && editSelection.id === handle.id;
-ctx.fillStyle = active ? "#ea580c" : "#fff"; ctx.strokeStyle = "#b66b00"; ctx.lineWidth = 2;
-if (handle.kind === "node") { ctx.fillRect(p.x - 6, p.y - 6, 12, 12); ctx.strokeRect(p.x - 6, p.y - 6, 12, 12); }
-else { ctx.beginPath(); ctx.arc(p.x, p.y, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(p.x - 4, p.y); ctx.lineTo(p.x + 4, p.y); ctx.moveTo(p.x, p.y - 4); ctx.lineTo(p.x, p.y + 4); ctx.stroke(); }
-}
-ctx.restore();
-}
-
 // src/panels/routing.js
 function routingSelectControl(options, value, change) {
 const select = uiEl("select", { class: "ui-select", on: change ? { change } : {} });
@@ -88880,9 +88984,14 @@ const middle = uiEl("div", { class: "routing-plan" });
 const right = uiEl("aside", { class: "routing-pane routing-properties" });
 const root = uiEl("div", { class: "routing-workspace" }, [left, middle, right]);
 const canvas = uiEl("canvas", { class: "routing-canvas", attrs: { tabindex: "0", "aria-label": words.title } });
-const note = uiEl("p", { class: "routing-plan-note", text: words.draft });
+const note = uiEl("p", { text: words.draft });
+const hint=uiEl("details",{class:"routing-plan-note"},[uiEl("summary",{text:words.planHelp}),note]);
+const legendRows=uiEl("dl"),legend=uiEl("details",{class:"routing-plan-legend"},[uiEl("summary",{text:strings.routingOutput.routeLegend}),legendRows]);
+let legendStamp="";
+const compactMedia=window.matchMedia("(max-width: 860px)");
+const compact=()=>getState().layout!=="desktop"||compactMedia.matches;
 const dock = uiEl("div", { class: "routing-dock" });
-middle.append(canvas, note, dock);
+middle.append(canvas, hint, legend, dock);
 host.append(root);
 let view = { zoom: .1, offsetX: 40, offsetY: 40 };
 let viewKey = "";
@@ -89020,7 +89129,7 @@ if (result.changed) canvasCommit(state.project, result.project, words.plannerApp
 resultBox.append(uiEl("p", { text: words.plannerGeometryOnly }), accept);
 } catch (failure) { if (planJob === job) { error.textContent = failure.message; build.disabled = false; } }
 });
-right.replaceChildren(editor);
+right.replaceChildren(editor); syncPaneClose();
 if (automatic) editor.requestSubmit();
 }
 function fit() {
@@ -89070,6 +89179,7 @@ ctx.restore();
 }
 drawDrawing(ctx, { project: state.project, schemeId: state.schemeId, bridge, letters: false });
 ctx.font = drawFont(12);
+const labelObstacles=[];
 for (const mark of state.project.marks || []) {
 if (mark.schemeId !== state.schemeId) continue;
 const place = markPlace(state.project, mark);
@@ -89078,7 +89188,9 @@ if (!mm) continue;
 const point = bridge.toScreen(mm);
 ctx.fillStyle = "#64748b";
 ctx.beginPath(); ctx.arc(point.x, point.y, 3, 0, Math.PI * 2); ctx.fill();
-ctx.fillText(labelOf(state.project, mark.id), point.x + 6, point.y - 6);
+const label=labelOf(state.project, mark.id);
+ctx.fillText(label, point.x + 6, point.y - 6);
+labelObstacles.push({x:point.x+4,y:point.y-19,width:ctx.measureText(label).width+4,height:15});
 }
 for (const node of data.nodes.filter(n=>n.schemeId===state.schemeId && ["powerSupply","controller","ledFeed"].includes(n.kind))) {
 const p=bridge.toScreen({x:node.position.xMm,y:node.position.yMm});
@@ -89093,7 +89205,11 @@ const measured=measuring && measureEnds("drawing",measureKeyOf(state));
 if(measured?.from && measured.to)drawMeasure(ctx,bridge.toScreen(measured.from),bridge.toScreen(measured.to),measureDrawingLines(measured.from,measured.to));
 const shown = gesture?.previewData || data;
 planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, state.routingSelection?.id);
-drawRoutingPlan(ctx, planItems, view, { editSelection, editing: appAllows("editRouting", state) && !proposed });
+const legendItems=routingPlanLegend(planItems),nextLegend=JSON.stringify(legendItems);
+if(nextLegend!==legendStamp){legendStamp=nextLegend;legendRows.replaceChildren(...legendItems.flatMap(row=>[uiEl("dt",{text:row.mark}),uiEl("dd",{text:row.description})]));}
+legend.hidden=!legendItems.length;
+drawRoutingPlan(ctx, planItems, view, { editSelection, editing: appAllows("editRouting", state) && !proposed,
+bounds:{x:8,y:48,width:Math.max(0,width-16),height:Math.max(0,height-dock.getBoundingClientRect().height-74)},occupied:labelObstacles });
 if (proposed) {
 const origin = schemeAnchorOriginMm(state.project, state.schemeId);
 ctx.save(); ctx.strokeStyle = "#0e7490"; ctx.lineWidth = 3; ctx.setLineDash([6, 5]);
@@ -89111,7 +89227,7 @@ ctx.restore();
 function showProperties() {
 if (form) return;
 propertyFormKey=null;
-right.replaceChildren();
+right.replaceChildren(); syncPaneClose();
 if(data?.selection?.kind==="node" && data.selected){showNodeForm(data.selected.kind,data.selected);return;}
 if(data?.selection?.kind==="ledSection" && data.selected){showLedForm(data.selected);return;}
 const cable = data?.selection?.kind==="cable" ? data.selected : null;
@@ -89152,7 +89268,7 @@ setState({ routingSelection: { kind: "cable", id: cable.id }, ...(row.node?.sche
 }
 function showList() {
 const state = getState();
-left.replaceChildren(uiEl("h2", { text: words.title }));
+left.replaceChildren(uiEl("h2", { text: words.title })); syncPaneClose();
 const actions=uiEl("div",{class:"routing-panel-actions",attrs:{role:"group","aria-label":words.panelActions}});
 if(appAllows("viewRouting",state))actions.append(uiButton(strings.routingCalculation.passports,{attrs:{"data-routing-passports":""},on:{click:()=>openRoutingCalculation(api)}}),uiButton(strings.routingCalculation.journal,{attrs:{"data-routing-journal":""},on:{click:()=>openRoutingCalculation(api,{page:"journal"})}}),uiButton(strings.routingCalculation.allowances,{attrs:{"data-routing-allowances":""},on:{click:()=>openRoutingCalculation(api,{page:"allowances"})}}));
 const schemes = routingSelectControl(schemesInOrder(state.project).map(scheme => [scheme.id, scheme.name]), state.schemeId, event => setState({ schemeId: event.target.value }));
@@ -89196,6 +89312,11 @@ const errorNode = () => uiEl("p", { class: "routing-error", attrs: { role: "aler
 const submitButton = () => uiEl("button", { class: "ui-btn ui-btn--primary", type: "submit", text: words.apply });
 const issueText = issue => (issue.messageKey.startsWith("routingBus.") ? strings.routingBus.severity[issue.severity] + " · " : "") + text(issue.messageKey, issue.args) + (issue.evidence?.distanceMm != null ? " " + text("routing.distanceConflict", { value: Math.round(issue.evidence.distanceMm), limit: issue.evidence.limitMm }) : "");
 const detailBox = (label, open = false) => uiEl("details", { attrs: open ? { open: "" } : {} }, [uiEl("summary", { text: label })]);
+function syncPaneClose() {
+for(const pane of [left,right]) if(!pane.querySelector(":scope > .routing-pane-head")) {
+pane.prepend(uiEl("div",{class:"routing-pane-head"},[uiButton(words.close,{on:{click:()=>{root.dataset.pane="";canvas.focus();}}})]));
+}
+}
 function revealProperties() {
 root.dataset.pane="properties";
 root.classList.remove("is-plan-only");
@@ -89458,7 +89579,7 @@ if (issue) { error.textContent = issueText(issue); confirm.focus(); return; }
 }
 commitPatch({ put }, words.constraintSaved, error);
 });
-right.replaceChildren(editor); revealProperties(); label.focus();
+right.replaceChildren(editor); syncPaneClose(); revealProperties(); label.focus();
 }
 function cancelGesture() {
 if (!gesture) return;
@@ -89471,7 +89592,7 @@ return appAllows("checkRouting",state) ? routingWorkspaceChecks.reports(state.pr
 function refreshView(source = getState().project) {
 return buildRoutingView(source,getState().routingSelection,{reports:routingReportsNow(),readonly:!appAllows("checkRouting",getState()),filters:{query,system,group,reserve:status,status:checkStatus,schemeId:floorFilter}});
 }
-function togglePane(name) { root.dataset.pane = root.dataset.pane === name ? "" : name; }
+function togglePane(name) { root.classList.remove("is-plan-only");root.dataset.pane = root.dataset.pane === name ? "" : name; }
 function runChecks() {
 const state = getState();
 if (!appAllows("checkRouting",state)) return;
@@ -89552,7 +89673,7 @@ if(result.changed)canvasCommit(initial,result.project,words.nodeSaved,{patch:{ro
 });
 if(existing) editor.append(uiButton(words.delete,{class:"ui-btn ui-btn--danger",on:{click:()=>{commitPatch({remove:{routingNodes:[existing.id]}},words.delete,error);}}}));
 } else for(const input of editor.querySelectorAll("input,select"))input.disabled=true;
-editor.append(uiButton(words.close,{on:{click:cancelForm}}));right.replaceChildren(editor);
+editor.append(uiButton(words.close,{on:{click:cancelForm}}));right.replaceChildren(editor); syncPaneClose();
 }
 function showLedForm(existing=null) {
 const state=getState(),initial=state.project,editable=appAllows("editRouting",state) && display==="plan";
@@ -89606,7 +89727,7 @@ if(result.problems.length){error.textContent=result.problems.map(issueText).join
 form=null;const id=existing?.id || result.project.routingLedSections.at(-1).id;
 if(result.changed)canvasCommit(initial,result.project,words.ledSaved,{patch:{routingSelection:{kind:"ledSection",id}}});else showProperties();
 });}else for(const input of editor.querySelectorAll("input,select,textarea"))input.disabled=true;
-editor.append(uiButton(words.close,{on:{click:()=>{cancelForm(false);setState({routingSelection:null});root.dataset.pane="";canvas.focus();}}}));right.replaceChildren(editor);
+editor.append(uiButton(words.close,{on:{click:()=>{cancelForm(false);setState({routingSelection:null});root.dataset.pane="";canvas.focus();}}}));right.replaceChildren(editor); syncPaneClose();
 }
 function showForm() {
 const state = getState();
@@ -89641,7 +89762,7 @@ entry.schemeId = event.target.value; select.replaceChildren(uiEl("option", { val
 for (const mark of state.project.marks || []) if (mark.schemeId === entry.schemeId) select.append(uiEl("option", { value: mark.id, text: labelOf(state.project, mark.id) }));
 select.value = "";
 });
-const existing=routingSelectControl([["",words.manual],...(state.project.routingNodes || []).filter(n=>n.position).flatMap(n=>(n.ports || []).map(p=>[n.id+"/"+p.id,n.label+" · "+(words.portKinds[p.kind] || p.label)]))],"");existing.name="existingPort";
+const existing=routingSelectControl([["",words.manual],...(state.project.routingNodes || []).filter(n=>n.position).flatMap(n=>(n.ports || []).map(p=>[n.id+"/"+p.id,routingNodeLabel(state.project,n)+" · "+(words.portKinds[p.kind] || p.label)]))],"");existing.name="existingPort";
 const entry = { name, fields, select, ref, box, existing, schemeId: state.schemeId };
 existing.addEventListener("change",()=>{const chosen=!!existing.value;for(const control of [name,...Object.values(fields),select,ref,schemeInput])control.disabled=chosen;});
 endpoints.push(entry);
@@ -89677,7 +89798,8 @@ form = null; pickEndpoint = null; editSelection = null;
 canvasCommit(now.project, result.project, words.create, { patch: { routingSelection: { kind: "cable", id: result.project.routingCables.at(-1).id } } });
 fit();
 });
-right.replaceChildren(form);
+right.replaceChildren(form); syncPaneClose();
+root.dataset.pane="properties";
 root.classList.remove("is-plan-only");
 if (getState().layout === "desktop") { setPanelHidden("left", false); setPanelHidden("right", false); }
 label.focus();
@@ -89692,17 +89814,18 @@ const nextKey = state.project.id + ":" + state.schemeId;
 if (nextKey !== viewKey) { cancelGesture(); if (!pickEndpoint && !pointPicker) cancelForm(false); viewKey = nextKey; view = views.get(viewKey) || view; }
 if (state.screen !== "routing") { nav.panKeyUp(null); cancelGesture(); cancelForm(false); return; }
 if (!appAllows("editRouting", state)) { cancelGesture(); cancelForm(false); }
+root.classList.toggle("is-compact",compact());
 if (state.layout === "desktop") root.classList.toggle("is-plan-only", panelHidden("left") && panelHidden("right"));
 data = refreshView(state.project);
 showList(); showProperties();
 right.inert=display==="volume";
 for(const button of left.querySelectorAll("[data-routing-create-node],[data-routing-create-led],[data-routing-create-zone],[data-routing-constraint]"))button.disabled=display!=="plan";
-dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("minus", { title: strings.routing.zoomOut, on: { click: () => changeZoom(1 / 1.2) } }), uiIconButton("plus", { title: strings.routing.zoomIn, on: { click: () => changeZoom(1.2) } }), uiButton(root.classList.contains("is-plan-only") ? words.panels : words.planOnly, { on: { click: () => { if (getState().layout === "desktop") document.querySelector("#workspace-focus button")?.click(); else root.classList.toggle("is-plan-only"); render(); } } }));
+dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("minus", { title: strings.routing.zoomOut, on: { click: () => changeZoom(1 / 1.2) } }), uiIconButton("plus", { title: strings.routing.zoomIn, on: { click: () => changeZoom(1.2) } }), uiButton(root.classList.contains("is-plan-only") ? words.panels : words.planOnly, { on: { click: () => { if (getState().layout === "desktop") document.querySelector("#workspace-focus button")?.click(); else root.classList.toggle("is-plan-only"); if(compact())root.dataset.pane=root.classList.contains("is-plan-only")?"":"lines"; render(); } } }));
 if (appAllows("editRouting", state)) dock.append(uiButton(words.create, { class: "ui-btn ui-btn--primary", on: { click: showForm } }), uiButton(words.plannerTitle, { attrs: { "data-routing-plan": "" }, on: { click: () => showPlanner() } }));
-dock.prepend(uiButton(words.plan,{attrs:{"data-routing-display":"plan","aria-pressed":String(display==="plan")},on:{click:()=>switchDisplay("plan")}}),uiButton("3D",{attrs:{"data-routing-display":"volume","aria-pressed":String(display==="volume")},on:{click:()=>{switchDisplay("volume");fitVolume();}}}));
+dock.prepend(uiButton(words.plan,{attrs:{"data-routing-display":"plan","aria-pressed":String(display==="plan")},on:{click:()=>{if(compact())root.dataset.pane="";switchDisplay("plan");}}}),uiButton("3D",{attrs:{"data-routing-display":"volume","aria-pressed":String(display==="volume")},on:{click:()=>{switchDisplay("volume");fitVolume();}}}));
 if (appAllows("checkRouting",state)) dock.append(uiButton(words.check,{attrs:{"data-routing-check":""},on:{click:runChecks}}));
 if(display==="plan")dock.append(uiButton(words.measure,{attrs:{"aria-pressed":String(measuring),"data-routing-measure":""},on:{click:()=>{measuring=!measuring;measureDrop("drawing");render();}}}));
-if(state.layout!=="desktop")dock.append(uiButton(words.search,{attrs:{"data-routing-search-open":""},on:{click:()=>{root.dataset.pane="lines";left.querySelector("input[type=search]")?.focus();}}}),uiButton(words.properties,{attrs:{"data-routing-properties-open":""},on:{click:()=>togglePane("properties")}}));
+if(compact())dock.append(uiButton(words.linesAndSearch,{attrs:{"data-routing-search-open":""},on:{click:()=>{root.classList.remove("is-plan-only");root.dataset.pane="lines";left.querySelector("input[type=search]")?.focus();}}}),uiButton(words.properties,{attrs:{"data-routing-properties-open":""},on:{click:()=>togglePane("properties")}}));
 if(display==="volume")for(const button of dock.querySelectorAll("[data-routing-plan],.ui-btn--primary"))button.disabled=true;
 note.textContent = display==="volume" ? words.volumeHint : notice || (appAllows("editRouting", state) ? words.draft + " " + words.editHint : words.readonly);
 if (!views.has(viewKey) && display==="plan") requestAnimationFrame(fit);
@@ -89820,7 +89943,7 @@ canvas.addEventListener("lostpointercapture", event => { if (fingers.has(event.p
 right.addEventListener("submit",event=>{if(display!=="plan"){event.preventDefault();event.stopImmediatePropagation();}},true);
 host.addEventListener("keydown", event => {
 if (getState().screen !== "routing") return;
-if (event.key === "Escape") { measuring=false;measureDrop("drawing");volumeDrag=null; cancelGesture(); pointPicker = null; pickEndpoint = null; cancelForm(); notice = ""; note.textContent = words.editHint; event.preventDefault(); event.stopPropagation(); return; }
+if (event.key === "Escape") { measuring=false;measureDrop("drawing");volumeDrag=null; cancelGesture(); pointPicker = null; pickEndpoint = null; cancelForm(); root.dataset.pane="";canvas.focus(); notice = ""; note.textContent = words.editHint; event.preventDefault(); event.stopPropagation(); return; }
 if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && gesture) { cancelGesture(); event.preventDefault(); event.stopPropagation(); return; }
 if (uiTypingTarget(event.target) || uiFieldTarget(event.target)) return;
 if (event.code === "Space" || event.key === "Shift") { panHeld = true; event.preventDefault(); }
@@ -89829,6 +89952,7 @@ if (nav.panKeyDown(event.code) || nav.zoomKey(event)) event.preventDefault();
 });
 host.addEventListener("keyup", event => { if (event.code === "Space" || event.key === "Shift") panHeld = false; nav.panKeyUp(event.code); });
 window.addEventListener("blur", () => { panHeld = false; nav.panKeyUp(null); cancelGesture(); });
+compactMedia.addEventListener("change",()=>render());
 new ResizeObserver(() => { cancelGesture(); paint(); }).observe(middle);
 new ResizeObserver(() => { root.style.setProperty("--routing-dock-height",dock.getBoundingClientRect().height+"px"); }).observe(dock);
 new MutationObserver(() => { if (getState().screen === "routing") render(); }).observe(document.getElementById("app"), { attributes: true, attributeFilter: ["class"] });
@@ -96032,8 +96156,41 @@ on: { click: () => setScreen(screen) },
 }
 row.append(...buttons.values());
 host.append(row);
+const app=document.getElementById("app"), compactMedia=window.matchMedia("(max-width: 860px)");
+let compactWas=false;
+let panelsWereHidden=false;
+function syncCompact() {
+const active=compactMedia.matches&&getState().layout==="desktop";
+if(app.classList.contains("is-compact-workspace")!==active)app.classList.toggle("is-compact-workspace",active);
+const hidden=panelHidden("left")&&panelHidden("right");
+if(!active||hidden)app.dataset.compactPane="";
+else if(!compactWas||panelsWereHidden)app.dataset.compactPane=panelHidden("right")?"left":"right";
+compactWas=active;panelsWereHidden=hidden;
+}
+for(const side of ["left","right"]) {
+const panel=document.getElementById("panel-"+side),handle=document.querySelector('[data-panel-toggle="'+side+'"]');
+const title=side==="left"?strings.mobile.schemes:strings.routing.properties;
+handle?.append(uiEl("span",{class:"compact-panel-name",text:title}));
+handle?.addEventListener("click",event=>{
+if(!compactMedia.matches||getState().layout!=="desktop")return;
+event.preventDefault();event.stopImmediatePropagation();
+const open=app.dataset.compactPane!==side;
+if(open)setPanelHidden(side,false);
+app.dataset.compactPane=open?side:"";
+},true);
+panel?.prepend(uiEl("div",{class:"compact-pane-close"},[uiButton(strings.routing.close,{on:{click:()=>{app.dataset.compactPane="";handle?.focus();}}})]));
+}
+app.addEventListener("focusin",event=>{
+if(!app.classList.contains("is-compact-workspace"))return;
+const panel=event.target.closest("#panel-left,#panel-right");
+if(panel)app.dataset.compactPane=panel.id==="panel-left"?"left":"right";
+});
+app.addEventListener("keydown",event=>{if(event.key==="Escape"&&!uiDialogDepth())app.dataset.compactPane="";});
+compactMedia.addEventListener("change",syncCompact);
+new MutationObserver(syncCompact).observe(app,{attributes:true,attributeFilter:["class"]});
 const render = () => {
 const state = getState();
+syncCompact();
 row.hidden = !state.schemeId;
 const shown = screensFor(state);
 for (const [screen, button] of buttons) {

@@ -1548,3 +1548,53 @@ body {
 @media (max-width:700px) { .routing-led-feed-actions .ui-btn, .routing-led-feeds > .ui-btn { min-height:44px; } }
 
 #app.is-mobile .routing-properties:has([data-routing-led]) { bottom:calc(var(--routing-dock-height, 180px) + 14px); max-height:min(58%, calc(100% - var(--routing-dock-height, 180px) - 30px)); }
+
+/* Полное имя исполнения не выходит в соседние числовые колонки. */
+.routing-output-table tbody th { white-space:pre-line; overflow-wrap:anywhere; vertical-align:top; }
+.routing-procurement-table { min-width:840px; }
+.routing-procurement-table th:first-child { width:16rem; min-width:14rem; max-width:16rem; }
+.routing-procurement-table tbody td { white-space:nowrap; text-align:right; }
+.routing-procurement-table thead th { min-width:3.5rem; overflow-wrap:normal; }
+.routing-procurement-table thead th:last-child { min-width:7rem; }
+.routing-plan-note { width:max-content; max-width:calc(100% - 24px); right:auto; pointer-events:auto; border:1px solid #cbd5e1; border-radius:6px; }
+.routing-plan-note summary, .routing-plan-legend summary { cursor:pointer; min-height:28px; align-content:center; }
+.routing-plan-note[open] { z-index:2; max-width:min(600px,calc(100% - 24px)); }
+.routing-plan-note p { margin:6px 0 0; max-width:100%; }
+.routing-plan-legend { position:absolute; top:8px; right:12px; max-width:calc(100% - 24px); padding:6px; border:1px solid #cbd5e1; border-radius:6px; background:#fffffff2; color:#25374f; font-size:12px; }
+.routing-plan-legend[open] { width:360px; z-index:2; }
+.routing-plan-legend dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 10px; max-height:260px; overflow:auto; margin:6px 0 0; }
+.routing-plan-legend dt { font-weight:700; }
+.routing-plan-legend dd { margin:0; overflow-wrap:anywhere; }
+.routing-pane-head, .compact-panel-name, .compact-pane-close { display:none; }
+#app .routing-workspace.is-compact { display:block; position:relative; }
+#app .routing-workspace.is-compact .routing-plan { height:100%; }
+#app .routing-workspace.is-compact .routing-pane { display:none; position:absolute; z-index:3; left:8px; right:8px; bottom:calc(var(--routing-dock-height, 200px) + 18px); max-height:min(48%,calc(100% - var(--routing-dock-height, 200px) - 100px)); padding:12px; border:1px solid var(--panel-line); border-radius:10px; box-shadow:0 8px 30px #14284030; }
+#app .routing-workspace.is-compact[data-pane="lines"]:not(.is-plan-only) .routing-lines,
+#app .routing-workspace.is-compact[data-pane="properties"]:not(.is-plan-only) .routing-properties { display:block; }
+#app .routing-workspace.is-compact .routing-dock { z-index:4; left:6px; right:6px; bottom:6px; gap:4px; padding:6px; }
+#app .routing-workspace.is-compact .routing-dock .ui-btn { min-height:44px; padding:7px 9px; }
+#app .routing-workspace.is-compact .routing-pane-head { display:flex; justify-content:flex-end; position:sticky; top:-12px; z-index:5; margin:-12px -12px 8px; padding:4px 8px; background:var(--panel-bg); border-bottom:1px solid var(--panel-line); }
+#app .routing-workspace.is-compact .routing-pane-head .ui-btn { min-height:40px; }
+#app .routing-workspace.is-compact .routing-plan-note summary,
+#app .routing-workspace.is-compact .routing-plan-legend summary { min-height:32px; }
+
+/* Узкая полная версия: одна панель снизу, рабочее поле всей ширины. */
+@media (max-width:860px) {
+  #app:not(.is-mobile):not([data-app="view"]) #app-header { grid-template-columns:minmax(0,1fr); gap:4px; }
+  #app.is-compact-workspace:not([data-app="view"]):not(.is-field-bare) { grid-template-columns:minmax(0,1fr); grid-template-areas:"header" "canvas" "status"; }
+  #app.is-compact-workspace :is(#panel-left,#panel-right) { display:none; top:auto; bottom:calc(var(--workspace-dock-inset, 12px) + 80px); left:8px; right:8px; width:auto; max-height:min(44%,calc(100% - var(--workspace-header-inset, 160px) - var(--workspace-dock-inset, 12px) - 176px)); border:1px solid var(--panel-line); border-radius:10px; }
+  #app.is-compact-workspace[data-compact-pane="left"] #panel-left,
+  #app.is-compact-workspace[data-compact-pane="right"] #panel-right { display:flex; }
+  #app.is-compact-workspace .panel-handle { top:auto; bottom:27px; width:calc(50% - 12px); height:44px; transform:none; border:1px solid var(--panel-line); border-radius:8px; gap:6px; background:var(--panel-bg); color:var(--panel-text); }
+  #app.is-compact-workspace .panel-handle--left { left:8px; }
+  #app.is-compact-workspace .panel-handle--right { right:8px; }
+  #app.is-compact-workspace .compact-panel-name { display:inline; }
+  #app.is-compact-workspace .compact-pane-close { display:flex; flex:none; justify-content:flex-end; position:sticky; top:0; z-index:6; padding:4px 8px; background:var(--panel-bg); border-bottom:1px solid var(--panel-line); }
+  #app.is-compact-workspace .compact-pane-close .ui-btn { min-height:40px; }
+  #app.is-compact-workspace #canvas-host { min-width:0; }
+  #app.is-compact-workspace #workspace-tool-dock { bottom:64px; z-index:21; }
+  #app.is-compact-workspace:is([data-screen="routing"],[data-screen="scenarios"]) .panel-handle,
+  #app.is-compact-workspace:is([data-screen="routing"],[data-screen="scenarios"]) :is(#panel-left,#panel-right),
+  #app.is-compact-workspace[data-screen="volume"] #panel-right { display:none; }
+  #app.is-compact-workspace[data-screen="volume"] #panel-left { bottom:220px; max-height:min(44%,calc(100% - var(--workspace-header-inset, 160px) - 240px)); }
+}
