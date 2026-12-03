@@ -1513,3 +1513,28 @@ body {
 #app .volume__stanceBtn:active:not(:disabled), #app .volume__stanceBtn.is-on { color:#fff; background:var(--accent); border-color:#b7d5ff; }
 #app .volume__stanceBtn:disabled { color:var(--panel-muted); background:var(--panel-bg-deep); border-color:#5f6e82; opacity:1; }
 #app.is-mobile .volume__stanceBtn.volume__cardBtn { --volume-card-size:48px; min-width:48px; min-height:48px; }
+
+.routing-calculation .routing-output-section + .routing-output-section,
+.routing-calculation [data-placement-output] > .routing-led-table-wrap + h4 { margin-block-start:14px; }
+.routing-output-section > :is(h4,summary) { margin-block-end:6px; }
+.routing-output-section > summary { cursor:pointer; }
+.routing-output-table :is(th,td) { padding:6px 8px; }
+.routing-output-table :is(th,td):first-child { max-width:16rem; }
+.routing-output-table :is(th,td):last-child { min-width:7rem; }
+.routing-output-table th,
+.routing-output-table td { white-space:pre-line; overflow-wrap:anywhere; text-align:left; }
+.routing-output-table .ui-btn { margin:2px 4px 2px 0; }
+.routing-output-detail { max-width:24rem; white-space:pre-line; }
+.routing-output-dialog fieldset { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.routing-output-dialog .ui-check { display:flex; }
+
+.routing-journal-table { min-width:650px; }
+.routing-journal-table th:first-child { min-width:15rem; }
+.routing-journal-table :is(th,td):not(:first-child) { min-width:4.5rem; text-align:right; }
+.routing-journal-table tbody th { vertical-align:top; }
+.routing-journal-controls { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 6px; }
+.routing-journal-controls :is(.ui-btn,summary) { font-size:12px; font-weight:500; }
+.routing-journal-controls details[open] { flex-basis:100%; }
+
+.routing-journal-table :is(th,td):nth-child(2) { min-width:6.8rem; }
+.routing-journal-table th:first-child { min-width:17rem; }

@@ -67,7 +67,8 @@ import { projectFormatVersion } from "./model.js";
 // сценария вовсе (ревью ветки, F1).
 import { scenarioLibOf } from "./model.js";
 import { routingFloorStamp, routingLedHostStamp, routingPassageStamp } from "./routing/geometry.js";
-import { routingIssueState } from "./routing/checks.js";
+import { buildRoutingOutputSnapshot, routingOutputCheckState, routingOutputReports, routingPublicOutputTables, routingReportOutputState } from "./routing/presentation.js";
+import { routingStampDigest } from "./routing/model.js";
 import { strings, text } from "./strings.js";
 
 /**
@@ -489,10 +490,12 @@ function routingPublicCore(core) {
 }
 
 function routingPublicIssue(issue) {
+  const reason = typeof issue.code==="string" && /^[A-Za-z]+$/.test(issue.code) ? "routingCalculation.electricalReasons."+issue.code : "";
   const key = typeof issue.messageKey === "string" && /^routing(?:Bus|Connections)?\.[A-Za-z.]+$/.test(issue.messageKey)
-    ? issue.messageKey : "";
+    ? issue.messageKey : reason;
   return {severity:["error","warning","incomplete"].includes(issue.severity) ? issue.severity : "incomplete",
-    messageKey:key && text(key)!==key && !/\{[^}]+\}/.test(text(key)) ? key : "routingOutput.publicIssue"};
+    messageKey:key && text(key)!==key && !/\{[^}]+\}/.test(text(key)) ? key : "routingOutput.publicIssue",
+    ...(Array.isArray(issue.refs) ? {refs:issue.refs.filter(ref=>["routingCables","routingLines","routingNodes","routingSegments","routingLedSections","routingConstraints","routingPorts","schemes","marks"].includes(ref.collection)).map(ref=>({collection:ref.collection,id:ref.id}))} : {})};
 }
 
 export function routingShareProjection(project, options = {}) {
@@ -547,18 +550,26 @@ export function routingShareProjection(project, options = {}) {
     return {...routingPublicFields(section, ["id","markId","powerSupplyNodeId","controllerNodeId"]),start:boundary(section.start),end:boundary(section.end),
       feedNodeIds:[...section.feedNodeIds],profileSnapshot:{},channelMap:[]};
   });
-  const activeReports = options.reports || project.routingReports || [];
+  const activeReports = routingOutputReports(project,options.reports);
+  const snapshot=buildRoutingOutputSnapshot(project,{reports:activeReports,readonly:true,print:false});
+  // Only explicitly public data are carried by the link. Equipment identities,
+  // formulas and source/revision records belong to the engineer's report.
+  const outputTables=routingPublicOutputTables(snapshot.tables);
+  const electricalState=snapshot.view.checks.electrical.outputState;
+  const checkStates=Object.fromEntries(["geometry","topology"].map(kind=>[kind,routingOutputCheckState(snapshot.view.checks[kind])]));
   const reports = activeReports.length ? activeReports : [{createdAt:"",issuedState:"draft"}];
   projection.routingReports = reports.map((report,index)=>{
     const localCheck = ["geometry","topology"].includes(report.kind);
-    const issuedState = report.issuedState==="checked" && (!localCheck || routingIssueState(project,report)==="current") ? "checked" : "draft";
+    const outputState = routingReportOutputState(project,report);
+    const issuedState = outputState==="actual" ? "checked" : "draft";
     const checkKind = localCheck && !Object.keys(report.inputSnapshot?.selection || {}).length ? report.kind : ["geometry","topology"].includes(report.results?.checkKind) ? report.results.checkKind : null;
-    const results = {checkKind,
+    const results = {checkKind,outputState,
+      ...(index===0 ? {electricalState,outputTables,outputCreatedAt:snapshot.createdAt} : {}),
       issues:(report.results?.issues || []).map(routingPublicIssue),
       tables:(report.results?.tables || []).map(row=>routingPublicFields(row, ["cableId","lineId","label","lengthMm","status"]))};
     // This serialization only covers allowed fields and never embeds the
     // inputStamp, inputSnapshot or source versions of the local calculation.
-    const inputStamp = JSON.stringify({issuedState,results});
+    const inputStamp = routingStampDigest({issuedState,results});
     return {id:String(index+1),createdAt:report.createdAt || "",kind:"publicSummary",inputStamp,issuedState,results};
   });
   return projection;

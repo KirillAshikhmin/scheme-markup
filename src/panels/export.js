@@ -10,7 +10,7 @@ import { brotliCompress, brotliReachable } from "../brotliCodec.js";
 import { scenarioLibIndex, scenarioLibRefOf } from "../scenarioLib.js";
 import { strings, text } from "../strings.js";
 import { VIEW_LINK_PARAM, viewLinkPack } from "../viewLink.js";
-import { buildRoutingView, buildRoutingSheets } from "../routing/presentation.js";
+import { buildRoutingOutputSnapshot, buildRoutingSheets, routingOutputDateTime, routingOutputCsv, routingOutputReports } from "../routing/presentation.js";
 import { routingWorkspaceChecks } from "../projectChecks.js";
 import {
   elevationPlan,
@@ -1324,46 +1324,88 @@ function hasRoutingOutput(project) {
   return Boolean(project?.routingNodes?.some(node=>node.position) || project?.routingLines?.length || project?.routingCables?.length || project?.routingLedSections?.length);
 }
 
-function exportRoutingDialog(api) {
-  const {project}=api.getState();
-  const words=strings.routingOutput;
-  const schemes=schemesInOrder(project);
+export function exportRoutingDialog(api, selected = null) {
+  const state=api.getState(), project=selected?.project || state.project, words=strings.routingOutput;
+  if(!project || !appAllows("viewRouting",state))return;
+  const schemes=schemesInOrder(project), reports=selected?.reports || routingOutputReports(project,routingWorkspaceChecks.reports(project));
   const choices=schemes.map(scheme=>{
     const input=uiEl("input",{attrs:{type:"checkbox",checked:"checked"}});
     return {scheme,input,label:uiEl("label",{class:"ui-check"},[input,uiEl("span",{text:scheme.name})])};
   });
   const status=uiEl("p",{class:"modal__text",attrs:{role:"status"}});
-  const body=uiEl("div",{},[
-    uiEl("fieldset",{},[uiEl("legend",{text:words.pickFloors}),...choices.map(choice=>choice.label)]),
-    status,
-  ]);
-  const download=uiButton(words.download,{class:"ui-btn ui-btn--accent",on:{click:async()=>{
+  const snapshotLabel=uiEl("p",{class:"modal__text"});
+  const csvKind=uiEl("select",{class:"ui-select",attrs:{"data-routing-csv-kind":""}});
+  const floors=uiEl("fieldset",{},[uiEl("legend",{text:words.pickFloors}),...choices.map(choice=>choice.label)]);
+  const body=uiEl("div",{class:"routing-output-dialog"},[floors,snapshotLabel,uiField(words.csvKind,csvKind),status]);
+  let snapshot=null;
+  function selectSnapshot() {
     const schemeIds=choices.filter(choice=>choice.input.checked).map(choice=>choice.scheme.id);
-    if (!schemeIds.length) { status.textContent=words.selectFloor; return; }
-    download.disabled=true;
-    status.textContent=words.preparing;
-    const images=new Map();
-    try {
-      const madeAt=new Date().toLocaleDateString("ru-RU");
-      const revision=project.updatedAt || project.createdAt;
-      const view=buildRoutingView(project,null,{reports:routingWorkspaceChecks.reports(project)});
-      const sheets=buildRoutingSheets(view,null,{schemes,schemeIds,madeAt,revision});
-      for (const {scheme} of choices) {
-        if (!schemeIds.includes(scheme.id) || !scheme.imageId) continue;
-        const blob=await getImage(scheme.imageId);
-        if (blob) images.set(scheme.id,await decodePlanImage(blob));
+    snapshot=null;status.textContent="";
+    if(schemeIds.length){
+      try {
+        if(selected && schemeIds.length===schemes.length){
+          const sheets=buildRoutingSheets(selected.view,null,{schemes,schemeIds,madeAt:new Date(selected.createdAt).toLocaleDateString("ru-RU"),revision:selected.revision,outputTables:selected.tables});
+          snapshot={...selected,sheets};
+        }else snapshot=buildRoutingOutputSnapshot(project,{reports,schemes,schemeIds,readonly:!appAllows("checkRouting",state)});
+      } catch(error) {
+        status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});
       }
-      const file=await exportRoutingPdf(project,sheets,{images});
-      exportDownload(file,exportFileName(project,words.suffix,"pdf"));
-      modal.close();
+    }else status.textContent=words.selectFloor;
+    const kind=csvKind.value, tables=snapshot?.tables.filter(table=>table.rows.length)||[];
+    csvKind.replaceChildren(...tables.map(table=>uiEl("option",{value:table.kind,text:table.title})));
+    if(tables.some(table=>table.kind===kind))csvKind.value=kind;
+    csv.disabled=!tables.length;pdf.disabled=!snapshot?.sheets.length;csvKind.disabled=csv.disabled;
+    snapshotLabel.textContent=snapshot?words.snapshot+" · "+routingOutputDateTime(snapshot.createdAt)+" · "+strings.routingOutput.states[snapshot.view.checks.electrical.outputState]:"";
+  }
+  const csv=uiButton(words.downloadCsv,{attrs:{"data-routing-export-csv":""},on:{click:()=>{
+    const table=snapshot?.tables.find(item=>item.kind===csvKind.value);
+    if(!table?.rows.length){status.textContent=words.noRows;return;}
+    try {
+      exportText(routingOutputCsv(table),exportFileName(snapshot.project,table.title,"csv"),"text/csv;charset=utf-8");
+      status.textContent=words.handedOff;
+    }catch(error){status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});}
+  }}});
+  const pdf=uiButton(words.download,{class:"ui-btn ui-btn--accent",attrs:{"data-routing-export-pdf":""},on:{click:async()=>{
+    if(!snapshot?.sheets.length)return;
+    const issued=snapshot, images=new Map();
+    floors.disabled=csv.disabled=csvKind.disabled=pdf.disabled=true;
+    status.textContent=words.preparing;
+    try {
+      for (const sheet of issued.sheets.filter(sheet=>sheet.kind==="plan")) {
+        const scheme=schemes.find(item=>item.id===sheet.floor.schemeId);
+        if (!scheme?.imageId) continue;
+        const blob=await getImage(scheme.imageId);
+        if(!blob)throw new Error(words.missingPlanImage);
+        images.set(scheme.id,await decodePlanImage(blob));
+      }
+      const file=await exportRoutingPdf(issued.project,issued.sheets,{images});
+      exportDownload(file,exportFileName(issued.project,words.suffix,"pdf"));
+      status.textContent=words.handedOff;
     } catch (error) {
       status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});
     } finally {
       for (const image of images.values()) releasePlanImage(image);
-      download.disabled=false;
+      floors.disabled=pdf.disabled=false;csvKind.disabled=csv.disabled=!csvKind.options.length;
     }
   }}});
-  const modal=uiModal({title:words.title,body,actions:[uiButton(strings.dialog.close,{on:{click:()=>modal.close()}}),download]});
+  const closeButton=uiButton(strings.dialog.close,{attrs:{"data-routing-output-close":""},on:{click:()=>modal.close()}});
+  const modal=uiModal({title:words.title,body,actions:[csv,pdf,closeButton],primary:pdf});
+  modal.card.classList.add("routing-calculation-modal");
+  const head=uiEl("div",{class:"routing-calculation-head"});
+  head.append(modal.card.querySelector(".modal__title"),closeButton);modal.card.prepend(head);
+  Object.assign(modal.card.style,{width:"min(600px, 94vw)",maxWidth:"94vw"});
+  modal.card.setAttribute("role","dialog");modal.card.setAttribute("aria-modal","true");modal.card.setAttribute("aria-label",words.title);
+  modal.card.addEventListener("keydown",event=>{
+    if(event.key==="Enter" && event.target.matches("button,select,input")) event.stopPropagation();
+    if(event.key!=="Tab")return;
+    const controls=[...modal.card.querySelectorAll("button,input,select")].filter(control=>!control.matches(":disabled"));
+    const first=controls[0],last=controls.at(-1);
+    if(event.shiftKey&&document.activeElement===first||!event.shiftKey&&document.activeElement===last){
+      event.preventDefault();(event.shiftKey?last:first)?.focus();
+    }
+  });
+  floors.addEventListener("change",selectSnapshot);
+  selectSnapshot();
 }
 
 export function exportMenuItems(state) {

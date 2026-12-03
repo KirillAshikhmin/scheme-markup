@@ -937,14 +937,16 @@ function ledControllers(input,sections,graph,ruleSet,checks,demands,assumptions)
 }
 
 export function buildLedSupplyReport(project,selection={},ruleSet=routingRuleSet(),context={}){
-  const {input}=buildCalculationInput(project,selection),result=calculateLedSupply(input,ruleSet);
+  const input=selection.placement ? preparePowerSupplyPlacement(project,selection.sectionIds,[]).input : buildCalculationInput(project,selection).input;
+  const result=calculateLedSupply(input,ruleSet);
   return {createdAt:context.createdAt||new Date().toISOString(),kind:'ledSupply',methodVersion:ROUTING_LED_METHOD,inputStamp:result.inputStamp,inputSnapshot:structuredClone(input),sourceVersions:{ruleSetId:ruleSet?.id||null,ruleSetVersion:ruleSet?.version||null},results:{calculation:result,issues:result.checks.filter(c=>['fail','incomplete'].includes(c.status)).map((check,index)=>({key:'ledSupply:'+index,code:check.reason,severity:check.status==='fail'?'error':'incomplete',refs:check.refs,field:check.missing[0]||'',ruleId:check.ruleId}))},issuedState:result.status==='complete'?'checked':'draft'};
 }
 export function routingLedReportState(project,report,ruleSet=routingRuleSet()){
   if(!report)return 'idle';
   if(report.kind!=='ledSupply'||report.methodVersion!==ROUTING_LED_METHOD||report.sourceVersions?.ruleSetId!==ruleSet?.id||report.sourceVersions?.ruleSetVersion!==ruleSet?.version||!report.inputSnapshot)return 'stale';
-  const current=buildCalculationInput(project,report.inputSnapshot.selection||{});
-  return current.stamp===report.inputStamp&&routingInputStamp(report.inputSnapshot)===report.inputStamp?'current':'stale';
+  const selection=report.inputSnapshot.selection||{};
+  const current=selection.placement ? routingInputStamp(preparePowerSupplyPlacement(project,selection.sectionIds,[]).input) : buildCalculationInput(project,selection).stamp;
+  return current===report.inputStamp&&routingInputStamp(report.inputSnapshot)===report.inputStamp?'current':'stale';
 }
 
 // Close over every section sharing these sources, every DC path, and all members
@@ -976,7 +978,7 @@ function supplyPlacementCalculationInput(project,sectionIds,pendingPassageIds=[]
  * strip's documented internal bound. Every related source/controller load and
  * member of the AC circuit participates, independently of stored reports.
  */
-export function calculatePowerSupplyPlacement(project,sectionIds,{pendingPassageIds=[]}={}) {
+function preparePowerSupplyPlacement(project,sectionIds,pendingPassageIds) {
   const allSections=project.routingLedSections||[];
   const closeSections=(initial,includeAc)=>{
     const selected=new Set(initial),sources=new Set(),controllers=new Set();let expanded=true;
@@ -995,10 +997,16 @@ export function calculatePowerSupplyPlacement(project,sectionIds,{pendingPassage
   // Other sources sharing AC protection contribute their complete actual loads.
   // They are calculation dependencies, not permission to relocate/reassign them.
   const calculationSectionIds=closeSections(ids,true);
-  const prepared=supplyPlacementCalculationInput(project,calculationSectionIds,pendingPassageIds);const calculation=calculateLedSupply(prepared.input);
+  const prepared=supplyPlacementCalculationInput(project,calculationSectionIds,pendingPassageIds);
+  return {...prepared,sectionIds:ids,calculationSectionIds,input:{...prepared.input,selection:{...prepared.input.selection,placement:true,sectionIds:sectionIds || ids}}};
+}
+
+export function calculatePowerSupplyPlacement(project,sectionIds,{pendingPassageIds=[]}={}) {
+  const prepared=preparePowerSupplyPlacement(project,sectionIds,pendingPassageIds);
+  const calculation=calculateLedSupply(prepared.input);
   const preliminaryChecks=calculation.checks.filter(check=>check.status==='incomplete'&&check.reason==='ledInternalModel'&&check.missing.length>0&&check.missing.every(field=>field==='led.internalModel'));
   const blockingChecks=calculation.checks.filter(check=>check.status==='fail'||check.status==='incomplete'&&!preliminaryChecks.includes(check));
-  return {status:blockingChecks.length||!ids.length?'blocked':preliminaryChecks.length?'draft':'complete',calculation,sectionIds:ids,calculationSectionIds,blockingChecks,preliminaryChecks,pendingGeometryProblems:prepared.pendingGeometryProblems};
+  return {status:blockingChecks.length||!prepared.sectionIds.length?'blocked':preliminaryChecks.length?'draft':'complete',calculation,sectionIds:prepared.sectionIds,calculationSectionIds:prepared.calculationSectionIds,blockingChecks,preliminaryChecks,pendingGeometryProblems:prepared.pendingGeometryProblems};
 }
 
 /** Site checks repeated by the model writer, using actual nodes and passports.

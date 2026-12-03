@@ -1,9 +1,10 @@
-import { buildCalculationInput, calculateCableQuantities } from "./calculations.js";
+import { buildCalculationInput, calculateCableQuantities, routingElectricalReportState, routingLedReportState } from "./calculations.js";
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry, routingPassageStamp, routingPointWorld } from "./geometry.js";
 import { routingState } from "./model.js";
 import { validateRouting, routingIssueState } from "./checks.js";
 
 import { labelOf } from "../model.js";
+import { toCsv } from "../tables.js";
 import { strings, text } from "../strings.js";
 
 /** Address shared by the warnings popover and the workspace. */
@@ -31,27 +32,82 @@ function routingViewCheck(project, reports, kind, cable = null) {
   return {state,issues,applicable,ready:state === "current" && applicable && !issues.some(i => i.severity === "error" || i.severity === "incomplete")};
 }
 
+// The session owns the geometry checks, the project owns committed calculations.
+export function routingOutputReports(project, sessionReports) {
+  return [...new Set([...(sessionReports || []), ...(project.routingReports || [])])];
+}
+
+export function routingReportOutputState(project, report) {
+  if (!report) return "notRun";
+  if (report.kind === "publicSummary") return report.results?.outputState || (report.issuedState === "checked" ? "actual" : "draft");
+  const current = report.kind === "electrical" ? routingElectricalReportState(project, report)
+    : report.kind === "ledSupply" ? routingLedReportState(project, report) : routingIssueState(project, report);
+  if (current !== "current") return "stale";
+  const calculation = report.results?.calculation;
+  if (calculation?.status === "partial") return calculation.checks?.some(check => check.reason === "ledInternalModel" && check.status === "incomplete") ? "draft" : "partial";
+  return report.issuedState === "checked" && (!calculation || calculation.status === "complete") ? "actual" : "draft";
+}
+
+function routingElectricalOverview(project, reports, cable, reportState = report=>routingReportOutputState(project,report)) {
+  const released = reports.filter(r => r.kind === "publicSummary" && r.results?.electricalState);
+  if (released.length && reports.every(r=>r.kind==="publicSummary")) {
+    const outputState=released[0].results.electricalState;
+    return {state:outputState==="stale"?"stale":outputState==="notRun"?"idle":"current",outputState,ready:outputState==="actual"||outputState==="notApplicable"};
+  }
+  const ordered=(left,right)=>String(left.createdAt).localeCompare(String(right.createdAt));
+  const cables = (cable ? [cable] : project.routingCables || []).filter(item => item.status !== "reserve");
+  const lines = (project.routingLines || []).filter(line => line.system === "power" && cables.some(item=>item.roles.some(role=>role.lineId===line.id)));
+  const calculations = reports.filter(r=>["electrical","ledSupply"].includes(r.kind));
+  const isDc = cable && cable.status!=="reserve" && cable.roles.some(role=>(project.routingLines||[]).some(line=>line.id===role.lineId&&line.system==="ledDc"));
+  const scopedLed = isDc ? calculations.filter(report=>report.kind==="ledSupply"&&report.inputSnapshot?.cables?.some(item=>item.id===cable.id)) : [];
+  const sections = cable ? (project.routingLedSections || []).filter(section=>scopedLed.some(report=>report.inputSnapshot?.sections?.some(item=>item.id===section.id))) : project.routingLedSections || [];
+  const states = [...lines.map(line=>{
+    const matching = calculations.filter(report=>report.kind==="electrical"
+      ? report.inputSnapshot?.lines?.some(item=>item.id===line.id)
+      : report.results?.calculation?.values?.acCircuits?.some(item=>item.ref?.id===line.id));
+    return matching.length ? reportState(matching.sort(ordered).at(-1)) : "notRun";
+  }),...sections.map(section=>{
+    const matching = calculations.filter(report=>report.kind==="ledSupply" && report.inputSnapshot?.sections?.some(item=>item.id===section.id));
+    return matching.length ? reportState(matching.sort(ordered).at(-1)) : "notRun";
+  })];
+  const outputState = states.includes("draft") ? "draft" : states.includes("stale") ? "stale"
+    : states.includes("partial") || states.includes("actual") && states.includes("notRun") ? "partial"
+    : states.includes("notRun") || isDc && !scopedLed.length ? "notRun" : states.length ? "actual" : "notApplicable";
+  return {state:outputState==="stale"?"stale":outputState==="notRun"?"idle":"current",outputState,ready:outputState==="actual"||outputState==="notApplicable"};
+}
+
 export function buildRoutingView(project, selection = null, context = {}) {
-  const state = routingState(project), geometry = context.geometry || buildRoutingGeometry(project), reports = context.reports || state.routingReports;
+  const state = routingState(project), geometry = context.geometry || buildRoutingGeometry(project), reports = context.exactReports ? context.reports : routingOutputReports(project,context.reports);
   const issued = reports.every(report=>report.kind==="publicSummary") ? reports : [];
   function check(kind, cable) {
     if (!issued.length) return routingViewCheck(project,reports,kind,cable);
+    const captured = !cable && issued.find(report=>report.results?.checkStates)?.results.checkStates[kind];
+    if (captured) return {state:captured==="notRun"?"idle":captured==="stale"?"stale":"current",outputState:captured,issues:[],applicable:captured!=="notRun",ready:captured==="actual"};
     const summaries = issued.filter(report=>report.results?.checkKind===kind);
     return {state:summaries.length ? "current" : "idle",issues:[],applicable:summaries.length>0,
       ready:summaries.length>0 && summaries.every(report=>report.issuedState==="checked")};
   }
-  const checks = {geometry:check("geometry"),topology:check("topology"),electrical:{state:"idle",ready:false,reason:"stageI"}};
-  const findings = issued.length ? issued.flatMap(report=>report.results?.issues || []) : context.readonly ? reports.flatMap(report=>report.results?.issues || []) : validateRouting(project,{geometry});
-  const problems = [...new Map(findings.map(issue => [issue.key || issue.messageKey,issue])).values()].map(issue => ({...issue,target:routingIssueTarget(project,issue)}));
+  const states=new Map();
+  function reportState(report) {
+    if (!states.has(report)) states.set(report,routingReportOutputState(project,report));
+    return states.get(report);
+  }
+  const checks = {geometry:check("geometry"),topology:check("topology"),electrical:routingElectricalOverview(project,reports,null,reportState)};
+  const findings = issued.length ? issued.flatMap(report=>report.results?.issues || []) : context.readonly ? reports.flatMap(report=>report.results?.issues || []) : [...validateRouting(project,{geometry}),...reports.filter(report=>["electrical","ledSupply"].includes(report.kind)&&reportState(report)!=="stale").flatMap(report=>report.results?.issues || [])];
+  const problems = [...new Map(findings.map(issue => [issue.key || issue.messageKey,issue])).values()].map(issue => {
+    const knownReason = Object.hasOwn(strings.routingCalculation.electricalReasons,issue.code);
+    const messageKey = issue.messageKey || (knownReason?"routingCalculation.electricalReasons."+issue.code:"routingOutput.publicIssue");
+    return {...issue,messageKey,target:routingIssueTarget(project,issue)};
+  });
   const cables = state.routingCables.map(cable => {
     const lines = state.routingLines.filter(item => cable.roles.some(role => role.lineId === item.id));
     const from = state.routingNodes.find(item => item.id === cable.from.nodeId), to = state.routingNodes.find(item => item.id === cable.to.nodeId);
     const path = routingCablePath(project,cable.id,geometry);
-    const cableChecks = {geometry:check("geometry",cable),topology:check("topology",cable)};
+    const cableChecks = {geometry:check("geometry",cable),topology:check("topology",cable),electrical:routingElectricalOverview(project,reports,cable,reportState)};
     return {...cable,system:lines[0]?.system || null,systems:lines.map(l=>l.system),groups:lines.map(l=>l.settings.group).filter(Boolean),
       fromLabel:from?.label || null,toLabel:to?.label || null,fromMarkId:from?.host?.markId,toMarkId:to?.host?.markId,schemeId:from?.schemeId,
       schemeIds:[...new Set([from?.schemeId,to?.schemeId,...path.spans.flatMap(s=>[s.schemeId,s.toSchemeId])].filter(Boolean))],
-      path,checks:cableChecks,checkStatus:cableChecks.geometry.ready && cableChecks.topology.ready ? "checked" : cableChecks.geometry.state === "stale" || cableChecks.topology.state === "stale" ? "stale" : "draft",
+      path,checks:cableChecks,checkStatus:cableChecks.geometry.ready && cableChecks.topology.ready && (cableChecks.electrical.ready || cableChecks.electrical.outputState==="notRun") ? "checked" : cableChecks.geometry.state === "stale" || cableChecks.topology.state === "stale" || cableChecks.electrical.state === "stale" ? "stale" : "draft",
       selected:selection?.kind === "cable" && selection.id === cable.id};
   });
   const filters = context.filters || {}, query = (filters.query || "").trim().toLocaleLowerCase();
@@ -71,7 +127,7 @@ export function buildRoutingView(project, selection = null, context = {}) {
   });
   const endpoints = nodes.map(node=>({...node,hostLabel:node.host?.markId ? labelOf(project,node.host.markId) : null}));
   return {geometry,cables,visibleCables,lines:state.routingLines,nodes:endpoints,ledSections,passages,segmentPointsWorld,groups:[...new Set(cables.flatMap(c=>c.groups))],
-    empty:cables.length===0 && !ledSections.length,selected:selected || null,selection,problems,checks,status:checks.geometry.ready && checks.topology.ready ? "checked":"draft"};
+    empty:cables.length===0 && !ledSections.length,selected:selected || null,selection,problems,checks,status:checks.geometry.ready && checks.topology.ready && (checks.electrical.ready || checks.electrical.outputState==="notRun") ? "checked":"draft"};
 }
 
 function routingSheetNumber(value) {
@@ -146,8 +202,8 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
   const nodes = new Map(view.nodes.map(node=>[node.id,node]));
   const physical = new Map(view.geometry.nodes.map(node=>[node.id,node]));
   const lines = new Map(view.lines.map(line=>[line.id,line]));
-  const state = view.status==="checked" ? "checked" : "draft";
-  const metadata = {state,madeAt:options.madeAt || "",revision:options.revision || ""};
+  const state = view.status==="checked" && (!view.checks?.electrical || view.checks.electrical.ready) ? "checked" : "draft";
+  const metadata = {state,electricalState:view.checks?.electrical?.outputState,madeAt:options.madeAt || "",revision:options.revision || ""};
   const pages = [];
   const rowsPerPage = 19;
   function tabulate(kind,title,headers,rows,subtitle = "") {
@@ -218,8 +274,9 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
   }
   tabulate("connections",words.terminations,words.connectionHeaders,connectionRows);
   const supplied = schedule || outputCables.map(cable=>({label:cableLabel(cable),system:systems(cable),from:cable.fromLabel || endpointLabel(cable.from),
-    to:cable.toLabel || endpointLabel(cable.to),status:status(cable),length:routingSheetNumber(cable.path.lengthMm==null ? null : cable.path.lengthMm/1000)}));
+    to:cable.toLabel || endpointLabel(cable.to),status:status(cable),length:routingOutputCell(cable.path.lengthMm==null ? null : cable.path.lengthMm/1000)}));
   tabulate("schedule",words.schedule,words.scheduleHeaders,supplied.map(row=>[row.label,row.system,row.from,row.to,row.status,row.length]));
+  for (const table of options.outputTables || []) tabulate(table.kind,table.title,table.headers,table.rows,table.note);
   const bad = (view.problems || []).filter(issue=>["error","incomplete","warning"].includes(issue.severity));
   const problemRows = bad.map(issue=>[
     words.severity[issue.severity],
@@ -255,4 +312,207 @@ export function buildCableSchedule(project, results, options = {}) {
     return {...row,purchaseRoundedM,roundingM,display:{installedM:format(row.installedM),purchaseM:format(row.purchaseM),purchaseRoundedM:format(purchaseRoundedM),roundingM:format(roundingM)}};
   });
   return {cables,procurement,report:{status:result.status,methodVersion:result.methodVersion,inputStamp:result.inputStamp,electricalChecked:false},issues:result.issues};
+}
+
+function routingOutputValue(value, digits = 3) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    if (value !== 0 && Math.abs(value) < 10 ** -digits) return new Intl.NumberFormat("ru-RU",{maximumSignificantDigits:3,notation:Math.abs(value)<1e-6?"scientific":"standard",useGrouping:false}).format(value);
+    return new Intl.NumberFormat("ru-RU",{maximumFractionDigits:digits,useGrouping:false}).format(value);
+  }
+  if (typeof value === "boolean") return value ? strings.routingCalculation.yes : strings.routingCalculation.no;
+  if (Array.isArray(value)) return value.map(item=>routingOutputValue(item,digits)).join(" · ");
+  if (value && typeof value === "object") return Object.values(value).map(item=>routingOutputValue(item,digits)).join(" · ");
+  return value ?? "—";
+}
+
+export function routingOutputCell(value) {
+  return routingOutputValue(value);
+}
+
+export function routingOutputDateTime(value) {
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) return "—";
+  return new Intl.DateTimeFormat("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"}).format(time)+" "+strings.routingOutput.moscowTime;
+}
+
+function routingOutputLookup(dictionary,key) {
+  return dictionary && Object.hasOwn(dictionary,key) ? dictionary[key] : undefined;
+}
+
+function routingConductorLabel(value) {
+  return routingOutputLookup(strings.routingOutput.contacts,value) || routingOutputLookup(strings.routingCalculation.ledChannelNames,value) || value;
+}
+
+function routingInputDisplay(input) {
+  const w=strings.routingCalculation;
+  const choice={waveform:"leakageWaveform",allowedFeeds:"feedScheme",dcMethod:"method"}[input.name] || input.name;
+  const format = value => {
+    if (Array.isArray(value)) return value.map(format).join(" · ");
+    if (typeof value === "string") {
+      if (["channel","core"].includes(input.name)) return routingConductorLabel(value);
+      if (input.name==="check") return w.fields[value] || w.ruleNames[value] || w.electricalReasons[value] || value;
+      return routingOutputLookup(w.choices[choice],value) || value;
+    }
+    return routingOutputValue(value,5);
+  };
+  const unit=["category","label","boolean","document","clause","input","1"].includes(input.unit)?"":input.unit;
+  return [routingOutputField(input.name),format(input.value),unit,input.source&&routingOutputValue(input.source)].filter(Boolean).join(" · ");
+}
+
+function routingOutputTable(kind, title, headers, rows, note = "") {
+  return {kind,title,headers,rows,note};
+}
+
+function routingOutputField(field) {
+  const w=strings.routingCalculation, key=field.split(".").at(-1);
+  return w.fields[key] || w.electricalInputs[key] || field;
+}
+
+export function routingOutputCheckState(check) {
+  return check.outputState || (check.state==="stale"?"stale":check.state==="idle"?"notRun":check.ready?"actual":"draft");
+}
+
+function routingCalculationTables(project, reports, view, scope) {
+  const w=strings.routingCalculation, words=strings.routingOutput;
+  const statuses=Object.entries(view.checks).map(([kind,check])=>[strings.routing.checkKinds[kind],scope,words.states[routingOutputCheckState(check)],null,null,null]);
+  const checks=[],values=[],sources=new Map();
+  for (const report of reports) {
+    if (!["electrical","ledSupply"].includes(report.kind)) continue;
+    const outputState=routingReportOutputState(project,report), result=report.results?.calculation;
+    const input=report.inputSnapshot || {};
+    const label=ref=>{
+      const rows={routingLines:input.lines,routingCables:input.cables,routingNodes:input.nodes};
+      return rows[ref.collection]?.find(item=>item.id===ref.id)?.label
+        || (ref.collection==="routingLedSections" && labelOf(project,input.sections?.find(item=>item.id===ref.id)?.markId))
+        || null;
+    };
+    const areas=report.kind==="ledSupply" ? (input.sections||[]).map(row=>labelOf(project,row.markId)) : (input.lines||[]).map(row=>row.label);
+    const area=areas.filter(Boolean).join(", ") || (report.kind==="ledSupply"?w.ledSupply:w.electrical);
+    const method=[report.methodVersion,report.sourceVersions?.ruleSetId,report.sourceVersions?.ruleSetVersion].filter(Boolean).join(" · ");
+    statuses.push([report.kind==="ledSupply"?w.ledSupply:w.electrical,area,words.states[outputState],routingOutputDateTime(report.createdAt),method,
+      outputState==="stale"?words.staleExcluded:(result?.missing||[]).map(routingOutputField).join(", ")]);
+    // A current journal never presents a stale electrical value against a new walk.
+    if (!result || outputState==="stale") continue;
+    const measure=(name,row,fields)=>fields.forEach(([key,unit])=>values.push([name,w.ledSummary[key]||w.electricalInputs[key]||w.fields[key]||key,row[key]??null,unit,words.states[outputState],method]));
+    const circuitFields=[["loadA","A"],["ampacityA","A"],["voltageDropV","V"],["upstreamDropV","V"],["totalVoltageDropV","V"],["voltageDropPercent","%"],["faultMinA","A"],["disconnectionTimeS","s"]];
+    for (const line of [...(result.values.lines||[]),...(result.values.acCircuits||[])]) measure(line.label||area,line,circuitFields);
+    for (const section of result.values.sections||[]) {
+      const name=label(section.ref)||area;
+      measure(name,{...section,stripLengthM:section.lengthM},[["stripLengthM","m"],["powerW","W"],["commonCurrentA","A"]]);
+      for (const channel of section.channels) {
+        measure(name+" · "+routingConductorLabel(channel.label),channel,[["currentA","A"],["dropV","V"],["dropPercent","%"]]);
+      }
+    }
+    for (const controller of result.values.controllers||[]) {
+      const name=label(controller.ref)||w.ledControllerValues;
+      measure(name,controller,[["outputW","W"],["inputPowerW","W"],["inputCurrentA","A"],["supplyCableDropV","V"],["controllerDropV","V"]]);
+    }
+    for (const cable of result.values.cables||[]) for (const core of cable.cores) {
+      measure((label(cable.ref)||w.cable)+" · "+routingConductorLabel(core.core),core,[["currentA","A"],["resistanceOhm","Ω"],["ampacityA","A"]]);
+    }
+    for (const assumption of result.assumptions||[]) {
+      values.push([[...new Set(assumption.refs.map(label).filter(Boolean))].join(", ") || area,w.assumptions||w.electricalStatuses.incomplete,w.electricalReasons[assumption.reason]||assumption.reason,null,words.states[outputState],method]);
+    }
+    for (const supply of result.values.supplies||[]) measure(label(supply.ref)||w.ledSupply,supply,[["loadW","W"],["requiredPowerW","W"],["availablePowerW","W"],["requiredCurrentA","A"],["availableCurrentA","A"]]);
+    for (const check of result.checks) {
+      const where=[...new Set(check.refs.map(label).filter(Boolean))].join(", ") || area;
+      const title=[w.ruleNames[check.ruleId]||check.ruleId,w.electricalStatuses[check.status],w.electricalReasons[check.reason]].filter(Boolean).join("\n");
+      const bound=(name,value)=>value==null?"":name+" · "+routingOutputValue(value,5)+" "+(check.unit||"");
+      const parameters=check.inputs.map(routingInputDisplay);
+      const source=[...check.clauses,...(check.sources||[]).map(s=>s.version)].filter(Boolean).join(" · ");
+      for (const citation of check.sources||[]) {
+        const key=JSON.stringify([citation.version,citation.url]);
+        if (!sources.has(key)) sources.set(key,[citation.version,citation.url]);
+      }
+      checks.push([where,title,[check.formula,bound(w.resultValue,check.value),bound(w.limit,check.limit)].filter(Boolean).join("\n"),[...parameters,source].filter(Boolean).join("\n"),check.missing.map(routingOutputField).join("\n"),words.states[outputState],method]);
+    }
+  }
+  return [
+    routingOutputTable("results",words.summary,words.statusHeaders,statuses),
+    routingOutputTable("values",words.values,words.valueHeaders,values),
+    routingOutputTable("calculation",words.calculations,words.calculationHeaders,checks),
+    routingOutputTable("sources",words.sources,words.sourceHeaders,[...sources.values()]),
+  ];
+}
+
+function routingQuantityTables(schedule, electricalState) {
+  const w=strings.routingCalculation, words=strings.routingOutput;
+  const fmtFields=["routeM","startAllowanceM","endAllowanceM","otherInstalledAllowanceM","installedM","purchasePercent","purchaseExtraM","purchaseM"];
+  const exact = value=>Number.isFinite(value)?Number(value.toFixed(3)):null;
+  const journal=schedule.cables.map(row=>{
+    const source=row.profileSnapshot?.source;
+    const allowanceFields=Object.entries(row.allowanceSources || {});
+    const allowanceOrigins=new Set(allowanceFields.map(([,value])=>value.source));
+    const origins=allowanceOrigins.size===1?[w.allowances+" · "+words.allowanceSource[[...allowanceOrigins][0]]]
+      : allowanceFields.map(([key,value])=>routingOutputField(key)+" · "+words.allowanceSource[value.source]);
+    const metadata = [row.profileSnapshot?.label,[source?.document,source?.revision || source?.version,source?.page || source?.clause].filter(Boolean).join(" · "),
+      ...origins,
+      row.missing.length ? w.missing+" · "+row.missing.map(routingOutputField).join(", ") : ""];
+    return [row.label||words.unnamed,w[row.status]||row.status,...fmtFields.map(field=>exact(row[field])),metadata.filter(Boolean).join("\n"),words.states[electricalState]];
+  });
+  const cableLabels=new Map(schedule.cables.map(row=>[row.cableId,row.label]));
+  const procurement=schedule.procurement.map(row=>{
+    const data=row.profileSnapshot?.data;
+    const name=data?[data.execution,w.choices.material[data.material]||data.material,data.insulation,data.shield,data.firePerformance,Number.isFinite(data.ratedVoltageV)?routingOutputCell(data.ratedVoltageV)+" В":null,(data.cores||[]).map(core=>[routingConductorLabel(core.label),routingOutputCell(core.sectionMm2)+" мм²",core.material&&core.material!==data.material?w.choices.material[core.material]||core.material:null].filter(Boolean).join(" · ")).join("; ")].filter(Boolean).join(" · "):[w.none,...row.cableIds.map(id=>cableLabels.get(id))].filter(Boolean).join(" · ");
+    return [name,row.cableIds.length,row.reserveCableIds.length,...["installedM","purchaseExtraM","purchaseM","roundingM","purchaseRoundedM"].map(field=>exact(row[field])),words.states[electricalState]];
+  });
+  return [
+    routingOutputTable("journal",w.journal,words.journalHeaders,journal,words.reservesIncluded),
+    routingOutputTable("procurement",w.procurement,words.procurementHeaders,procurement,words.quantityMethod+" · "+schedule.report.methodVersion),
+  ];
+}
+
+export function routingPublicOutputTables(tables) {
+  if (!Array.isArray(tables)) return [];
+  const words=strings.routingOutput;
+  const permitted={
+    journal:{title:strings.routingCalculation.journal,headers:words.journalHeaders.slice(0,10),note:words.reservesIncluded},
+    values:{title:words.values,headers:words.valueHeaders.slice(0,5),note:""},
+  };
+  return tables.filter(table=>table && Object.hasOwn(permitted,table.kind) && Array.isArray(table.rows)).map(table=>{
+    const {title,headers,note}=permitted[table.kind];
+    const rows=table.rows.filter(Array.isArray).map(row=>headers.map((_,i)=>
+      typeof row[i]==="string" || Number.isFinite(row[i]) ? row[i] : null));
+    return routingOutputTable(table.kind,title,headers,rows,note);
+  });
+}
+
+function routingFreezeOutput(item) {
+  if (item && typeof item==="object" && !Object.isFrozen(item)) {
+    Object.values(item).forEach(routingFreezeOutput);
+    Object.freeze(item);
+  }
+  return item;
+}
+
+/** Create once when a set of floors is selected. File retries retain this object. */
+export function buildRoutingOutputSnapshot(source, options = {}) {
+  const project=structuredClone(source);
+  const reports=structuredClone(routingOutputReports(source,options.reports));
+  const view=buildRoutingView(project,null,{reports,exactReports:true,readonly:options.readonly});
+  const schemes=options.schemes || project.schemes;
+  const schemeIds=options.schemeIds;
+  const selected=new Set(schemeIds || []);
+  const cableIds=view.cables.filter(cable=>!schemeIds||cable.schemeIds.some(id=>selected.has(id))).map(cable=>cable.id);
+  const relevant=reports.filter(report=>!schemeIds || report.inputSnapshot?.cables?.some(cable=>cableIds.includes(cable.id))
+    || report.kind==="ledSupply" && report.inputSnapshot?.sections?.some(section=>selected.has(project.marks.find(mark=>mark.id===section.markId)?.schemeId)));
+  const tableView=schemeIds && !reports.some(report=>report.kind==="publicSummary")?{...view,checks:{...view.checks,electrical:routingElectricalOverview({...project,routingCables:(project.routingCables||[]).filter(cable=>cableIds.includes(cable.id)),routingLedSections:(project.routingLedSections||[]).filter(section=>selected.has(project.marks.find(mark=>mark.id===section.markId)?.schemeId))},reports)}}:view;
+  const issued=reports.find(report=>report.kind==="publicSummary" && report.results?.outputTables);
+  // No local recalculation from the intentionally incomplete public projection.
+  const isPublic=reports.some(report=>report.kind==="publicSummary") && !reports.some(report=>report.inputSnapshot);
+  const input=isPublic?null:buildCalculationInput(project,{cableIds}).input;
+  const quantities=input?calculateCableQuantities(cableIds.length?input:{...input,cables:[],geometryProblems:[]}):null;
+  const schedule=quantities?buildCableSchedule(project,quantities):null;
+  const tables=isPublic?routingPublicOutputTables(issued?.results.outputTables):[
+    ...routingQuantityTables(schedule,tableView.checks.electrical.outputState),...routingCalculationTables(project,relevant,tableView,schemeIds&&schemeIds.length<schemes.length?schemes.filter(scheme=>selected.has(scheme.id)).map(scheme=>scheme.name).join(", "):strings.routing.allFloors),
+  ];
+  const createdAt=issued?.results.outputCreatedAt || options.createdAt || new Date().toISOString();
+  const revision=project.updatedAt || project.createdAt;
+  const madeAt=new Date(createdAt).toLocaleDateString("ru-RU");
+  const sheets=options.print===false?[]:buildRoutingSheets(tableView,null,{schemes,schemeIds,madeAt,revision,outputTables:tables});
+  return routingFreezeOutput({project,createdAt,revision,reports,view:tableView,schedule,tables,sheets});
+}
+
+export function routingOutputCsv(table) {
+  return toCsv({columns:table.headers,rows:table.rows.map(cells=>({cells}))},{safeText:true});
 }

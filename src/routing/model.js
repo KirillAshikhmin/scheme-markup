@@ -291,6 +291,15 @@ export function routingPreparePatch(project, input, options, mint) {
 
 // В публичном отчёте ссылки названы парой {collection,id}; номера протокола
 // не проходят через эту дверь. Снимок входов использует те же имена коллекций.
+export function routingReportForScope(project, kind, selection = {}) {
+  const key = chosen => {
+    const scope=chosen.placement ? {placement:true,sectionIds:chosen.sectionIds || []} : chosen;
+    return routingInputStamp(Object.fromEntries(Object.entries(scope).map(([field,value])=>[field,Array.isArray(value)?[...value].sort():value])));
+  };
+  const wanted = key(selection);
+  return (project.routingReports || []).find(report=>report.kind===kind && key(report.inputSnapshot?.selection || {})===wanted);
+}
+
 export function routingReportReferences(report, move) {
   const known = new Set([...ROUTING_COLLECTIONS, "routingPorts", "marks", "schemes", "walls", "schemeObjects", "equipment", "markTypes", "rooms"]);
   const mapRef = ref => ref && known.has(ref.collection) ? { ...ref, id: move(ref.collection, ref.id) } : ref;
@@ -302,7 +311,7 @@ export function routingReportReferences(report, move) {
 // Compact, content-based route stamp; proposal acceptance still compares the exact
 // canonical source snapshot. Four independent 32-bit accumulators avoid retaining
 // a full copy of every floor and wall in every cable record.
-function routingStampDigest(value) {
+export function routingStampDigest(value) {
   const source=routingInputStamp(value), state=[2166136261,2246822519,3266489917,668265263];
   for(let i=0;i<source.length;i++) for(let j=0;j<4;j++) state[j]=Math.imul(state[j]^source.charCodeAt(i),[16777619,1597334677,3812015801,958282687][j])>>>0;
   return state.map(n=>n.toString(16).padStart(8,'0')).join('');

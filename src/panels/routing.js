@@ -18,7 +18,7 @@ import { routingEditPatch, routingAffectedCables } from "../routing/editing.js";
 import { routingPlanItems, drawRoutingPlan, hitRoutingPlan } from "../routing/render.js";
 import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry, routingLedGeometry, routingLedHostGeometry, routingLedHostStamp, routingLedPoint } from "../routing/geometry.js";
 import { validateRouting } from "../routing/checks.js";
-import { buildRoutingView, routingIssueTarget } from "../routing/presentation.js";
+import { routingOutputCheckState, buildRoutingView, routingIssueTarget } from "../routing/presentation.js";
 import { canvasCommit } from "../canvas.js";
 import { drawDrawing, drawMeasure, drawingUnitBridge, drawFont, draftSnap } from "../render.js";
 import { createPlanNav } from "../planNav.js";
@@ -335,7 +335,7 @@ function mountRouting(host, api) {
     systems.name="systemFilter";statuses.name="reserveFilter";
     left.append(uiField(words.floor,schemes),search,uiEl("div",{class:"routing-filters"},[uiField(words.filterFloor,floorChoice),uiField(words.system,systems),uiField(words.group,groups),uiField(words.reserveFilter,statuses),uiField(words.checkStatus,checked)]));
     const checkBox=detailBox(words.checkTitle,true);
-    for(const kind of ["geometry","topology","electrical"]){const check=data.checks[kind];checkBox.append(uiEl("p",{attrs:{"data-routing-check-state":kind},text:words.checkKinds[kind]+" · "+(kind==="electrical"?words.electricalNotRun:words.checkStates[check.state]+(check.state==="current"?(check.ready?" · "+words.checkStatuses.checked:" · "+words.checkStatuses.draft):""))}));}
+    for(const kind of ["geometry","topology","electrical"]){const check=data.checks[kind];checkBox.append(uiEl("p",{attrs:{"data-routing-check-state":kind},text:words.checkKinds[kind]+" · "+strings.routingOutput.states[routingOutputCheckState(check)]}));}
 
     const rows = uiEl("div", { class: "routing-rows" });
     left.append(rows);

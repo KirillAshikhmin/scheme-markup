@@ -46,6 +46,7 @@ import { pdfDocument, pdfImage } from "./pdf.js";
 import { projectFileName, writeZip } from "./projectFile.js";
 import { pngWithDpi } from "./pngDpi.js";
 import { tableSections, tableRowCount } from "./tables.js";
+import { routingOutputCell } from "./routing/presentation.js";
 import {
   GOST_DPI_SCALE_DEFAULT,
   GOST_LINE_MM,
@@ -204,12 +205,19 @@ const ROUTING_PAGE_PX = 5;
 const ROUTING_PAGE_MARGIN = 58;
 const ROUTING_PAGE_DETAILS_RULE = 83;
 const ROUTING_TABLE_TOP = 181;
-const ROUTING_TABLE_HEADER_HEIGHT = 41;
+
 const routingPrintFont = (size,weight) => drawFont(size,weight,fontFamilyOf(FONT_SYSTEM));
 const ROUTING_ROUTE_COLOR = {power:"#1d4f97",signal:"#655018",dali:"#06756a",modbusRtu:"#862e8f",ledDc:"#ad365f"};
 const ROUTING_TABLE_WIDTHS = {
+  journal:[.12,.094,.057,.065,.056,.062,.066,.07,.069,.07,.19,.081],
+  procurement:[.27,.09,.075,.075,.075,.104,.098,.10,.113],
+  sources:[.4,.6],
+  results:[.15,.16,.10,.13,.17,.29],
+  values:[.27,.28,.10,.09,.10,.16],
+  calculation:[.12,.18,.15,.23,.10,.09,.13],
   heights:[.19,.17,.25,.25,.14], passages:[.15,.15,.21,.21,.13,.15],
   connections:[.14,.21,.14,.21,.30], schedule:[.19,.17,.19,.19,.13,.13], problems:[.18,.22,.60],
+
 };
 
 function exportRoutingHeader(ctx, width, height, sheet, project, index, total) {
@@ -225,7 +233,7 @@ function exportRoutingHeader(ctx, width, height, sheet, project, index, total) {
   ctx.font=routingPrintFont(18,650);
   ctx.fillStyle=sheet.state==="draft" ? "#a01e28" : "#15503e";
   const state = sheet.state==="draft" ? strings.routing.checkStatuses.draft : words.checked;
-  ctx.fillText(state+" · "+words.note,margin,142,width-margin*2);
+  ctx.fillText(state+(sheet.electricalState && sheet.electricalState!=="draft" ? " · "+strings.routing.checkKinds.electrical+" · "+words.states[sheet.electricalState] : ""),margin,142,width-margin*2);
   ctx.fillStyle="#607086";
   ctx.fillRect(margin,height-ROUTING_PAGE_DETAILS_RULE,width-margin*2,1);
   ctx.font=routingPrintFont(17);
@@ -434,20 +442,27 @@ function routingPdfTable(sheet, width, height) {
   const ctx=exportCanvas(1,1).getContext("2d");
   ctx.font=routingPrintFont(18);
   const span=width-ROUTING_PAGE_MARGIN*2;
-  const columns=ROUTING_TABLE_WIDTHS[sheet.kind].map(weight=>span*weight);
-  const capacity=height-ROUTING_PAGE_DETAILS_RULE-ROUTING_TABLE_TOP-ROUTING_TABLE_HEADER_HEIGHT-4;
+  const weights=ROUTING_TABLE_WIDTHS[sheet.kind].slice(0,sheet.headers.length);
+  const total=weights.reduce((sum,weight)=>sum+weight,0);
+  const columns=weights.map(weight=>span*weight/total);
+  const headerSize=sheet.kind==="journal"?14:16;
+  ctx.font=routingPrintFont(headerSize,650);
+  const tableHeader=sheet.headers.map((value,index)=>routingPdfWrap(ctx,value,columns[index]-24));
+  const headerHeight=Math.max(...tableHeader.map(lines=>lines.length))*23+18;
+  const capacity=height-ROUTING_PAGE_DETAILS_RULE-ROUTING_TABLE_TOP-headerHeight-4;
+  ctx.font=routingPrintFont(18);
   const rowPadding=sheet.kind==="connections" ? 23 : 14;
   const pages=[];
   let rows=[], used=0;
   for (const row of sheet.rows) {
-    let cells=row.map((value,i)=>routingPdfWrap(ctx,value,columns[i]-24));
+    let cells=row.map((value,i)=>routingPdfWrap(ctx,routingOutputCell(value),columns[i]-24));
     // A very long cell continues together with the rest of its row and its
     // named designation. The header is redrawn on every physical PDF page.
     while (cells.some(cell=>cell.length)) {
       const lineCount=Math.max(...cells.map(cell=>cell.length));
       const count=Math.min(lineCount,Math.floor((capacity-rowPadding)/23));
       const rowHeight=count*23+rowPadding;
-      if (used+rowHeight>capacity && rows.length) { pages.push({...sheet,columns,tableRows:rows}); rows=[];used=0; }
+      if (used+rowHeight>capacity && rows.length) { pages.push({...sheet,columns,tableHeader,headerHeight,headerSize,tableRows:rows}); rows=[];used=0; }
       const portion=cells.map(cell=>cell.slice(0,count));
       rows.push({cells:portion,height:rowHeight});
       used+=rowHeight;
@@ -455,7 +470,7 @@ function routingPdfTable(sheet, width, height) {
       if (!cells[0].length && cells.slice(1).some(cell=>cell.length)) cells[0]=portion[0];
     }
   }
-  if (rows.length) pages.push({...sheet,columns,tableRows:rows});
+  if (rows.length) pages.push({...sheet,columns,tableHeader,headerHeight,headerSize,tableRows:rows});
   return pages;
 }
 
@@ -466,7 +481,7 @@ function exportRoutingTable(ctx, sheet) {
   const drawRow=(cells,height,fill,header)=>{
     ctx.fillStyle=fill;
     ctx.fillRect(margin,y,width,height);
-    ctx.font=routingPrintFont(header ? 17 : 18,header ? 650 : 400);
+    ctx.font=routingPrintFont(header ? sheet.headerSize : 18,header ? 650 : 400);
     let x=margin;
     cells.forEach((lines,i)=>{
       const column=sheet.columns[i];
@@ -496,7 +511,7 @@ function exportRoutingTable(ctx, sheet) {
     });
     y+=height;
   };
-  drawRow(sheet.headers.map(value=>[value]),ROUTING_TABLE_HEADER_HEIGHT,"#25425d",true);
+  drawRow(sheet.tableHeader,sheet.headerHeight,"#25425d",true);
   for (const [i,row] of sheet.tableRows.entries()) {
     drawRow(row.cells,row.height,i%2 ? "#edf3f8" : "#f8fafc",false);
   }

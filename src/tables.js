@@ -948,40 +948,44 @@ function tableCsvCell(value) {
 // Название объекта, помещение и пометка о сужении остаются сверху, но
 // отделены пустой строкой: так область данных начинается ровно с шапки.
 // Итоги идут после данных, тоже за пустой строкой, — фильтр их не захватывает.
-export function toCsv(table) {
+export function toCsv(table, { safeText = false } = {}) {
+  const csvCell = safeText ? value => tableCsvCell(
+    typeof value === "number" ? String(value).replace(".", ",")
+      : typeof value === "string" && /^(?:\s*[=+@-]|[\t\r\n])/.test(value) ? "'" + value : value
+  ) : tableCsvCell;
   const lines = [];
-  if (table && table.title) lines.push(tableCsvCell(table.title));
-  if (table && table.room) lines.push(tableCsvCell(table.room));
-  if (table && table.note) lines.push(tableCsvCell(table.note));
+  if (table && table.title) lines.push(csvCell(table.title));
+  if (table && table.room) lines.push(csvCell(table.room));
+  if (table && table.note) lines.push(csvCell(table.note));
   if (lines.length > 0) lines.push("");
 
   const groupColumn = (table && table.groupColumn) || "";
   const header = groupColumn ? [groupColumn, ...table.columns] : [...table.columns];
-  lines.push(header.map(tableCsvCell).join(TABLE_CSV_SEPARATOR));
+  lines.push(header.map(csvCell).join(TABLE_CSV_SEPARATOR));
   for (const section of tableSections(table)) {
     for (const row of section.rows) {
       const cells = groupColumn ? [row.group || section.title || "", ...row.cells] : row.cells;
-      lines.push(cells.map(tableCsvCell).join(TABLE_CSV_SEPARATOR));
+      lines.push(cells.map(csvCell).join(TABLE_CSV_SEPARATOR));
     }
   }
 
   if (table && Array.isArray(table.totals) && table.totals.length > 0) {
-    lines.push("", tableCsvCell(strings.tables.totals));
+    lines.push("", csvCell(strings.tables.totals));
     const totalsColumns = table.totalsColumns || [
       strings.tables.category,
       strings.tables.type,
       strings.tables.points,
     ];
-    lines.push(totalsColumns.map(tableCsvCell).join(TABLE_CSV_SEPARATOR));
+    lines.push(totalsColumns.map(csvCell).join(TABLE_CSV_SEPARATOR));
     // В Excel строками идут типы: по ним считают закупку, а подытог категории
     // там собирают сами. Двухуровневый список — для бумаги.
     for (const row of table.totals) {
       if (row.level !== 2) continue;
-      lines.push([row.category, row.title, row.count].map(tableCsvCell).join(TABLE_CSV_SEPARATOR));
+      lines.push([row.category, row.title, row.count].map(csvCell).join(TABLE_CSV_SEPARATOR));
     }
     lines.push(
       [table.totalLabel || strings.tables.totalAll, "", table.totalCount]
-        .map(tableCsvCell)
+        .map(csvCell)
         .join(TABLE_CSV_SEPARATOR),
     );
   }
