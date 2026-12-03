@@ -7298,7 +7298,7 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 3599139;
+    var PAGE_BYTES = 3654947;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -7740,7 +7740,14 @@ const ROUTING_SYSTEMS = Object.freeze(["power", "signal", "dali", "modbusRtu", "
 const ROUTING_ID_OWNERS = [
 { key: "routingNodes", refs: { schemeId: "schemes" }, nested: "ports", nestedKey: "routingPorts", paths: { "host.markId": "marks", "host.objectId": "schemeObjects", "host.wallId": "walls", "data.equipmentId": "equipment" } },
 { key: "routingSegments", refs: { fromNodeId: "routingNodes", toNodeId: "routingNodes", installationProfileId: "routingProfiles", passageId: "routingConstraints" } },
-{ key: "routingLines", refs: { profileId: "routingProfiles" }, paths: { "source.nodeId": "routingNodes", "source.portId": "routingPorts", "members.*.nodeId": "routingNodes", "members.*.portId": "routingPorts", "settings.busOrder.*": "routingNodes" } },
+{ key: "routingLines", refs: { profileId: "routingProfiles" }, paths: { "source.nodeId": "routingNodes", "source.portId": "routingPorts", "members.*.nodeId": "routingNodes", "members.*.portId": "routingPorts", "settings.busOrder.*": "routingNodes",
+"settings.dali.supply.endpoint.nodeId": "routingNodes", "settings.dali.supply.endpoint.portId": "routingPorts",
+"settings.dali.profileSnapshot.id": "routingProfiles", "settings.dali.profileSnapshot.equipmentId": "equipment",
+"settings.modbus.profileSnapshot.id": "routingProfiles", "settings.modbus.profileSnapshot.equipmentId": "equipment",
+"settings.modbus.segments.*.points.*.nodeId": "routingNodes", "settings.modbus.segments.*.points.*.portId": "routingPorts",
+"settings.modbus.segments.*.points.*.tap.nodeId": "routingNodes", "settings.modbus.segments.*.points.*.tap.portId": "routingPorts",
+"settings.modbus.repeaters.*.from.nodeId": "routingNodes", "settings.modbus.repeaters.*.from.portId": "routingPorts",
+"settings.modbus.repeaters.*.to.nodeId": "routingNodes", "settings.modbus.repeaters.*.to.portId": "routingPorts" } },
 { key: "routingCables", refs: { profileId: "routingProfiles" }, paths: { "from.nodeId": "routingNodes", "from.portId": "routingPorts", "to.nodeId": "routingNodes", "to.portId": "routingPorts", "walk.*.segmentId": "routingSegments", "roles.*.lineId": "routingLines", "roles.*.coreMap.*.from.nodeId": "routingNodes", "roles.*.coreMap.*.from.portId": "routingPorts", "roles.*.coreMap.*.to.nodeId": "routingNodes", "roles.*.coreMap.*.to.portId": "routingPorts", "profileSnapshot.id": "routingProfiles", "profileSnapshot.equipmentId": "equipment" } },
 { key: "routingConstraints", refs: { schemeId: "schemes" }, paths: { "geometry.wallId": "walls", "geometry.schemeId": "schemes", "geometry.toSchemeId": "schemes", "geometry.nodeId": "routingNodes" } },
 { key: "routingProfiles", refs: { equipmentId: "equipment" }, paths: { "data.equipmentId": "equipment" } },
@@ -8783,6 +8790,69 @@ startWalls: "Чертить стены",
 startOpenings: "Ставить проём",
 startObjects: "Ставить вещь",
 },
+routingBus: {
+title: "Карточка линии {system}", line: "Шина", newLine: "Новая шина", sourcePort: "Выход контроллера", branch: "Порт подключения кабеля",
+portLabel: "Обозначение порта по паспорту", addPort: "Добавить порт повторителя", noValue: "Не указано", source: "Документ и редакция",
+member: "Участник", unitKind: "Тип логической единицы", instance: "Номер instance", instanceLabel: "Клавиша или функция", addInstance: "Добавить instance",
+noMembers: "Активные участники не назначены.", profile: "Паспортные пределы", topology: "Топология",
+star: "Звезда", tree: "Дерево", chain: "Магистраль", topologies: "Допустимые топологии по паспорту",
+supply: "Питание шины DALI", integrated: "Встроенное", external: "Отдельный БП", supplyPort: "Порт отдельного БП",
+guaranteedMa: "Гарантированный ток БП, мА", maximumMa: "Максимальный ток БП, мА", currentMa: "Потребление прибора от шины, мА",
+maxGear: "Предел control gear", maxDevices: "Предел числа устройств", maxDaliDevices: "Предел control device",
+maxPathMm: "Расстояние между крайними приборами, мм", maxTotalMm: "Общая длина кабелей, мм",
+unit: "Адресуемая единица", addUnit: "Добавить адресуемую единицу", gear: "Control gear", device: "Control device", address: "Короткий адрес",
+serial: "Параметры RTU", baud: "Скорость, бит/с", parity: "Чётность", even: "Чётная", odd: "Нечётная", none: "Без чётности", dataBits: "Биты данных", stopBits: "Стоп-биты",
+inherit: "Заполнить параметры линии", terminals: "Маркировка клемм по паспорту", d0: "Клемма D0", d1: "Клемма D1", common: "Общий провод",
+segment: "Сегмент RS-485 {number}", addSegment: "Добавить сегмент", point: "Порт на сегменте", addPoint: "Добавить порт в конец",
+tap: "Ответвление от порта", onTrunk: "На магистрали", terminated: "Терминатор", yes: "Есть", no: "Нет", terminationOhm: "Сопротивление терминатора, Ом",
+unitLoad: "Нагрузка порта, UL", maxUnitLoad: "Допустимая нагрузка, UL", maxTrunkMm: "Предельная длина магистрали, мм", maxStubMm: "Предельная длина ответвления, мм",
+minTerminationOhm: "Минимум терминатора, Ом", maxTerminationOhm: "Максимум терминатора, Ом",
+repeater: "Повторитель", addRepeater: "Добавить повторитель", repeaterFrom: "Первый порт повторителя", repeaterTo: "Второй порт повторителя",
+moveUp: "Выше", moveDown: "Ниже", remove: "Убрать", results: "Проверки протокола и паспортов", noIssues: "Для введённых данных замечаний по шине нет.",
+severity: { error: "Ошибка", warning: "Предупреждение", incomplete: "Недостаточно данных" },
+cable: "Кабель шины", cablePassport: "Документ на кабель", crossSectionMm2: "Сечение жилы DALI, мм²", adjacentPair: "Соседние жилы DALI",
+rs485Compatible: "Кабель подходит для RS-485", sharing: "Совмещение DALI и питания", separate: "Отдельный кабель DALI", shared: "Один кабель DALI и питания",
+insulation: "Совместимость изоляции подтверждена", construction: "Совместимость конструкции подтверждена",
+equipment: "Совместимость оборудования подтверждена", powerLabel: "Обозначение силовой цепи", daliCore1: "Жила DALI 1", daliCore2: "Жила DALI 2",
+phase: "Жила L", neutral: "Жила N", earth: "Жила PE, если предусмотрена",
+problems: {
+port: "{line} · Проверьте назначение выхода контроллера.",
+duplicatePort: "{line} · Выход уже назначен другой шине.",
+memberPort: "{line} · Порт участника отсутствует или не соответствует протоколу.",
+cablePort: "{line} · Проверьте порты оконцевания кабеля.",
+unitMissing: "{line} · Укажите адресуемые единицы устройства.",
+unitKind: "{line} · Укажите тип адресного пространства.",
+addressMissing: "{line} · Укажите адрес участника.",
+invalidAddress: "{line} · Адрес {address} вне диапазона {low}–{high}.",
+duplicateAddress: "{line} · Повторяется адрес {address} в одном адресном пространстве.",
+instance: "{line} · Проверьте номера instances (0–31) внутри control device.",
+capacity: "{line} · Адресуемых единиц {count}, предел {limit}.",
+productCapacity: "{line} · Укажите паспортный предел адресуемых единиц.",
+current: "{line} · Проверьте источник питания, его гарантированный ток и токи участников.",
+supplyLimit: "{line} · Максимальный ток БП превышает {limitMa} мА.",
+productTopology: "{line} · Укажите допустимые топологии по паспорту.",
+topology: "{line} · Топология не соответствует правилам шины или паспорту.",
+disconnected: "{line} · Есть порты без электрической связи с источником.",
+length: "{line} · Нужны длины трасс и ограничения из паспортов линии и кабеля.",
+lengthLimit: "{line} · Превышено паспортное ограничение длины DALI.",
+lengthGuide: "{line} · Расстояние между устройствами превышает ориентир DALI Alliance.",
+serialMissing: "{line} · Укажите скорость, чётность, биты данных и стоп-биты.",
+serialFormat: "{line} · Формат RTU: 8 бит данных, один стоп-бит с чётностью, два без чётности.",
+serialMismatch: "{line} · Настройки участника отличаются от настроек линии.",
+segments: "{line} · Укажите магистральные порты сегмента RS-485.",
+segmentOrder: "{line} · Кабели и порядок портов на сегменте не совпадают.",
+segmentAssignment: "{line} · Участник не назначен связанному сегменту.",
+termination: "{line} · Терминаторы ставятся на обоих концах магистрали.",
+terminationOhm: "{line} · Проверьте сопротивление терминатора по паспорту.",
+unitLoad: "{line} · Проверьте нагрузку портов и паспортный предел сегмента.",
+segmentLength: "{line} · Проверьте длины магистрали и ответвлений по паспорту.",
+repeater: "{line} · Нужны два порта одного повторителя на разных сегментах и его паспорт.",
+repeaterTopology: "{line} · Сегменты должны быть связаны через назначенные повторители.",
+cablePassport: "{line} · Проверьте паспорт кабеля для данного протокола.",
+sharedCable: "{line} · Проверьте совместимость и непересекающиеся назначения всех жил общего кабеля.",
+terminals: "{line} · Укажите паспортные обозначения D0, D1 и общего провода.",
+},
+},
 routingConnections: {
 title: "Подключения", close: "Закрыть", open: "Открыть подключения", choose: "Выберите метку", none: "Подключений пока нет.",
 add: "Добавить подключение", edit: "Редактировать", assign: "Назначить источник", showCable: "Показать кабель", remove: "Убрать из образца",
@@ -8810,7 +8880,8 @@ floorSettings: "Высоты и совмещение этажей", floorBase: "
 constraints: "Ограничения и проходы", newConstraint: "Добавить ограничение", constraintKinds: { forbiddenZone: "Запретная зона", requiredPoint: "Обязательная точка", passage: "Проход", equipmentZone: "Зона оборудования" }, constraintKind: "Вид ограничения", constraintSaved: "Изменить ограничение", deleteConstraint: "Удалить ограничение", points: "Вершины зоны", addVertex: "Добавить вершину на плане", removeVertex: "Убрать вершину", fullHeight: "Запрет на всю высоту", minZ: "Низ от пола, мм", maxZ: "Верх от пола, мм", tolerance: "Допуск точки, мм", passageEntry: "Вход прохода", passageExit: "Выход прохода", wall: "Стена", slabPassage: "Между этажами", nextFloor: "Этаж выхода", passageWidth: "Ширина прохода, мм", passageHeight: "Высота прохода, мм", confirmPassage: "Подтверждаю место и размеры прохода в этой редакции хозяина", passageNote: "Дверь не разрешает проход. Изменение хозяина или размеров требует повторного подтверждения.", confirmed: "подтверждён", unconfirmed: "нужна проверка", assignPassage: "Проход участка", noPassage: "Проход не назначен", wallAt: "Стена ({x1}; {y1}) — ({x2}; {y2})",
 systemDistance: "Расстояние разных систем, мм", distanceHint: "Значение задаёт инженер. Пусто — требование не задано; 0 — явно без разнесения.", distanceSaved: "Расстояние между системами", distanceConflict: "Фактически {value} мм, задано {limit} мм", pickZone: "Указывайте вершины зоны по порядку. Завершите ввод кнопкой «Применить».", pickCancel: "Прекратить указание", errorAddress: "{label}: {message}",
 systems: { power: "Силовая", signal: "Слаботочная", dali: "DALI", modbusRtu: "Modbus RTU", ledDc: "LED DC" },
-problems: { connectionExtension: "Подтвердите добавление двух кабелей к входному модулю.", classicContacts: "Классическая цепь разорвана или контакты объединены неверно. Проверьте назначения жил.", connectionPosition: "У подключения нет физической точки. Назначьте источник, порт и место установки.", classicAssignment: "Проверьте порядок уникальных клавиш, источник, нагрузку и узел соединения.", inputModule: "Для механической клавиши на шине укажите отдельный входной модуль и обозначение его входа.", connectionSelection: "Укажите подключение этой системы для каждой выбранной метки.", alignment: "Совмещение этажей не задано или изменилось. Укажите общую XY-точку и подтвердите её.", surface: "В этой точке нет согласованной поверхности потолка.", slab: "Для межэтажного прохода нужна измеренная толщина перекрытия.", hostStale: "Геометрия хозяина изменилась. Проверьте и переназначьте привязку.", locked: "Участок закреплён. Снимите фиксацию перед правкой.", bendEndpoint: "Этот узел является концом, ответвлением или обязательной точкой и не удаляется как излом.", forbidden: "Участок пересекает запретную зону.", requiredPoint: "Кабель не проходит через обязательную точку.", passage: "Нужен назначенный подтверждённый проход, совпадающий с маршрутом.", passageStale: "Хозяин прохода изменился. Проверьте проход повторно.", passageHost: "Вход и выход не пересекают указанную стену или перекрытие.", distanceMissing: "Задайте расстояние между разными системами.", systemDistance: "Расстояние между системами меньше введённого требования.", selfIntersection: "Путь пересекает сам себя на одной высоте.", input: "Проверьте введённые поля: числа должны быть конечными, высота и запасы — неотрицательными.", position: "Укажите схему, координаты и высоту каждой точки.", reference: "Ссылка на узел, порт или участок потеряна. Кабель сохранён для переназначения.", stale: "Объект изменился. Откройте ввод заново.", datum: "Задайте подтверждённые отметки и привязки этажей.", height: "Не задана измеренная высота потолка.", disconnected: "Участки не образуют непрерывный путь между концами кабеля.", scale: "Для этой метки сначала задайте масштаб и привязку плана в «Схеме»." },
+problems: {
+daliSharing: "Укажите документ, разные жилы и подтвердите совместимость изоляции, конструкции и оборудования.", connectionExtension: "Подтвердите добавление двух кабелей к входному модулю.", classicContacts: "Классическая цепь разорвана или контакты объединены неверно. Проверьте назначения жил.", connectionPosition: "У подключения нет физической точки. Назначьте источник, порт и место установки.", classicAssignment: "Проверьте порядок уникальных клавиш, источник, нагрузку и узел соединения.", inputModule: "Для механической клавиши на шине укажите отдельный входной модуль и обозначение его входа.", connectionSelection: "Укажите подключение этой системы для каждой выбранной метки.", alignment: "Совмещение этажей не задано или изменилось. Укажите общую XY-точку и подтвердите её.", surface: "В этой точке нет согласованной поверхности потолка.", slab: "Для межэтажного прохода нужна измеренная толщина перекрытия.", hostStale: "Геометрия хозяина изменилась. Проверьте и переназначьте привязку.", locked: "Участок закреплён. Снимите фиксацию перед правкой.", bendEndpoint: "Этот узел является концом, ответвлением или обязательной точкой и не удаляется как излом.", forbidden: "Участок пересекает запретную зону.", requiredPoint: "Кабель не проходит через обязательную точку.", passage: "Нужен назначенный подтверждённый проход, совпадающий с маршрутом.", passageStale: "Хозяин прохода изменился. Проверьте проход повторно.", passageHost: "Вход и выход не пересекают указанную стену или перекрытие.", distanceMissing: "Задайте расстояние между разными системами.", systemDistance: "Расстояние между системами меньше введённого требования.", selfIntersection: "Путь пересекает сам себя на одной высоте.", input: "Проверьте введённые поля: числа должны быть конечными, высота и запасы — неотрицательными.", position: "Укажите схему, координаты и высоту каждой точки.", reference: "Ссылка на узел, порт или участок потеряна. Кабель сохранён для переназначения.", stale: "Объект изменился. Откройте ввод заново.", datum: "Задайте подтверждённые отметки и привязки этажей.", height: "Не задана измеренная высота потолка.", disconnected: "Участки не образуют непрерывный путь между концами кабеля.", scale: "Для этой метки сначала задайте масштаб и привязку плана в «Схеме»." },
 },
 screens: {
 routing: "Трассы",
@@ -68724,7 +68795,12 @@ ports: port ? [port] : [],
 return { nodeId: node.id, ...(port ? { portId: port.id } : {}) };
 }
 function extraPort(nodeId, input, options) {
-const node = put.routingNodes.find(item => item.id === nodeId);
+let node = (put.routingNodes || []).find(item => item.id === nodeId);
+if (!node) {
+const existing = project.routingNodes.find(item => item.id === nodeId);
+node = { ...existing, ports: [...existing.ports || []] };
+(put.routingNodes ||= []).push(node);
+}
 const port = addPort(input, options);
 node.ports.push(port);
 return { nodeId, portId: port.id };
@@ -68760,16 +68836,21 @@ const result = writer.finish(options);
 return result.changed ? { ...result, line, cables } : result;
 }
 function createDeviceConnection(project, input, options = {}) {
-const { label, system, source, device, inputModule, draftId, status = "connected" } = input || {};
-if (typeof label !== "string" || !label.trim() || !ROUTING_SYSTEMS.includes(system) || !CONNECTION_STATUSES.includes(status) || source?.markId === device?.markId || !validRoutingDevice(project, source) || !validRoutingDevice(project, device, device?.channel != null)) return connectionFailure(project);
+const { label, system, source, device, inputModule, draftId, lineId, branch, sourcePortLabel, status = "connected" } = input || {};
+const existing = lineId && project.routingLines?.find(line => line.id === lineId && line.system === system && BUS_SYSTEMS.includes(system));
+const fromExisting = existing && (branch || existing.source);
+const fromNode = fromExisting && project.routingNodes.find(node => node.id === fromExisting.nodeId && node.ports?.some(port => port.id === fromExisting.portId && port.kind === system));
+if (lineId && (!existing || !fromNode?.position || ![existing.source, ...existing.members, ...(existing.settings.modbus?.segments || []).flatMap(segment => segment.points || [])].some(end => routingSameBusEndpoint(end, fromExisting)))) return connectionFailure(project, "connectionSelection");
+if (typeof label !== "string" || !label.trim() || !ROUTING_SYSTEMS.includes(system) || !CONNECTION_STATUSES.includes(status) || source?.markId === device?.markId || !existing && !validRoutingDevice(project, source) || !validRoutingDevice(project, device, device?.channel != null)) return connectionFailure(project);
 const mechanical = BUS_SYSTEMS.includes(system) && device.channel != null && status === "connected";
-if (mechanical && (!validRoutingDevice(project, inputModule) || [source.markId, device.markId].includes(inputModule.markId) || typeof inputModule.portLabel !== "string" || !inputModule.portLabel.trim())) return connectionFailure(project, "inputModule");
+if (mechanical && (!validRoutingDevice(project, inputModule) || [fromNode?.host?.markId || source?.markId, device.markId].includes(inputModule.markId) || typeof inputModule.portLabel !== "string" || !inputModule.portLabel.trim())) return connectionFailure(project, "inputModule");
 const draft = draftId ? (project.routingNodes || []).find(node => node.id === draftId && node.data?.connectionDraft === true && node.host?.markId === device.markId) : null;
 if (draftId && !draft) return connectionFailure(project, "stale");
 const writer = connectionWriter(project);
-const from = writer.endpoint(source, { portKind: system });
+const from = existing ? { nodeId: fromExisting.nodeId, portId: fromExisting.portId } : writer.endpoint(source, { portKind: system, label: sourcePortLabel });
 const destination = writer.endpoint(mechanical ? inputModule : device, { kind: mechanical ? "controller" : "port", portKind: system, bare: status === "reserve", channel: mechanical ? null : device.channel });
-const line = writer.line(label.trim(), system, "star", from, status === "reserve" ? [] : [destination]);
+const line = existing ? { ...existing, members: status === "reserve" ? existing.members : [...existing.members, destination] } : writer.line(label.trim(), system, "star", from, status === "reserve" ? [] : [destination]);
+if (existing && status !== "reserve") writer.put.routingLines = [line];
 const cables = [writer.cable(label.trim(), from, destination, line.id, status)];
 if (mechanical) {
 const moduleInput = writer.extraPort(destination.nodeId, inputModule, { portKind: "switchInput", label: inputModule.portLabel.trim() });
@@ -68798,7 +68879,7 @@ const line = lines.get(role.lineId);
 const groundedReserve = node.ports?.find(port => port.kind === "busJunction");
 if (groundedReserve && (line?.settings?.mechanicalProtocol && end === cable.to || endPort === groundedReserve && end === cable.from)) continue;
 const port = groundedReserve && endPort === groundedReserve ? node.ports?.find(port => port.kind === "dryContact") : endPort;
-rows.push({ cableId: cable.id, lineId: line?.id, label: cable.label, system: line?.settings?.mechanicalProtocol || line?.system, status: cable.status, statusEditable: !!line && cable.roles.length === 1, channel: port?.channel ?? node.data?.reservedChannel ?? null, node, port, line });
+rows.push({ cableId: cable.id, lineId: line?.id, label: cable.label, system: line?.settings?.mechanicalProtocol || line?.system, status: cable.status, statusEditable: !!line && (cable.roles.length === 1 || !!cable.daliSharing), channel: port?.channel ?? node.data?.reservedChannel ?? null, node, port, line });
 }
 }
 }
@@ -68847,6 +68928,18 @@ const anchor = moduleCable.from.nodeId === busLine.source.nodeId ? moduleCable :
 cables.find(cable => cable.to.nodeId === moduleCable.from.nodeId && cable.from.nodeId === busLine.source.nodeId && carries(cable, busLine));
 return anchor && signalCable ? { anchor, moduleCable, busLine, signalCable, signalLine } : null;
 }
+function routingReserveStatus(cable, status, lines) {
+const byLine = new Map(lines.map(line => [line.id, line]));
+return { ...cable, status, roles: cable.roles.map(role => {
+const line = byLine.get(role.lineId);
+if (status !== "reserve" || !BUS_SYSTEMS.includes(line?.system)) return role;
+const end = role.coreMap[0]?.to || cable.to;
+const member = line.members.find(item => routingSameBusEndpoint(item, end));
+if (!member) return role;
+const key = line.system === "dali" ? "dali" : "modbus";
+return member[key] ? { ...role, memberDraft: member[key] } : role;
+}) };
+}
 function routingConnectionMembership(project, line, changes, nodes = []) {
 const nodeById = new Map([...(project.routingNodes || []), ...nodes].map(node => [node.id, node]));
 const portFor = end => nodeById.get(end.nodeId)?.ports?.find(port => port.id === end.portId);
@@ -68856,9 +68949,15 @@ const connected = (project.routingCables || []).map(cable => updates.get(cable.i
 const active = new Map();
 const samePort = (first, second) => first.nodeId === second.nodeId && first.portId === second.portId;
 for (const cable of connected) {
-for (const end of line.topology === "classic" ? [cable.from, cable.to] : [cable.to]) {
+const role = cable.roles.find(role => role.lineId === line.id);
+const mappedTo = role?.coreMap[0]?.to;
+const endRef = mappedTo?.portId ? { nodeId: mappedTo.nodeId, portId: mappedTo.portId } : cable.to;
+for (const end of line.topology === "classic" ? [cable.from, cable.to] : [endRef]) {
 const port = portFor(end);
-if (port && port.kind !== "busJunction" && !samePort(end, line.source)) active.set(port.id, end);
+if (port && port.kind !== "busJunction" && !samePort(end, line.source)) {
+const key = line.system === "dali" ? "dali" : "modbus";
+active.set(port.id, role.memberDraft && BUS_SYSTEMS.includes(line.system) ? { ...end, [key]: role.memberDraft } : end);
+}
 }
 }
 const current = line.members.filter(end => active.has(end.portId));
@@ -68892,12 +68991,18 @@ function routingConnectionStatusChange(project, row, fields, inputModule) {
 if (row.status === fields.status) return { project, changed: false, problems: [] };
 const cable = project.routingCables.find(item => item.id === row.cableId);
 const line = project.routingLines.find(item => item.id === row.lineId);
-if (!cable || !line || cable.roles.length !== 1) return connectionFailure(project, "connectionSelection");
+if (!cable || !line) return connectionFailure(project, "connectionSelection");
+if (cable.daliSharing) {
+const next = routingReserveStatus(cable, fields.status, project.routingLines);
+const lines = project.routingLines.filter(item => cable.roles.some(role => role.lineId === item.id)).map(item => routingConnectionMembership(project, item, [next]));
+return applyRoutingPatch(project, { put: { routingCables: [next], routingLines: lines } });
+}
+if (cable.roles.length !== 1) return connectionFailure(project, "connectionSelection");
 const target = project.routingNodes.find(node => node.id === cable.to.nodeId);
 if (!target?.position) return connectionFailure(project, "connectionPosition");
 const group = mechanicalConnectionGroup(project, cable, line);
 if (group) {
-const cables = [...new Map([group.anchor, group.moduleCable, group.signalCable].map(item => [item.id, { ...item, status: fields.status }])).values()];
+const cables = [...new Map([group.anchor, group.moduleCable, group.signalCable].map(item => [item.id, routingReserveStatus(item, fields.status, [group.busLine, group.signalLine])])).values()];
 return applyRoutingPatch(project, { put: { routingCables: cables, routingLines: [group.busLine, group.signalLine].map(item => routingConnectionMembership(project, item, cables)) } });
 }
 const activating = fields.status === "connected";
@@ -68913,7 +69018,7 @@ const port = writer.addPort({ label: target.label, markId: target.host?.markId }
 nodes = [{ ...target, ports: [...target.ports || [], port] }];
 to = { nodeId: target.id, portId: port.id };
 }
-const next = { ...cable, to, status: fields.status };
+const next = { ...routingReserveStatus(cable, fields.status, [line]), to };
 return applyRoutingPatch(project, { put: { routingNodes: nodes, routingCables: [next], routingLines: [routingConnectionMembership(project, line, [next], nodes)] } });
 }
 function routingConnectionNeedsInput(project, row) {
@@ -69005,6 +69110,422 @@ function updateRoutingConnection(project, markId, target, fields, options = {}) 
 const row = routingMarkConnections(project, markId).find(row => connectionTargetMatches(row, target));
 return updateRoutingConnectionRows(project, row ? [{ markId, row, inputModule: options.inputModule }] : null, fields, options.expectedStamp);
 }
+const routingSameBusEndpoint = (a, b) => a?.nodeId === b?.nodeId && a?.portId === b?.portId;
+function updateRoutingBus(project, lineId, input, options = {}) {
+const line = project.routingLines?.find(item => item.id === lineId && BUS_SYSTEMS.includes(item.system));
+if (!line || !input?.settings || !Array.isArray(input.members) ||
+input.members.length !== line.members.length || input.members.some((member, index) => !routingSameBusEndpoint(member, line.members[index]))) return connectionFailure(project);
+const node = project.routingNodes.find(item => item.id === line.source.nodeId);
+const source = input.source || line.source;
+const port = node?.ports?.find(item => item.id === source.portId && item.kind === line.system);
+if (input.source && (!port || node.id !== source.nodeId || input.members.some(member => routingSameBusEndpoint(member, source)))) return connectionFailure(project, "connectionSelection");
+const redirect = end => routingSameBusEndpoint(end, line.source) ? { ...end, ...source } : end;
+const cables = routingSameBusEndpoint(line.source, source) ? [] : (project.routingCables || [])
+.filter(cable => cable.roles.some(role => role.lineId === lineId))
+.map(cable => ({
+...cable, from: redirect(cable.from), to: redirect(cable.to),
+roles: cable.roles.map(role => role.lineId === lineId ? { ...role, coreMap: role.coreMap.map(core => ({ ...core, from: redirect(core.from), to: redirect(core.to) })) } : role),
+}));
+const key = line.system === "dali" ? "dali" : "modbus";
+const settings = { ...input.settings };
+if (key === "modbus") settings.segments = (settings.segments || []).map(segment => ({
+...segment, points: segment.points.map(point => ({ ...redirect(point), ...(point.tap ? { tap: redirect(point.tap) } : {}) })),
+}));
+const next = { ...line, label: input.label?.trim() || line.label, topology: input.topology || line.topology,
+source, members: input.members, settings: { ...line.settings, [key]: settings } };
+let ports = input.portLabel?.trim() && port && input.portLabel.trim() !== port.label
+? [{ ...node, ports: node.ports.map(item => item.id === port.id ? { ...item, label: input.portLabel.trim() } : item) }] : [];
+if (input.extraPort?.label?.trim()) {
+const member = line.members.find(end => end.nodeId === input.extraPort.nodeId);
+const owner = member && project.routingNodes.find(item => item.id === member.nodeId && item.position);
+if (line.system !== "modbusRtu" || !owner) return connectionFailure(project, "connectionSelection");
+const writer = connectionWriter(project);
+writer.extraPort(owner.id, { label: input.extraPort.label.trim() }, { portKind: line.system });
+ports = [...ports, ...writer.put.routingNodes];
+}
+return applyRoutingPatch(project, { put: { routingLines: [next], routingCables: cables, routingNodes: ports } }, options);
+}
+function updateDaliCableMode(project, cableId, input, options = {}) {
+const cable = project.routingCables?.find(item => item.id === cableId);
+const line = cable && project.routingLines.find(item => item.system === "dali" && cable.roles.some(role => role.lineId === item.id));
+if (!line || !["shared", "separate"].includes(input?.mode)) return connectionFailure(project);
+const powerRole = cable.roles.find(role => project.routingLines.some(item => item.id === role.lineId && item.system === "power" && item.settings.daliShared === true));
+const oldPower = project.routingLines.find(item => item.id === powerRole?.lineId);
+if (input.mode === "separate") {
+if (!oldPower) return { project, changed: false, problems: [] };
+const updated = { ...cable, roles: cable.roles.filter(role => role !== powerRole), daliSharing: null };
+return applyRoutingPatch(project, { put: { routingCables: [updated] }, remove: { routingLines: [oldPower.id] } }, options);
+}
+const { insulation, construction, equipment, passport, powerLabel, daliCores, powerCores } = input;
+const functions = ["phase", "neutral", ...(powerCores?.earth?.trim() ? ["earth"] : [])];
+const cores = [...daliCores || [], ...functions.map(name => powerCores?.[name])].map(value => typeof value === "string" ? value.trim() : "");
+if (insulation !== true || construction !== true || equipment !== true || typeof passport !== "string" || !passport.trim() ||
+typeof powerLabel !== "string" || !powerLabel.trim() || !Array.isArray(daliCores) || daliCores.length !== 2 ||
+cores.some(value => !value) || new Set(cores.map(value => value.toLowerCase())).size !== cores.length ||
+cable.roles.some(role => role.lineId !== line.id && role !== powerRole) || cable.from.nodeId === cable.to.nodeId ||
+(oldPower && project.routingCables.some(item => item.id !== cable.id && item.roles.some(role => role.lineId === oldPower.id)))) {
+return connectionFailure(project, "daliSharing");
+}
+const nodes = [cable.from, cable.to].map(end => project.routingNodes.find(item => item.id === end.nodeId && item.ports?.some(port => port.id === end.portId && port.kind === "dali")));
+if (nodes.some(node => !node?.position)) return connectionFailure(project, "connectionPosition");
+const writer = connectionWriter(project);
+const signal = functionName => ({ signal: functionName, purpose: functionName });
+const powerEnds = oldPower ? [oldPower.source, powerRole.coreMap[0].to].map(end => ({ nodeId: end.nodeId, portId: end.portId })) :
+nodes.map(node => writer.extraPort(node.id, { label: powerLabel }, { portKind: "power", signals: functions.map(signal) }));
+for (const [i, end] of [cable.from, cable.to].entries()) {
+const node = (writer.put.routingNodes || []).find(item => item.id === end.nodeId) || { ...nodes[i] };
+node.ports = node.ports.map(port => port.id === end.portId ? { ...port, signals: [...port.signals.filter(contact => !["da1", "da2"].includes(contact.signal)), ...["da1", "da2"].map(signal)] } :
+port.id === powerEnds[i].portId ? { ...port, signals: functions.map(signal) } : port);
+if (!(writer.put.routingNodes || []).some(item => item.id === node.id)) (writer.put.routingNodes ||= []).push(node);
+}
+const coreMap = (ends, signals, first) => signals.map((name, i) => ({
+core: cores[first + i], function: name, from: { ...ends[0], signal: name }, to: { ...ends[1], signal: name },
+}));
+const active = cable.status === "connected";
+const power = oldPower ? { ...oldPower, label: powerLabel.trim(), members: active ? [powerEnds[1]] : [] } :
+writer.line(powerLabel.trim(), "power", "pointToPoint", powerEnds[0], active ? [powerEnds[1]] : [], { daliShared: true });
+if (oldPower) writer.put.routingLines = [power];
+writer.put.routingCables = [{
+...cable, daliSharing: { insulation, construction, equipment, passport: passport.trim() }, roles: [
+{ lineId: line.id, coreMap: coreMap([cable.from, cable.to], ["da1", "da2"], 0) },
+{ lineId: power.id, coreMap: coreMap(powerEnds, functions, 2) },
+],
+}];
+return writer.finish(options);
+}
+
+// src/routing/checks.js
+const routingDaliGuide = "https://www.dali-alliance.org/data/downloadables/3/4/8/dali-quick-start-guide_public-v1_1_april-2023.pdf";
+const routingDaliLength = "https://www.dali-alliance.org/tech-notes/cable-length.html";
+const routingModbusGuide = "https://www.modbus.org/file/secure/modbusoverserial.pdf";
+const routingPortKey = end => end && end.nodeId !== "0" && end.portId !== "0" && end.portId ? end.nodeId + "/" + end.portId : null;
+const routingBusRefs = end => routingPortKey(end) ? [{ collection: "routingNodes", id: end.nodeId }, { collection: "routingPorts", id: end.portId }] : [];
+const routingBusKnown = value => Number.isFinite(value) && value >= 0;
+const routingBusInteger = (value, low, high) => Number.isInteger(value) && value >= low && value <= high;
+const routingBusList = value => Array.isArray(value) ? value : [];
+const routingBusSource = value => typeof value === "string" && value.trim();
+const routingBusPort = (nodes, end) => routingPortKey(end) && nodes.get(end.nodeId)?.ports?.find(port => port.id === end.portId);
+function routingLineIssue(line, out) {
+return (key, severity, field, refs = [], evidence = {}, ruleId = key, source = line.system === "dali" ? routingDaliGuide : routingModbusGuide) => {
+const code = (line.system === "dali" ? "dali" : "modbus") + "." + key;
+out.push({ key: "routingLines:" + line.id + ":" + code + ":" + field, code, severity, scope: "routing",
+field, refs: [{ collection: "routingLines", id: line.id }, ...refs],
+messageKey: "routingBus.problems." + key, args: { line: line.label, ...evidence }, ruleId,
+evidence: { ...evidence, source } });
+};
+}
+function routingBusEdges(line, cables, nodes, lengthOf, issue) {
+const graph = new Map();
+const links = [];
+const add = (from, to, edge) => {
+if (!graph.has(from)) graph.set(from, []);
+graph.get(from).push({ to, ...edge });
+};
+for (const cable of cables) {
+if (cable.status !== "connected") continue;
+const role = cable.roles.find(item => item.lineId === line.id);
+const mapped = role.coreMap.filter(core => core.from?.portId && core.to?.portId);
+const from = mapped[0]?.from || cable.from;
+const to = mapped[0]?.to || cable.to;
+const a = routingPortKey(from), b = routingPortKey(to);
+const refs = [{ collection: "routingCables", id: cable.id }];
+if (!routingBusPort(nodes, from) || !routingBusPort(nodes, to) || mapped.some(core => routingPortKey(core.from) !== a || routingPortKey(core.to) !== b)) {
+issue("cablePort", "error", "routingCables." + cable.id, refs);
+continue;
+}
+const edge = { cable, lengthMm: lengthOf(cable) };
+links.push({ a, b, ...edge });
+add(a, b, edge);
+add(b, a, edge);
+}
+return { graph, links };
+}
+function routingBusProfile(project, line, system) {
+const profile = system.profileSnapshot || project.routingProfiles?.find(item => item.id === line.profileId && item.family === "busInterface");
+const data = profile?.data || system.limits || {};
+return { ...data, passport: profile?.source || data.passport };
+}
+function routingBusAddresses(members, issue, low, high, unitsOf) {
+const addresses = new Map(), counts = new Map();
+for (const member of members) {
+for (const [index, unit] of unitsOf(member).entries()) {
+const field = "members." + member.portId + "." + index;
+const refs = routingBusRefs(member);
+if (!unit.kind) { issue("unitKind", "incomplete", field, refs); continue; }
+counts.set(unit.kind, (counts.get(unit.kind) || 0) + 1);
+const { address } = unit;
+if (address == null) issue("addressMissing", "incomplete", field, refs);
+else if (!routingBusInteger(address, low, high)) issue("invalidAddress", "error", field, refs, { address, low, high });
+else {
+const key = unit.kind + ":" + address;
+const duplicates = addresses.get(key) || [];
+duplicates.push(member);
+addresses.set(key, duplicates);
+}
+}
+}
+for (const [key, owners] of addresses) {
+if (owners.length > 1) issue("duplicateAddress", "error", key, owners.flatMap(routingBusRefs), { address: key.split(":")[1] });
+}
+return counts;
+}
+function routingDaliPaths(graph, issue, terminals, links, profile) {
+const root = terminals[0];
+const walked = new Set();
+let loop = false;
+const walk = (start, used, collect) => {
+const todo = [[start, null, 0]];
+let far = [start, 0];
+while (todo.length) {
+const [at, previous, distance] = todo.pop();
+if (used.has(at)) { if (collect) loop = true; continue; }
+used.add(at);
+if (distance > far[1]) far = [at, distance];
+for (const edge of graph.get(at) || []) if (edge.cable.id !== previous) todo.push([edge.to, edge.cable.id, distance + (edge.lengthMm || 0)]);
+}
+return far;
+};
+const [far] = walk(root, walked, true);
+if (loop) issue("topology", "error", "topology");
+if (terminals.some(port => !walked.has(port)) || [...graph.keys()].some(port => !walked.has(port))) issue("disconnected", "error", "topology");
+const knownLength = links.length && links.every(edge => routingBusKnown(edge.lengthMm));
+const knownCable = links.every(edge => {
+const cable = edge.cable.profileSnapshot?.data || edge.cable.busCable;
+return routingBusSource(cable?.passport) && cable.adjacentPair === true && routingBusKnown(cable.crossSectionMm2) && cable.crossSectionMm2 > 0;
+});
+if (!knownLength || !knownCable || !routingBusKnown(profile.maxPathMm) || !routingBusKnown(profile.maxTotalMm) || !routingBusSource(profile.passport)) {
+issue("length", "incomplete", "settings.dali.limits", [], {}, "dali.product.cableLength", profile.passport || routingDaliLength);
+}
+if (!knownLength || loop) return;
+const [, distanceMm] = walk(far, new Set(), false);
+const totalMm = links.reduce((sum, edge) => sum + edge.lengthMm, 0);
+if (knownCable && routingBusKnown(profile.maxPathMm) && distanceMm > profile.maxPathMm || knownCable && routingBusKnown(profile.maxTotalMm) && totalMm > profile.maxTotalMm) {
+issue("lengthLimit", "error", "settings.dali.limits", [], { distanceMm, totalMm }, "dali.product.cableLength", profile.passport);
+}
+if (knownCable && links.every(edge => (edge.cable.profileSnapshot?.data || edge.cable.busCable).crossSectionMm2 === 1.5) && profile.maximumMa === 250 && distanceMm > 300000) {
+issue("lengthGuide", "warning", "settings.dali.limits", [], { distanceMm }, "dali.alliance.cableLength", routingDaliLength);
+}
+}
+function routingDaliChecks(project, line, members, wired, issue) {
+const settings = line.settings?.dali || {};
+const profile = routingBusProfile(project, line, settings);
+const units = routingBusAddresses(members.filter(member => member.dali?.role !== "supply"), issue, 0, 63, member => {
+const details = routingBusList(member.dali?.units);
+const refs = routingBusRefs(member);
+if (!details.length) issue("unitMissing", "incomplete", "members." + member.portId, refs);
+return details.map((unit, index) => {
+const field = "members." + member.portId + ".units." + index;
+const seen = new Set();
+for (const instance of routingBusList(unit.instances)) {
+if (unit.kind !== "device" || !routingBusInteger(instance.number, 0, 31) || seen.has(instance.number)) {
+issue("instance", "error", field + "." + instance.number, refs);
+}
+seen.add(instance.number);
+}
+return { ...unit, kind: ["gear", "device"].includes(unit.kind) ? unit.kind : null };
+});
+});
+for (const kind of ["gear", "device"]) {
+const count = units.get(kind) || 0;
+const limit = profile[kind === "gear" ? "maxGear" : "maxDevices"];
+if (count > 64) issue("capacity", "error", kind, [], { count, limit: 64 }, "dali.alliance.addressCapacity");
+if (!routingBusKnown(limit) || !routingBusSource(profile.passport)) issue("productCapacity", "incomplete", kind);
+else if (count > limit) issue("capacity", "error", kind + ".product", [], { count, limit }, "dali.product.addressCapacity", profile.passport);
+}
+const supply = settings.supply;
+const supplyPort = supply?.kind === "external" ? supply.endpoint : line.source;
+const validSupply = ["integrated", "external"].includes(supply?.kind) && routingPortKey(supplyPort) &&
+(supply.kind === "integrated" || wired.graph.has(routingPortKey(supplyPort))) && routingBusSource(supply.source) &&
+routingBusKnown(supply.guaranteedMa) && routingBusKnown(supply.maximumMa);
+if (!validSupply || !members.filter(member => member.dali?.role !== "supply").every(member => routingBusKnown(member.dali?.currentMa) && routingBusSource(member.dali?.passport))) {
+issue("current", "incomplete", "settings.dali.supply", routingBusRefs(supplyPort), {}, "dali.product.current", supply?.source);
+} else {
+const currentMa = members.reduce((sum, member) => sum + (member.dali?.role === "supply" ? 0 : member.dali.currentMa), 0);
+if (currentMa > supply.guaranteedMa || supply.guaranteedMa > supply.maximumMa) issue("current", "error", "settings.dali.supply", routingBusRefs(supplyPort), { currentMa, limitMa: supply.guaranteedMa }, "dali.product.current", supply.source);
+}
+if (supply?.maximumMa > 250) issue("supplyLimit", "error", "settings.dali.supply.maximumMa", [], { limitMa: 250 }, "dali.alliance.supplyMaximum");
+if (!routingBusList(profile.topologies).length || !routingBusSource(profile.passport)) issue("productTopology", "incomplete", "topology");
+else if (!profile.topologies.includes(line.topology)) issue("topology", "error", "topology.product", [], {}, "dali.product.topology", profile.passport);
+routingDaliPaths(wired.graph, issue, [line.source, ...members, ...(supply?.kind === "external" && supplyPort ? [supplyPort] : [])].map(routingPortKey), wired.links, { ...profile, maximumMa: supply?.maximumMa });
+}
+function validateRouting(project, context = {}) {
+const geometry = context.geometry || buildRoutingGeometry(project);
+const issues = [...(geometry.problems || [])];
+const nodes = new Map((project.routingNodes || []).map(node => [node.id, node]));
+const lines = project.routingLines || [];
+const owners = new Map();
+const busLines = lines.filter(line => ["dali", "modbusRtu"].includes(line.system));
+for (const line of busLines) {
+const ports = new Set([line.source, ...line.members, ...(line.settings?.modbus?.segments || []).flatMap(segment => segment.points || [])].map(routingPortKey).filter(Boolean));
+for (const port of ports) {
+const used = owners.get(port) || [];
+used.push(line.id);
+owners.set(port, used);
+}
+}
+const cablesByLine = new Map();
+for (const cable of project.routingCables || []) {
+for (const role of cable.roles) {
+if (!cablesByLine.has(role.lineId)) cablesByLine.set(role.lineId, []);
+cablesByLine.get(role.lineId).push(cable);
+}
+}
+for (const line of lines) {
+issues.push(...classicCircuitProblems(project, line.id));
+if (!["dali", "modbusRtu"].includes(line.system)) continue;
+const issue = routingLineIssue(line, issues);
+const port = routingBusPort(nodes, line.source);
+const key = routingPortKey(line.source);
+if (!port || port.kind !== line.system && port.protocol !== line.system) issue("port", "error", "source", routingBusRefs(line.source));
+if (owners.get(key)?.length > 1) issue("duplicatePort", "error", "source", routingBusRefs(line.source));
+if (!port || port.kind !== line.system && port.protocol !== line.system) issue("sourcePort", "error", "source", routingBusRefs(line.source));
+else if (owners.has(key)) issue("sourceConflict", "error", "source", [...routingBusRefs(line.source), { collection: "routingLines", id: owners.get(key).id }]);
+else owners.set(key, line);
+const cables = cablesByLine.get(line.id) || [];
+const lengthOf = cable => context.cableLength ? context.cableLength(cable) : routingCablePath(project, cable.id, geometry).lengthMm;
+const wired = routingBusEdges(line, cables, nodes, lengthOf, issue);
+if (line.system === "dali") {
+for (const cable of cables) {
+const other = cable.roles.filter(role => role.lineId !== line.id);
+if (!other.length && !cable.daliSharing) continue;
+const data = cable.daliSharing;
+const assigned = cable.roles.flatMap(role => role.coreMap.map(core => core.core?.trim().toLowerCase()));
+const functions = role => new Set(role?.coreMap.map(core => core.function));
+const dali = functions(cable.roles.find(role => role.lineId === line.id));
+const power = functions(other[0]);
+const complete = data?.insulation === true && data.construction === true && data.equipment === true && routingBusSource(data.passport) &&
+other.length === 1 && lines.some(item => item.id === other[0].lineId && item.system === "power") &&
+dali.has("da1") && dali.has("da2") && power.has("phase") && power.has("neutral") &&
+assigned.every(Boolean) && new Set(assigned).size === assigned.length;
+if (!complete) issue("sharedCable", "error", "cable." + cable.id, [{ collection: "routingCables", id: cable.id }], {}, "dali.project.sharedCable", data?.passport);
+}
+}
+const reserved = new Set(cables.filter(cable => cable.status === "reserve").map(cable => routingPortKey(cable.to)));
+const members = line.members.filter(member => !reserved.has(routingPortKey(member)) || wired.graph.has(routingPortKey(member)));
+for (const member of members) {
+const memberPort = routingBusPort(nodes, member);
+if (owners.get(routingPortKey(member))?.length > 1) issue("duplicatePort", "error", "members." + member.portId, routingBusRefs(member));
+if (!memberPort || memberPort.kind !== line.system && memberPort.protocol !== line.system) issue("memberPort", "error", "members." + member.portId, routingBusRefs(member));
+}
+if (line.system === "dali") routingDaliChecks(project, line, members, wired, issue);
+else routingModbusChecks(project, line, members, wired, nodes, issue);
+}
+return issues;
+}
+const routingModbusFormat = ["baud", "parity", "dataBits", "stopBits"];
+function routingModbusSerial(serial, issue, field, refs, expected) {
+if (!routingModbusFormat.every(key => serial?.[key] != null)) issue("serialMissing", "incomplete", field, refs);
+else if (!routingBusInteger(serial.baud, 1, Number.MAX_SAFE_INTEGER) || !["even", "odd", "none"].includes(serial.parity) ||
+serial.dataBits !== 8 || serial.stopBits !== (serial.parity === "none" ? 2 : 1)) issue("serialFormat", "error", field, refs, {}, "modbus.serial.2.5.1");
+else if (expected && routingModbusFormat.some(key => expected[key] != null && serial[key] !== expected[key])) issue("serialMismatch", "error", field, refs, {}, "modbus.serial.2.5");
+}
+function routingModbusChecks(project, line, members, wired, nodes, issue) {
+const settings = line.settings?.modbus || {};
+const defaultProfile = routingBusProfile(project, line, settings);
+routingBusAddresses(members.filter(member => member.modbus?.role !== "repeater"), issue, 1, 247, member => [{ kind: "device", address: member.modbus?.address }]);
+routingModbusSerial(settings.serial, issue, "settings.modbus.serial", routingBusRefs(line.source));
+const terminalCheck = (terminal, field, end) => {
+const values = ["d0", "d1", "common"].map(key => terminal?.[key]);
+if (!values.every(routingBusSource)) issue("terminals", "incomplete", field, routingBusRefs(end));
+else if (new Set(values).size !== values.length) issue("terminals", "error", field, routingBusRefs(end));
+};
+terminalCheck(settings.terminals, "settings.modbus.terminals", line.source);
+for (const member of members) {
+if (member.modbus?.role !== "repeater") routingModbusSerial(member.modbus?.serial, issue, "members." + member.portId, routingBusRefs(member), settings.serial);
+terminalCheck(member.modbus?.terminals, "members." + member.portId + ".terminals", member);
+}
+const assigned = new Map();
+const reachedCables = new Set();
+const segments = routingBusList(settings.segments);
+const reserved = new Set((project.routingCables || []).filter(cable => cable.status === "reserve" && cable.roles.some(role => role.lineId === line.id)).map(cable => routingPortKey(cable.to)));
+if (!segments.length) issue("segments", "incomplete", "settings.modbus.segments");
+function edgeBetween(from, to, field) {
+const matches = (wired.graph.get(from) || []).filter(edge => edge.to === to);
+if (matches.length !== 1) { issue("segmentOrder", "error", field); return null; }
+if (reachedCables.has(matches[0].cable.id)) issue("segmentOrder", "error", field);
+reachedCables.add(matches[0].cable.id);
+const cable = matches[0].cable;
+const passport = cable.profileSnapshot?.data || cable.busCable;
+if (!routingBusSource(passport?.passport) || passport.rs485Compatible !== true) {
+issue("cablePassport", passport?.rs485Compatible === false ? "error" : "incomplete", field + "." + cable.id, [{ collection: "routingCables", id: cable.id }]);
+}
+return matches[0].lengthMm;
+}
+for (const [index, segment] of segments.entries()) {
+const field = "settings.modbus.segments." + index;
+const points = routingBusList(segment.points).filter(point => {
+const port = routingPortKey(point);
+return !reserved.has(port) || wired.graph.has(port);
+});
+const trunk = points.filter(point => !point.tap);
+const trunkKeys = new Set(trunk.map(routingPortKey));
+const profile = segment.limits || defaultProfile;
+if (trunk.length < 2) issue("segments", "incomplete", field);
+let trunkLengthMm = 0;
+const stubLengths = [];
+for (const [order, point] of points.entries()) {
+const pointField = field + ".points." + order;
+const refs = routingBusRefs(point);
+const key = routingPortKey(point);
+const port = routingBusPort(nodes, point);
+if (!port || !["modbusRtu", "busJunction"].includes(port.kind) && port.protocol !== "modbusRtu") issue("memberPort", "error", pointField, refs);
+if (assigned.has(key)) issue("segmentOrder", "error", pointField, refs);
+assigned.set(key, index);
+const end = trunk.length > 1 && (point === trunk[0] || point === trunk.at(-1));
+if (point.terminated == null && end) issue("termination", "incomplete", pointField, refs, {}, "modbus.serial.3.4.5");
+else if (point.terminated === true && !end || point.terminated === false && end) issue("termination", "error", pointField, refs, {}, "modbus.serial.3.4.5");
+if (point.terminated === true) {
+const valid = routingBusKnown(point.terminationOhm) && routingBusKnown(profile.minTerminationOhm) && routingBusKnown(profile.maxTerminationOhm) && routingBusSource(profile.passport);
+if (!valid || point.terminationOhm < profile.minTerminationOhm || point.terminationOhm > profile.maxTerminationOhm) issue("terminationOhm", valid ? "error" : "incomplete", pointField, refs, {}, "modbus.product.termination", profile.passport);
+}
+if (point.tap) {
+const tap = routingPortKey(point.tap);
+if (!trunkKeys.has(tap)) issue("segmentOrder", "error", pointField, refs);
+else stubLengths.push(edgeBetween(tap, key, pointField));
+}
+}
+for (let i = 1; i < trunk.length; i++) {
+const length = edgeBetween(routingPortKey(trunk[i - 1]), routingPortKey(trunk[i]), field + ".trunk." + i);
+trunkLengthMm = routingBusKnown(length) ? trunkLengthMm + length : NaN;
+}
+const electrical = points.filter(point => routingBusPort(nodes, point)?.kind !== "busJunction");
+const unitLoad = electrical.reduce((sum, point) => sum + (routingBusSource(point.passport) && routingBusKnown(point.unitLoad) ? point.unitLoad : NaN), 0);
+const budget = profile.maxUnitLoad;
+if (!routingBusKnown(unitLoad) || !routingBusKnown(budget) || !routingBusKnown(profile.maxDevices) || !routingBusSource(profile.passport)) issue("unitLoad", "incomplete", field, [], {}, "modbus.product.segmentLoad", profile.passport);
+else if (unitLoad > budget || electrical.length > profile.maxDevices) issue("unitLoad", "error", field, [], { unitLoad, budget, count: electrical.length, limit: profile.maxDevices }, "modbus.product.segmentLoad", profile.passport);
+for (const [kind, measured, limit] of [["trunk", [trunkLengthMm], profile.maxTrunkMm], ["stub", stubLengths, profile.maxStubMm]]) {
+if (!measured.length) continue;
+if (!measured.every(routingBusKnown) || !routingBusKnown(limit) || !routingBusSource(profile.passport)) issue("segmentLength", "incomplete", field + "." + kind, [], {}, "modbus.product.segmentLength", profile.passport);
+else if (measured.some(length => length > limit)) issue("segmentLength", "error", field + "." + kind, [], { lengthMm: Math.max(...measured), limit }, "modbus.product.segmentLength", profile.passport);
+}
+}
+const root = assigned.get(routingPortKey(line.source));
+const connected = new Set(root == null ? [] : [root]);
+const bridges = routingBusList(settings.repeaters).map((repeater, i) => {
+const a = assigned.get(routingPortKey(repeater.from)), b = assigned.get(routingPortKey(repeater.to));
+const na = nodes.get(repeater.from?.nodeId);
+const nb = nodes.get(repeater.to?.nodeId);
+const sameEquipment = na && nb && (na === nb || na.host?.markId && na.host.markId !== "0" && na.host.markId === nb.host?.markId);
+const refs = [...routingBusRefs(repeater.from), ...routingBusRefs(repeater.to)];
+const field = "settings.modbus.repeaters." + i;
+if (a == null || b == null || a === b || !sameEquipment) { issue("repeater", "error", field, refs); return null; }
+if (!routingBusSource(repeater.passport)) issue("repeater", "incomplete", field, refs);
+return [a, b];
+}).filter(Boolean);
+let changed;
+do {
+changed = false;
+for (const [a, b] of bridges) {
+if (connected.has(a) === connected.has(b)) continue;
+connected.add(a); connected.add(b); changed = true;
+}
+} while (changed);
+if (segments.length && (connected.size !== segments.length || bridges.length !== segments.length - 1)) issue("repeaterTopology", "error", "settings.modbus.repeaters");
+for (const member of members) {
+if (!connected.has(assigned.get(routingPortKey(member)))) issue("segmentAssignment", segments.length ? "error" : "incomplete", "members." + member.portId, routingBusRefs(member));
+}
+if (segments.length && wired.links.some(edge => !reachedCables.has(edge.cable.id))) issue("segmentOrder", "error", "settings.modbus.segments.cables");
+}
 
 // src/panels/routingConnections.js
 const connectionWords = strings.routingConnections;
@@ -69023,7 +69544,7 @@ return select;
 const connectionButton = (name, click, attrs = {}) => uiButton(name, { attrs, on: { click } });
 const connectionError = () => uiEl("p", { class: "routing-error", attrs: { role: "alert" } });
 const connectionBody = () => uiEl("div", { class: "routing-form" });
-function connectionMountDialog(api, { title, body, submit, action, selection }) {
+function connectionMountDialog(api, { title, body, submit, action, selection, busCard = false }) {
 const before = api.getState().project;
 const expectedStamp = routingInputStamp(before);
 const error = connectionError();
@@ -69040,12 +69561,21 @@ return;
 }
 const result = submit(before, expectedStamp, error);
 if (!result) return;
-if (result.problems.length) { error.textContent = result.problems.map(issue => text(issue.messageKey, issue.args)).join(" "); return; }
+if (result.problems.length) {
+error.textContent = result.problems.map(issue => text(issue.messageKey, issue.args)).join(" ");
+if (busCard) error.scrollIntoView({ block: "nearest" });
+return;
+}
 if (result.changed) canvasCommit(before, result.project, title);
 modal.close();
 } } })] : []),
 ],
 });
+if (busCard) {
+const content = modal.card.querySelector(".modal__body");
+content.style.maxHeight = "min(68dvh, calc(90dvh - 105px))";
+content.style.overflowY = "auto";
+}
 return modal;
 }
 function connectionMarkChoices(project, except = []) {
@@ -69091,29 +69621,50 @@ const label = connectionInput(draft?.label || "");
 const system = connectionChoose(connectionSystems, draft?.system || "power");
 const status = connectionChoose(connectionStatuses, draft?.status || "connected");
 const source = connectionEndpointFields(project, routingWords.source, { except: [markId] });
+const busPick = connectionChoose([["", strings.routingBus.newLine]]);
+const branchPick = connectionChoose([]);
+const portLabel = connectionInput();
+const busField = connectionField(strings.routingBus.line, busPick);
+const branchField = connectionField(strings.routingBus.branch, branchPick);
+const portField = connectionField(strings.routingBus.portLabel, portLabel);
+function refreshBranch() {
+const line = project.routingLines?.find(item => item.id === busPick.value);
+const choices = line ? [line.source, ...line.members, ...(line.settings.modbus?.segments || []).flatMap(segment => segment.points)] : [];
+branchPick.replaceChildren(...routingBusPortChoices(project, system.value).filter(([value]) => choices.some(end => value === routingBusOptionValue(end))).map(connectionOption));
+branchPick.value = line ? routingBusOptionValue(line.source) : "";
+branchField.hidden = !line;
+portField.hidden = busField.hidden || !!line;
+source.node.hidden = !!line;
+}
+busPick.addEventListener("change", refreshBranch);
 const device = connectionEndpointFields(project, connectionWords.device, { initial: markId, fixed: true, channel: true, optional: true, selectedChannel: draft?.channel });
 const inputModule = connectionEndpointFields(project, connectionWords.inputModule, { except: [markId] });
 const modulePort = connectionInput();
 const module = connectionBody();
 module.append(inputModule.node, connectionField(connectionWords.modulePort, modulePort));
 function refresh() {
-module.hidden = !["dali", "modbusRtu"].includes(system.value) || status.value === "reserve";
+busField.hidden = !["dali", "modbusRtu"].includes(system.value);
+const previous = busPick.value;
+busPick.replaceChildren(connectionOption(["", strings.routingBus.newLine]), ...(project.routingLines || []).filter(line => line.system === system.value).map(line => connectionOption([line.id, line.label])));
+busPick.value = Array.from(busPick.options).some(option => option.value === previous) ? previous : "";
+refreshBranch();
+module.hidden = busField.hidden || status.value === "reserve";
 }
 system.addEventListener("change", refresh);
 status.addEventListener("change", refresh);
 refresh();
-body.append(connectionField(routingWords.label, label), connectionField(routingWords.system, system), connectionField(routingWords.status, status), source.node, device.node, module);
+body.append(connectionField(routingWords.label, label), connectionField(routingWords.system, system), connectionField(routingWords.status, status), busField, branchField, source.node, portField, device.node, module);
 connectionMountDialog(api, { title: connectionWords.add, action: routingWords.save, body, submit: (current, expectedStamp, error) => {
-const sender = source.read(error);
+const sender = busPick.value ? null : source.read(error);
 const recipient = device.read(error);
-if (!sender || !recipient) return null;
+if ((!sender && !busPick.value) || !recipient) return null;
 let input;
 if (!module.hidden && recipient.channel != null) {
 const point = inputModule.read(error);
 if (!point || !modulePort.value.trim()) { error.textContent = routingWords.problems.inputModule; return null; }
 input = { ...point, portLabel: modulePort.value };
 }
-return createDeviceConnection(current, { label: label.value, system: system.value, status: status.value, source: sender, device: recipient, inputModule: input, draftId: draft?.draftId }, { expectedStamp });
+return createDeviceConnection(current, { label: label.value, system: system.value, status: status.value, source: sender, device: recipient, inputModule: input, draftId: draft?.draftId, lineId: busPick.value, branch: routingBusReadEndpoint(branchPick.value), sourcePortLabel: portLabel.value.trim() }, { expectedStamp });
 } });
 }
 function routingClassicDialog(api, markId = "") {
@@ -69214,6 +69765,7 @@ const description = [row.label, routingWords.systems[row.system], row.channel !=
 const buttons = [];
 if (editable) buttons.push(connectionButton(connectionWords.edit, () => { dialog.close(); connectionEdit(api, markId, row); }));
 if (editable && row.draftId) buttons.push(connectionButton(connectionWords.assign, () => { dialog.close(); connectionDeviceDialog(api, markId, row); }));
+if (row.line && ["dali", "modbusRtu"].includes(row.line.system)) buttons.push(connectionButton(strings.routingBus.line, () => { dialog.close(); routingBusDialog(api, row.lineId); }));
 if (showCable && row.cableId) buttons.push(connectionButton(connectionWords.showCable, () => { dialog.close(); showCable(row); }));
 body.append(uiEl("div", { attrs: { "data-routing-connection": row.cableId || row.draftId } }, [
 uiEl("strong", { text: description.join(" · ") }), uiEl("div", { class: "selection-actions" }, buttons),
@@ -69396,6 +69948,257 @@ return pair?.every(Boolean) ? { ...core, from: { ...core.from, signal: pair[0].v
 }] } }, { expectedStamp }) });
 }));
 return details;
+}
+const busWords = strings.routingBus;
+const routingBusUnset = ["", busWords.noValue];
+const routingBusOptionValue = end => end?.nodeId && end?.portId ? end.nodeId + "/" + end.portId : "";
+function routingBusReadEndpoint(value) {
+const [nodeId, portId] = value.split("/");
+return nodeId && portId ? { nodeId, portId } : null;
+}
+function routingBusPortChoices(project, system) {
+return (project.routingNodes || []).filter(node => node.position).flatMap(node =>
+(node.ports || []).filter(port => port.kind === system || port.protocol === system || port.kind === "busJunction").map(port =>
+[routingBusOptionValue({ nodeId: node.id, portId: port.id }), node.label + " · " + port.label]));
+}
+const routingBusTitle = line => text("routingBus.title", { system: routingWords.systems[line.system] }) + " · " + line.label;
+const routingBusDetails = (title, open = false) => uiEl("details", { attrs: open ? { open: "" } : {} }, [uiEl("summary", { text: title })]);
+function routingBusFields(body, fields, initial = {}) {
+const controls = fields.map(([key, type, choices, label]) => {
+const value = initial[key];
+const control = type === "select"
+? connectionChoose([routingBusUnset, ...choices], value?.toString() || "")
+: type === "boolean"
+? connectionChoose([routingBusUnset, ["true", busWords.yes], ["false", busWords.no]], value?.toString() || "")
+: connectionInput(value ?? "", type === "number" ? { type: "number", step: "any" } : {});
+control.name = key;
+body.append(connectionField(busWords[label || key], control));
+return [key, type, control];
+});
+const read = () => Object.fromEntries(controls.map(([key, type, control]) => {
+const value = control.value.trim();
+return [key, type === "number" ? (value === "" ? null : Number(value)) : type === "boolean" ? (value === "" ? null : value === "true") : value];
+}));
+read.set = values => { for (const [key, , control] of controls) control.value = values[key] ?? ""; };
+return read;
+}
+function routingBusRows(body, initial, make, addLabel, { ordered = false, seed = () => ({}) } = {}) {
+const rows = [];
+const box = uiEl("div", { class: "routing-form" });
+const render = () => box.replaceChildren(...rows.map(row => row.node));
+function add(item) {
+const node = connectionBody();
+const row = { node, read: make(node, item, rows.length) };
+const remove = connectionButton(busWords.remove, () => { rows.splice(rows.indexOf(row), 1); render(); });
+function move(delta) {
+const index = rows.indexOf(row);
+const swap = rows[index + delta];
+if (!swap) return;
+[rows[index], rows[index + delta]] = [swap, row];
+render();
+}
+node.append(uiEl("div", { class: "selection-actions" }, [
+...(ordered ? [connectionButton(busWords.moveUp, () => move(-1)), connectionButton(busWords.moveDown, () => move(1))] : []),
+remove,
+]));
+rows.push(row);
+render();
+}
+initial.forEach(add);
+body.append(box, connectionButton(addLabel, () => add(seed())));
+return () => rows.map(row => row.read());
+}
+function routingBusSerialFields(body, payload) {
+return routingBusFields(body, [
+["baud", "number"], ["parity", "select", ["even", "odd", "none"].map(key => [key, busWords[key]])],
+["dataBits", "number"], ["stopBits", "number"],
+], payload);
+}
+function routingBusTerminals(body, payload) {
+const fields = routingBusDetails(busWords.terminals);
+body.append(fields);
+return routingBusFields(fields, [["d0", "text"], ["d1", "text"], ["common", "text"]], payload);
+}
+function routingDaliForm(body, settings, choices) {
+const supply = routingBusDetails(busWords.supply, true);
+const supplyFields = routingBusFields(supply, [
+["kind", "select", [["integrated", busWords.integrated], ["external", busWords.external]], "supply"],
+["port", "select", choices, "supplyPort"], ["guaranteedMa", "number"], ["maximumMa", "number"], ["source", "text"],
+], { ...settings.supply, port: routingBusOptionValue(settings.supply?.endpoint) });
+const limits = routingBusDetails(busWords.profile);
+const limitFields = routingBusFields(limits, [
+["passport", "text", null, "source"], ["maxGear", "number"], ["maxDevices", "number", null, "maxDaliDevices"],
+["maxPathMm", "number"], ["maxTotalMm", "number"],
+], settings.limits);
+const choicesTopology = ["star", "tree", "chain"].map(key => {
+const field = uiEl("input", { attrs: { type: "checkbox" } });
+field.checked = settings.limits?.topologies?.includes(key) || false;
+limits.append(connectionField(busWords[key], field));
+return [key, field];
+});
+body.append(supply, limits);
+return () => {
+const { port, ...values } = supplyFields();
+const endpoint = routingBusReadEndpoint(port);
+return { ...settings, supply: { ...values, ...(values.kind === "external" && endpoint ? { endpoint } : {}) },
+limits: { ...limitFields(), topologies: choicesTopology.filter(([, field]) => field.checked).map(([key]) => key) } };
+};
+}
+const routingModbusLimitFields = [
+["passport", "text", null, "source"], ["maxUnitLoad", "number"], ["maxDevices", "number"], ["maxTrunkMm", "number"], ["maxStubMm", "number"],
+["minTerminationOhm", "number"], ["maxTerminationOhm", "number"],
+];
+function routingModbusForm(body, settings, choices, line) {
+const serial = routingBusSerialFields(body, settings.serial);
+const terminals = routingBusTerminals(body, settings.terminals);
+const limits = routingBusDetails(busWords.profile);
+const commonLimits = routingBusFields(limits, routingModbusLimitFields, settings.limits);
+body.append(limits);
+const readSegments = routingBusRows(body, settings.segments || [], (row, segment, index) => {
+const details = routingBusDetails(text("routingBus.segment", { number: index + 1 }), true);
+row.append(details);
+const profile = routingBusDetails(busWords.profile);
+const fields = routingBusFields(profile, routingModbusLimitFields, segment.limits);
+details.append(profile);
+const points = routingBusRows(details, segment.points || [], (pointBody, point) => {
+const inputs = routingBusFields(pointBody, [
+["port", "select", choices, "point"], ["tapPort", "select", choices, "tap"], ["terminated", "boolean"],
+["terminationOhm", "number"], ["unitLoad", "number"], ["passport", "text", null, "source"],
+], { ...point, port: routingBusOptionValue(point), tapPort: routingBusOptionValue(point.tap) });
+return () => {
+const { port, tapPort, ...value } = inputs();
+const tap = routingBusReadEndpoint(tapPort);
+const end = routingBusReadEndpoint(port);
+return end ? { ...end, ...value, ...(tap ? { tap } : {}) } : null;
+};
+}, busWords.addPoint, { ordered: true });
+return () => {
+const limitData = fields();
+return { ...(Object.values(limitData).some(value => value != null && value !== "") ? { limits: limitData } : {}), points: points().filter(Boolean) };
+};
+}, busWords.addSegment, { seed: () => ({ points: [{ ...line.source }] }) });
+const repeaters = routingBusRows(body, settings.repeaters || [], (row, repeater) => {
+const read = routingBusFields(row, [
+["from", "select", choices, "repeaterFrom"], ["to", "select", choices, "repeaterTo"], ["passport", "text", null, "source"],
+], { ...repeater, from: routingBusOptionValue(repeater.from), to: routingBusOptionValue(repeater.to) });
+return () => {
+const { from, to, passport } = read();
+const first = routingBusReadEndpoint(from), last = routingBusReadEndpoint(to);
+return { ...(first ? { from: first } : {}), ...(last ? { to: last } : {}), passport };
+};
+}, busWords.addRepeater);
+return { read: () => ({ ...settings, serial: serial(), terminals: terminals(), limits: commonLimits(), segments: readSegments(), repeaters: repeaters() }), serial };
+}
+function routingDaliMember(body, member) {
+const read = routingBusFields(body, [
+["role", "select", [["participant", busWords.member], ["supply", busWords.external]], "member"],
+["currentMa", "number"], ["passport", "text", null, "source"],
+], { role: "participant", ...member.dali });
+const units = routingBusRows(body, member.dali?.units || [], (row, unit) => {
+const values = routingBusFields(row, [
+["kind", "select", [["gear", "Control gear"], ["device", "Control device"]], "unitKind"],
+["address", "number"],
+], unit);
+const instances = routingBusRows(row, unit.instances || [], (box, instance) =>
+routingBusFields(box, [["number", "number", null, "instance"], ["label", "text", null, "instanceLabel"]], instance), busWords.addInstance);
+return () => ({ ...values(), instances: instances() });
+}, busWords.addUnit);
+return () => ({ ...member, dali: { ...read(), units: units() } });
+}
+function routingModbusMember(body, member, serial) {
+const values = routingBusFields(body, [
+["role", "select", [["participant", busWords.member], ["repeater", busWords.repeater]], "member"],
+["address", "number"],
+], { role: "participant", ...member.modbus });
+const format = routingBusSerialFields(body, member.modbus?.serial);
+const terminals = routingBusTerminals(body, member.modbus?.terminals);
+body.append(connectionButton(busWords.inherit, () => format.set(serial())));
+return () => ({ ...member, modbus: { ...values(), serial: format(), terminals: terminals() } });
+}
+function routingBusDialog(api, lineId) {
+const state = api.getState();
+const project = state.project;
+const line = project.routingLines?.find(item => item.id === lineId);
+if (!line || !["dali", "modbusRtu"].includes(line.system)) return;
+const editable = appAllows("editRouting", state);
+const dali = line.system === "dali";
+const body = connectionBody();
+const fields = uiEl("fieldset", { attrs: editable ? {} : { disabled: "" }, class: "routing-form" });
+const choices = routingBusPortChoices(project, line.system);
+const sourceEnd = routingBusOptionValue(line.source);
+const sourceOptions = choices.filter(([value]) => routingBusReadEndpoint(value)?.nodeId === line.source.nodeId);
+if (!sourceOptions.some(([value]) => value === sourceEnd)) sourceOptions.unshift([sourceEnd, routingWords.missing]);
+const source = connectionChoose(sourceOptions, sourceEnd);
+const node = project.routingNodes?.find(item => item.id === line.source.nodeId);
+const portLabel = connectionInput(node?.ports?.find(item => item.id === line.source.portId)?.label || "");
+source.addEventListener("change", () => { portLabel.value = node?.ports?.find(item => item.id === routingBusReadEndpoint(source.value)?.portId)?.label || ""; });
+const label = connectionInput(line.label);
+const topology = connectionChoose(["star", "tree", "chain"].map(key => [key, busWords[key]]), line.topology);
+fields.append(connectionField(routingWords.label, label), connectionField(busWords.sourcePort, source), connectionField(busWords.portLabel, portLabel), connectionField(busWords.topology, topology));
+const settings = dali ? { read: routingDaliForm(fields, line.settings.dali || {}, choices) } : routingModbusForm(fields, line.settings.modbus || {}, choices, line);
+if (!line.members.length) fields.append(uiEl("p", { text: busWords.noMembers }));
+const members = line.members.map(member => {
+const details = routingBusDetails(choices.find(([key]) => key === routingBusOptionValue(member))?.[1] || routingWords.missing);
+fields.append(details);
+return dali ? routingDaliMember(details, member) : routingModbusMember(details, member, settings.serial);
+});
+const extra = !dali && line.members.length ? routingBusFields(fields, [
+["nodeId", "select", [...new Map(line.members.map(member => [member.nodeId, project.routingNodes.find(node => node.id === member.nodeId)?.label || routingWords.missing]))], "repeater"],
+["label", "text", null, "addPort"],
+]) : null;
+body.append(fields);
+const problems = validateRouting(project).filter(issue => issue.refs.some(ref => ref.collection === "routingLines" && ref.id === lineId) && issue.messageKey.startsWith("routingBus."));
+const result = routingBusDetails(busWords.results, true);
+if (!problems.length) result.append(uiEl("p", { text: busWords.noIssues }));
+for (const issue of problems) {
+const names = issue.refs.filter(ref => ref.collection === "routingPorts").map(ref => choices.find(([id]) => id.split("/")[1] === ref.id)?.[1]).filter(Boolean);
+result.append(uiEl("p", { class: "routing-error", attrs: { "data-bus-issue": issue.code }, text: [busWords.severity[issue.severity], text(issue.messageKey, issue.args), ...new Set(names)].join(" · ") }));
+}
+body.append(result);
+connectionMountDialog(api, { title: routingBusTitle(line), body, busCard: true, ...(editable ? { submit: (current, expectedStamp) => updateRoutingBus(current, lineId, {
+label: label.value, ...(source.value !== sourceEnd ? { source: routingBusReadEndpoint(source.value) } : {}), portLabel: portLabel.value,
+topology: topology.value, members: members.map(read => read()), settings: settings.read(), ...(extra ? { extraPort: extra() } : {}),
+}, { expectedStamp }) } : {}) });
+}
+function routingBusCableDialog(api, cableId, line) {
+const project = api.getState().project;
+const cable = project.routingCables.find(item => item.id === cableId);
+const editable = appAllows("editRouting", api.getState());
+const body = connectionBody();
+const dali = line.system === "dali";
+const fields = uiEl("fieldset", { attrs: editable ? {} : { disabled: "" }, class: "routing-form" });
+body.append(fields);
+const passport = routingBusFields(fields, [["passport", "text", null, "cablePassport"], ...(dali ?
+[["crossSectionMm2", "number"], ["adjacentPair", "boolean"]] : [["rs485Compatible", "boolean"]])], cable.profileSnapshot?.data || cable.busCable);
+let sharing;
+if (dali) {
+const power = cable.roles.find(role => project.routingLines.some(item => item.id === role.lineId && item.settings.daliShared));
+const daliRole = cable.roles.find(role => role.lineId === line.id);
+const mode = connectionChoose([["separate", busWords.separate], ["shared", busWords.shared]], cable.daliSharing ? "shared" : "separate");
+const details = connectionBody();
+const config = routingBusFields(details, [
+["insulation", "boolean"], ["construction", "boolean"], ["equipment", "boolean"], ["passport", "text", null, "source"],
+["powerLabel", "text"], ["daliCore1", "text"], ["daliCore2", "text"], ["phase", "text"], ["neutral", "text"], ["earth", "text"],
+], {
+...cable.daliSharing, powerLabel: project.routingLines.find(item => item.id === power?.lineId)?.label,
+daliCore1: daliRole?.coreMap[0]?.core, daliCore2: daliRole?.coreMap[1]?.core,
+...Object.fromEntries((power?.coreMap || []).map(core => [core.function, core.core])),
+});
+const refresh = () => { details.style.display = mode.value === "shared" ? "" : "none"; };
+mode.addEventListener("change", refresh);
+refresh();
+fields.append(connectionField(busWords.sharing, mode), details);
+sharing = () => {
+const { daliCore1, daliCore2, phase, neutral, earth, ...data } = config();
+return { ...data, mode: mode.value, daliCores: [daliCore1, daliCore2], powerCores: { phase, neutral, earth } };
+};
+}
+connectionMountDialog(api, { title: busWords.cable + " · " + cable.label, body, busCard: true, ...(editable ? { submit: (current, expectedStamp) => {
+const first = applyRoutingPatch(current, { put: { routingCables: [{ ...cable, busCable: passport() }] } }, { expectedStamp });
+if (first.problems.length || !sharing) return first;
+const second = updateDaliCableMode(first.project, cableId, sharing());
+return second.problems.length ? { ...second, changed: false, project: current } : { ...second, changed: first.changed || second.changed };
+} } : {}) });
 }
 
 // src/panels/selection.js
@@ -77795,7 +78598,7 @@ const fingers = new Map();
 const views = new Map();
 const nav = createPlanNav({ getView: () => view, setView: next => { view = next; views.set(viewKey, view); paint(); }, clampZoom: zoom => Math.max(.002, Math.min(5, zoom)), box: () => ({ width: canvas.clientWidth, height: canvas.clientHeight }) });
 const pointOf = event => { const box = canvas.getBoundingClientRect(); return { x: event.clientX - box.left, y: event.clientY - box.top }; };
-const filtered = (source = data) => (source?.cables || []).filter(cable => (!system || cable.system === system) && (!status || cable.status === status) && [cable.label, cable.fromLabel, cable.toLabel].join(" ").toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+const filtered = (source = data) => (source?.cables || []).filter(cable => (!system || source.lines.some(line => line.system === system && cable.roles.some(role => role.lineId === line.id))) && (!status || cable.status === status) && [cable.label, cable.fromLabel, cable.toLabel].join(" ").toLocaleLowerCase().includes(query.toLocaleLowerCase()));
 function fit() {
 const state = getState();
 if (!state.project || !state.schemeId) return;
@@ -77863,6 +78666,11 @@ if (!cable) { right.append(uiEl("p", { text: words.select })); return; }
 right.append(uiEl("h3", { text: cable.label }), uiEl("p", { text: (cable.fromLabel || words.missing) + " → " + (cable.toLabel || words.missing) }), uiEl("p", { text: cable.path.lengthMm === null ? words.missing : text("routing.length", { value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(cable.path.lengthMm / 1000) }) }), uiEl("p", { text: words[cable.status] }));
 const contacts = routingCableContacts(api, cable);
 if (contacts) right.append(contacts);
+const bus = data.lines.find(line => ["dali", "modbusRtu"].includes(line.system) && cable.roles.some(role => role.lineId === line.id));
+if (bus) right.append(
+uiButton(text("routingBus.title", { system: words.systems[bus.system] }), { attrs: { "data-routing-bus": bus.id }, on: { click: () => routingBusDialog(api, bus.id) } }),
+uiButton(strings.routingBus.cable, { attrs: { "data-routing-bus-cable": cable.id }, on: { click: () => routingBusCableDialog(api, cable.id, bus) } }),
+);
 for (const markId of new Set([cable.fromMarkId, cable.toMarkId].filter(Boolean))) {
 const button = routingConnectionsButton(getState(), api, markId, { showCable: showConnectionCable });
 if (button) {
@@ -77909,7 +78717,7 @@ const numberValue = input => input.value.trim() === "" ? null : Number(input.val
 const numberInput = (value, name, required = true) => uiEl("input", { class: "ui-input", type: "number", value: value ?? "", attrs: { name, step: "any", ...(required ? { required: "" } : {}) } });
 const errorNode = () => uiEl("p", { class: "routing-error", attrs: { role: "alert" } });
 const submitButton = () => uiEl("button", { class: "ui-btn ui-btn--primary", type: "submit", text: words.apply });
-const issueText = issue => text(issue.messageKey, issue.args) + (issue.evidence?.distanceMm != null ? " " + text("routing.distanceConflict", { value: Math.round(issue.evidence.distanceMm), limit: issue.evidence.limitMm }) : "");
+const issueText = issue => (issue.messageKey.startsWith("routingBus.") ? strings.routingBus.severity[issue.severity] + " · " : "") + text(issue.messageKey, issue.args) + (issue.evidence?.distanceMm != null ? " " + text("routing.distanceConflict", { value: Math.round(issue.evidence.distanceMm), limit: issue.evidence.limitMm }) : "");
 const detailBox = (label, open = false) => uiEl("details", { attrs: open ? { open: "" } : {} }, [uiEl("summary", { text: label })]);
 function revealProperties() {
 root.classList.remove("is-plan-only");
@@ -78064,6 +78872,7 @@ editSelection = node ? { kind: "node", id: node.id } : segment ? { kind: "segmen
 const schemeId = node ? project.routingNodes.find(n => n.id === node.id)?.schemeId : segment ? project.routingNodes.find(n => n.id === project.routingSegments.find(s => s.id === segment.id)?.fromNodeId)?.schemeId : null;
 if (cable) setState({ routingSelection: { kind: "cable", id: cable.id }, ...(schemeId ? { schemeId } : {}) });
 revealProperties();
+if (lineRef && issue.messageKey.startsWith("routingBus.")) routingBusDialog(api, lineRef.id);
 }
 function showConstraintForm(kind, existing = null) {
 const state = getState(); if (!appAllows("editRouting", state)) return;
@@ -78232,6 +79041,10 @@ if (state.screen !== "routing") { nav.panKeyUp(null); cancelGesture(); cancelFor
 if (!appAllows("editRouting", state)) { cancelGesture(); cancelForm(false); }
 if (state.layout === "desktop") root.classList.toggle("is-plan-only", panelHidden("left") && panelHidden("right"));
 data = buildRoutingView(state.project, state.routingSelection);
+if (data.lines.some(line => ["dali", "modbusRtu"].includes(line.system))) {
+data.problems.push(...validateRouting(state.project, { geometry: data.geometry, cableLength: cable => data.cables.find(item => item.id === cable.id)?.path.lengthMm })
+.filter(issue => issue.messageKey.startsWith("routingBus.")));
+}
 showList(); showProperties();
 dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("minus", { title: strings.routing.zoomOut, on: { click: () => nav.zoomBy(1 / 1.2) } }), uiIconButton("plus", { title: strings.routing.zoomIn, on: { click: () => nav.zoomBy(1.2) } }), uiButton(root.classList.contains("is-plan-only") ? words.panels : words.planOnly, { on: { click: () => { if (getState().layout === "desktop") document.querySelector("#workspace-focus button")?.click(); else root.classList.toggle("is-plan-only"); render(); } } }));
 if (appAllows("editRouting", state)) dock.append(uiButton(words.create, { class: "ui-btn ui-btn--primary", on: { click: showForm } }));

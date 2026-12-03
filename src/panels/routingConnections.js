@@ -4,8 +4,9 @@ import { applyRoutingPatch, findScheme, labelOf, markSizes, routingInputStamp, t
 import {
   CLASSIC_TEMPLATES, CLASSIC_JUNCTIONS, createClassicCircuit, createDeviceConnection,
   routingConnectionNeedsInput, routingConnectionTarget, routingDeviceEndpoint, routingMarkConnections, routingSelectionProperties, setRoutingPreset,
-  updateRoutingConnection, updateRoutingSelection,
+  updateRoutingConnection, updateRoutingSelection, updateRoutingBus, updateDaliCableMode,
 } from "../routing/connections.js";
+import { validateRouting } from "../routing/checks.js";
 import { ROUTING_SYSTEMS } from "../routing/model.js";
 import { strings, text } from "../strings.js";
 import { uiButton, uiEl, uiField, uiModal } from "./ui.js";
@@ -27,7 +28,7 @@ const connectionButton = (name, click, attrs = {}) => uiButton(name, { attrs, on
 const connectionError = () => uiEl("p", { class: "routing-error", attrs: { role: "alert" } });
 const connectionBody = () => uiEl("div", { class: "routing-form" });
 
-function connectionMountDialog(api, { title, body, submit, action, selection }) {
+function connectionMountDialog(api, { title, body, submit, action, selection, busCard = false }) {
   const before = api.getState().project;
   const expectedStamp = routingInputStamp(before);
   const error = connectionError();
@@ -44,12 +45,21 @@ function connectionMountDialog(api, { title, body, submit, action, selection }) 
         }
         const result = submit(before, expectedStamp, error);
         if (!result) return;
-        if (result.problems.length) { error.textContent = result.problems.map(issue => text(issue.messageKey, issue.args)).join(" "); return; }
+        if (result.problems.length) {
+          error.textContent = result.problems.map(issue => text(issue.messageKey, issue.args)).join(" ");
+          if (busCard) error.scrollIntoView({ block: "nearest" });
+          return;
+        }
         if (result.changed) canvasCommit(before, result.project, title);
         modal.close();
       } } })] : []),
     ],
   });
+  if (busCard) {
+    const content = modal.card.querySelector(".modal__body");
+    content.style.maxHeight = "min(68dvh, calc(90dvh - 105px))";
+    content.style.overflowY = "auto";
+  }
   return modal;
 }
 
@@ -99,29 +109,50 @@ function connectionDeviceDialog(api, markId, draft = null) {
   const system = connectionChoose(connectionSystems, draft?.system || "power");
   const status = connectionChoose(connectionStatuses, draft?.status || "connected");
   const source = connectionEndpointFields(project, routingWords.source, { except: [markId] });
+  const busPick = connectionChoose([["", strings.routingBus.newLine]]);
+  const branchPick = connectionChoose([]);
+  const portLabel = connectionInput();
+  const busField = connectionField(strings.routingBus.line, busPick);
+  const branchField = connectionField(strings.routingBus.branch, branchPick);
+  const portField = connectionField(strings.routingBus.portLabel, portLabel);
+  function refreshBranch() {
+    const line = project.routingLines?.find(item => item.id === busPick.value);
+    const choices = line ? [line.source, ...line.members, ...(line.settings.modbus?.segments || []).flatMap(segment => segment.points)] : [];
+    branchPick.replaceChildren(...routingBusPortChoices(project, system.value).filter(([value]) => choices.some(end => value === routingBusOptionValue(end))).map(connectionOption));
+    branchPick.value = line ? routingBusOptionValue(line.source) : "";
+    branchField.hidden = !line;
+    portField.hidden = busField.hidden || !!line;
+    source.node.hidden = !!line;
+  }
+  busPick.addEventListener("change", refreshBranch);
   const device = connectionEndpointFields(project, connectionWords.device, { initial: markId, fixed: true, channel: true, optional: true, selectedChannel: draft?.channel });
   const inputModule = connectionEndpointFields(project, connectionWords.inputModule, { except: [markId] });
   const modulePort = connectionInput();
   const module = connectionBody();
   module.append(inputModule.node, connectionField(connectionWords.modulePort, modulePort));
   function refresh() {
-    module.hidden = !["dali", "modbusRtu"].includes(system.value) || status.value === "reserve";
+    busField.hidden = !["dali", "modbusRtu"].includes(system.value);
+    const previous = busPick.value;
+    busPick.replaceChildren(connectionOption(["", strings.routingBus.newLine]), ...(project.routingLines || []).filter(line => line.system === system.value).map(line => connectionOption([line.id, line.label])));
+    busPick.value = Array.from(busPick.options).some(option => option.value === previous) ? previous : "";
+    refreshBranch();
+    module.hidden = busField.hidden || status.value === "reserve";
   }
   system.addEventListener("change", refresh);
   status.addEventListener("change", refresh);
   refresh();
-  body.append(connectionField(routingWords.label, label), connectionField(routingWords.system, system), connectionField(routingWords.status, status), source.node, device.node, module);
+  body.append(connectionField(routingWords.label, label), connectionField(routingWords.system, system), connectionField(routingWords.status, status), busField, branchField, source.node, portField, device.node, module);
   connectionMountDialog(api, { title: connectionWords.add, action: routingWords.save, body, submit: (current, expectedStamp, error) => {
-    const sender = source.read(error);
+    const sender = busPick.value ? null : source.read(error);
     const recipient = device.read(error);
-    if (!sender || !recipient) return null;
+    if ((!sender && !busPick.value) || !recipient) return null;
     let input;
     if (!module.hidden && recipient.channel != null) {
       const point = inputModule.read(error);
       if (!point || !modulePort.value.trim()) { error.textContent = routingWords.problems.inputModule; return null; }
       input = { ...point, portLabel: modulePort.value };
     }
-    return createDeviceConnection(current, { label: label.value, system: system.value, status: status.value, source: sender, device: recipient, inputModule: input, draftId: draft?.draftId }, { expectedStamp });
+    return createDeviceConnection(current, { label: label.value, system: system.value, status: status.value, source: sender, device: recipient, inputModule: input, draftId: draft?.draftId, lineId: busPick.value, branch: routingBusReadEndpoint(branchPick.value), sourcePortLabel: portLabel.value.trim() }, { expectedStamp });
   } });
 }
 
@@ -226,6 +257,7 @@ export function routingConnectionsDialog(api, markId, { showCable } = {}) {
     const buttons = [];
     if (editable) buttons.push(connectionButton(connectionWords.edit, () => { dialog.close(); connectionEdit(api, markId, row); }));
     if (editable && row.draftId) buttons.push(connectionButton(connectionWords.assign, () => { dialog.close(); connectionDeviceDialog(api, markId, row); }));
+    if (row.line && ["dali", "modbusRtu"].includes(row.line.system)) buttons.push(connectionButton(strings.routingBus.line, () => { dialog.close(); routingBusDialog(api, row.lineId); }));
     if (showCable && row.cableId) buttons.push(connectionButton(connectionWords.showCable, () => { dialog.close(); showCable(row); }));
     body.append(uiEl("div", { attrs: { "data-routing-connection": row.cableId || row.draftId } }, [
       uiEl("strong", { text: description.join(" · ") }), uiEl("div", { class: "selection-actions" }, buttons),
@@ -413,4 +445,267 @@ export function routingCableContacts(api, cable) {
     }] } }, { expectedStamp }) });
   }));
   return details;
+}
+
+const busWords = strings.routingBus;
+const routingBusUnset = ["", busWords.noValue];
+const routingBusOptionValue = end => end?.nodeId && end?.portId ? end.nodeId + "/" + end.portId : "";
+function routingBusReadEndpoint(value) {
+  const [nodeId, portId] = value.split("/");
+  return nodeId && portId ? { nodeId, portId } : null;
+}
+function routingBusPortChoices(project, system) {
+  return (project.routingNodes || []).filter(node => node.position).flatMap(node =>
+    (node.ports || []).filter(port => port.kind === system || port.protocol === system || port.kind === "busJunction").map(port =>
+      [routingBusOptionValue({ nodeId: node.id, portId: port.id }), node.label + " · " + port.label]));
+}
+const routingBusTitle = line => text("routingBus.title", { system: routingWords.systems[line.system] }) + " · " + line.label;
+const routingBusDetails = (title, open = false) => uiEl("details", { attrs: open ? { open: "" } : {} }, [uiEl("summary", { text: title })]);
+
+function routingBusFields(body, fields, initial = {}) {
+  const controls = fields.map(([key, type, choices, label]) => {
+    const value = initial[key];
+    const control = type === "select"
+      ? connectionChoose([routingBusUnset, ...choices], value?.toString() || "")
+      : type === "boolean"
+        ? connectionChoose([routingBusUnset, ["true", busWords.yes], ["false", busWords.no]], value?.toString() || "")
+        : connectionInput(value ?? "", type === "number" ? { type: "number", step: "any" } : {});
+    control.name = key;
+    body.append(connectionField(busWords[label || key], control));
+    return [key, type, control];
+  });
+  const read = () => Object.fromEntries(controls.map(([key, type, control]) => {
+    const value = control.value.trim();
+    return [key, type === "number" ? (value === "" ? null : Number(value)) : type === "boolean" ? (value === "" ? null : value === "true") : value];
+  }));
+  read.set = values => { for (const [key, , control] of controls) control.value = values[key] ?? ""; };
+  return read;
+}
+
+function routingBusRows(body, initial, make, addLabel, { ordered = false, seed = () => ({}) } = {}) {
+  const rows = [];
+  const box = uiEl("div", { class: "routing-form" });
+  const render = () => box.replaceChildren(...rows.map(row => row.node));
+  function add(item) {
+    const node = connectionBody();
+    const row = { node, read: make(node, item, rows.length) };
+    const remove = connectionButton(busWords.remove, () => { rows.splice(rows.indexOf(row), 1); render(); });
+    function move(delta) {
+      const index = rows.indexOf(row);
+      const swap = rows[index + delta];
+      if (!swap) return;
+      [rows[index], rows[index + delta]] = [swap, row];
+      render();
+    }
+    node.append(uiEl("div", { class: "selection-actions" }, [
+      ...(ordered ? [connectionButton(busWords.moveUp, () => move(-1)), connectionButton(busWords.moveDown, () => move(1))] : []),
+      remove,
+    ]));
+    rows.push(row);
+    render();
+  }
+  initial.forEach(add);
+  body.append(box, connectionButton(addLabel, () => add(seed())));
+  return () => rows.map(row => row.read());
+}
+
+function routingBusSerialFields(body, payload) {
+  return routingBusFields(body, [
+    ["baud", "number"], ["parity", "select", ["even", "odd", "none"].map(key => [key, busWords[key]])],
+    ["dataBits", "number"], ["stopBits", "number"],
+  ], payload);
+}
+
+function routingBusTerminals(body, payload) {
+  const fields = routingBusDetails(busWords.terminals);
+  body.append(fields);
+  return routingBusFields(fields, [["d0", "text"], ["d1", "text"], ["common", "text"]], payload);
+}
+
+function routingDaliForm(body, settings, choices) {
+  const supply = routingBusDetails(busWords.supply, true);
+  const supplyFields = routingBusFields(supply, [
+    ["kind", "select", [["integrated", busWords.integrated], ["external", busWords.external]], "supply"],
+    ["port", "select", choices, "supplyPort"], ["guaranteedMa", "number"], ["maximumMa", "number"], ["source", "text"],
+  ], { ...settings.supply, port: routingBusOptionValue(settings.supply?.endpoint) });
+  const limits = routingBusDetails(busWords.profile);
+  const limitFields = routingBusFields(limits, [
+    ["passport", "text", null, "source"], ["maxGear", "number"], ["maxDevices", "number", null, "maxDaliDevices"],
+    ["maxPathMm", "number"], ["maxTotalMm", "number"],
+  ], settings.limits);
+  const choicesTopology = ["star", "tree", "chain"].map(key => {
+    const field = uiEl("input", { attrs: { type: "checkbox" } });
+    field.checked = settings.limits?.topologies?.includes(key) || false;
+    limits.append(connectionField(busWords[key], field));
+    return [key, field];
+  });
+  body.append(supply, limits);
+  return () => {
+    const { port, ...values } = supplyFields();
+    const endpoint = routingBusReadEndpoint(port);
+    return { ...settings, supply: { ...values, ...(values.kind === "external" && endpoint ? { endpoint } : {}) },
+      limits: { ...limitFields(), topologies: choicesTopology.filter(([, field]) => field.checked).map(([key]) => key) } };
+  };
+}
+
+const routingModbusLimitFields = [
+  ["passport", "text", null, "source"], ["maxUnitLoad", "number"], ["maxDevices", "number"], ["maxTrunkMm", "number"], ["maxStubMm", "number"],
+  ["minTerminationOhm", "number"], ["maxTerminationOhm", "number"],
+];
+
+function routingModbusForm(body, settings, choices, line) {
+  const serial = routingBusSerialFields(body, settings.serial);
+  const terminals = routingBusTerminals(body, settings.terminals);
+  const limits = routingBusDetails(busWords.profile);
+  const commonLimits = routingBusFields(limits, routingModbusLimitFields, settings.limits);
+  body.append(limits);
+  const readSegments = routingBusRows(body, settings.segments || [], (row, segment, index) => {
+    const details = routingBusDetails(text("routingBus.segment", { number: index + 1 }), true);
+    row.append(details);
+    const profile = routingBusDetails(busWords.profile);
+    const fields = routingBusFields(profile, routingModbusLimitFields, segment.limits);
+    details.append(profile);
+    const points = routingBusRows(details, segment.points || [], (pointBody, point) => {
+      const inputs = routingBusFields(pointBody, [
+        ["port", "select", choices, "point"], ["tapPort", "select", choices, "tap"], ["terminated", "boolean"],
+        ["terminationOhm", "number"], ["unitLoad", "number"], ["passport", "text", null, "source"],
+      ], { ...point, port: routingBusOptionValue(point), tapPort: routingBusOptionValue(point.tap) });
+      return () => {
+        const { port, tapPort, ...value } = inputs();
+        const tap = routingBusReadEndpoint(tapPort);
+        const end = routingBusReadEndpoint(port);
+        return end ? { ...end, ...value, ...(tap ? { tap } : {}) } : null;
+      };
+    }, busWords.addPoint, { ordered: true });
+    return () => {
+      const limitData = fields();
+      return { ...(Object.values(limitData).some(value => value != null && value !== "") ? { limits: limitData } : {}), points: points().filter(Boolean) };
+    };
+  }, busWords.addSegment, { seed: () => ({ points: [{ ...line.source }] }) });
+  const repeaters = routingBusRows(body, settings.repeaters || [], (row, repeater) => {
+    const read = routingBusFields(row, [
+      ["from", "select", choices, "repeaterFrom"], ["to", "select", choices, "repeaterTo"], ["passport", "text", null, "source"],
+    ], { ...repeater, from: routingBusOptionValue(repeater.from), to: routingBusOptionValue(repeater.to) });
+    return () => {
+      const { from, to, passport } = read();
+      const first = routingBusReadEndpoint(from), last = routingBusReadEndpoint(to);
+      return { ...(first ? { from: first } : {}), ...(last ? { to: last } : {}), passport };
+    };
+  }, busWords.addRepeater);
+  return { read: () => ({ ...settings, serial: serial(), terminals: terminals(), limits: commonLimits(), segments: readSegments(), repeaters: repeaters() }), serial };
+}
+
+function routingDaliMember(body, member) {
+  const read = routingBusFields(body, [
+    ["role", "select", [["participant", busWords.member], ["supply", busWords.external]], "member"],
+    ["currentMa", "number"], ["passport", "text", null, "source"],
+  ], { role: "participant", ...member.dali });
+  const units = routingBusRows(body, member.dali?.units || [], (row, unit) => {
+    const values = routingBusFields(row, [
+      ["kind", "select", [["gear", "Control gear"], ["device", "Control device"]], "unitKind"],
+      ["address", "number"],
+    ], unit);
+    const instances = routingBusRows(row, unit.instances || [], (box, instance) =>
+      routingBusFields(box, [["number", "number", null, "instance"], ["label", "text", null, "instanceLabel"]], instance), busWords.addInstance);
+    return () => ({ ...values(), instances: instances() });
+  }, busWords.addUnit);
+  return () => ({ ...member, dali: { ...read(), units: units() } });
+}
+
+function routingModbusMember(body, member, serial) {
+  const values = routingBusFields(body, [
+    ["role", "select", [["participant", busWords.member], ["repeater", busWords.repeater]], "member"],
+    ["address", "number"],
+  ], { role: "participant", ...member.modbus });
+  const format = routingBusSerialFields(body, member.modbus?.serial);
+  const terminals = routingBusTerminals(body, member.modbus?.terminals);
+  body.append(connectionButton(busWords.inherit, () => format.set(serial())));
+  return () => ({ ...member, modbus: { ...values(), serial: format(), terminals: terminals() } });
+}
+
+export function routingBusDialog(api, lineId) {
+  const state = api.getState();
+  const project = state.project;
+  const line = project.routingLines?.find(item => item.id === lineId);
+  if (!line || !["dali", "modbusRtu"].includes(line.system)) return;
+  const editable = appAllows("editRouting", state);
+  const dali = line.system === "dali";
+  const body = connectionBody();
+  const fields = uiEl("fieldset", { attrs: editable ? {} : { disabled: "" }, class: "routing-form" });
+  const choices = routingBusPortChoices(project, line.system);
+  const sourceEnd = routingBusOptionValue(line.source);
+  const sourceOptions = choices.filter(([value]) => routingBusReadEndpoint(value)?.nodeId === line.source.nodeId);
+  if (!sourceOptions.some(([value]) => value === sourceEnd)) sourceOptions.unshift([sourceEnd, routingWords.missing]);
+  const source = connectionChoose(sourceOptions, sourceEnd);
+  const node = project.routingNodes?.find(item => item.id === line.source.nodeId);
+  const portLabel = connectionInput(node?.ports?.find(item => item.id === line.source.portId)?.label || "");
+  source.addEventListener("change", () => { portLabel.value = node?.ports?.find(item => item.id === routingBusReadEndpoint(source.value)?.portId)?.label || ""; });
+  const label = connectionInput(line.label);
+  const topology = connectionChoose(["star", "tree", "chain"].map(key => [key, busWords[key]]), line.topology);
+  fields.append(connectionField(routingWords.label, label), connectionField(busWords.sourcePort, source), connectionField(busWords.portLabel, portLabel), connectionField(busWords.topology, topology));
+  const settings = dali ? { read: routingDaliForm(fields, line.settings.dali || {}, choices) } : routingModbusForm(fields, line.settings.modbus || {}, choices, line);
+  if (!line.members.length) fields.append(uiEl("p", { text: busWords.noMembers }));
+  const members = line.members.map(member => {
+    const details = routingBusDetails(choices.find(([key]) => key === routingBusOptionValue(member))?.[1] || routingWords.missing);
+    fields.append(details);
+    return dali ? routingDaliMember(details, member) : routingModbusMember(details, member, settings.serial);
+  });
+  const extra = !dali && line.members.length ? routingBusFields(fields, [
+    ["nodeId", "select", [...new Map(line.members.map(member => [member.nodeId, project.routingNodes.find(node => node.id === member.nodeId)?.label || routingWords.missing]))], "repeater"],
+    ["label", "text", null, "addPort"],
+  ]) : null;
+  body.append(fields);
+  const problems = validateRouting(project).filter(issue => issue.refs.some(ref => ref.collection === "routingLines" && ref.id === lineId) && issue.messageKey.startsWith("routingBus."));
+  const result = routingBusDetails(busWords.results, true);
+  if (!problems.length) result.append(uiEl("p", { text: busWords.noIssues }));
+  for (const issue of problems) {
+    const names = issue.refs.filter(ref => ref.collection === "routingPorts").map(ref => choices.find(([id]) => id.split("/")[1] === ref.id)?.[1]).filter(Boolean);
+    result.append(uiEl("p", { class: "routing-error", attrs: { "data-bus-issue": issue.code }, text: [busWords.severity[issue.severity], text(issue.messageKey, issue.args), ...new Set(names)].join(" · ") }));
+  }
+  body.append(result);
+  connectionMountDialog(api, { title: routingBusTitle(line), body, busCard: true, ...(editable ? { submit: (current, expectedStamp) => updateRoutingBus(current, lineId, {
+    label: label.value, ...(source.value !== sourceEnd ? { source: routingBusReadEndpoint(source.value) } : {}), portLabel: portLabel.value,
+    topology: topology.value, members: members.map(read => read()), settings: settings.read(), ...(extra ? { extraPort: extra() } : {}),
+  }, { expectedStamp }) } : {}) });
+}
+
+export function routingBusCableDialog(api, cableId, line) {
+  const project = api.getState().project;
+  const cable = project.routingCables.find(item => item.id === cableId);
+  const editable = appAllows("editRouting", api.getState());
+  const body = connectionBody();
+  const dali = line.system === "dali";
+  const fields = uiEl("fieldset", { attrs: editable ? {} : { disabled: "" }, class: "routing-form" });
+  body.append(fields);
+  const passport = routingBusFields(fields, [["passport", "text", null, "cablePassport"], ...(dali ?
+    [["crossSectionMm2", "number"], ["adjacentPair", "boolean"]] : [["rs485Compatible", "boolean"]])], cable.profileSnapshot?.data || cable.busCable);
+  let sharing;
+  if (dali) {
+    const power = cable.roles.find(role => project.routingLines.some(item => item.id === role.lineId && item.settings.daliShared));
+    const daliRole = cable.roles.find(role => role.lineId === line.id);
+    const mode = connectionChoose([["separate", busWords.separate], ["shared", busWords.shared]], cable.daliSharing ? "shared" : "separate");
+    const details = connectionBody();
+    const config = routingBusFields(details, [
+      ["insulation", "boolean"], ["construction", "boolean"], ["equipment", "boolean"], ["passport", "text", null, "source"],
+      ["powerLabel", "text"], ["daliCore1", "text"], ["daliCore2", "text"], ["phase", "text"], ["neutral", "text"], ["earth", "text"],
+    ], {
+      ...cable.daliSharing, powerLabel: project.routingLines.find(item => item.id === power?.lineId)?.label,
+      daliCore1: daliRole?.coreMap[0]?.core, daliCore2: daliRole?.coreMap[1]?.core,
+      ...Object.fromEntries((power?.coreMap || []).map(core => [core.function, core.core])),
+    });
+    const refresh = () => { details.style.display = mode.value === "shared" ? "" : "none"; };
+    mode.addEventListener("change", refresh);
+    refresh();
+    fields.append(connectionField(busWords.sharing, mode), details);
+    sharing = () => {
+      const { daliCore1, daliCore2, phase, neutral, earth, ...data } = config();
+      return { ...data, mode: mode.value, daliCores: [daliCore1, daliCore2], powerCores: { phase, neutral, earth } };
+    };
+  }
+  connectionMountDialog(api, { title: busWords.cable + " · " + cable.label, body, busCard: true, ...(editable ? { submit: (current, expectedStamp) => {
+    const first = applyRoutingPatch(current, { put: { routingCables: [{ ...cable, busCable: passport() }] } }, { expectedStamp });
+    if (first.problems.length || !sharing) return first;
+    const second = updateDaliCableMode(first.project, cableId, sharing());
+    return second.problems.length ? { ...second, changed: false, project: current } : { ...second, changed: first.changed || second.changed };
+  } } : {}) });
 }
