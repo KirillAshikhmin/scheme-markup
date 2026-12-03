@@ -77,3 +77,53 @@ test("Трассы: обе трубы гасят отсутствующие це
     assert.equal(opened.routingVersion, 1);
   }
 });
+
+
+test("Трассы: одинаковые новые порты разных прежних узлов разводятся вместе со ссылками обеих копий", () => {
+  const first = cableProject();
+  const secondLine = { ...first.routingLines[0], label: "Вторая линия" };
+  const secondCable = { ...first.routingCables[0], label: "Второй кабель", roles: [{ lineId: "2", coreMap: [] }] };
+  delete secondLine.id;
+  delete secondCable.id;
+  const prepared = model.applyRoutingPatch(first, { put: { routingLines: [secondLine], routingCables: [secondCable] } });
+  assert.deepEqual(prepared.problems, []);
+  const base = prepared.project;
+  const before = structuredClone(base);
+  const branch = (nodeIndex, cableIndex, end) => {
+    const node = base.routingNodes[nodeIndex];
+    const endpoint = { nodeId: node.id, portId: "3" };
+    const line = base.routingLines[cableIndex];
+    const cable = { ...base.routingCables[cableIndex], [end]: endpoint };
+    cable.roles = [{ lineId: line.id, coreMap: [{ role: "DA", from: cable.from, to: cable.to }] }];
+    const result = model.applyRoutingPatch(base, { put: {
+      routingNodes: [{ ...node, ports: [...node.ports, { id: "3", label: "Клемма", kind: "dali", signals: [] }] }],
+      routingLines: [{ ...line, ...(end === "from" ? { source: endpoint } : { members: [endpoint] }) }],
+      routingCables: [cable],
+    } });
+    assert.deepEqual(result.problems, []);
+    return result.project;
+  };
+  const ours = branch(0, 0, "from");
+  const theirs = branch(1, 1, "to");
+  for (const winner of ["ours", "theirs"]) {
+    const merged = mergeProjects(ours, theirs, base, { winner }).project;
+    const portIds = merged.routingNodes.flatMap(node => node.ports.map(port => port.id));
+    assert.equal(new Set(portIds).size, 4, winner + ": все четыре порта имеют свои номера");
+    assert.equal(merged.counters["#routingPorts"], 4);
+    const expected = winner === "ours" ? ["3", "4"] : ["4", "3"];
+    for (const [index, end] of ["from", "to"].entries()) {
+      const cable = merged.routingCables[index];
+      const node = merged.routingNodes.find(item => item.id === cable[end].nodeId);
+      assert.equal(cable[end].portId, expected[index]);
+      assert.ok(node.ports.some(port => port.id === expected[index]));
+      assert.equal(cable.roles[0].coreMap[0][end].portId, expected[index]);
+      const lineEnd = index === 0 ? merged.routingLines[index].source : merged.routingLines[index].members[0];
+      assert.equal(lineEnd.portId, expected[index]);
+    }
+    const next = model.applyRoutingPatch(merged, { put: { routingNodes: [{ ...merged.routingNodes[0], ports: [...merged.routingNodes[0].ports, { label: "Следующий", kind: "dali", signals: [] }] }] } });
+    assert.equal(next.changed, true, winner + ": последующая команда работает");
+    assert.deepEqual(next.problems, []);
+    assert.equal(next.project.routingNodes[0].ports.at(-1).id, "5");
+  }
+  assert.deepEqual(base, before, "слияние и команды не меняют общего предка");
+});

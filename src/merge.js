@@ -979,10 +979,12 @@ function mergeIdClash(ours, theirs, base, winner) {
       if (ids.length) clashed.set(kind, ids);
     }
   }
-  const portList = source => mergeList(source, "routingNodes").flatMap(node => node.ports || []);
-  const basePorts = new Set(portList(base).map(port => port.id));
-  const oursPorts = new Map(portList(ours).map(port => [port.id, port]));
-  const clashPorts = portList(theirs).filter(port => !basePorts.has(port.id) && oursPorts.has(port.id) && (clashed.has("routingNodes") || !mergeSame(oursPorts.get(port.id), port))).map(port => port.id);
+  // Совпадение тела порта не склеивает клеммы, добавленные к разным
+  // прежним узлам: владельца сравниваем до переселения номеров.
+  const portList = source => mergeList(source, "routingNodes").flatMap(node => (node.ports || []).map(port => ({ nodeId: node.id, port })));
+  const basePorts = new Set(portList(base).map(entry => entry.port.id));
+  const oursPorts = new Map(portList(ours).map(entry => [entry.port.id, entry]));
+  const clashPorts = portList(theirs).filter(entry => !basePorts.has(entry.port.id) && oursPorts.has(entry.port.id) && (clashed.has("routingNodes") || oursPorts.get(entry.port.id).nodeId !== entry.nodeId || !mergeSame(oursPorts.get(entry.port.id).port, entry.port))).map(entry => entry.port.id);
   if (clashPorts.length) clashed.set("routingPorts", clashPorts);
   if (clashed.size === 0) return { ours, theirs, reissued: [] };
   // Переезжает проигравший спор: обе стороны считают это из одной пары и

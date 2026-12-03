@@ -126,11 +126,30 @@ export function routingConstraintValid(item) {
   return (typeof g.wallId === "string" || typeof g.toSchemeId === "string") && position(g.entry) && position(g.exit) && dimension(g.widthMm) && dimension(g.heightMm);
 }
 
+// Пары nodeId/portId берём из той же регистрации, что и перенос ссылок:
+// source, members, концы кабеля/жил и назначения каналов LED обходятся вместе.
+function routingEveryEndpoint(kind, item, check) {
+  const paths = ROUTING_ID_OWNERS.find(owner => owner.key === kind)?.paths || {};
+  const visit = (value, path) => {
+    if (!path.length) return check(value);
+    const [key, ...rest] = path;
+    if (key === "*") return Array.isArray(value) && value.every(child => visit(child, rest));
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    return !Object.hasOwn(value, key) || visit(value[key], rest);
+  };
+  return Object.entries(paths).filter(([path, target]) => target === "routingNodes" && path.endsWith(".nodeId") && paths[path.slice(0, -7) + ".portId"] === "routingPorts").every(([path]) => visit(item, path.slice(0, -7).split(".")));
+}
+
+function routingEndpointValid(endpoint) {
+  const reference = id => typeof id === "string" && /^(0|[1-9][0-9]*)$/.test(id) && Number.isSafeInteger(Number(id));
+  return endpoint && typeof endpoint === "object" && !Array.isArray(endpoint) && reference(endpoint.nodeId) && (!Object.hasOwn(endpoint, "portId") || reference(endpoint.portId));
+}
+
 function routingRecordValid(kind, item) {
-  if (!routingJsonValid(item) || !/^[1-9][0-9]*$/.test(item.id) || !Number.isSafeInteger(Number(item.id))) return false;
+  if (!routingJsonValid(item) || !/^[1-9][0-9]*$/.test(item.id) || !Number.isSafeInteger(Number(item.id)) || !routingEveryEndpoint(kind, item, routingEndpointValid)) return false;
   if (kind === "routingNodes") return typeof item.schemeId === "string" && ["waypoint", "port", "junction", "ledFeed", "powerSupply", "controller"].includes(item.kind) && typeof item.label === "string" && item.position && [item.position.xMm, item.position.yMm, item.position.offsetMm].every(Number.isFinite) && ["floor", "ceiling", "absolute"].includes(item.position.zRef) && (item.position.zRef === "absolute" || item.position.offsetMm >= 0) && (!item.ports || Array.isArray(item.ports) && item.ports.every(port => typeof port.label === "string" && typeof port.kind === "string" && Array.isArray(port.signals) && (!Object.hasOwn(port, "channel") || Number.isInteger(port.channel) && port.channel >= 1)));
   if (kind === "routingSegments") return typeof item.fromNodeId === "string" && typeof item.toNodeId === "string" && typeof item.locked === "boolean";
-  if (kind === "routingLines") return ROUTING_SYSTEMS.includes(item.system) && typeof item.label === "string" && typeof item.topology === "string" && item.source && Array.isArray(item.members) && item.settings && item.review;
+  if (kind === "routingLines") return ROUTING_SYSTEMS.includes(item.system) && typeof item.label === "string" && typeof item.topology === "string" && item.source && typeof item.source.portId === "string" && Array.isArray(item.members) && item.members.every(member => typeof member.portId === "string") && item.settings && item.review;
   if (kind === "routingCables") return typeof item.label === "string" && item.from && item.to && ["connected", "reserve"].includes(item.status) && Array.isArray(item.walk) && item.walk.every(step => typeof step.segmentId === "string" && typeof step.reverse === "boolean") && Array.isArray(item.roles) && item.roles.every(role => typeof role.lineId === "string" && Array.isArray(role.coreMap)) && item.allowance && item.review && Object.values(item.allowance).every(value => value === null || typeof value === "number" && value >= 0);
   if (kind === "routingConstraints") return routingConstraintValid(item);
   if (kind === "routingProfiles") return typeof item.label === "string" && ["installation", "cable", "load", "led", "powerSupply", "busInterface", "protection"].includes(item.family) && Number.isInteger(item.revision) && item.revision >= 1 && item.data;
@@ -204,13 +223,17 @@ export function routingPreparePatch(project, input, options, mint) {
     return id;
   });
   if (broken) return fail("reference");
-  // Порт относится ровно к своему узлу. Одинаковые числа других видов не
-  // дают разрешения подключить кабель к чужому оконцеванию.
-  for (const cable of candidate.routingCables || []) {
-    for (const end of [cable.from, cable.to]) {
-      if (!end?.portId || end.nodeId === "0" || end.portId === "0") continue;
-      const node = candidate.routingNodes?.find(item => item.id === end.nodeId);
-      if (node && !node.ports?.some(port => port.id === end.portId) && findIds("routingPorts", candidate).has(end.portId)) return fail("reference");
+  // Порт относится ровно к своему узлу во всех зарегистрированных парах.
+  // Удалённые этим patch цели дальше гасятся в "0" общим согласованием.
+  const liveNodes = findIds("routingNodes", candidate);
+  const portNodes = new Map((candidate.routingNodes || []).flatMap(node => (node.ports || []).map(port => [port.id, node.id])));
+  for (const owner of ROUTING_ID_OWNERS) {
+    for (const item of candidate[owner.key] || []) {
+      const valid = routingEveryEndpoint(owner.key, item, end => {
+        if (!end?.portId || end.nodeId === "0" || end.portId === "0" || !liveNodes.has(end.nodeId) || !portNodes.has(end.portId)) return true;
+        return portNodes.get(end.portId) === end.nodeId;
+      });
+      if (!valid) return fail("reference");
     }
   }
   return { problems: [], patch };

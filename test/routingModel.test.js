@@ -98,3 +98,79 @@ test("Трассы: чужой порт и неизвестный хозяин �
   const bad = model.applyRoutingPatch(stored, { settings: { floorDatums: [{ schemeId, baseMm: 0, slabMm: -1 }] } });
   assert.equal(bad.changed, false);
 });
+
+
+function routingEndpointFixture() {
+  const { project, schemeId } = routingFixture();
+  const routed = model.createRoutingLine(project, routingLineInput(schemeId)).project;
+  const cable = routed.routingCables[0];
+  const prepared = model.applyRoutingPatch(routed, { put: {
+    routingCables: [{ ...cable, roles: [{ lineId: "1", coreMap: [{ role: "L", from: cable.from, to: cable.to }] }] }],
+    routingLedSections: [{ markId: "0", start: { alongMm: 0, hostGeometryStamp: "led" }, end: { alongMm: 1000, hostGeometryStamp: "led" }, feedNodeIds: ["1"], profileSnapshot: {}, channelMap: [{ nodeId: "1", portId: "1" }] }],
+  } });
+  assert.deepEqual(prepared.problems, []);
+  return prepared.project;
+}
+
+function routingEndpointCases() {
+  return [
+    ["routingLines", ["source"]],
+    ["routingLines", ["members", 0]],
+    ["routingCables", ["from"]],
+    ["routingCables", ["to"]],
+    ["routingCables", ["roles", 0, "coreMap", 0, "from"]],
+    ["routingCables", ["roles", 0, "coreMap", 0, "to"]],
+    ["routingLedSections", ["channelMap", 0]],
+  ];
+}
+
+function routingEndpointRecord(project, kind, path, value) {
+  const record = structuredClone(project[kind][0]);
+  const parent = path.slice(0, -1).reduce((current, key) => current[key], record);
+  parent[path.at(-1)] = value;
+  return record;
+}
+
+test("Трассы: неверная форма каждого зарегистрированного оконцевания отвергается атомарно", () => {
+  const project = routingEndpointFixture();
+  const before = structuredClone(project);
+  const malformed = ["invalid", true, 7, null, [], {}, { portId: "1" }, { nodeId: null }, { nodeId: 1 }, { nodeId: "1", portId: null }, { nodeId: "1", portId: 1 }, { nodeId: "1", portId: [] }];
+  const violations = [];
+  for (const [kind, path] of routingEndpointCases()) {
+    for (const value of [...malformed, ...(kind === "routingLines" ? [{ nodeId: "1" }] : [])]) {
+      const record = routingEndpointRecord(project, kind, path, value);
+      const result = model.applyRoutingPatch(project, { put: { [kind]: [record] }, settings: { purchasePercent: 12 } });
+      if (result.changed || result.project !== project || result.problems[0]?.code !== "input") violations.push(kind + "." + path.join(".") + " = " + JSON.stringify(value));
+    }
+  }
+  assert.deepEqual(violations, [], "все формы отклонены без частичного сохранения настроек или счётчиков");
+  assert.deepEqual(project, before);
+});
+
+
+test("Трассы: порт чужого узла запрещён во всех оконцеваниях, свои порты и надгробия сохраняются", () => {
+  const project = routingEndpointFixture();
+  const before = structuredClone(project);
+  const accepted = [];
+  for (const [kind, path] of routingEndpointCases()) {
+    const record = routingEndpointRecord(project, kind, path, { nodeId: "1", portId: "2" });
+    const rejected = model.applyRoutingPatch(project, { put: { [kind]: [record] }, settings: { purchasePercent: 17 } });
+    if (rejected.changed || rejected.project !== project || rejected.problems[0]?.code !== "reference") accepted.push(kind + "." + path.join("."));
+    for (const endpoint of [{ nodeId: "2", portId: "2" }, { nodeId: "0", portId: "0" }, { nodeId: "1", portId: "0" }]) {
+      const correct = routingEndpointRecord(project, kind, path, endpoint);
+      const stored = model.applyRoutingPatch(project, { put: { [kind]: [correct] }, settings: { purchasePercent: 17 } });
+      assert.equal(stored.changed, true, kind + "." + path.join("."));
+      assert.deepEqual(stored.problems, []);
+      assert.deepEqual(path.reduce((value, key) => value[key], stored.project[kind][0]), endpoint);
+    }
+  }
+  assert.deepEqual(accepted, [], "ни одна зарегистрированная пара не принимает чужой порт");
+  const removed = model.applyRoutingPatch(project, { put: { routingNodes: [{ ...project.routingNodes[0], ports: [] }] } });
+  assert.equal(removed.changed, true);
+  assert.deepEqual(removed.problems, []);
+  assert.equal(removed.project.routingLines[0].source.portId, "0");
+  assert.equal(removed.project.routingCables[0].from.portId, "0");
+  assert.equal(removed.project.routingCables[0].roles[0].coreMap[0].from.portId, "0");
+  assert.equal(removed.project.routingLedSections[0].channelMap[0].portId, "0");
+  assert.deepEqual(project, before);
+});
