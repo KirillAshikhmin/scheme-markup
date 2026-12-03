@@ -63,6 +63,7 @@ export const PANEL_IDS = {
   screenDrawing: "screen-drawing",
   screenVolume: "screen-volume",
   screenScenarios: "screen-scenarios",
+  screenRouting: "screen-routing",
   // Верхний блок левой колонки в режиме «Чертёж» и в режиме «Объём» — на месте
   // «Меток». Правая колонка в «Чертеже» — **три списка** элементов (таск 187,
   // G280): стены, проёмы, объекты. Группы «Элементы чертежа» больше нет —
@@ -101,7 +102,7 @@ export const PANEL_IDS = {
 // Четвёртый режим — «Сценарии» (таск 10 сценариев): конструктор блочных
 // сценариев, журнал и мини-план. Он стоит последним: к нему приходят, когда
 // метки расставлены и объём посмотрен.
-export const SCREEN_MODES = ["drawing", "scheme", "volume", "scenarios"];
+export const SCREEN_MODES = ["drawing", "scheme", "volume", "scenarios", "routing"];
 // Объект открывается схемой: размечают чаще, чем чертят и смотрят, и это
 // единственный режим, который есть всегда и у всякого объекта.
 export const SCREEN_DEFAULT = "scheme";
@@ -114,6 +115,7 @@ export const SCREEN_ABILITIES = {
   scheme: "viewPlan",
   volume: "viewVolume",
   scenarios: "viewScenarios",
+  routing: "viewRouting",
 };
 
 const appState = {
@@ -129,6 +131,7 @@ const appState = {
   // Схемой» (таск 153) этим и отменено: оно остаётся только для объекта, у
   // которого памяти ещё нет.
   screen: SCREEN_DEFAULT,
+  routingSelection: null,
   // Идёт ли имитация дома (таск 08): отражение `simRunning()`, чтобы холст,
   // карточка и панели узнавали о запуске из `subscribe`, как о любой смене
   // сеанса. В объект не пишется. Пока дом запущен, «Схема» — пульт, а не
@@ -381,6 +384,9 @@ export const LAYOUT_PHONE_SIDE = 560;
 // Что доступно в каждой раскладке. Список нарочно перечислен целиком: новое
 // умение нужно назвать здесь, иначе оно считается правкой и на телефон не идёт.
 export const LAYOUT_ABILITIES = {
+  viewRouting: ["desktop", "mobile"],
+  editRouting: ["desktop"],
+  calculateRouting: ["desktop"],
   reviewNotes: ["desktop", "mobile"],
   editReviewNotes: ["desktop", "mobile"],
   editSavedViews: ["desktop", "mobile"],
@@ -907,7 +913,7 @@ function viewMemoryApply(projectId) {
   // не спрашивали: его выбор режима, сделанный пока объект ехал, старше
   // сохранённого (D54). Объект, открытый руками, — другое дело: человек просил
   // объект, а не режим, и память **этого** объекта старше.
-  const patch = viewMemoryPatch(entry, appState.project, appState.layout, {
+  const patch = viewMemoryPatch(entry, appState.project, appState, {
     picked: appViewFirst && appScreenPicked,
   });
   appViewFirst = false;
@@ -1106,7 +1112,7 @@ export function screenMode() {
  * понимает, что её сохранённое значение младше (D54).
  */
 export function setScreen(screen) {
-  if (!screenAllowed(screen, appState.layout)) return;
+  if (!screenAllowed(screen, appState)) return;
   appScreenPicked = true;
   if (appState.screen === screen) return;
   setState(appState.mode === "select" ? { screen } : { screen, mode: "select" });
@@ -1193,7 +1199,7 @@ function syncLayout() {
   } else if (appState.tablet !== tablet) setState({ tablet });
   // И по той же причине — режим экрана: окно сузили, а человек стоял в
   // чертеже, которого в просмотре нет вовсе (таск 153).
-  const screen = screenAfterLayout(appState.screen, mode);
+  const screen = screenAfterLayout(appState.screen, { ...appState, layout: mode });
   if (screen !== appState.screen) setState({ screen });
   syncSheet();
 }

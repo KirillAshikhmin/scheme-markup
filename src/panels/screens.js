@@ -17,7 +17,7 @@
 // она открывала окно, а окна больше нет. Исключение одно и оно про экран, а не
 // про объект: на узком экране «Чертежа» нет вовсе — там нет никакой правки
 // (`screensFor`).
-import { PANEL_IDS, registerPanel, screensFor, setScreen } from "../app.js";
+import { PANEL_IDS, SCREEN_MODES, registerPanel, screensFor, setScreen } from "../app.js";
 import { strings } from "../strings.js";
 import { uiEl, uiButton } from "./ui.js";
 
@@ -28,7 +28,7 @@ function mountScreens(host, api) {
     attrs: { role: "group", "aria-label": strings.screens.label },
   });
   const buttons = new Map();
-  for (const screen of ["drawing", "scheme", "volume", "scenarios"]) {
+  for (const screen of SCREEN_MODES) {
     buttons.set(
       screen,
       uiButton(strings.screens[screen], {
@@ -46,7 +46,7 @@ function mountScreens(host, api) {
     // Без открытой схемы показывать нечего ни одному режиму: ряд уходит
     // целиком, как уходят подсказка и кнопка полного экрана.
     row.hidden = !state.schemeId;
-    const shown = screensFor(state.layout);
+    const shown = screensFor(state);
     for (const [screen, button] of buttons) {
       button.hidden = !shown.includes(screen);
       const on = state.screen === screen;

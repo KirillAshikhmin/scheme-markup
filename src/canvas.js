@@ -1,3 +1,4 @@
+import { ROUTING_FIELDS } from "./routing/model.js";
 // Холст разметки: план, метки, блоки, ломаные, выделение и отмена.
 //
 // Главное правило места: заказчик сегодня размечает план ручкой по распечатке.
@@ -1502,7 +1503,25 @@ function canvasMetadataOnly(before, after) {
   return true;
 }
 
+function canvasRoutingKind(before, after) {
+  if (!before || !after || before === after) return null;
+  const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(key => before[key] !== after[key] && key !== "updatedAt");
+  const preset = changed.includes("markTypes") && canvasOnlyField(before.markTypes, after.markTypes, "routingPreset");
+  if (!changed.some(key => key.startsWith("routing")) && !preset) return null;
+  if (changed.some(key => key.startsWith("routing") && !ROUTING_FIELDS.includes(key))) return "invalid";
+  // Удаление метки/стены гасит привязки графа той же командой. Это обычная
+  // правка геометрии, и новое гашение не закрывает прежнюю дверь удаления.
+  if (changed.some(key => !ROUTING_FIELDS.includes(key) && !["formatVersion", "counters"].includes(key) && !(key === "markTypes" && preset))) return null;
+  for (const key of new Set([...Object.keys(before.counters || {}), ...Object.keys(after.counters || {})])) {
+    if (before.counters?.[key] === after.counters?.[key]) continue;
+    if (!key.startsWith("#routing") || !Number.isSafeInteger(after.counters?.[key]) || after.counters[key] < (before.counters?.[key] || 0)) return "invalid";
+  }
+  return "routing";
+}
+
 export function canvasCommitKind(before, after) {
+  const routing = canvasRoutingKind(before, after);
+  if (routing) return routing;
   if (canvasMetadataOnly(before, after)) return "metadata";
   if (!before || !after || typeof before !== "object" || typeof after !== "object" || before === after) return "marks";
   const changed = [];
@@ -1527,9 +1546,11 @@ export function canvasCommitKind(before, after) {
  * сценарии, но не на запущенной «Схеме».
  */
 export function canvasCommitAllowed(state, before, after) {
+  const kind = canvasCommitKind(before, after);
+  if (kind === "invalid") return false;
+  if (kind === "routing") return appAllows("editRouting", state);
   if (canvasEditAllowed(state)) return true;
   if (!state) return false;
-  const kind = canvasCommitKind(before, after);
   if (kind === "metadata") return (before.reviewNotes === after.reviewNotes || appAllows("editReviewNotes", state)) && (before.savedViews === after.savedViews || appAllows("editSavedViews", state));
   if (kind === "scenarioActive") return appAllows("toggleScenarios", state);
   if (kind === "scenarios") return appAllows("editScenarios", state);
@@ -1552,6 +1573,10 @@ export function canvasCommit(before, after, label, options = {}) {
   // Последняя дверь перед объектом. Выше стоят свои засовы на каждом входе
   // холста, но правка приходит и из панелей, и пропустить её здесь — значит
   // сделать режим просмотра украшением.
+  if (["routing", "invalid"].includes(canvasCommitKind(before, after)) && !canvasCommitAllowed(state, before, after)) {
+    canvasViewOnly();
+    return;
+  }
   if (!canvasEditAllowed(state)) {
     // Разметка закрыта, но правка сценариев — не разметка (F2): привязку
     // логики пускает и запущенный дом, сценарии — планшет, «Активный» —

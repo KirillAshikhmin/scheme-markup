@@ -28,8 +28,8 @@ import { GUIDE_STRIP_PX } from "../src/render.js";
 import { addScheme, createProject } from "../src/model.js";
 import { strings } from "../src/strings.js";
 
-test("режимов четыре, порядок — порядок переключателя, умолчание — схема", () => {
-  assert.deepEqual(SCREEN_MODES, ["drawing", "scheme", "volume", "scenarios"]);
+test("режимов пять, порядок — порядок переключателя, умолчание — схема", () => {
+  assert.deepEqual(SCREEN_MODES, ["drawing", "scheme", "volume", "scenarios", "routing"]);
   assert.equal(SCREEN_DEFAULT, "scheme");
   // Схема посередине: из неё одинаково близко в обе стороны.
   assert.equal(SCREEN_MODES[1], SCREEN_DEFAULT);
@@ -47,8 +47,8 @@ test("у каждого режима есть своё умение раскла
 });
 
 test("на узком экране чертежа нет, а схема, объём и сценарии остаются", () => {
-  assert.deepEqual(screensFor("desktop"), ["drawing", "scheme", "volume", "scenarios"]);
-  assert.deepEqual(screensFor("mobile"), ["scheme", "volume", "scenarios"]);
+  assert.deepEqual(screensFor("desktop"), ["drawing", "scheme", "volume", "scenarios", "routing"]);
+  assert.deepEqual(screensFor("mobile"), ["scheme", "volume", "scenarios", "routing"]);
   assert.equal(screenAllowed("drawing", "mobile"), false);
   assert.equal(screenAllowed("volume", "mobile"), true);
   // Неизвестный режим недоступен нигде: опечатка не должна открыть пустой экран.
@@ -191,4 +191,12 @@ test("свёрнутая плашка помечается, когда текс�
   assert.equal(plateUnseen("было", "было"), false);
   assert.equal(plateUnseen(null, "стало"), false, "не видел ничего — и знака нет");
   assert.equal(plateUnseen("было", null), false);
+});
+
+test("Трассы следуют за Сценариями, сохраняются при сужении и не выдаются обычной ссылке", () => {
+  assert.equal(SCREEN_MODES[4], "routing");
+  assert.equal(SCREEN_ABILITIES.routing, "viewRouting");
+  assert.equal(screenAfterLayout("routing", { app: "editor", layout: "mobile" }), "routing");
+  assert.equal(screenAllowed("routing", { app: "view", layout: "desktop", project: {} }), false);
+  assert.equal(viewMemoryFrom({ p1: { screen: "routing" } }).p1.screen, "routing");
 });

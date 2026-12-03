@@ -7174,6 +7174,39 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
 }
 #app:not([data-app="view"]) #header-search .search__drop { left: 0; right: 0; width: auto; }
 }
+#app.has-scheme[data-screen="routing"] #screen-routing { visibility: visible; }
+#app[data-screen="routing"]:not(.is-mobile) { --left-column: 0px; --right-column: 0px; }
+#app[data-screen="routing"]:not(.is-mobile) #panel-left,
+#app[data-screen="routing"]:not(.is-mobile) #panel-right,
+#app[data-screen="routing"] .panel-handle { display: none; }
+#screen-routing { position: absolute; inset: 0; }
+.routing-workspace { display: grid; grid-template-columns: 240px minmax(160px, 1fr) 280px; height: 100%; min-height: 0; color: #25374f; background: #fff; }
+.routing-pane { min-width: 0; overflow: auto; padding: 16px; border-right: 1px solid #dbe3ed; }
+.routing-properties { border-right: 0; border-left: 1px solid #dbe3ed; }
+.routing-pane h2, .routing-pane h3 { margin: 0 0 14px; }
+.routing-pane .ui-select, .routing-pane .ui-input, .routing-form fieldset { width: 100%; min-width: 0; box-sizing: border-box; }
+.routing-pane .ui-field, .routing-pane > .ui-input, .routing-pane > .ui-select { margin-bottom: 10px; }
+.routing-cable { display: block; width: 100%; text-align: left; margin-top: 8px; min-height: 40px; white-space: normal; }
+.routing-cable.is-on { color: #1b477b; border-color: #1565c0; background: #eaf3ff; }
+.routing-plan { min-height: 0; min-width: 0; position: relative; overflow: hidden; }
+.routing-canvas { display: block; width: 100%; height: 100%; touch-action: none; outline-offset: -3px; }
+.routing-plan-note { position: absolute; top: 8px; left: 12px; right: 12px; margin: 0; padding: 6px; font-size: 12px; pointer-events: none; background: #ffffffdc; }
+.routing-dock { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; padding: 8px; border: 1px solid #dbe3ed; border-radius: 12px; background: #ffffffed; }
+.routing-dock .ui-btn { min-height: 36px; }
+.routing-error { color: #a41e23; }
+.routing-form fieldset { margin: 12px 0; padding: 10px; border: 1px solid #dbe3ed; border-radius: 8px; }
+.routing-form > .ui-btn { margin: 4px 4px 4px 0; }
+.routing-workspace.is-plan-only { grid-template-columns: 1fr; }
+.routing-workspace.is-plan-only > .routing-pane { display: none; }
+@media (max-width: 1100px) {
+.routing-workspace { grid-template-columns: 190px minmax(180px, 1fr) 240px; }
+.routing-pane { padding: 10px; }
+}
+#app.is-mobile .routing-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(200px, 1fr) auto; }
+#app.is-mobile .routing-lines { max-height: 25vh; }
+#app.is-mobile .routing-properties { max-height: 22vh; }
+#app.is-mobile .routing-dock .ui-btn { min-height: 44px; }
+#app.is-mobile .routing-workspace.is-plan-only { grid-template-rows: 1fr; }
 
     </style>
 </head>
@@ -7265,7 +7298,7 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 3414173;
+    var PAGE_BYTES = 3463718;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -7652,6 +7685,198 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
     </div>
     <script>
 (function () {
+// src/routing/model.js
+const ROUTING_COLLECTIONS = Object.freeze(["routingNodes", "routingSegments", "routingLines", "routingCables", "routingConstraints", "routingProfiles", "routingLedSections", "routingReports"]);
+const ROUTING_FIELDS = Object.freeze([...ROUTING_COLLECTIONS, "routingSettings", "routingVersion"]);
+const ROUTING_SYSTEMS = Object.freeze(["power", "signal", "dali", "modbusRtu", "ledDc"]);
+const ROUTING_ID_OWNERS = [
+{ key: "routingNodes", refs: { schemeId: "schemes" }, nested: "ports", nestedKey: "routingPorts", paths: { "host.markId": "marks", "host.objectId": "schemeObjects", "host.wallId": "walls", "data.equipmentId": "equipment" } },
+{ key: "routingSegments", refs: { fromNodeId: "routingNodes", toNodeId: "routingNodes", installationProfileId: "routingProfiles", passageId: "routingConstraints" } },
+{ key: "routingLines", refs: { profileId: "routingProfiles" }, paths: { "source.nodeId": "routingNodes", "source.portId": "routingPorts", "members.*.nodeId": "routingNodes", "members.*.portId": "routingPorts", "settings.busOrder.*": "routingNodes" } },
+{ key: "routingCables", refs: { profileId: "routingProfiles" }, paths: { "from.nodeId": "routingNodes", "from.portId": "routingPorts", "to.nodeId": "routingNodes", "to.portId": "routingPorts", "walk.*.segmentId": "routingSegments", "roles.*.lineId": "routingLines", "roles.*.coreMap.*.from.nodeId": "routingNodes", "roles.*.coreMap.*.from.portId": "routingPorts", "roles.*.coreMap.*.to.nodeId": "routingNodes", "roles.*.coreMap.*.to.portId": "routingPorts", "profileSnapshot.id": "routingProfiles", "profileSnapshot.equipmentId": "equipment" } },
+{ key: "routingConstraints", refs: { schemeId: "schemes" }, paths: { "geometry.wallId": "walls", "geometry.schemeId": "schemes", "geometry.toSchemeId": "schemes", "geometry.nodeId": "routingNodes" } },
+{ key: "routingProfiles", refs: { equipmentId: "equipment" }, paths: { "data.equipmentId": "equipment" } },
+{ key: "routingLedSections", refs: { markId: "marks", powerSupplyNodeId: "routingNodes", controllerNodeId: "routingNodes" }, lists: { feedNodeIds: "routingNodes" }, paths: { "profileSnapshot.id": "routingProfiles", "profileSnapshot.equipmentId": "equipment", "channelMap.*.nodeId": "routingNodes", "channelMap.*.portId": "routingPorts" } },
+{ key: "routingReports", paths: { "results.lineStates.*.lineId": "routingLines", "results.tables.*.cableId": "routingCables", "results.tables.*.lineId": "routingLines" } },
+];
+function routingState(project) {
+const out = {};
+for (const key of ROUTING_COLLECTIONS) out[key] = Array.isArray(project?.[key]) ? project[key] : [];
+out.routingSettings = project?.routingSettings || {};
+out.routingVersion = project?.routingVersion || null;
+return out;
+}
+function routingInputStamp(input) {
+const stable = value => {
+if (Array.isArray(value)) return value.map(stable);
+if (value && typeof value === "object") return Object.fromEntries(Object.keys(value).sort().filter(key => value[key] !== undefined).map(key => [key, stable(value[key])]));
+return value;
+};
+return "routing:1:" + JSON.stringify(stable(input));
+}
+function routingMovePath(value, path, collection, move) {
+if (value == null) return value;
+if (!path.length) return move(collection, value);
+const [key, ...rest] = path;
+if (key === "*") return Array.isArray(value) ? value.map(item => routingMovePath(item, rest, collection, move)) : value;
+if (typeof value !== "object" || !Object.hasOwn(value, key)) return value;
+return { ...value, [key]: routingMovePath(value[key], rest, collection, move) };
+}
+function routingMapReferences(project, move) {
+const patch = {};
+for (const owner of ROUTING_ID_OWNERS) {
+if (!Array.isArray(project[owner.key])) continue;
+patch[owner.key] = project[owner.key].map(item => {
+let next = item;
+for (const [field, kind] of Object.entries(owner.refs || {})) next = routingMovePath(next, [field], kind, move);
+for (const [field, kind] of Object.entries(owner.lists || {})) next = routingMovePath(next, [field, "*"], kind, move);
+for (const [path, kind] of Object.entries(owner.paths || {})) next = routingMovePath(next, path.split("."), kind, move);
+return owner.key === "routingReports" ? routingReportReferences(next, move) : next;
+});
+}
+if (project.routingSettings) patch.routingSettings = routingMovePath(project.routingSettings, ["floorDatums", "*", "schemeId"], "schemes", move);
+if ((project.markTypes || []).some(type => type.routingPreset)) patch.markTypes = project.markTypes.map(type => routingMovePath(type, ["routingPreset", "profileId"], "routingProfiles", move));
+return patch;
+}
+function routingReconcile(project) {
+if (!project || !ROUTING_FIELDS.some(key => Object.hasOwn(project, key))) return project;
+const known = new Map();
+const has = (kind, id) => {
+if (!known.has(kind)) known.set(kind, new Set(kind === "routingPorts" ? (project.routingNodes || []).flatMap(node => (node.ports || []).map(port => port.id)) : (project[kind] || []).map(item => item.id)));
+return known.get(kind).has(id);
+};
+let changed = false;
+const patch = routingMapReferences(project, (kind, id) => {
+if (id == null || id === "0" || has(kind, id)) return id;
+changed = true;
+return "0";
+});
+return changed ? { ...project, ...patch } : project;
+}
+function routingIssue(code, field = "", refs = []) {
+return { key: "routing:" + code + ":" + field, code, severity: "error", scope: "routing", refs, field, messageKey: "routing.problems." + code, args: {} };
+}
+function routingPrepareLine(project, input, mint) {
+const problems = [];
+if (!input || (input.status !== undefined && !["connected", "reserve"].includes(input.status)) || !ROUTING_SYSTEMS.includes(input.system) || !Array.isArray(input.recipients) || !input.recipients.length || !input.source) return { problems: [routingIssue("input")] };
+const nodes = [input.source, ...input.recipients].map((endpoint, index) => {
+const position = endpoint?.position;
+endpoint = endpoint || {};
+if (!project.schemes?.some(scheme => scheme.id === endpoint.schemeId) || !position || ![position.xMm, position.yMm, position.offsetMm].every(Number.isFinite) || !["floor", "ceiling", "absolute"].includes(position.zRef) || (position.zRef !== "absolute" && position.offsetMm < 0)) problems.push(routingIssue("position", index === 0 ? "source" : "recipients." + (index - 1)));
+return { id: mint.next("routingNodes"), label: String(endpoint.label || ""), kind: "port", schemeId: endpoint.schemeId, position: structuredClone(position), ...(endpoint.host ? { host: structuredClone(endpoint.host) } : {}), ports: [{ id: mint.next("routingPorts"), label: String(endpoint.label || ""), kind: input.system, signals: [] }] };
+});
+if (problems.length) return { problems };
+const line = { id: mint.next("routingLines"), label: String(input.label || ""), system: input.system, topology: "star", source: { nodeId: nodes[0].id, portId: nodes[0].ports[0].id }, members: [], settings: {}, review: {} };
+const segments = [];
+const cables = [];
+for (const node of nodes.slice(1)) {
+const member = { nodeId: node.id, portId: node.ports[0].id };
+if (input.status !== "reserve") line.members.push(member);
+const segment = { id: mint.next("routingSegments"), fromNodeId: nodes[0].id, toNodeId: node.id, locked: false };
+segments.push(segment);
+cables.push({ id: mint.next("routingCables"), label: String(input.cableLabel || input.label || ""), from: { ...line.source }, to: input.status === "reserve" ? { nodeId: node.id } : member, walk: [{ segmentId: segment.id, reverse: false }], roles: [{ lineId: line.id, coreMap: [] }], status: input.status === "reserve" ? "reserve" : "connected", allowance: {}, review: {} });
+}
+return { problems, patch: { routingNodes: [...(project.routingNodes || []), ...nodes], routingSegments: [...(project.routingSegments || []), ...segments], routingLines: [...(project.routingLines || []), line], routingCables: [...(project.routingCables || []), ...cables] }, line };
+}
+function routingJsonValid(value) {
+if (typeof value === "number") return Number.isFinite(value);
+if (value === null || ["string", "boolean"].includes(typeof value)) return true;
+if (Array.isArray(value)) return value.every(routingJsonValid);
+return value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype && Object.values(value).every(routingJsonValid);
+}
+function routingRecordValid(kind, item) {
+if (!routingJsonValid(item) || !/^[1-9][0-9]*$/.test(item.id) || !Number.isSafeInteger(Number(item.id))) return false;
+if (kind === "routingNodes") return typeof item.schemeId === "string" && ["waypoint", "port", "junction", "ledFeed", "powerSupply", "controller"].includes(item.kind) && typeof item.label === "string" && item.position && [item.position.xMm, item.position.yMm, item.position.offsetMm].every(Number.isFinite) && ["floor", "ceiling", "absolute"].includes(item.position.zRef) && (item.position.zRef === "absolute" || item.position.offsetMm >= 0) && (!item.ports || Array.isArray(item.ports) && item.ports.every(port => typeof port.label === "string" && typeof port.kind === "string" && Array.isArray(port.signals) && (!Object.hasOwn(port, "channel") || Number.isInteger(port.channel) && port.channel >= 1)));
+if (kind === "routingSegments") return typeof item.fromNodeId === "string" && typeof item.toNodeId === "string" && typeof item.locked === "boolean";
+if (kind === "routingLines") return ROUTING_SYSTEMS.includes(item.system) && typeof item.label === "string" && typeof item.topology === "string" && item.source && Array.isArray(item.members) && item.settings && item.review;
+if (kind === "routingCables") return typeof item.label === "string" && item.from && item.to && ["connected", "reserve"].includes(item.status) && Array.isArray(item.walk) && item.walk.every(step => typeof step.segmentId === "string" && typeof step.reverse === "boolean") && Array.isArray(item.roles) && item.roles.every(role => typeof role.lineId === "string" && Array.isArray(role.coreMap)) && item.allowance && item.review && Object.values(item.allowance).every(value => value === null || typeof value === "number" && value >= 0);
+if (kind === "routingConstraints") return ["forbiddenZone", "passage", "equipmentZone", "requiredPoint"].includes(item.kind) && item.geometry && item.settings && item.confirmation;
+if (kind === "routingProfiles") return typeof item.label === "string" && ["installation", "cable", "load", "led", "powerSupply", "busInterface", "protection"].includes(item.family) && Number.isInteger(item.revision) && item.revision >= 1 && item.data;
+if (kind === "routingLedSections") return typeof item.markId === "string" && item.start && item.end && Array.isArray(item.feedNodeIds) && item.profileSnapshot && item.channelMap;
+if (kind === "routingReports") return typeof item.createdAt === "string" && typeof item.kind === "string" && typeof item.inputStamp === "string" && item.results && item.issuedState;
+return false;
+}
+function routingPreparePatch(project, input, options, mint) {
+const fail = (code, field) => ({ problems: [routingIssue(code, field)] });
+if (options?.expectedStamp !== undefined && options.expectedStamp !== routingInputStamp(project)) return fail("stale");
+if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some(key => !["put", "remove", "settings", "presets"].includes(key))) return fail("input");
+const patch = {};
+const findIds = (kind, source) => new Set(kind === "routingPorts" ? (source.routingNodes || []).flatMap(node => (node.ports || []).map(port => port.id)) : (source[kind] || []).map(item => item.id));
+const allocate = (kind, value) => {
+if (value == null) return mint.next(kind);
+if (findIds(kind, project).has(value)) return value;
+const used = Number(project.counters?.["#" + kind]) || 0;
+return Number(value) > used ? mint.claim(kind, value) : null;
+};
+for (const command of ["put", "remove"]) {
+if (input[command] === undefined) continue;
+if (!input[command] || typeof input[command] !== "object" || Array.isArray(input[command])) return fail("input", command);
+for (const [kind, entries] of Object.entries(input[command])) {
+if (!ROUTING_COLLECTIONS.includes(kind) || !Array.isArray(entries)) return fail("input", kind);
+let list = patch[kind] || project[kind] || [];
+if (command === "remove") {
+if (entries.some(id => typeof id !== "string")) return fail("input", kind);
+list = list.filter(item => !entries.includes(item.id));
+} else {
+const seen = new Set();
+for (const entry of entries) {
+if (!entry || typeof entry !== "object" || Array.isArray(entry)) return fail("input", kind);
+const item = structuredClone(entry);
+item.id = allocate(kind, item.id);
+if (seen.has(item.id)) return fail("input", kind);
+seen.add(item.id);
+if (kind === "routingNodes" && Array.isArray(item.ports)) item.ports = item.ports.map(port => ({ ...port, id: allocate("routingPorts", port.id) }));
+if (!routingRecordValid(kind, item)) return fail("input", kind);
+const previous = list.find(existing => existing.id === item.id);
+list = previous ? list.map(existing => existing.id === item.id ? item : existing) : [...list, item];
+}
+}
+if (routingInputStamp(list) !== routingInputStamp(project[kind] || [])) patch[kind] = list;
+}
+}
+if (Object.hasOwn(input, "settings")) {
+if (!input.settings || !routingJsonValid(input.settings) || Array.isArray(input.settings)) return fail("input", "settings");
+if (input.settings.floorDatums !== undefined && (!Array.isArray(input.settings.floorDatums) || input.settings.floorDatums.some(datum => typeof datum.schemeId !== "string" || datum.baseMm !== null && !Number.isFinite(datum.baseMm) || datum.slabMm != null && (!Number.isFinite(datum.slabMm) || datum.slabMm < 0)))) return fail("input", "settings.floorDatums");
+for (const key of ["endAllowanceMm", "purchasePercent", "systemDistanceMm"]) if (input.settings[key] != null && (!Number.isFinite(input.settings[key]) || input.settings[key] < 0)) return fail("input", "settings." + key);
+if (routingInputStamp(input.settings) !== routingInputStamp(project.routingSettings || {})) patch.routingSettings = structuredClone(input.settings);
+}
+if (Object.hasOwn(input, "presets")) {
+if (!Array.isArray(input.presets)) return fail("input", "presets");
+const types = [...project.markTypes];
+for (const entry of input.presets) {
+const index = types.findIndex(type => type.id === entry.typeId);
+if (index < 0 || !routingJsonValid(entry.preset)) return fail("input", "presets");
+types[index] = { ...types[index], routingPreset: structuredClone(entry.preset) };
+}
+if (routingInputStamp(types) !== routingInputStamp(project.markTypes)) patch.markTypes = types;
+}
+if (!Object.keys(patch).length) return { problems: [], patch: null };
+const candidate = { ...project, ...patch };
+const ports = (candidate.routingNodes || []).flatMap(node => node.ports || []);
+if (new Set(ports.map(port => port.id)).size !== ports.length || ports.some(port => !/^[1-9][0-9]*$/.test(port.id || ""))) return fail("input", "ports");
+let broken = false;
+routingMapReferences(candidate, (kind, id) => {
+if (id == null || id === "0" || findIds(kind, candidate).has(id) || findIds(kind, project).has(id)) return id;
+broken = true;
+return id;
+});
+if (broken) return fail("reference");
+for (const cable of candidate.routingCables || []) {
+for (const end of [cable.from, cable.to]) {
+if (!end?.portId || end.nodeId === "0" || end.portId === "0") continue;
+const node = candidate.routingNodes?.find(item => item.id === end.nodeId);
+if (node && !node.ports?.some(port => port.id === end.portId) && findIds("routingPorts", candidate).has(end.portId)) return fail("reference");
+}
+}
+return { problems: [], patch };
+}
+function routingReportReferences(report, move) {
+const known = new Set([...ROUTING_COLLECTIONS, "routingPorts", "marks", "schemes", "walls", "schemeObjects", "equipment", "markTypes", "rooms"]);
+const mapRef = ref => ref && known.has(ref.collection) ? { ...ref, id: move(ref.collection, ref.id) } : ref;
+if (!report.results || !Array.isArray(report.results.issues)) return report;
+return { ...report, results: { ...report.results, issues: report.results.issues.map(issue => ({ ...issue, ...(Array.isArray(issue.refs) ? { refs: issue.refs.map(mapRef) } : {}) })) } };
+}
+
 // src/volume/palette.js
 const VOLUME_CLOUD = "#ffffff";
 const VOLUME_CLOUD_DARK = "#a3a9b1";
@@ -8466,7 +8691,16 @@ startWalls: "Чертить стены",
 startOpenings: "Ставить проём",
 startObjects: "Ставить вещь",
 },
+routing: {
+title: "Трассы", zoomOut: "Отдалить", zoomIn: "Приблизить", create: "Создать линию", newLine: "Новая линия", empty: "Физических кабелей пока нет. Укажите источник и получателей на измеренном плане.",
+source: "Источник", recipient: "Получатель", addRecipient: "+ Получатель", label: "Обозначение", system: "Система", status: "Состояние", connected: "Подключено", reserve: "Резерв", manual: "Точка по координатам", mark: "Метка на плане", pick: "Указать на плане", picking: "Выберите точку на плане", x: "X, мм", y: "Y, мм", height: "Высота от пола, мм", localBase: "Пол 0 — локальная база этой схемы. Координаты — от начала чертежа.",
+save: "Создать кабели", cancel: "Отмена", delete: "Удалить кабель", search: "Поиск линий и кабелей", all: "Все системы", allStatuses: "Все состояния", missing: "Потеряна связь — требуется переназначение", select: "Выберите кабель на плане или в списке", length: "Длина пути: {value} м", draft: "Монтажный черновик. Электрическая проверка не выполнялась.", floor: "Схема", fit: "Вписать план", planOnly: "Только план", panels: "Показать панели", readonly: "Трассы доступны только для просмотра в этой раскладке.",
+systems: { power: "Силовая", signal: "Слаботочная", dali: "DALI", modbusRtu: "Modbus RTU", ledDc: "LED DC" },
+problems: { input: "Проверьте введённые поля: числа должны быть конечными, высота и запасы — неотрицательными.", position: "Укажите схему, координаты и высоту каждой точки.", reference: "Ссылка на узел, порт или участок потеряна. Кабель сохранён для переназначения.", stale: "Объект изменился. Откройте ввод заново.", datum: "Задайте подтверждённые отметки и привязки этажей.", height: "Не задана измеренная высота потолка.", disconnected: "Участки не образуют непрерывный путь между концами кабеля.", scale: "Для этой метки сначала задайте масштаб и привязку плана в «Схеме»." },
+},
 screens: {
+routing: "Трассы",
+routingHint: "Физические кабели и монтажный план",
 label: "Режим экрана",
 drawing: "Чертёж",
 drawingHint: "Чертить план в миллиметрах: стены, проёмы и объекты, слои, сетка и высоты",
@@ -17316,7 +17550,8 @@ const FORMAT_VERSION_LIB = 7;
 const FORMAT_VERSION_IDS = 8;
 const FORMAT_VERSION_KIND_IDS = 9;
 const FORMAT_VERSION_WORKSPACE = 10;
-const FORMAT_VERSION_MAX = 10;
+const FORMAT_VERSION_ROUTING = 11;
+const FORMAT_VERSION_MAX = FORMAT_VERSION_ROUTING;
 const SHAPE_PALETTE = [
 "circle",
 "circle-cross",
@@ -17803,6 +18038,7 @@ return id;
 };
 }
 const ID_OWNERS = [
+...ROUTING_ID_OWNERS,
 {
 key: "marks",
 refs: {
@@ -17890,7 +18126,7 @@ function clone(value) {
 return value == null ? value : structuredClone(value);
 }
 function withProject(project, patch) {
-return { ...project, ...patch, updatedAt: nowIso() };
+return routingReconcile({ ...project, ...patch, updatedAt: nowIso() });
 }
 function defaultTemplate() {
 const mint = templateMint();
@@ -23803,6 +24039,9 @@ for (const [field, collection] of Object.entries(owner.lists || {})) {
 if (!Array.isArray(item[field])) continue;
 fresh[field] = item[field].map((value) => moveBy(collection, value));
 }
+for (const [path, collection] of Object.entries(owner.paths || {})) {
+Object.assign(fresh, routingMovePath(fresh, path.split("."), collection, moveBy));
+}
 if (owner.nested && Array.isArray(item[owner.nested])) {
 fresh[owner.nested] = item[owner.nested].map((child) => ({
 ...child,
@@ -23812,6 +24051,13 @@ id: moveBy(owner.nestedKey, child.id),
 return fresh;
 });
 }
+if (patch.routingReports) patch.routingReports = patch.routingReports.map(report => {
+const next = routingReportReferences(report, moveBy);
+if (!report.inputSnapshot || typeof report.inputSnapshot !== "object") return next;
+return { ...next, inputSnapshot: { ...report.inputSnapshot, ...idsRewrite(report.inputSnapshot, maps, null, whole) } };
+});
+if (project.routingSettings) patch.routingSettings = routingMovePath(project.routingSettings, ["floorDatums", "*", "schemeId"], "schemes", moveBy);
+if (patch.markTypes) patch.markTypes = patch.markTypes.map(type => routingMovePath(type, ["routingPreset", "profileId"], "routingProfiles", moveBy));
 if (Array.isArray(patch.marks)) {
 patch.marks = patch.marks.map((mark) => {
 const fresh = { ...mark };
@@ -24462,6 +24708,7 @@ if (!Array.isArray(project.logicBindings) || removed.size === 0) return {};
 return { logicBindings: project.logicBindings.filter((binding) => !removed.has(binding.markId)) };
 }
 function projectFormatVersion(project) {
+if (project.routingVersion === 1) return FORMAT_VERSION_ROUTING;
 if ((project.reviewNotes || []).length || (project.savedViews || []).length) return FORMAT_VERSION_WORKSPACE;
 if (idsNumberedByKind(project)) return FORMAT_VERSION_KIND_IDS;
 if (idsAnyNumbered(project)) return FORMAT_VERSION_IDS;
@@ -25245,6 +25492,21 @@ return { ...note, id: before ? before.id : mint.next("reviewNotes"),
 replies: (note.replies || []).map(reply => replies.get(reply.key) || { ...reply, id: mint.next("reviewReplies") }) };
 });
 return { ...result, project: withProject(project, { reviewNotes: notes, counters: mint.counters }) };
+}
+function createRoutingLine(project, input) {
+const mint = idMint(project);
+const prepared = routingPrepareLine(project, input, mint);
+if (prepared.problems.length) return { project, changed: false, problems: prepared.problems };
+const checked = routingPreparePatch(project, { put: prepared.patch }, {}, mint);
+if (checked.problems.length) return { project, changed: false, problems: checked.problems };
+const after = withProject(project, { ...prepared.patch, counters: mint.counters, routingVersion: 1, formatVersion: FORMAT_VERSION_ROUTING });
+return { project: after, changed: true, problems: [], line: prepared.line };
+}
+function applyRoutingPatch(project, patch, options = {}) {
+const mint = idMint(project);
+const prepared = routingPreparePatch(project, patch, options, mint);
+if (prepared.problems.length || !prepared.patch) return { project, changed: false, problems: prepared.problems };
+return { project: withProject(project, { ...prepared.patch, counters: mint.counters, routingVersion: 1, formatVersion: FORMAT_VERSION_ROUTING }), changed: true, problems: [] };
 }
 
 // src/store.js
@@ -27028,7 +27290,7 @@ const renumbered = idsMigrate(
 migrateScenarioLib(migrateScenarios(dictionary).project, options.library).project,
 ).project;
 const numbered = thingMarksMigrated(loaded) ? renumbered : migrateThingMarks(renumbered).project;
-const migrated = migrateDevices(numbered).project;
+const migrated = routingReconcile(migrateDevices(numbered).project);
 const current = projectFormatVersion(migrated);
 return migrated.formatVersion === current ? migrated : { ...migrated, formatVersion: current };
 }
@@ -27228,6 +27490,7 @@ return { project, images, member, projectKey, writtenAt };
 
 // src/merge.js
 const MERGE_ENTITIES = [
+...ROUTING_COLLECTIONS,
 "categories",
 "markTypes",
 "rooms",
@@ -27258,6 +27521,7 @@ const MERGE_ORDERED = [
 "savedViews",
 ];
 const MERGE_OPTIONAL = [
+...ROUTING_COLLECTIONS,
 "outlines",
 "equipmentTypes",
 "equipment",
@@ -27392,7 +27656,7 @@ if (entity === "walls") return strings.subjects.wall;
 if (entity === "openings") return strings.subjects.opening;
 if (entity === "schemeObjects") return strings.subjects.schemeObject;
 if (entity === "logicBindings") return strings.subjects.logicBinding;
-return item.name || "";
+return item.label || item.name || "";
 }
 function mergeCollection(entity, ours, theirs, base, report, winner) {
 const oursIndex = mergeIndex(mergeList(ours, entity));
@@ -27760,6 +28024,19 @@ if (!found.includes(item.id)) found.push(item.id);
 }
 if (found.length > 0) clashed.set(entity, found);
 }
+if (ROUTING_COLLECTIONS.some(kind => clashed.has(kind))) {
+for (const kind of ROUTING_COLLECTIONS) {
+const known = new Set(mergeList(base, kind).map(item => item.id));
+const mine = new Set(mergeList(ours, kind).map(item => item.id));
+const ids = mergeList(theirs, kind).filter(item => mine.has(item.id) && !known.has(item.id)).map(item => item.id);
+if (ids.length) clashed.set(kind, ids);
+}
+}
+const portList = source => mergeList(source, "routingNodes").flatMap(node => node.ports || []);
+const basePorts = new Set(portList(base).map(port => port.id));
+const oursPorts = new Map(portList(ours).map(port => [port.id, port]));
+const clashPorts = portList(theirs).filter(port => !basePorts.has(port.id) && oursPorts.has(port.id) && (clashed.has("routingNodes") || !mergeSame(oursPorts.get(port.id), port))).map(port => port.id);
+if (clashPorts.length) clashed.set("routingPorts", clashPorts);
 if (clashed.size === 0) return { ours, theirs, reissued: [] };
 const moving = winner === "theirs" ? ours : theirs;
 const other = winner === "theirs" ? theirs : ours;
@@ -27846,6 +28123,25 @@ if (!mergeSame(ours.view, theirs.view)) merged.view = winner === "theirs" ? thei
 mergeStamp(merged, ours, theirs, winner);
 mergeSite(merged, ours, theirs, winner);
 mergeBuilding(merged, ours, theirs, winner);
+if (ours.routingVersion === 1 || theirs.routingVersion === 1) {
+merged.routingVersion = 1;
+merged.formatVersion = 11;
+const mine = ours.routingSettings, incoming = theirs.routingSettings, prior = ancestor?.routingSettings;
+const settings = mine === undefined ? incoming : incoming === undefined ? mine : mergeSame(mine, prior) ? incoming : mergeSame(incoming, prior) ? mine : winner === "theirs" ? incoming : mine;
+if (settings !== undefined) merged.routingSettings = settings;
+if (mine !== undefined && incoming !== undefined && !mergeSame(mine, incoming) && !mergeSame(mine, prior) && !mergeSame(incoming, prior)) report.conflicts.push({ code: "bothChanged", entity: "routingSettings", id: ours.id, kept: winner, item: settings, other: settings === mine ? incoming : mine });
+const reconciled = routingReconcile(merged);
+for (const kind of ROUTING_COLLECTIONS) {
+if (!merged[kind]) continue;
+for (const item of merged[kind]) {
+const repaired = reconciled[kind].find(record => record.id === item.id);
+if (routingInputStamp(item) !== routingInputStamp(repaired)) report.conflicts.push({ code: "danglingRef", entity: kind, id: item.id, kept: winner, item: repaired, other: item });
+}
+}
+Object.assign(merged, reconciled);
+const routingChanged = ROUTING_COLLECTIONS.some(kind => !mergeSame(ours[kind], merged[kind])) || !mergeSame(ours.routingSettings, merged.routingSettings);
+if (routingChanged) for (const kind of ["routingLines", "routingCables"]) if (merged[kind]) merged[kind] = merged[kind].map(item => ({ ...item, review: { ...item.review, status: "stale" } }));
+}
 const mergedKey = mergeMergeKeys(mergeKeyOf(ours), mergeKeyOf(theirs));
 if (mergedKey) merged.key = mergedKey;
 if (theirs.createdAt && (!merged.createdAt || theirs.createdAt < merged.createdAt)) merged.createdAt = theirs.createdAt;
@@ -52160,6 +52456,7 @@ simJournal: "sim-journal",
 screenDrawing: "screen-drawing",
 screenVolume: "screen-volume",
 screenScenarios: "screen-scenarios",
+screenRouting: "screen-routing",
 drawTools: "panel-draw-tools",
 drawWalls: "panel-draw-walls",
 drawOpenings: "panel-draw-openings",
@@ -52175,17 +52472,19 @@ headerSizes: "header-sizes",
 projectActions: "project-actions",
 dialogs: "dialog-host",
 };
-const SCREEN_MODES = ["drawing", "scheme", "volume", "scenarios"];
+const SCREEN_MODES = ["drawing", "scheme", "volume", "scenarios", "routing"];
 const SCREEN_DEFAULT = "scheme";
 const SCREEN_ABILITIES = {
 drawing: "editDrawing",
 scheme: "viewPlan",
 volume: "viewVolume",
 scenarios: "viewScenarios",
+routing: "viewRouting",
 };
 const appState = {
 layout: "desktop",
 screen: SCREEN_DEFAULT,
+routingSelection: null,
 simRunning: false,
 tablet: false,
 scenarioId: null,
@@ -52254,6 +52553,9 @@ const LAYOUT_MODES = ["desktop", "mobile"];
 const LAYOUT_NARROW_WIDTH = 860;
 const LAYOUT_PHONE_SIDE = 560;
 const LAYOUT_ABILITIES = {
+viewRouting: ["desktop", "mobile"],
+editRouting: ["desktop"],
+calculateRouting: ["desktop"],
 reviewNotes: ["desktop", "mobile"],
 editReviewNotes: ["desktop", "mobile"],
 editSavedViews: ["desktop", "mobile"],
@@ -52489,7 +52791,7 @@ changed[key] = value;
 function viewMemoryApply(projectId) {
 if (!projectId) return null;
 const entry = appViewMemory ? appViewMemory[projectId] : null;
-const patch = viewMemoryPatch(entry, appState.project, appState.layout, {
+const patch = viewMemoryPatch(entry, appState.project, appState, {
 picked: appViewFirst && appScreenPicked,
 });
 appViewFirst = false;
@@ -52614,7 +52916,7 @@ function screenMode() {
 return appState.screen;
 }
 function setScreen(screen) {
-if (!screenAllowed(screen, appState.layout)) return;
+if (!screenAllowed(screen, appState)) return;
 appScreenPicked = true;
 if (appState.screen === screen) return;
 setState(appState.mode === "select" ? { screen } : { screen, mode: "select" });
@@ -52678,7 +52980,7 @@ const tablet = layoutTabletFor(layoutViewport());
 if (appState.layout !== mode) {
 setState(mode === "mobile" ? { layout: mode, tablet, mode: "select" } : { layout: mode, tablet });
 } else if (appState.tablet !== tablet) setState({ tablet });
-const screen = screenAfterLayout(appState.screen, mode);
+const screen = screenAfterLayout(appState.screen, { ...appState, layout: mode });
 if (screen !== appState.screen) setState({ screen });
 syncSheet();
 }
@@ -59382,7 +59684,22 @@ if (!counters.has(key) || !Number.isSafeInteger(after.counters?.[key]) || after.
 }
 return true;
 }
+function canvasRoutingKind(before, after) {
+if (!before || !after || before === after) return null;
+const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(key => before[key] !== after[key] && key !== "updatedAt");
+const preset = changed.includes("markTypes") && canvasOnlyField(before.markTypes, after.markTypes, "routingPreset");
+if (!changed.some(key => key.startsWith("routing")) && !preset) return null;
+if (changed.some(key => key.startsWith("routing") && !ROUTING_FIELDS.includes(key))) return "invalid";
+if (changed.some(key => !ROUTING_FIELDS.includes(key) && !["formatVersion", "counters"].includes(key) && !(key === "markTypes" && preset))) return null;
+for (const key of new Set([...Object.keys(before.counters || {}), ...Object.keys(after.counters || {})])) {
+if (before.counters?.[key] === after.counters?.[key]) continue;
+if (!key.startsWith("#routing") || !Number.isSafeInteger(after.counters?.[key]) || after.counters[key] < (before.counters?.[key] || 0)) return "invalid";
+}
+return "routing";
+}
 function canvasCommitKind(before, after) {
+const routing = canvasRoutingKind(before, after);
+if (routing) return routing;
 if (canvasMetadataOnly(before, after)) return "metadata";
 if (!before || !after || typeof before !== "object" || typeof after !== "object" || before === after) return "marks";
 const changed = [];
@@ -59397,9 +59714,11 @@ if (changed.length === 1 && changed[0] === "scenarios" && canvasOnlyField(before
 return "scenarios";
 }
 function canvasCommitAllowed(state, before, after) {
+const kind = canvasCommitKind(before, after);
+if (kind === "invalid") return false;
+if (kind === "routing") return appAllows("editRouting", state);
 if (canvasEditAllowed(state)) return true;
 if (!state) return false;
-const kind = canvasCommitKind(before, after);
 if (kind === "metadata") return (before.reviewNotes === after.reviewNotes || appAllows("editReviewNotes", state)) && (before.savedViews === after.savedViews || appAllows("editSavedViews", state));
 if (kind === "scenarioActive") return appAllows("toggleScenarios", state);
 if (kind === "scenarios") return appAllows("editScenarios", state);
@@ -59416,6 +59735,10 @@ canvasFail(error);
 throw error;
 }
 const state = canvasState();
+if (["routing", "invalid"].includes(canvasCommitKind(before, after)) && !canvasCommitAllowed(state, before, after)) {
+canvasViewOnly();
+return;
+}
 if (!canvasEditAllowed(state)) {
 if (!canvasCommitAllowed(state, before, after)) {
 canvasViewOnly();
@@ -65646,9 +65969,15 @@ function viewLinkStripped(project, opts = {}) {
 if (!project || typeof project !== "object") throw viewLinkFail("shape");
 const next = {};
 for (const [key, value] of Object.entries(project)) {
-if (VIEW_LINK_DROPPED.includes(key)) continue;
+if (VIEW_LINK_DROPPED.includes(key) || key.startsWith("routing")) continue;
 next[key] = value;
 }
+if (Array.isArray(next.markTypes)) next.markTypes = next.markTypes.map(type => {
+const { routingPreset, ...rest } = type;
+return rest;
+});
+if (next.counters) next.counters = Object.fromEntries(Object.entries(next.counters).filter(([key]) => !key.startsWith("#routing")));
+if (project.routingVersion === 1) next.formatVersion = projectFormatVersion(next);
 if (Array.isArray(next.schemes)) {
 next.schemes = next.schemes.map((scheme) => {
 if (!scheme || typeof scheme !== "object" || scheme.imageId === undefined) return scheme;
@@ -71376,7 +71705,7 @@ const shaped = migrateVacuumShape(migrated).project;
 const pinned = migrateScenarioLib(migrateScenarios(shaped).project, library).project;
 const renumbered = idsMigrate(pinned).project;
 const numbered = thingMarksMigrated(stored) ? renumbered : migrateThingMarks(renumbered).project;
-const devices = migrateDevices(numbered).project;
+const devices = routingReconcile(migrateDevices(numbered).project);
 const version = projectFormatVersion(devices);
 return devices.formatVersion === version ? devices : { ...devices, formatVersion: version };
 }
@@ -75844,6 +76173,369 @@ if (typeof ResizeObserver === "function") new ResizeObserver(renderPins).observe
 loadFor(getState().project);
 }
 registerPanel("header-review", mountReviewNotes);
+
+// src/routing/geometry.js
+function routingPointWorld(project, node, context = {}) {
+const position = node?.position;
+const scheme = node && findScheme(project, node.schemeId);
+if (!scheme || !position || ![position.xMm, position.yMm, position.offsetMm].every(Number.isFinite)) return { xyzMm: null, source: null, problems: [routingIssue("position", node?.id)] };
+const datum = project.routingSettings?.floorDatums?.find(item => item.schemeId === node.schemeId);
+const single = (project.schemes || []).length === 1;
+const base = Number.isFinite(datum?.baseMm) ? datum.baseMm : single ? 0 : null;
+if (base === null && position.zRef !== "absolute") return { xyzMm: null, source: null, problems: [routingIssue("datum", node.id)] };
+let z = position.offsetMm;
+if (position.zRef === "floor") z += base;
+if (position.zRef === "ceiling") {
+if (!wallHeightShownMm(project, { schemeId: node.schemeId }).known) return { xyzMm: null, source: null, problems: [routingIssue("height", node.id)] };
+z = base + ceilingHeightAt(project, node.schemeId, { x: position.xMm, y: position.yMm }) - position.offsetMm;
+}
+const origin = schemeAnchorOriginMm(project, node.schemeId);
+return { xyzMm: { x: position.xMm + origin.x, y: position.yMm + origin.y, z }, source: { schemeId: node.schemeId, baseMm: base, localBase: !datum && single, zRef: position.zRef }, problems: [] };
+}
+function buildRoutingGeometry(project) {
+const state = routingState(project);
+const problems = [];
+const nodes = state.routingNodes.map(node => {
+const point = routingPointWorld(project, node);
+problems.push(...point.problems);
+return { id: node.id, schemeId: node.schemeId, ...point };
+});
+const byId = new Map(nodes.map(node => [node.id, node]));
+const segments = state.routingSegments.map(segment => {
+const from = byId.get(segment.fromNodeId);
+const to = byId.get(segment.toNodeId);
+if (!from?.xyzMm || !to?.xyzMm) {
+problems.push(routingIssue("reference", segment.id));
+return { id: segment.id, points: [], lengthMm: null };
+}
+if (from.schemeId !== to.schemeId) {
+const datums = project.routingSettings?.floorDatums || [];
+if (![from.schemeId, to.schemeId].every(id => datums.some(item => item.schemeId === id && item.alignmentConfirmed === true && Number.isFinite(item.baseMm)))) {
+problems.push(routingIssue("datum", segment.id));
+return { id: segment.id, points: [], lengthMm: null };
+}
+}
+const a = from.xyzMm;
+const b = to.xyzMm;
+return { id: segment.id, fromNodeId: segment.fromNodeId, toNodeId: segment.toNodeId, schemeId: from.schemeId, points: [a, b], lengthMm: Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) };
+});
+return { floors: (project.schemes || []).map(scheme => ({ schemeId: scheme.id, datum: state.routingSettings.floorDatums?.find(item => item.schemeId === scheme.id) || null })), nodes, segments, surfaces: [], obstacles: [], problems, stamp: routingInputStamp({ nodes: state.routingNodes, segments: state.routingSegments, schemes: project.schemes, settings: state.routingSettings }) };
+}
+function routingCablePath(project, cableId, geometry = buildRoutingGeometry(project)) {
+const cable = (project.routingCables || []).find(item => item.id === cableId);
+const spans = [];
+const points = [];
+const problems = [];
+let lengthMm = 0;
+let lastNodeId = cable?.from?.nodeId;
+if (!cable) return { points, spans, lengthMm: null, problems: [routingIssue("reference", cableId)] };
+for (const step of cable.walk) {
+const segment = geometry.segments.find(item => item.id === step.segmentId);
+if (!segment || segment.lengthMm === null) { problems.push(routingIssue("reference", cableId)); continue; }
+const from = step.reverse ? segment.toNodeId : segment.fromNodeId;
+const to = step.reverse ? segment.fromNodeId : segment.toNodeId;
+if (from !== lastNodeId) problems.push(routingIssue("disconnected", cableId));
+const vertices = step.reverse ? [...segment.points].reverse() : segment.points;
+spans.push({ segmentId: segment.id, reverse: step.reverse, points: vertices, lengthMm: segment.lengthMm });
+points.push(...(points.length ? vertices.slice(1) : vertices));
+lengthMm += segment.lengthMm;
+lastNodeId = to;
+}
+if (!cable.walk.length || lastNodeId !== cable.to.nodeId) problems.push(routingIssue("disconnected", cableId));
+return { points, spans, lengthMm: problems.length ? null : lengthMm, problems };
+}
+function routingEndpointFromMark(project, markId, offsetMm) {
+const mark = project.marks?.find(item => item.id === markId);
+const point = mark && markPlace(project, mark)?.points?.[0];
+const mm = point && planFractionToMm(project, mark.schemeId, point);
+if (!mm || !Number.isFinite(offsetMm) || offsetMm < 0) return null;
+return { schemeId: mark.schemeId, position: { xMm: mm.x, yMm: mm.y, zRef: "floor", offsetMm }, host: { markId, binding: "point", geometryStamp: routingInputStamp(point) } };
+}
+
+// src/routing/presentation.js
+function buildRoutingView(project, selection = null, context = {}) {
+const state = routingState(project);
+const geometry = context.geometry || buildRoutingGeometry(project);
+const cables = state.routingCables.map(cable => {
+const line = state.routingLines.find(item => item.id === cable.roles[0]?.lineId);
+const from = state.routingNodes.find(item => item.id === cable.from.nodeId);
+const to = state.routingNodes.find(item => item.id === cable.to.nodeId);
+return { ...cable, system: line?.system || null, fromLabel: from?.label || null, toLabel: to?.label || null, schemeId: from?.schemeId, path: routingCablePath(project, cable.id, geometry), selected: selection?.kind === "cable" && selection.id === cable.id };
+});
+return { geometry, cables, lines: state.routingLines, nodes: state.routingNodes, empty: cables.length === 0, selected: cables.find(cable => cable.selected) || null, problems: [...geometry.problems, ...cables.flatMap(cable => cable.path.problems)] };
+}
+
+// src/panels/routing.js
+function routingSelectControl(options, value, change) {
+const select = uiEl("select", { class: "ui-select", on: change ? { change } : {} });
+for (const [id, label] of options) select.append(uiEl("option", { value: id, text: label }));
+select.value = value;
+return select;
+}
+function mountRouting(host, api) {
+const { getState, setState, subscribe } = api;
+const words = strings.routing;
+const left = uiEl("aside", { class: "routing-pane routing-lines" });
+const middle = uiEl("div", { class: "routing-plan" });
+const right = uiEl("aside", { class: "routing-pane routing-properties" });
+const root = uiEl("div", { class: "routing-workspace" }, [left, middle, right]);
+const canvas = uiEl("canvas", { class: "routing-canvas", attrs: { tabindex: "0", "aria-label": words.title } });
+const note = uiEl("p", { class: "routing-plan-note", text: words.draft });
+const dock = uiEl("div", { class: "routing-dock" });
+middle.append(canvas, note, dock);
+host.append(root);
+let view = { zoom: .1, offsetX: 40, offsetY: 40 };
+let viewKey = "";
+let form = null;
+let pickEndpoint = null;
+let data = null;
+let image = null;
+let imageKey = null;
+let query = "";
+let system = "";
+let status = "";
+const fingers = new Map();
+const views = new Map();
+const nav = createPlanNav({ getView: () => view, setView: next => { view = next; views.set(viewKey, view); paint(); }, clampZoom: zoom => Math.max(.002, Math.min(5, zoom)), box: () => ({ width: canvas.clientWidth, height: canvas.clientHeight }) });
+const pointOf = event => { const box = canvas.getBoundingClientRect(); return { x: event.clientX - box.left, y: event.clientY - box.top }; };
+const filtered = () => (data?.cables || []).filter(cable => (!system || cable.system === system) && (!status || cable.status === status) && [cable.label, cable.fromLabel, cable.toLabel].join(" ").toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+function fit() {
+const state = getState();
+if (!state.project || !state.schemeId) return;
+const bounds = drawingBoundsMm(state.project, state.schemeId);
+const points = (data?.nodes || []).filter(node => node.schemeId === state.schemeId).map(node => ({ x: node.position.xMm, y: node.position.yMm }));
+points.push({ x: bounds.minX || 0, y: bounds.minY || 0 }, { x: bounds.maxX || 6000, y: bounds.maxY || 5000 });
+const xs = points.map(point => point.x);
+const ys = points.map(point => point.y);
+const minX = Math.min(...xs);
+const minY = Math.min(...ys);
+const width = Math.max(1000, Math.max(...xs) - minX);
+const height = Math.max(1000, Math.max(...ys) - minY);
+const zoom = Math.min((canvas.clientWidth - 90) / width, (canvas.clientHeight - 100) / height);
+view = { zoom: Math.max(.002, zoom), offsetX: 45 - minX * zoom, offsetY: 45 - minY * zoom };
+views.set(viewKey, view);
+paint();
+}
+function paint() {
+const state = getState();
+if (state.screen !== "routing" || !state.project || !state.schemeId) return;
+const dpr = window.devicePixelRatio || 1;
+const width = canvas.clientWidth;
+const height = canvas.clientHeight;
+if (!width || !height) return;
+canvas.width = Math.round(width * dpr);
+canvas.height = Math.round(height * dpr);
+const ctx = canvas.getContext("2d");
+ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+ctx.fillStyle = "#f8fafc";
+ctx.fillRect(0, 0, width, height);
+const bridge = drawingUnitBridge(view);
+const scheme = findScheme(state.project, state.schemeId);
+if (image && scheme) {
+const corners = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }].map(point => planFractionToMm(state.project, state.schemeId, point));
+if (corners.every(Boolean)) {
+const [a, b, c] = corners.map(point => bridge.toScreen(point));
+ctx.save();
+ctx.transform((b.x - a.x) / image.width, (b.y - a.y) / image.width, (c.x - a.x) / image.height, (c.y - a.y) / image.height, a.x, a.y);
+ctx.globalAlpha = .6;
+ctx.drawImage(image, 0, 0);
+ctx.restore();
+}
+}
+drawDrawing(ctx, { project: state.project, schemeId: state.schemeId, bridge, letters: false });
+ctx.font = drawFont(12);
+for (const mark of state.project.marks || []) {
+if (mark.schemeId !== state.schemeId) continue;
+const place = markPlace(state.project, mark);
+const mm = place.atMm;
+if (!mm) continue;
+const point = bridge.toScreen(mm);
+ctx.fillStyle = "#64748b";
+ctx.beginPath(); ctx.arc(point.x, point.y, 3, 0, Math.PI * 2); ctx.fill();
+ctx.fillText(labelOf(state.project, mark.id), point.x + 6, point.y - 6);
+}
+const origin = schemeAnchorOriginMm(state.project, state.schemeId);
+for (const cable of filtered()) {
+if (cable.schemeId !== state.schemeId) continue;
+const vertices = cable.path.points.map(point => bridge.toScreen({ x: point.x - origin.x, y: point.y - origin.y }));
+ctx.strokeStyle = cable.selected ? "#d97706" : cable.status === "reserve" ? "#64748b" : "#1565c0";
+ctx.lineWidth = cable.selected ? 4 : 2;
+ctx.setLineDash(cable.status === "reserve" ? [7, 5] : []);
+ctx.beginPath();
+vertices.forEach((point, index) => index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
+ctx.stroke(); ctx.setLineDash([]);
+for (const point of [vertices[0], vertices.at(-1)].filter(Boolean)) {
+ctx.beginPath(); ctx.arc(point.x, point.y, 5, 0, Math.PI * 2); ctx.fillStyle = ctx.strokeStyle; ctx.fill();
+}
+if (vertices[0]) ctx.fillText(cable.label, vertices[0].x + 8, vertices[0].y + 16);
+}
+}
+function showProperties() {
+if (form) return;
+right.replaceChildren();
+const cable = data?.selected;
+if (!cable) { right.append(uiEl("p", { text: words.select })); return; }
+right.append(uiEl("h3", { text: cable.label }), uiEl("p", { text: (cable.fromLabel || words.missing) + " → " + (cable.toLabel || words.missing) }), uiEl("p", { text: cable.path.lengthMm === null ? words.missing : text("routing.length", { value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(cable.path.lengthMm / 1000) }) }), uiEl("p", { text: words[cable.status] }));
+for (const issue of cable.path.problems) right.append(uiEl("p", { class: "routing-error", text: text(issue.messageKey, issue.args) }));
+if (appAllows("editRouting", getState())) {
+right.append(uiButton(words.delete, { class: "ui-btn ui-btn--danger", on: { click: () => {
+const state = getState();
+const result = applyRoutingPatch(state.project, { remove: { routingCables: [cable.id] } });
+if (result.changed) canvasCommit(state.project, result.project, words.delete, { patch: { routingSelection: null } });
+} } }));
+}
+}
+function showList() {
+const state = getState();
+left.replaceChildren(uiEl("h2", { text: words.title }));
+const schemes = routingSelectControl(schemesInOrder(state.project).map(scheme => [scheme.id, scheme.name]), state.schemeId, event => setState({ schemeId: event.target.value }));
+const search = uiEl("input", { class: "ui-input", value: query, placeholder: words.search, attrs: { "aria-label": words.search }, on: { input: event => { query = event.target.value; showRows(); paint(); } } });
+const systems = routingSelectControl([["", words.all], ...ROUTING_SYSTEMS.map(key => [key, words.systems[key]])], system, event => { system = event.target.value; showRows(); paint(); });
+const statuses = routingSelectControl([["", words.allStatuses], ["connected", words.connected], ["reserve", words.reserve]], status, event => { status = event.target.value; showRows(); paint(); });
+left.append(uiField(words.floor, schemes), search, systems, statuses);
+const rows = uiEl("div", { class: "routing-rows" });
+left.append(rows);
+function showRows() {
+rows.replaceChildren();
+if (data.empty) rows.append(uiEl("p", { text: words.empty }));
+for (const cable of filtered()) rows.append(uiButton(cable.label + " · " + words[cable.status], { class: "ui-btn routing-cable" + (cable.selected ? " is-on" : ""), attrs: { "data-routing-cable": cable.id, "aria-pressed": String(cable.selected) }, on: { click: () => setState({ routingSelection: { kind: "cable", id: cable.id }, ...(cable.schemeId && cable.schemeId !== "0" ? { schemeId: cable.schemeId } : {}) }) } }));
+}
+showRows();
+}
+function showForm() {
+const state = getState();
+if (!appAllows("editRouting", state) || form) return;
+const initialProject = state.project;
+const stamp = routingInputStamp(initialProject);
+form = uiEl("form", { class: "routing-form", attrs: { "data-routing-form": "" } });
+const label = uiEl("input", { class: "ui-input", attrs: { name: "label", required: "" } });
+const systemInput = routingSelectControl(ROUTING_SYSTEMS.map(key => [key, words.systems[key]]), "power");
+const statusInput = routingSelectControl([["connected", words.connected], ["reserve", words.reserve]], "connected");
+const error = uiEl("p", { class: "routing-error", attrs: { role: "alert" } });
+const endpoints = [];
+const endpointsHost = uiEl("div", { class: "routing-endpoints" });
+function endpoint(title) {
+const box = uiEl("fieldset", {}, [uiEl("legend", { text: title })]);
+const name = uiEl("input", { class: "ui-input", attrs: { required: "", name: "endpointLabel" } });
+const fields = {};
+for (const key of ["x", "y", "height"]) fields[key] = uiEl("input", { class: "ui-input", type: "number", attrs: { required: "", name: key, step: "any", ...(key === "height" ? { min: "0" } : {}) } });
+const choices = [["", words.manual], ...(state.project.marks || []).filter(mark => mark.schemeId === state.schemeId).map(mark => [mark.id, labelOf(state.project, mark.id)])];
+const select = routingSelectControl(choices, "", event => {
+if (!event.target.value) return;
+const found = routingEndpointFromMark(state.project, event.target.value, 0);
+if (!found) { error.textContent = words.problems.scale; return; }
+fields.x.value = found.position.xMm; fields.y.value = found.position.yMm;
+name.value = labelOf(state.project, event.target.value);
+error.textContent = "";
+});
+const entry = { name, fields, select, schemeId: state.schemeId };
+endpoints.push(entry);
+box.append(uiField(words.mark, select), uiField(words.label, name));
+for (const key of ["x", "y", "height"]) box.append(uiField(words[key], fields[key]));
+box.append(uiButton(words.pick, { on: { click: () => { pickEndpoint = entry; error.textContent = words.picking; canvas.focus(); } } }));
+endpointsHost.append(box);
+}
+endpoint(words.source);
+endpoint(words.recipient);
+form.append(uiEl("h3", { text: words.newLine }), uiField(words.label, label), uiField(words.system, systemInput), uiField(words.status, statusInput), uiEl("p", { text: words.localBase }), endpointsHost, uiButton(words.addRecipient, { on: { click: () => endpoint(words.recipient) } }), error);
+const submit = uiEl("button", { class: "ui-btn ui-btn--primary", type: "submit", text: words.save });
+form.append(submit, uiButton(words.cancel, { on: { click: cancelForm } }));
+form.addEventListener("submit", event => {
+event.preventDefault();
+const now = getState();
+if (!appAllows("editRouting", now) || now.project !== initialProject && routingInputStamp(now.project) !== stamp) { error.textContent = words.problems.stale; return; }
+if (!form.reportValidity()) return;
+const entries = endpoints.map(entry => {
+const position = { xMm: Number(entry.fields.x.value), yMm: Number(entry.fields.y.value), zRef: "floor", offsetMm: Number(entry.fields.height.value) };
+const bound = entry.select.value ? routingEndpointFromMark(now.project, entry.select.value, position.offsetMm) : null;
+return { label: entry.name.value, schemeId: entry.schemeId, position, ...(bound ? { host: bound.host } : {}) };
+});
+const result = createRoutingLine(now.project, { label: label.value, system: systemInput.value, status: statusInput.value, source: entries[0], recipients: entries.slice(1) });
+if (!result.changed) { error.textContent = result.problems.map(issue => text(issue.messageKey, issue.args)).join(" "); return; }
+form = null; pickEndpoint = null;
+canvasCommit(now.project, result.project, words.create, { patch: { routingSelection: { kind: "cable", id: result.project.routingCables.at(-1).id } } });
+fit();
+});
+right.replaceChildren(form);
+root.classList.remove("is-plan-only");
+if (getState().layout === "desktop") { setPanelHidden("left", false); setPanelHidden("right", false); }
+label.focus();
+}
+function cancelForm() { form = null; pickEndpoint = null; showProperties(); }
+function render() {
+const state = getState();
+if (!state.project || !state.schemeId) return;
+const nextKey = state.project.id + ":" + state.schemeId;
+if (nextKey !== viewKey) { cancelForm(); viewKey = nextKey; view = views.get(viewKey) || view; }
+if (state.screen !== "routing") { nav.panKeyUp(null); cancelForm(); return; }
+if (!appAllows("editRouting", state)) cancelForm();
+if (state.layout === "desktop") root.classList.toggle("is-plan-only", panelHidden("left") && panelHidden("right"));
+data = buildRoutingView(state.project, state.routingSelection);
+showList(); showProperties();
+dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("minus", { title: strings.routing.zoomOut, on: { click: () => nav.zoomBy(1 / 1.2) } }), uiIconButton("plus", { title: strings.routing.zoomIn, on: { click: () => nav.zoomBy(1.2) } }), uiButton(root.classList.contains("is-plan-only") ? words.panels : words.planOnly, { on: { click: () => { if (getState().layout === "desktop") document.querySelector("#workspace-focus button")?.click(); else root.classList.toggle("is-plan-only"); render(); } } }));
+if (appAllows("editRouting", state)) dock.append(uiButton(words.create, { class: "ui-btn ui-btn--primary", on: { click: showForm } }));
+note.textContent = appAllows("editRouting", state) ? words.draft : words.readonly;
+if (!views.has(viewKey)) requestAnimationFrame(fit);
+const scheme = findScheme(state.project, state.schemeId);
+if (imageKey !== scheme?.imageId) {
+imageKey = scheme?.imageId;
+image = null;
+const requested = imageKey;
+if (requested) getImage(requested).then(blob => blob ? createImageBitmap(blob) : null).then(bitmap => { if (imageKey === requested) { image = bitmap; paint(); } else bitmap?.close(); }).catch(() => {});
+}
+paint();
+}
+canvas.addEventListener("wheel", event => nav.wheel(event, pointOf(event)), { passive: false });
+canvas.addEventListener("pointerdown", event => {
+canvas.focus(); canvas.setPointerCapture(event.pointerId);
+const point = pointOf(event); fingers.set(event.pointerId, point);
+if (fingers.size === 2) nav.pinchStart([...fingers.values()]);
+else nav.dragStart(point, { touch: event.pointerType === "touch" });
+});
+canvas.addEventListener("pointermove", event => {
+if (!fingers.has(event.pointerId)) return;
+const point = pointOf(event); fingers.set(event.pointerId, point);
+if (fingers.size > 1) nav.pinchMove([...fingers.values()]); else nav.dragMove(point);
+});
+canvas.addEventListener("pointerup", event => {
+const pinched = nav.pinching();
+const moved = nav.dragEnd();
+fingers.delete(event.pointerId); nav.pinchEnd();
+if (moved || pinched) return;
+const point = pointOf(event);
+if (pickEndpoint) {
+pickEndpoint.fields.x.value = Math.round((point.x - view.offsetX) / view.zoom);
+pickEndpoint.fields.y.value = Math.round((point.y - view.offsetY) / view.zoom);
+pickEndpoint.select.value = "";
+pickEndpoint.fields.height.focus();
+pickEndpoint = null;
+return;
+}
+const state = getState();
+const origin = schemeAnchorOriginMm(state.project, state.schemeId);
+const hit = filtered().filter(cable => cable.schemeId === state.schemeId).find(cable => cable.path.spans.some(span => {
+const points = span.points.map(p => ({ x: view.offsetX + (p.x - origin.x) * view.zoom, y: view.offsetY + (p.y - origin.y) * view.zoom }));
+const [a, b] = points;
+const dx = b.x - a.x; const dy = b.y - a.y;
+const t = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+return Math.hypot(point.x - a.x - t * dx, point.y - a.y - t * dy) < 9;
+}));
+setState({ routingSelection: hit ? { kind: "cable", id: hit.id } : null });
+});
+canvas.addEventListener("pointercancel", () => { fingers.clear(); nav.dragEnd(); nav.pinchEnd(); });
+host.addEventListener("keydown", event => {
+if (getState().screen !== "routing") return;
+if (event.key === "Escape") { cancelForm(); return; }
+if (uiTypingTarget(event.target) || uiFieldTarget(event.target)) return;
+if (nav.panKeyDown(event.code) || nav.zoomKey(event)) event.preventDefault();
+});
+host.addEventListener("keyup", event => nav.panKeyUp(event.code));
+new ResizeObserver(paint).observe(middle);
+new MutationObserver(() => { if (getState().screen === "routing") render(); }).observe(document.getElementById("app"), { attributes: true, attributeFilter: ["class"] });
+subscribe((state, changed) => { if (["project", "screen", "schemeId", "routingSelection", "layout"].some(key => key in changed)) render(); });
+render();
+}
+registerPanel(PANEL_IDS.screenRouting, mountRouting);
 
 // src/panels/scenarioEditor.js
 const SED_WORDS = strings.scenarios.editor;
@@ -86276,7 +86968,7 @@ class: "canvas-modes",
 attrs: { role: "group", "aria-label": strings.screens.label },
 });
 const buttons = new Map();
-for (const screen of ["drawing", "scheme", "volume", "scenarios"]) {
+for (const screen of SCREEN_MODES) {
 buttons.set(
 screen,
 uiButton(strings.screens[screen], {
@@ -86291,7 +86983,7 @@ host.append(row);
 const render = () => {
 const state = getState();
 row.hidden = !state.schemeId;
-const shown = screensFor(state.layout);
+const shown = screensFor(state);
 for (const [screen, button] of buttons) {
 button.hidden = !shown.includes(screen);
 const on = state.screen === screen;

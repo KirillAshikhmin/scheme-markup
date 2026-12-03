@@ -47,6 +47,15 @@
 // (`test/breakRules.test.js`), а не тот, кто вспомнил позвать снасть.
 
 export const BREAK_RULES = [
+  {"rule": "routingPortOwner", "said": "вложенные порты имеют собственные номера и счётчики", "file": "src/routing/model.js", "was": "nested: \"ports\", nestedKey: \"routingPorts\",", "now": "", "tests": ["test/routingModel.test.js", "test/markIds.test.js"]},
+  {"rule": "routingPortRef", "said": "оконцевание кабеля переезжает за своим портом", "file": "src/routing/model.js", "was": "\"to.portId\": \"routingPorts\", \"walk.*.segmentId\"", "now": "\"walk.*.segmentId\"", "tests": ["test/routingPersistence.test.js"]},
+  {"rule": "routingFormat", "said": "принятая монтажная запись сохраняет формат 11 даже после очистки", "file": "src/model.js", "was": "  if (project.routingVersion === 1) return FORMAT_VERSION_ROUTING;", "now": "", "tests": ["test/routingModel.test.js"]},
+  {"rule": "routingReadStored", "said": "повреждённый граф из браузера не оживляет исчезнувший порт", "file": "src/panels/projects.js", "was": "const devices = routingReconcile(migrateDevices(numbered).project);", "now": "const devices = migrateDevices(numbered).project;", "tests": ["test/routingPersistence.test.js"]},
+  {"rule": "routingReadFile", "said": "повреждённый граф из ZIP не оживляет исчезнувший узел", "file": "src/projectFile.js", "was": "const migrated = routingReconcile(migrateDevices(numbered).project);", "now": "const migrated = migrateDevices(numbered).project;", "tests": ["test/routingPersistence.test.js"]},
+  {"rule": "routingMerge", "said": "чужой физический граф не теряется при слиянии", "file": "src/merge.js", "was": "export const MERGE_ENTITIES = [\n  ...ROUTING_COLLECTIONS,", "now": "export const MERGE_ENTITIES = [", "tests": ["test/routingPersistence.test.js"]},
+  {"rule": "routingMergePorts", "said": "порты двух независимых графов не получают один номер", "file": "src/merge.js", "was": "if (clashPorts.length) clashed.set(\"routingPorts\", clashPorts);", "now": "", "tests": ["test/routingPersistence.test.js"]},
+  {"rule": "routingSettingsMerge", "said": "первые настройки трасс второй копии доезжают в общий объект", "file": "src/merge.js", "was": "const settings = mine === undefined ? incoming :", "now": "const settings = mine === undefined ? mine :", "tests": ["test/routingPersistence.test.js"]},
+  {"rule": "routingReportSnapshot", "said": "входной снимок отчёта переезжает вместе с кабелями", "file": "src/model.js", "was": "...idsRewrite(report.inputSnapshot, maps, null, whole)", "now": "...report.inputSnapshot", "tests": ["test/routingPersistence.test.js"]},
   // ——— простые ссылки: вид назван в `ID_OWNERS` ——————————————————————————
   {
     rule: "roomId",
@@ -618,8 +627,8 @@ export const BREAK_RULES = [
     rule: "storedDevices",
     said: "труба базы переводит аксессуары тем же `migrateDevices`, что и труба файла: иначе один объект открывался бы по-разному из базы и из архива",
     file: "src/panels/projects.js",
-    was: `  const devices = migrateDevices(numbered).project;`,
-    now: `  const devices = numbered;`,
+    was: `  const devices = routingReconcile(migrateDevices(numbered).project);`,
+    now: `  const devices = routingReconcile(numbered);`,
     tests: ["test/deviceModel.test.js"],
   },
   {

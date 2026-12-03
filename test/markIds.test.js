@@ -42,6 +42,8 @@ import {
   ID_KEY_PROBLEM_CODES,
   ID_OWNER_KEYS,
   ID_OWNER_REFS,
+  createRoutingLine,
+  applyRoutingPatch,
   acceptProblem,
   acceptedProblems,
   addCategory,
@@ -110,6 +112,7 @@ const counterOf = (project, collection) => Number(project.counters[idCounterKey(
 // Сущности вида — своим обходом: направляющие лежат внутри схем, остальные
 // коллекцией верхнего уровня.
 function listOf(project, collection) {
+  if (collection === "routingPorts") return (project.routingNodes || []).flatMap(node => node.ports || []);
   if (collection === "reviewReplies") return (project.reviewNotes || []).flatMap(note => note.replies || []);
   return collection === "guides"
     ? (project.schemes || []).flatMap((scheme) => scheme.guides || [])
@@ -247,7 +250,47 @@ test("номер выдаётся из счётчика своего вида и
 //
 // Входные данные **постоянные**: прежний список брал их у `Math.random()`, и
 // упавший прогон не повторялся.
+// Монтажный граф: независимые входные данные со всеми простыми и вложенными ссылками.
+function routingIdGraph(project, scene) {
+  if (!project.marks.length) project = markAt(project, scene.schemeId, "Р", { x: .3, y: .3 }).project;
+  if (!project.equipment?.length) project = addEquipment(project, { name: "Паспортное устройство" }).project;
+  const point = (x, y) => ({ label: "Порт", schemeId: scene.schemeId, position: { xMm: x, yMm: y, zRef: "floor", offsetMm: 0 }, host: { markId: project.marks[0].id, objectId: scene.objectId, wallId: scene.wallId } });
+  project = createRoutingLine(project, { label: "Цепь", system: "power", source: point(0, 0), recipients: [point(3000, 4000)] }).project;
+  const put = (key, records) => {
+    const result = applyRoutingPatch(project, { put: { [key]: records } });
+    assert.deepEqual(result.problems, [], key);
+    project = result.project;
+    return project[key].at(-1);
+  };
+  const equipmentId = project.equipment[0].id;
+  const profile = put("routingProfiles", [{ label: "Кабель", family: "cable", revision: 1, equipmentId, data: { equipmentId } }]);
+  const constraint = put("routingConstraints", [{ kind: "passage", schemeId: scene.schemeId, geometry: { wallId: scene.wallId, schemeId: scene.schemeId, toSchemeId: scene.schemeId, nodeId: project.routingNodes.at(-1).id }, settings: {}, confirmation: {} }]);
+  const nodes = project.routingNodes.slice(-2);
+  const line = project.routingLines.at(-1);
+  const cable = project.routingCables.at(-1);
+  put("routingSegments", [{ ...project.routingSegments.at(-1), installationProfileId: profile.id, passageId: constraint.id }]);
+  put("routingLines", [{ ...line, profileId: profile.id, settings: { busOrder: nodes.map(node => node.id), address: 0 } }]);
+  put("routingCables", [{ ...cable, profileId: profile.id, profileSnapshot: { equipmentId }, roles: [{ lineId: line.id, coreMap: [{ role: "L", from: cable.from, to: cable.to }] }] }]);
+  put("routingNodes", nodes.map(node => ({ ...node, data: { equipmentId } })));
+  put("routingLedSections", [{ markId: project.marks[0].id, start: { alongMm: 0, hostGeometryStamp: "s" }, end: { alongMm: 1000, hostGeometryStamp: "s" }, feedNodeIds: [nodes[0].id], profileSnapshot: { equipmentId }, powerSupplyNodeId: nodes[0].id, controllerNodeId: nodes[1].id, channelMap: [{ nodeId: nodes[1].id, portId: nodes[1].ports[0].id }] }]);
+  put("routingReports", [{ createdAt: "2026-12-03T00:00:00Z", kind: "publicSummary", inputStamp: "s", issuedState: "draft", results: { lineStates: [{ lineId: line.id }], tables: [{ cableId: cable.id, lineId: line.id }], issues: [] } }]);
+  project = applyRoutingPatch(project, { settings: { floorDatums: [{ schemeId: scene.schemeId, baseMm: 0, slabMm: null, alignmentConfirmed: false, geometryStamp: "s" }] }, presets: [{ typeId: project.markTypes[0].id, preset: { profileId: profile.id } }] }).project;
+  return project;
+}
+
 const ID_DOORS = [
+  ...["routingNodes", "routingPorts", "routingSegments", "routingLines", "routingCables", "routingConstraints", "routingProfiles", "routingLedSections", "routingReports"].map(kind => ({
+    what: kind,
+    cost: kind === "routingNodes" || kind === "routingPorts" ? 2 : 1,
+    make(project, scene) { const next = routingIdGraph(project, scene); return { project: next, id: listOf(next, kind).at(-1).id }; },
+    drop(project, id) {
+      if (kind === "routingPorts") {
+        const node = project.routingNodes.find(node => node.ports.some(port => port.id === id));
+        return applyRoutingPatch(project, { put: { routingNodes: [{ ...node, ports: node.ports.filter(port => port.id !== id) }] } }).project;
+      }
+      return applyRoutingPatch(project, { remove: { [kind]: [id] } }).project;
+    },
+  })),
   {
     what: "reviewNotes",
     make: (project, scene, attempt) => {
@@ -988,6 +1031,8 @@ function richBuild() {
   project=addSavedView(project,{name:"Ракурс",schemeId:scene.schemeId,roomId:scene.roomId,
     hiddenObjectIds:[scene.objectId],categoryIds:[project.categories[0].id],typeIds:[project.markTypes[0].id],
     camera:{x:2000,y:2000,look:{view:"person",yaw:0,pitch:0}}}).project;
+
+  project = routingIdGraph(project, scene);
 
   ids.lamp = lamp.mark.id;
   ids.switcher = switcher.mark.id;

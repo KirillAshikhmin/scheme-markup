@@ -1,3 +1,5 @@
+import { ROUTING_COLLECTIONS, ROUTING_FIELDS, ROUTING_ID_OWNERS, routingState, routingInputStamp, routingMovePath, routingMapReferences, routingReconcile, routingPrepareLine, routingPreparePatch, routingReportReferences, routingIssue } from "./routing/model.js";
+export { routingState, routingInputStamp };
 import { savedViewData, savedViewsInOrder } from "./savedViews.js";
 import { REVIEW_NOTE_LIMIT, reviewNoteRead, reviewReplyRead, reviewNotesRead, reviewNotesMerge, reviewNotesError, reviewNotesSource, reviewProjectFingerprint } from "./reviewNotes.js";
 import { arrangeMatrices, arrangePoint } from "./markArrange.js";
@@ -139,7 +141,8 @@ export const FORMAT_VERSION_KIND_IDS = 9;
 
 // 10 — замечания заказчика и сохранённые виды; только при наличии данных.
 export const FORMAT_VERSION_WORKSPACE = 10;
-export const FORMAT_VERSION_MAX = 10;
+export const FORMAT_VERSION_ROUTING = 11;
+export const FORMAT_VERSION_MAX = FORMAT_VERSION_ROUTING;
 
 // Условные обозначения, которые предлагает сетка выбора. Их различают на
 // чёрно-белой распечатке в размере метки, поэтому семейства разведены контуром,
@@ -1430,6 +1433,7 @@ function idMint(project) {
 //     остаются такими, какими их записал редактор, — в объектах заказчика это
 //     единственные uuid, уцелевшие после перенумерации.
 const ID_OWNERS = [
+  ...ROUTING_ID_OWNERS,
   // Метки первыми — слова заказчика «начиная с 1»: в готовом объекте они и
   // получают 1…N подряд.
   {
@@ -1575,7 +1579,7 @@ function clone(value) {
 
 // Новый объект проекта с обновлённым updatedAt; списки подменяются поштучно.
 function withProject(project, patch) {
-  return { ...project, ...patch, updatedAt: nowIso() };
+  return routingReconcile({ ...project, ...patch, updatedAt: nowIso() });
 }
 
 export function defaultTemplate() {
@@ -12957,6 +12961,9 @@ function idsRewrite(project, maps, aids, whole) {
         if (!Array.isArray(item[field])) continue;
         fresh[field] = item[field].map((value) => moveBy(collection, value));
       }
+      for (const [path, collection] of Object.entries(owner.paths || {})) {
+        Object.assign(fresh, routingMovePath(fresh, path.split("."), collection, moveBy));
+      }
       if (owner.nested && Array.isArray(item[owner.nested])) {
         fresh[owner.nested] = item[owner.nested].map((child) => ({
           ...child,
@@ -12966,6 +12973,14 @@ function idsRewrite(project, maps, aids, whole) {
       return fresh;
     });
   }
+
+  if (patch.routingReports) patch.routingReports = patch.routingReports.map(report => {
+    const next = routingReportReferences(report, moveBy);
+    if (!report.inputSnapshot || typeof report.inputSnapshot !== "object") return next;
+    return { ...next, inputSnapshot: { ...report.inputSnapshot, ...idsRewrite(report.inputSnapshot, maps, null, whole) } };
+  });
+  if (project.routingSettings) patch.routingSettings = routingMovePath(project.routingSettings, ["floorDatums", "*", "schemeId"], "schemes", moveBy);
+  if (patch.markTypes) patch.markTypes = patch.markTypes.map(type => routingMovePath(type, ["routingPreset", "profileId"], "routingProfiles", moveBy));
 
   // «Чем управляет» и дверь аксессуара — внутри метки, поимённо: элемент
   // списка связей бывает и строкой, и `{id, channel}`, и пересборка его из
@@ -13986,6 +14001,7 @@ function dropLogicBindings(project, removed) {
  * сборка пишет девятку всегда.
  */
 export function projectFormatVersion(project) {
+  if (project.routingVersion === 1) return FORMAT_VERSION_ROUTING;
   if ((project.reviewNotes || []).length || (project.savedViews || []).length) return FORMAT_VERSION_WORKSPACE;
   // Счётчики по видам — признак нынешней нумерации; один общий номер хоть у
   // одной сущности — признак прежней (она нумеровала **всё или ничего**, и
@@ -15161,4 +15177,23 @@ export function mergeProjectReviewNotes(project, notesToMerge) {
       replies: (note.replies || []).map(reply => replies.get(reply.key) || { ...reply, id: mint.next("reviewReplies") }) };
   });
   return { ...result, project: withProject(project, { reviewNotes: notes, counters: mint.counters }) };
+}
+
+/** Первый явный физический кабель; управление и профиль аксессуара не меняются. */
+export function createRoutingLine(project, input) {
+  const mint = idMint(project);
+  const prepared = routingPrepareLine(project, input, mint);
+  if (prepared.problems.length) return { project, changed: false, problems: prepared.problems };
+  const checked = routingPreparePatch(project, { put: prepared.patch }, {}, mint);
+  if (checked.problems.length) return { project, changed: false, problems: checked.problems };
+  const after = withProject(project, { ...prepared.patch, counters: mint.counters, routingVersion: 1, formatVersion: FORMAT_VERSION_ROUTING });
+  return { project: after, changed: true, problems: [], line: prepared.line };
+}
+
+/** Атомарный типизированный монтажный patch; mint не меняет исходный объект. */
+export function applyRoutingPatch(project, patch, options = {}) {
+  const mint = idMint(project);
+  const prepared = routingPreparePatch(project, patch, options, mint);
+  if (prepared.problems.length || !prepared.patch) return { project, changed: false, problems: prepared.problems };
+  return { project: withProject(project, { ...prepared.patch, counters: mint.counters, routingVersion: 1, formatVersion: FORMAT_VERSION_ROUTING }), changed: true, problems: [] };
 }

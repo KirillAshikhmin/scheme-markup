@@ -652,3 +652,16 @@ test("строчный комментарий кончается на любом
   assert.deepStrictEqual(valuesOf(now), [1, 2]);
   assert.deepStrictEqual(valuesOf(now), valuesOf(source));
 });
+
+test("обычная ссылка физически исключает монтажные данные, образцы и счётчики", async () => {
+  const original = legacyProject("legacy-project.json");
+  const routed = { ...original, formatVersion: 11, routingVersion: 1, routingNodes: [{ id: "1", label: "Закрытый узел" }], routingCables: [{ id: "1", label: "Кабель" }], routingProfiles: [{ id: "1", source: { private: "Паспорт" } }], routingReports: [{ id: "1", inputSnapshot: { private: "Входы" } }], routingSettings: { private: true }, counters: { ...original.counters, "#routingNodes": 1 } };
+  routed.markTypes = original.markTypes.map((type, index) => index ? type : { ...type, routingPreset: { private: "Образец" } });
+  const packed = await viewLinkPack(routed, codec);
+  const payload = payloadOf(packed.link || packed.text || packed).payload.p;
+  assert.equal(Object.keys(payload).some(key => key.startsWith("routing")), false);
+  assert.equal(payload.markTypes.some(type => Object.hasOwn(type, "routingPreset")), false);
+  assert.equal(Object.keys(payload.counters || {}).some(key => key.startsWith("#routing")), false);
+  assert.notEqual(payload.formatVersion, 11);
+  assert.equal(Object.hasOwn(routed, "routingVersion"), true);
+});

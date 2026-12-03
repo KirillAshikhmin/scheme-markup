@@ -89,7 +89,7 @@ test("версия файла: 7 — ступень ссылки на библи
   assert.equal(FORMAT_VERSION, 5);
   assert.equal(FORMAT_VERSION_SCENARIOS, 6);
   assert.equal(FORMAT_VERSION_LIB, 7);
-  assert.equal(FORMAT_VERSION_MAX, 10);
+  assert.equal(FORMAT_VERSION_MAX, 11);
 
   const source = sprutSource("HideIfTurnOn.js");
   const lib = library([{ key: "HideIfTurnOn", name: "Скрыть при включении", source }]);

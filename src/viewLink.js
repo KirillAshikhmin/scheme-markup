@@ -1,3 +1,4 @@
+import { projectFormatVersion } from "./model.js";
 // Объект в ссылке: упаковка и чтение нагрузки (G10, G11, G11.1, G14, G15, G18).
 //
 // Интегратор отдаёт объект заказчику одной ссылкой: весь объект лежит в части
@@ -469,9 +470,15 @@ function viewLinkStripped(project, opts = {}) {
   if (!project || typeof project !== "object") throw viewLinkFail("shape");
   const next = {};
   for (const [key, value] of Object.entries(project)) {
-    if (VIEW_LINK_DROPPED.includes(key)) continue;
+    if (VIEW_LINK_DROPPED.includes(key) || key.startsWith("routing")) continue;
     next[key] = value;
   }
+  if (Array.isArray(next.markTypes)) next.markTypes = next.markTypes.map(type => {
+    const { routingPreset, ...rest } = type;
+    return rest;
+  });
+  if (next.counters) next.counters = Object.fromEntries(Object.entries(next.counters).filter(([key]) => !key.startsWith("#routing")));
+  if (project.routingVersion === 1) next.formatVersion = projectFormatVersion(next);
   // Фотоподложка в ссылку не едет (G17): остаётся схема без картинки — то же
   // состояние, в котором живёт схема, которой подложку не заводили.
   if (Array.isArray(next.schemes)) {
