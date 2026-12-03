@@ -1,4 +1,4 @@
-import { ROUTING_COLLECTIONS, ROUTING_FIELDS, ROUTING_ID_OWNERS, routingState, routingInputStamp, routingMovePath, routingMapReferences, routingReconcile, routingPrepareLine, routingPreparePatch, routingReportReferences, routingIssue } from "./routing/model.js";
+import { ROUTING_COLLECTIONS, ROUTING_FIELDS, ROUTING_ID_OWNERS, routingState, routingInputStamp, routingMovePath, routingMapReferences, routingReconcile, routingPrepareLine, routingPreparePatch, routingReportReferences, routingIssue, routingPresetRowValid } from "./routing/model.js";
 export { routingState, routingInputStamp };
 import { savedViewData, savedViewsInOrder } from "./savedViews.js";
 import { REVIEW_NOTE_LIMIT, reviewNoteRead, reviewReplyRead, reviewNotesRead, reviewNotesMerge, reviewNotesError, reviewNotesSource, reviewProjectFingerprint } from "./reviewNotes.js";
@@ -2640,6 +2640,24 @@ function makeMark({ id, schemeId, typeId, kind, points, number, groupId = null }
 // правки вершин.
 export const MARK_LINE_MIN_POINTS = 2;
 
+function routingInstantiatePresets(project, marks) {
+  const nodes = marks.flatMap(mark => {
+    if (mark.kind === "comment") return [];
+    const rows = project.markTypes.find(type => type.id === mark.typeId)?.routingPreset?.connections;
+    if (!Array.isArray(rows)) return [];
+    return rows.filter(row => routingPresetRowValid(row, typeChannels(project, mark.typeId))).map(row => ({
+      label: row.label,
+      kind: "port",
+      schemeId: mark.schemeId,
+      position: null,
+      host: { markId: mark.id, binding: "point" },
+      ports: [],
+      data: { connectionDraft: true, connection: row },
+    }));
+  });
+  return nodes.length ? applyRoutingPatch(project, { put: { routingNodes: nodes } }).project : project;
+}
+
 export function addMark(project, { schemeId, typeId, kind = "point", points, blockMode } = {}) {
   requireScheme(project, schemeId);
   const type = requireType(project, typeId);
@@ -2685,7 +2703,7 @@ export function addMark(project, { schemeId, typeId, kind = "point", points, blo
     groups = [...groups, group];
   }
 
-  const next = withProject(project, { marks: [...project.marks, ...created], groups, counters });
+  const next = routingInstantiatePresets(withProject(project, { marks: [...project.marks, ...created], groups, counters }), created);
   // `pinned` — метку поставили за планом, и её прижало к краю (дефект D73).
   // Сказать об этом обязан вызывающий: молча метка встала бы не туда, куда
   // щёлкнули, и человек списал бы это на дрожь руки.
@@ -3188,7 +3206,7 @@ export function addToGroup(project, markId, side, options = {}) {
     groups = [...groups, group];
     marks = marks.map((item) => (item.id === markId ? { ...item, groupId: group.id } : item));
   }
-  return { project: withProject(project, { marks, groups, counters }), mark: created, group };
+  return { project: routingInstantiatePresets(withProject(project, { marks, groups, counters }), [created]), mark: created, group };
 }
 
 function clampFraction(value) {

@@ -145,8 +145,20 @@ function routingEndpointValid(endpoint) {
   return endpoint && typeof endpoint === "object" && !Array.isArray(endpoint) && reference(endpoint.nodeId) && (!Object.hasOwn(endpoint, "portId") || reference(endpoint.portId));
 }
 
+export function routingPresetRowValid(row, channels = Infinity) {
+  return row && typeof row.label === "string" && !!row.label.trim() && ROUTING_SYSTEMS.includes(row.system)
+    && ["connected", "reserve"].includes(row.status)
+    && (row.channel === null || Number.isInteger(row.channel) && row.channel >= 1 && row.channel <= channels)
+    && Object.keys(row).every(key => ["label", "system", "status", "channel"].includes(key));
+}
+
 function routingRecordValid(kind, item) {
   if (!routingJsonValid(item) || !/^[1-9][0-9]*$/.test(item.id) || !Number.isSafeInteger(Number(item.id)) || !routingEveryEndpoint(kind, item, routingEndpointValid)) return false;
+  if (kind === "routingNodes" && item.data?.connectionDraft === true) {
+    return item.kind === "port" && typeof item.schemeId === "string" && typeof item.host?.markId === "string"
+      && item.position === null && typeof item.label === "string" && Array.isArray(item.ports) && !item.ports.length
+      && routingPresetRowValid(item.data.connection);
+  }
   if (kind === "routingNodes") return typeof item.schemeId === "string" && ["waypoint", "port", "junction", "ledFeed", "powerSupply", "controller"].includes(item.kind) && typeof item.label === "string" && item.position && [item.position.xMm, item.position.yMm, item.position.offsetMm].every(Number.isFinite) && ["floor", "ceiling", "absolute"].includes(item.position.zRef) && (item.position.zRef === "absolute" || item.position.offsetMm >= 0) && (!item.ports || Array.isArray(item.ports) && item.ports.every(port => typeof port.label === "string" && typeof port.kind === "string" && Array.isArray(port.signals) && (!Object.hasOwn(port, "channel") || Number.isInteger(port.channel) && port.channel >= 1)));
   if (kind === "routingSegments") return typeof item.fromNodeId === "string" && typeof item.toNodeId === "string" && typeof item.locked === "boolean";
   if (kind === "routingLines") return ROUTING_SYSTEMS.includes(item.system) && typeof item.label === "string" && typeof item.topology === "string" && item.source && typeof item.source.portId === "string" && Array.isArray(item.members) && item.members.every(member => typeof member.portId === "string") && item.settings && item.review;

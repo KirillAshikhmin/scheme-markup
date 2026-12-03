@@ -1,3 +1,4 @@
+import { routingPresetDialog } from "./routingConnections.js";
 // Справочник объекта: типы меток, категории, помещения и шаблон для новых
 // объектов.
 //
@@ -1249,7 +1250,10 @@ export function openTypesDictionary(api) {
       // строке: строка типа и так собирает восемь полей, а числа заполняют
       // один раз на тип и потом не трогают. Окно то же, что у размеров метки.
       sizesButton(type),
-      deviceButton(type),
+      uiEl("div", { class: "selection-actions" }, [
+        deviceButton(type),
+        appAllows("editRouting", api.getState()) && uiButton(strings.routingConnections.preset, { on: { click: () => routingPresetDialog(api, type.id) } }),
+      ]),
       uiEl("span", { class: "dict__count", text: String(count), title: strings.dictionary.marks }),
       compactButton,
       removeButton,

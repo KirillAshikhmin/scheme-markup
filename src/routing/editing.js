@@ -16,11 +16,22 @@ export function routingEditPatch(project, command) {
   const nodes = project.routingNodes || []; const segments = project.routingSegments || []; const cables = project.routingCables || [];
   const byNode = new Map(nodes.map(node => [node.id, node]));
   const bySegment = new Map(segments.map(segment => [segment.id, segment]));
+  const unresolvedPosition = ids => {
+    const draft = ids.map(id => byNode.get(id)).find(node => node?.data?.connectionDraft === true && node.position === null);
+    if (!draft) return null;
+    return {
+      patch: null,
+      problems: [{ ...routingIssue("connectionPosition", "position", [{ collection: "routingNodes", id: draft.id }]), severity: "incomplete" }],
+      affectedCableIds: routingAffectedCables(project, { nodeIds: [draft.id] }),
+    };
+  };
   let patch = null; let nodeIds = []; let segmentIds = []; let affectedCableIds = []; let selection = null;
   if (command.kind === "movePoint") {
     const node = byNode.get(command.nodeId);
     if (!node || ![command.xMm, command.yMm].every(Number.isFinite)) return fail("position");
     nodeIds = [node.id];
+    const incomplete = unresolvedPosition(nodeIds);
+    if (incomplete) return incomplete;
     const position = { ...node.position, xMm: command.xMm, yMm: command.yMm, ...(command.zRef ? { zRef: command.zRef, offsetMm: command.offsetMm } : {}) };
     patch = { put: { routingNodes: [{ ...node, ...(command.schemeId ? { schemeId: command.schemeId } : {}), ...(command.zRef ? { data: { ...node.data, heightOverride: true } } : {}), position }] } };
   } else if (command.kind === "moveSegment") {
@@ -28,6 +39,8 @@ export function routingEditPatch(project, command) {
     if (!segment || ![command.dxMm, command.dyMm].every(Number.isFinite)) return fail("position");
     nodeIds = [...new Set([segment.fromNodeId, segment.toNodeId])]; segmentIds = [segment.id];
     if (nodeIds.some(id => !byNode.has(id))) return fail("reference");
+    const incomplete = unresolvedPosition(nodeIds);
+    if (incomplete) return incomplete;
     patch = { put: { routingNodes: nodeIds.map(id => { const node = byNode.get(id); return { ...node, position: { ...node.position, xMm: node.position.xMm + command.dxMm, yMm: node.position.yMm + command.dyMm } }; }) } };
   } else if (command.kind === "height") {
     if (!["floor", "ceiling", "absolute"].includes(command.zRef) || !Number.isFinite(command.offsetMm) || command.zRef !== "absolute" && command.offsetMm < 0) return fail("position");
@@ -37,6 +50,8 @@ export function routingEditPatch(project, command) {
     segmentIds = [...new Set([...(command.segmentIds || []), ...chosenCables.flatMap(cable => cable.walk.map(step => step.segmentId))])];
     nodeIds = [...new Set([...(command.nodeIds || []), ...segments.filter(segment => segmentIds.includes(segment.id)).flatMap(segment => [segment.fromNodeId, segment.toNodeId])])];
     if (!nodeIds.length || nodeIds.some(id => !byNode.has(id))) return fail("reference");
+    const incomplete = unresolvedPosition(nodeIds);
+    if (incomplete) return incomplete;
     if (line) nodeIds = nodeIds.filter(id => !byNode.get(id).data?.heightOverride);
     patch = { put: { routingNodes: nodeIds.map(id => { const node = byNode.get(id); return { ...node, data: { ...node.data, heightOverride: !line }, position: { ...node.position, zRef: command.zRef, offsetMm: command.offsetMm } }; }) } };
     if (line) patch.put.routingLines = [{ ...line, settings: { ...line.settings, mount: { zRef: command.zRef, offsetMm: command.offsetMm } } }];
@@ -49,6 +64,8 @@ export function routingEditPatch(project, command) {
     if (!segment) return fail("reference");
     const first = byNode.get(segment.fromNodeId); const last = byNode.get(segment.toNodeId);
     if (!first || !last) return fail("position");
+    const incomplete = unresolvedPosition([first.id, last.id]);
+    if (incomplete) return incomplete;
     const position = command.position;
     if (!position || ![position.xMm, position.yMm, position.offsetMm].every(Number.isFinite) || !["floor", "ceiling", "absolute"].includes(position.zRef) || position.zRef !== "absolute" && position.offsetMm < 0) return fail("position");
     const nodeId = nextIds(project, "routingNodes", 1).ids[0]; const newId = nextIds(project, "routingSegments", 1).ids[0];
@@ -82,6 +99,8 @@ export function routingEditPatch(project, command) {
     const usedSegments = [...new Set(cable.walk.map(step => step.segmentId))].map(id => bySegment.get(id));
     const usedNodes = [...new Set(usedSegments.flatMap(s => [s.fromNodeId, s.toNodeId]))];
     if (!usedSegments.length || usedNodes.some(id => !byNode.has(id))) return fail("reference");
+    const incomplete = unresolvedPosition(usedNodes);
+    if (incomplete) return incomplete;
     const ids = nextIds(project, "routingNodes", usedNodes.length).ids;
     const nodeMap = new Map(usedNodes.map((id, i) => [id, ids[i]]));
     const segmentNumbers = nextIds(project, "routingSegments", usedSegments.length + 2).ids;

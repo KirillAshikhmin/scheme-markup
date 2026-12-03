@@ -37,7 +37,7 @@ function routingCeiling(project, schemeId, point, surfaces) {
 
 function routingGeomIssue(code, collection, id, field = "", extraRefs = []) {
   const issue = routingIssue(code, field, [{ collection, id }, ...extraRefs]);
-  return { ...issue, key: ["routing", code, collection, id, field].join(":"), severity: ["height", "datum", "alignment", "scale", "passage", "surface", "distanceMissing"].includes(code) ? "incomplete" : "error" };
+  return { ...issue, key: ["routing", code, collection, id, field].join(":"), severity: ["height", "datum", "alignment", "scale", "passage", "surface", "distanceMissing", "connectionPosition"].includes(code) ? "incomplete" : "error" };
 }
 
 // Подтверждение XY связано с введённой привязкой, калибровкой и началом плана.
@@ -50,6 +50,7 @@ export function routingPointWorld(project, node, context = {}) {
   const position = node?.position;
   const scheme = node && findScheme(project, node.schemeId);
   const nodeIssue = (code, field = "position") => routingGeomIssue(code, "routingNodes", node?.id || "0", field);
+  if (node?.data?.connectionDraft === true && position === null) return { xyzMm: null, source: null, problems: [nodeIssue("connectionPosition")] };
   if (!scheme || !position || ![position.xMm, position.yMm, position.offsetMm].every(Number.isFinite) || !["floor", "ceiling", "absolute"].includes(position.zRef) || position.zRef !== "absolute" && position.offsetMm < 0) return { xyzMm: null, source: null, problems: [nodeIssue("position")] };
   const datum = project.routingSettings?.floorDatums?.find(item => item.schemeId === node.schemeId);
   const single = (project.schemes || []).length === 1;
@@ -127,7 +128,11 @@ export function buildRoutingGeometry(project) {
   if (routingGeometryCache?.stamp === stamp) return routingGeometryCache.geometry;
   const surfaces = routingSurfaces(project);
   const problems = [];
-  const nodes = state.routingNodes.map(node => {
+  const usedNodeIds = new Set([
+    ...state.routingSegments.flatMap(segment => [segment.fromNodeId, segment.toNodeId]),
+    ...state.routingCables.flatMap(cable => [cable.from.nodeId, cable.to.nodeId]),
+  ]);
+  const nodes = state.routingNodes.filter(node => node.data?.connectionDraft !== true || usedNodeIds.has(node.id)).map(node => {
     const point = routingPointWorld(project, node, { surfaces });
     problems.push(...point.problems);
     return { id: node.id, schemeId: node.schemeId, position: node.position, ...point };

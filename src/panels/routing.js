@@ -1,3 +1,4 @@
+import { routingCableContacts, routingConnectionsButton, routingConnectionsPicker } from "./routingConnections.js";
 import { PANEL_IDS, registerPanel, appAllows, panelHidden, setPanelHidden, setScreen } from "../app.js";
 import { createRoutingLine, applyRoutingPatch, routingInputStamp, findScheme, schemesInOrder, labelOf, markPlace, planFractionToMm, drawingBoundsMm, schemeAnchorOriginMm, setSchemeAnchor, setSchemeWallHeight, schemeAnchorOf, wallHeightOf, nextIds, wallCornerTargets } from "../model.js";
 import { ROUTING_SYSTEMS } from "../routing/model.js";
@@ -120,6 +121,15 @@ function mountRouting(host, api) {
     const cable = data?.selected;
     if (!cable) { right.append(uiEl("p", { text: words.select })); return; }
     right.append(uiEl("h3", { text: cable.label }), uiEl("p", { text: (cable.fromLabel || words.missing) + " → " + (cable.toLabel || words.missing) }), uiEl("p", { text: cable.path.lengthMm === null ? words.missing : text("routing.length", { value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(cable.path.lengthMm / 1000) }) }), uiEl("p", { text: words[cable.status] }));
+    const contacts = routingCableContacts(api, cable);
+    if (contacts) right.append(contacts);
+    for (const markId of new Set([cable.fromMarkId, cable.toMarkId].filter(Boolean))) {
+      const button = routingConnectionsButton(getState(), api, markId, { showCable: showConnectionCable });
+      if (button) {
+        button.textContent += " · " + labelOf(getState().project, markId);
+        right.append(button);
+      }
+    }
     for (const issue of cable.path.problems) right.append(uiEl("p", { class: "routing-error", text: text(issue.messageKey, issue.args) }));
     if (appAllows("editRouting", getState())) {
       showRouteEditor(cable);
@@ -131,6 +141,13 @@ function mountRouting(host, api) {
     }
   }
 
+  function showConnectionCable(row) {
+    const cable = data.cables.find(item => item.id === row.cableId);
+    if (!cable) return;
+    revealProperties();
+    setState({ routingSelection: { kind: "cable", id: cable.id }, ...(row.node?.schemeId ? { schemeId: row.node.schemeId } : {}) });
+  }
+
   function showList() {
     const state = getState();
     left.replaceChildren(uiEl("h2", { text: words.title }));
@@ -138,6 +155,7 @@ function mountRouting(host, api) {
     const search = uiEl("input", { class: "ui-input", value: query, placeholder: words.search, attrs: { "aria-label": words.search }, on: { input: event => { query = event.target.value; showRows(); paint(); } } });
     const systems = routingSelectControl([["", words.all], ...ROUTING_SYSTEMS.map(key => [key, words.systems[key]])], system, event => { system = event.target.value; showRows(); paint(); });
     const statuses = routingSelectControl([["", words.allStatuses], ["connected", words.connected], ["reserve", words.reserve]], status, event => { status = event.target.value; showRows(); paint(); });
+    if (appAllows("editRouting", state) || state.project.routingNodes?.length) left.append(uiButton(strings.routingConnections.title, { on: { click: () => routingConnectionsPicker(api, showConnectionCable) } }));
     left.append(uiField(words.floor, schemes), search, systems, statuses);
     const rows = uiEl("div", { class: "routing-rows" });
     left.append(rows);
@@ -215,7 +233,7 @@ function mountRouting(host, api) {
     if (line) heightFields(right, line.settings.mount, words.groupHeight, { lineId: line.id });
     const choose = routingSelectControl([["", words.noSelection], ...segments.map((s, i) => [s.id, words.segment + " " + (i + 1)])], segment?.id || "", event => { editSelection = event.target.value ? { kind: "segment", id: event.target.value } : null; showProperties(); paint(); });
     right.append(uiField(words.segment, choose));
-    if (node) {
+    if (node?.position) {
       const editor = uiEl("form", { class: "routing-form", attrs: { "data-routing-node": node.id } });
       const x = numberInput(node.position.xMm, "xMm"); const y = numberInput(node.position.yMm, "yMm");
       const height = numberInput(node.position.offsetMm, "offsetMm");
@@ -234,7 +252,7 @@ function mountRouting(host, api) {
       editor.addEventListener("submit", event => { event.preventDefault(); if (editor.reportValidity()) applyEdit({ kind: "moveSegment", segmentId: segment.id, dxMm: numberValue(dx), dyMm: numberValue(dy) }, error); });
       editor.append(uiButton(segment.locked ? words.unlock : words.lock, { attrs: { "data-routing-lock": "" }, on: { click: () => applyEdit({ kind: "lock", segmentIds: [segment.id], locked: !segment.locked }, error) } }));
       const from = project.routingNodes.find(n => n.id === segment.fromNodeId); const to = project.routingNodes.find(n => n.id === segment.toNodeId);
-      if (from && to) editor.append(uiButton(words.insertBend, { attrs: { "data-routing-insert": "" }, on: { click: () => applyEdit({ kind: "insertBend", segmentId: segment.id, schemeId: getState().schemeId, position: midpointPosition(project, segment) }, error) } }));
+      if (from?.position && to?.position) editor.append(uiButton(words.insertBend, { attrs: { "data-routing-insert": "" }, on: { click: () => applyEdit({ kind: "insertBend", segmentId: segment.id, schemeId: getState().schemeId, position: midpointPosition(project, segment) }, error) } }));
       heightFields(right, from?.position, words.nodeHeight, { segmentIds: [segment.id] });
       const passages = (project.routingConstraints || []).filter(c => c.kind === "passage");
       const passage = routingSelectControl([["", words.noPassage], ...passages.map((c, i) => [c.id, (c.label || words.constraintKinds.passage + " " + (i + 1)) + " · " + (c.confirmation.confirmed && c.confirmation.geometryStamp === routingPassageStamp(project, c) ? words.confirmed : words.unconfirmed)])], segment.passageId === "0" ? "" : segment.passageId || "", event => {
@@ -310,8 +328,9 @@ function mountRouting(host, api) {
     const node = issue.refs.find(ref => ref.collection === "routingNodes");
     const segment = issue.refs.find(ref => ref.collection === "routingSegments");
     const cableRef = issue.refs.find(ref => ref.collection === "routingCables");
+    const lineRef = issue.refs.find(ref => ref.collection === "routingLines");
     const affected = routingAffectedCables(project, { nodeIds: node ? [node.id] : [], segmentIds: segment ? [segment.id] : [] });
-    const cable = project.routingCables?.find(c => c.id === cableRef?.id || affected.includes(c.id));
+    const cable = project.routingCables?.find(c => c.id === cableRef?.id || affected.includes(c.id) || c.roles.some(role => role.lineId === lineRef?.id));
     editSelection = node ? { kind: "node", id: node.id } : segment ? { kind: "segment", id: segment.id } : null;
     const schemeId = node ? project.routingNodes.find(n => n.id === node.id)?.schemeId : segment ? project.routingNodes.find(n => n.id === project.routingSegments.find(s => s.id === segment.id)?.fromNodeId)?.schemeId : null;
     if (cable) setState({ routingSelection: { kind: "cable", id: cable.id }, ...(schemeId ? { schemeId } : {}) });
@@ -477,16 +496,16 @@ function mountRouting(host, api) {
     label.focus();
   }
 
-  function cancelForm() { form = null; pickEndpoint = null; pointPicker = null; showProperties(); }
+  function cancelForm(update = true) { form = null; pickEndpoint = null; pointPicker = null; if (update) showProperties(); }
 
   function render() {
     const state = getState();
     if (!state.project || !state.schemeId) return;
     if (gesture && gesture.project !== state.project) cancelGesture();
     const nextKey = state.project.id + ":" + state.schemeId;
-    if (nextKey !== viewKey) { cancelGesture(); if (!pickEndpoint && !pointPicker) cancelForm(); viewKey = nextKey; view = views.get(viewKey) || view; }
-    if (state.screen !== "routing") { nav.panKeyUp(null); cancelGesture(); cancelForm(); return; }
-    if (!appAllows("editRouting", state)) { cancelGesture(); cancelForm(); }
+    if (nextKey !== viewKey) { cancelGesture(); if (!pickEndpoint && !pointPicker) cancelForm(false); viewKey = nextKey; view = views.get(viewKey) || view; }
+    if (state.screen !== "routing") { nav.panKeyUp(null); cancelGesture(); cancelForm(false); return; }
+    if (!appAllows("editRouting", state)) { cancelGesture(); cancelForm(false); }
     if (state.layout === "desktop") root.classList.toggle("is-plan-only", panelHidden("left") && panelHidden("right"));
     data = buildRoutingView(state.project, state.routingSelection);
     showList(); showProperties();

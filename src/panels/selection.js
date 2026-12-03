@@ -1,3 +1,5 @@
+import { appAllows } from "../app.js";
+import { routingBulkDialog } from "./routingConnections.js";
 import { selectionProperties, updateSelectedMarks, selectionArrangement, arrangeSelectedMarks, roomsInOrder, typesInOrder, typeKindOf, equipmentInOrder } from "../model.js";
 import { canvasCommit, canvasEditAllowed, canvasSetArrangementPreview } from "../canvas.js";
 import { strings, text } from "../strings.js";
@@ -8,6 +10,7 @@ export function selectionActions(state, api) {
   return uiEl("div", {class:"selection-actions"}, [
     uiButton(strings.arrange.open, {on:{click:()=>selectionArrangeDialog(api)}}),
     ...(state.selectedMarkIds.length > 1 ? [uiButton(strings.selectionEdit.open, {on:{click:()=>selectionEditDialog(api)}})] : []),
+    ...(state.selectedMarkIds.length > 1 && appAllows("editRouting", state) ? [uiButton(strings.routingConnections.bulk, {on:{click:()=>routingBulkDialog(api)}})] : []),
   ]);
 }
 
