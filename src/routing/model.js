@@ -345,6 +345,14 @@ export function routingRouteStamp(project,cable,contextStamp=routingRouteContext
   return "route:2:"+scopeStamp+":"+routingStampDigest({nodes,segments:segments.map(({locked,...s})=>s),walk:cable.walk,from:cable.from,to:cable.to,roles:cable.roles,mounts:lines.map(l=>l.settings.mount||null),constraints});
 }
 
+// Calculations registers its pure validator after loading. This keeps the model
+// below geometry/calculations in the import graph and fails closed in model-only use.
+let routingPlacementValidator=null;
+export function registerRoutingPlacementValidator(validator) {
+  if(typeof validator!=='function'||routingPlacementValidator)throw new Error('routingPlacementValidator');
+  routingPlacementValidator=validator;
+}
+
 /** One model command: exact snapshot, sealed patch, explicit passage dimensions. */
 export function routingApplyProposal(project,proposal,applyPatch) {
   const fail=code=>({project,changed:false,problems:[routingIssue(code)]});
@@ -365,6 +373,31 @@ export function routingApplyProposal(project,proposal,applyPatch) {
   }
   const result=applyPatch(project,patch,{expectedStamp:proposal.sourceStamp});
   if(result.problems.length) return result;
+  if(proposal.preview?.kind==='powerSupplyPlacement') {
+    const preview=proposal.preview,next=result.project,same=(a,b)=>routingInputStamp(a)===routingInputStamp(b);
+    if(!routingPlacementValidator)return fail('placementCalculation');
+    const validation=routingPlacementValidator(next,preview);const assessment=validation.assessment;
+    if(assessment.status==='blocked'||assessment.status!==(preview.placementStatus==='pendingConfirmations'?preview.afterConfirmationsStatus:preview.placementStatus)||!same(assessment.calculation,preview.calculation)||!same(assessment.preliminaryChecks,preview.preliminaryChecks))return fail('placementCalculation');
+    const siteProblems=validation.siteProblems;if(siteProblems.length)return {project,changed:false,problems:siteProblems};
+    const beforeSections=project.routingLedSections||[];const afterSections=next.routingLedSections||[];
+    if(beforeSections.length!==afterSections.length)return fail('placementInvariant');
+    for(const section of beforeSections){
+      const updated=afterSections.find(s=>s.id===section.id);const assignment=preview.assignments?.find(a=>a.sectionId===section.id);
+      if(!assignment&&same(updated,section))continue;
+      if(!same(updated,section)&&!assessment.sectionIds.includes(section.id))return fail('placementInvariant');
+      if(!updated||!same({...updated,powerSupplyNodeId:section.powerSupplyNodeId},section)||!assignment||assignment.beforeNodeId!==(section.powerSupplyNodeId||null)||assignment.powerSupplyNodeId!==updated.powerSupplyNodeId||section.powerSupplyLocked===true&&updated.powerSupplyNodeId!==section.powerSupplyNodeId)return fail('placementInvariant');
+    }
+    for(const node of project.routingNodes||[]){
+      const updated=next.routingNodes?.find(n=>n.id===node.id);if(same(node,updated))continue;
+      if(node.kind!=='powerSupply'||!preview.powerSupplies?.some(s=>s.nodeId===node.id)||node.data?.placementLocked===true||!same(node.position,updated?.position)&&!preview.movableNodeIds?.includes(node.id))return fail('placementInvariant');
+      if(!same({...updated,position:node.position,data:node.data},node))return fail('placementInvariant');
+    }
+    if((next.routingNodes||[]).some(n=>n.kind==='ledFeed'&&!project.routingNodes?.some(old=>old.id===n.id)))return fail('placementInvariant');
+    for(const segment of project.routingSegments||[])if(segment.locked){
+      if(!same(segment,next.routingSegments?.find(s=>s.id===segment.id)))return fail('plannerLocked');
+      for(const id of [segment.fromNodeId,segment.toNodeId])if(!same(project.routingNodes.find(n=>n.id===id)?.position,next.routingNodes.find(n=>n.id===id)?.position))return fail('plannerLocked');
+    }
+  }
   const contextStamp=routingRouteContextStamp(result.project);
   patch.put.routingCables=patch.put.routingCables.map(c=>({...c,review:{...c.review,routeStamp:routingRouteStamp(result.project,c,contextStamp)}}));
   return applyPatch(project,patch,{expectedStamp:proposal.sourceStamp});
@@ -449,7 +482,7 @@ export const ROUTING_PROFILE_FIELDS = Object.freeze({
   load: {inputKind:"text",network:"text",powerW:"number",currentA:"number",voltageV:"positive",cosPhi:"fraction",efficiency:"fraction",simultaneity:"fractionZero",phase:"text",balanced:"boolean",thirdHarmonicPercent:"percent",inrushA:"number",inrushMs:"number",leakageMa:"number",requiredRcdType:"text",voltageDropPercent:"percent",notes:"text"},
   protection: {currentKind:"text",kind:"text",standard:"text",curve:"text",ratedVoltageV:"positive",ratedA:"positive",settingA:"positive",I2A:"positive",breakingCapacityA:"positive",poles:"positive",deltaMa:"positive",rcdType:"text",delay:"text",calibrationC:"number",I2tA2s:"number",energyDurationS:"positive",energyMaxFaultA:"positive",energyConditionsConfirmed:"boolean",inrushWithstandA:"number",inrushWithstandMs:"number",permittedLeakageMa:"number",conditionalShortCircuitA:"positive",scpdStandard:"text",scpdCurve:"text",scpdRatedA:"positive",scpdI2A:"positive",scpdBreakingCapacityA:"positive",scpdCoordinationConfirmed:"boolean",pairedScpd:"text",conditionsConfirmed:"boolean",timeCurve:{currentA:"positive",maximumTimeS:"positive",waveform:"text",source:"text",upperEnvelopeConfirmed:"boolean"},notes:"text"},
   led: {powerBasis:"text",simultaneityMode:"text",operatingModes:{label:"text",channels:"text"},control:"text",internalModel:"text",internalModelConfirmed:"boolean",internalDropV:"number",internalMaximumLengthM:"positive",internalMaximumCurrentA:"positive",internalFeedScheme:"text",mode:"text",voltageV:"positive",powerPerMeterW:"number",cutStepMm:"positive",maximumLengthM:"positive",simultaneity:"fractionZero",commonCurrentPerMeterA:"number",minimumVoltageV:"positive",voltageDropPercent:"percent",allowedFeeds:"text",ribbonResistanceOhmM:"number",channels:{label:"text",powerShare:"fractionZero",powerPerMeterW:"number",currentPerMeterA:"number"},notes:"text"},
-  powerSupply: {componentKind:"text",inputKind:"text",inputPowerW:"number",availableCurrentA:"number",minimumAmbientC:"number",maximumAmbientC:"number",dcProtectionConfirmed:"boolean",outputFaultEnergyA2s:"number",idlePowerW:"number",controllerVoltageDropV:"number",channels:{label:"text",ratedCurrentA:"positive"},thirdHarmonicPercent:"percent",leakageMa:"number",requiredRcdType:"text",outputKind:"text",outputVoltageV:"positive",ratedPowerW:"positive",ratedCurrentA:"positive",availablePowerW:"number",inputVoltageV:"positive",inputCurrentA:"number",efficiency:"fraction",powerFactor:"fraction",inrushA:"number",inrushMs:"number",powerReservePercent:"percent",ambientC:"number",cooling:"text",control:"text",outputProtection:"text",currentLimitA:"number",accessible:"boolean",derating:{ambientC:"number",availablePowerW:"number"},notes:"text"},
+  powerSupply: {widthMm:"positive",depthMm:"positive",heightMm:"positive",componentKind:"text",inputKind:"text",inputPowerW:"number",availableCurrentA:"number",minimumAmbientC:"number",maximumAmbientC:"number",dcProtectionConfirmed:"boolean",outputFaultEnergyA2s:"number",idlePowerW:"number",controllerVoltageDropV:"number",channels:{label:"text",ratedCurrentA:"positive"},thirdHarmonicPercent:"percent",leakageMa:"number",requiredRcdType:"text",outputKind:"text",outputVoltageV:"positive",ratedPowerW:"positive",ratedCurrentA:"positive",availablePowerW:"number",inputVoltageV:"positive",inputCurrentA:"number",efficiency:"fraction",powerFactor:"fraction",inrushA:"number",inrushMs:"number",powerReservePercent:"percent",ambientC:"number",cooling:"text",control:"text",outputProtection:"text",currentLimitA:"number",accessible:"boolean",derating:{ambientC:"number",availablePowerW:"number"},notes:"text"},
 });
 function routingPassportDataValid(data,schema) {
   if(!data||!routingJsonValid(data)||Array.isArray(data))return false;

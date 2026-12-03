@@ -353,6 +353,7 @@ function mountRouting(host, api) {
       createActions.append(uiButton(words.addLed,{attrs:{"data-routing-create-led":""},on:{click:()=>showLedForm()}}));
       createActions.append(uiButton(words.equipmentZone,{attrs:{"data-routing-create-zone":""},on:{click:()=>showConstraintForm("equipmentZone")}}));led.append(createActions);
     }
+    led.append(uiButton(strings.routingPlacement.title,{attrs:{"data-routing-placement":""},on:{click:()=>openRoutingCalculation(api,{page:"placement"})}}));
     for(const node of data.nodes.filter(n=>["powerSupply","controller","ledFeed"].includes(n.kind)))led.append(uiButton(node.label || words.nodeKinds[node.kind],{class:"ui-btn routing-cable",attrs:{"data-routing-node-select":node.id},on:{click:()=>{cancelForm(false);setState({routingSelection:{kind:"node",id:node.id},schemeId:node.schemeId});revealProperties();}}}));
     for(const section of data.ledSections)led.append(uiButton(labelOf(state.project,section.markId)+" · "+section.start.alongMm+"–"+section.end.alongMm+" "+words.mm,{class:"ui-btn routing-cable",attrs:{"data-routing-led-select":section.id},on:{click:()=>{cancelForm(false);setState({routingSelection:{kind:"ledSection",id:section.id},schemeId:state.project.marks.find(m=>m.id===section.markId)?.schemeId || state.schemeId});revealProperties();}}}));
     left.append(led);
@@ -586,9 +587,19 @@ function mountRouting(host, api) {
       const full = uiEl("input", { type: "checkbox", attrs: { name: "fullHeight" } }); full.checked = existing ? existing.settings.fullHeight === true : true;
       const min = numberInput(g.minZMm, "minZMm"); const max = numberInput(g.maxZMm, "maxZMm");
       const toggle = () => { min.disabled = full.checked; max.disabled = full.checked; }; toggle(); full.addEventListener("change", toggle);
-      editor.append(uiEl("p", { text: words.pickZone }), pointRows, uiButton(words.addVertex, { attrs: { "data-routing-pick-zone": "" }, on: { click: () => { pointPicker = p => addVertex(p); note.textContent = words.pickZone; canvas.focus(); } } }), uiButton(words.pickCancel, { on: { click: () => { pointPicker = null; note.textContent = words.editHint; } } }), uiField(words.fullHeight, full), uiField(words.minZ, min), uiField(words.maxZ, max));
+      editor.append(uiEl("p", { text: words.pickZone }), pointRows, uiButton(words.addVertex, { attrs: { "data-routing-pick-zone": "" }, on: { click: () => { pointPicker = p => addVertex(p); note.textContent = words.pickZone; canvas.focus(); } } }), uiButton(words.pickCancel, { on: { click: () => { pointPicker = null; note.textContent = words.editHint; } } }), uiField(kind === "equipmentZone" ? strings.routingPlacement.fullHeight : words.fullHeight, full), uiField(words.minZ, min), uiField(words.maxZ, max));
       readGeometry = () => ({ pointsMm: vertices.map(p => ({ x: numberValue(p.x), y: numberValue(p.y) })), ...(!full.checked ? { minZMm: numberValue(min), maxZMm: numberValue(max) } : {}) });
-      readSettings = () => ({ system: systemInput.value, fullHeight: full.checked });
+      readSettings = () => ({ ...existing?.settings, system: systemInput.value, fullHeight: full.checked });
+      if(kind === "equipmentZone") {
+        const pw=strings.routingPlacement,cw=strings.routingCalculation,settings=existing?.settings||{};
+        const position=positionFields(pw.position,settings.position);
+        const box=uiEl("fieldset",{},[uiEl("legend",{text:pw.conditions})]),controls={};
+        for(const key of ["widthMm","depthMm","heightMm","ambientC"]){const control=numberInput(settings[key],"zone."+key,false);controls[key]=control;box.append(uiField(cw.fields[key],control));}
+        const cooling=uiEl("input",{class:"ui-input",value:settings.cooling||"",attrs:{name:"zone.cooling"}});
+        const access=routingSelectControl([["",cw.unknown],["true",cw.yes],["false",cw.no]],settings.accessible==null?"":String(settings.accessible));access.name="zone.accessible";
+        box.append(uiField(cw.fields.cooling,cooling),uiField(pw.accessible,access));editor.append(box);
+        readSettings=()=>({...settings,system:systemInput.value,fullHeight:full.checked,position:position(),...Object.fromEntries(Object.entries(controls).map(([key,control])=>[key,numberValue(control)])),cooling:cooling.value,accessible:access.value===""?null:access.value==="true"});
+      }
     } else if (kind === "requiredPoint") {
       const position = positionFields(words.constraintKinds.requiredPoint, g.position || initial.routingNodes?.find(n => n.id === g.nodeId)?.position);
       const tolerance = numberInput(existing?.settings.toleranceMm ?? 0, "toleranceMm"); tolerance.min = "0";

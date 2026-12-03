@@ -1,5 +1,6 @@
-import { markPlace, planFractionToMm, schemeAnchorOriginMm, pointInOutline, wallHeightOf, schemeAnchorOf } from '../model.js';
-import { routingInputStamp, routingIssue, routingConstraintValid } from './model.js';
+import { markPlace, planFractionToMm, schemeAnchorOriginMm, pointInOutline, wallHeightOf, schemeAnchorOf, applyRoutingPatch } from '../model.js';
+import { routingInputStamp, routingIssue, routingConstraintValid, routingApplyProposal } from './model.js';
+import { calculatePowerSupplyPlacement } from './calculations.js';
 import { buildRoutingGeometry, routingPointWorld, routingPassageStamp, routingCablePath, routingFloorStamp } from './geometry.js';
 
 const routeEpsilon = .001;
@@ -139,7 +140,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
       await checkpoint();
       const node = nodes.get(id);
       if (!node) { proposal.diagnostics.push(routeIssue('reference','routingNodes',id)); continue; }
-      if (node.host?.markId) {
+      if (node.host?.markId && node.host.binding !== 'ledAlong') {
         const mark = project.marks?.find(m => m.id === node.host.markId), place = mark && markPlace(project, mark), point = place?.points?.[0];
         const mm = point && planFractionToMm(project, mark.schemeId, point);
         if (!mm) { proposal.diagnostics.push(routeIssue(mark ? 'scale' : 'reference','routingNodes',id,'host.markId')); continue; }
@@ -506,6 +507,10 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
             const next=edge.a===current.at?edge.b:edge.a;
             if(current.keys.includes(next)) continue;
             const points=edge.geometry.from===current.at?edge.geometry.points:[...edge.geometry.points].reverse();
+            // Distinct graph vertices can still retrace the same physical span.
+            // Reject that dead end before it outranks a valid alternative by reuse.
+            const before=current.points.at(-2),at=current.points.at(-1),after=points[1];
+            if(before&&at&&after){const a=routeDistance(before,at),b=routeDistance(at,after),c=routeDistance(before,after);if(a>routeEpsilon&&b>routeEpsilon&&Math.abs(c-Math.abs(a-b))<routeEpsilon)continue;}
             let turns=routeTurn(current.points.at(-2),current.points.at(-1),points[1]);
             for(let p=2;p<points.length;p++) turns+=routeTurn(points[p-2],points[p-1],points[p]);
             const cost=[current.cost[0]+edge.newMm,current.cost[1]+edge.passages,current.cost[2]+turns,current.cost[3]+edge.geometry.lengthMm,current.cost[4]+'|'+next];
@@ -607,4 +612,224 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
     await checkpoint(true);
     return proposal;
   } catch(error) { if(error==='cancelled'||error==='resourceLimit') return stop(error);throw error; }
+}
+
+const supplyPlacementFixed = section => section.powerSupplyLocked === true;
+const supplyPlacementNodeFixed = node => node.data?.placementLocked === true;
+const supplyPlacementSeal = proposal => routingInputStamp({sourceStamp:proposal.sourceStamp,patch:proposal.patch,requiredConfirmations:proposal.requiredConfirmations,preview:proposal.preview});
+function supplyPlacementIssue(code,collection,id,field='',extra={}) { return {...routeIssue(code,collection,id,field),...extra}; }
+function supplyPlacementPatch(before,after) {
+  const patch={put:{},remove:{}};
+  for(const key of ['routingNodes','routingSegments','routingLines','routingCables','routingLedSections','routingConstraints']) {
+    const old=before[key]||[],next=after[key]||[];
+    const put=next.filter(row=>routingInputStamp(row)!==routingInputStamp(old.find(r=>r.id===row.id)));
+    const removed=old.filter(row=>!next.some(r=>r.id===row.id)).map(row=>row.id);
+    if(put.length)patch.put[key]=put;if(removed.length)patch.remove[key]=removed;
+  }
+  if(!patch.put.routingCables)patch.put.routingCables=[];
+  return patch;
+}
+function supplyPlacementAt(project,node,zone,profile,position) {
+  const settings=zone.settings||{},d=profile?.data||{};
+  const issue=(code,field)=>supplyPlacementIssue(code,'routingConstraints',zone.id,field,{profileLabel:profile?.label||node.label});
+  if(!routingConstraintValid(zone)||node.schemeId!==zone.schemeId)return {issue:issue('placementZone','geometry')};
+  if(settings.accessible!==true||!Number.isFinite(settings.ambientC)||!settings.cooling)return {issue:issue('placementConditions','settings.accessible')};
+  if(!profile?.source?.document||d.outputKind!=='CV'||!Number.isFinite(d.outputVoltageV)||!Number.isFinite(d.minimumAmbientC)||!Number.isFinite(d.maximumAmbientC)||!d.cooling)return {issue:supplyPlacementIssue('placementPassport','routingNodes',node.id,'data.powerSupplySnapshot')};
+  if(settings.ambientC<d.minimumAmbientC||settings.ambientC>d.maximumAmbientC||settings.cooling!==d.cooling)return {issue:issue('placementConditions','settings.ambientC')};
+  if(['widthMm','depthMm','heightMm'].some(k=>!Number.isFinite(d[k])||d[k]<=0||!Number.isFinite(settings[k])||settings[k]<d[k]))return {issue:issue('placementDimensions','settings.widthMm')};
+  const p=position,polygon=zone.geometry.pointsMm;
+  if(!p||!Number.isFinite(p.xMm)||!Number.isFinite(p.yMm)||!Number.isFinite(p.offsetMm)||!['floor','ceiling','absolute'].includes(p.zRef))return {issue:issue('placementZone','settings.position')};
+  const corners=[[-1,-1],[-1,1],[1,-1],[1,1]].map(([x,y])=>({x:p.xMm+x*d.widthMm/2,y:p.yMm+y*d.depthMm/2}));
+  if(!corners.every(point=>routeInside(point,polygon))||corners.some((a,i)=>!routeOnSurface(a,corners[(i+1)%4],[{points:polygon,inside:true}],'inside')))return {issue:issue('placementDimensions','geometry.pointsMm')};
+  const world=routingPointWorld(project,{...node,position:p});
+  if(!world.xyzMm)return {issue:issue('placementZone','settings.position')};
+  if(settings.fullHeight!==true&&(world.xyzMm.z-world.source.baseMm<zone.geometry.minZMm||world.xyzMm.z-world.source.baseMm+d.heightMm>zone.geometry.maxZMm))return {issue:issue('placementDimensions','geometry.minZMm')};
+  const available=(d.derating||[]).filter(row=>row.ambientC===settings.ambientC);
+  const watts=available.length===1?available[0].availablePowerW:d.ambientC===settings.ambientC?d.availablePowerW:null;
+  if(![watts,d.ratedPowerW,d.ratedCurrentA,d.powerReservePercent].every(n=>Number.isFinite(n)&&n>=0)||!d.ratedCurrentA||!d.ratedPowerW)return {issue:supplyPlacementIssue('placementPassport','routingNodes',node.id,'data.powerSupplySnapshot.data.availablePowerW')};
+  const capacityW=Math.min(watts,d.ratedPowerW,d.ratedCurrentA*d.outputVoltageV,...(Number.isFinite(d.availableCurrentA)?[d.availableCurrentA*d.outputVoltageV]:[]))/(1+d.powerReservePercent/100);
+  return {node,zone,profile,position:structuredClone(p),capacityW,conditions:{ambientC:settings.ambientC,cooling:settings.cooling,accessible:true}};
+}
+
+/** Enumerated, bounded heuristic over engineer-approved places and unchanged manual sections.
+ * New units explicitly reuse the selected template's AC connection and cable specification.
+ * Existing positions are preserved unless listed in movableNodeIds. All shared loads participate.
+ */
+export async function proposePowerSupplyPlacement(input,{signal,onProgress,maxCandidates=96,...routeOptions}={}) {
+  const project=input?.project,options=input?.selection?.powerSupplyPlacement||{};
+  const empty={sourceStamp:input?.sourceStamp,status:'blocked',patch:null,preview:{kind:'powerSupplyPlacement',routes:[],orders:[],connections:[],powerSupplies:[],assignments:[],rejections:[]},requiredConfirmations:[],unrouted:[],diagnostics:[],variants:[]};
+  if(!project||input.sourceStamp!==routingInputStamp(project)){empty.diagnostics.push(routingIssue('stale'));return empty;}
+  let operations=0,tried=0,searchStates=0,limit=false;const rejected=[];
+  const progress=async phase=>{if(signal?.aborted)throw 'cancelled';onProgress?.({phase,completed:tried,total:maxCandidates,operations:++operations,chunkMs:0});await new Promise(resolve=>setTimeout(resolve,0));if(signal?.aborted)throw 'cancelled';};
+  const reject=issue=>{if(!rejected.some(r=>routingInputStamp(r)===routingInputStamp(issue)))rejected.push(issue);};
+  try {
+    await progress('placementPrepare');
+    let sections=[...(project.routingLedSections||[])].sort(routeIdOrder);const supplies=(project.routingNodes||[]).filter(n=>n.kind==='powerSupply').sort(routeIdOrder);
+    const zones=(project.routingConstraints||[]).filter(z=>z.kind==='equipmentZone'&&(!options.zoneIds||options.zoneIds.includes(z.id))).sort(routeIdOrder);
+    if(!sections.length)reject(routingIssue('placementSections'));
+    if(!zones.length)reject(routingIssue('placementPlaces'));
+    const template=supplies.find(n=>n.id===options.templateNodeId),additional=Number.isInteger(options.maxAdditional)&&options.maxAdditional>=0?options.maxAdditional:0;
+    const requested=(options.profileIds||[]).map(id=>project.routingProfiles?.find(p=>p.id===id&&p.family==='powerSupply')).filter(Boolean);
+    if((options.profileIds||[]).some(id=>!requested.some(p=>p.id===id))){empty.diagnostics=[routingIssue('placementPassport')];return empty;}
+    const profiles=requested.length?requested:template?.data?.powerSupplySnapshot?[template.data.powerSupplySnapshot]:[];
+    const possibilities=[];
+    for(const node of supplies) {
+      for(const zone of zones) {
+        const positions=[node.position];if(!supplyPlacementNodeFixed(node)&&options.movableNodeIds?.includes(node.id)&&zone.settings.position)positions.push(zone.settings.position);
+        const nodeProfiles=!supplyPlacementNodeFixed(node)&&requested.length?requested:[node.data?.powerSupplySnapshot];
+        for(const position of positions)for(const profile of nodeProfiles){const candidate=supplyPlacementAt(project,node,zone,profile,position);if(candidate.issue){reject(candidate.issue);continue;}
+          const key=node.id+'/'+zone.id+'/'+routingInputStamp(position)+'/'+routingInputStamp(profile);if(!possibilities.some(c=>c.key===key))possibilities.push({...candidate,key,additional:false});}
+      }
+    }
+    if(additional&&template)for(const zone of zones)for(const profile of profiles){const node={...template,schemeId:zone.schemeId};const candidate=supplyPlacementAt(project,node,zone,profile,zone.settings.position);if(candidate.issue)reject(candidate.issue);else possibilities.push({...candidate,key:'new/'+zone.id+'/'+routingInputStamp(profile),additional:true});}
+    if(additional&&!template)reject(routingIssue('placementTemplate'));
+    if(!possibilities.length)reject(routingIssue('placementPassport'));
+    if(!sections.length||!zones.length||!possibilities.length){empty.diagnostics=rejected;return empty;}
+    if(input.selection.sectionIds){
+      const selectedSections=new Set(input.selection.sectionIds);const sourceIds=new Set();const controllerIds=new Set();let expanded=true;
+      if(input.selection.sectionIds.some(id=>!sections.some(s=>s.id===id))||!selectedSections.size){empty.diagnostics=[routingIssue('placementSections')];return empty;}
+      while(expanded){expanded=false;for(const section of sections){if(!selectedSections.has(section.id)&&!sourceIds.has(section.powerSupplyNodeId)&&!controllerIds.has(section.controllerNodeId))continue;
+        if(!selectedSections.has(section.id)){selectedSections.add(section.id);expanded=true;}
+        if(section.powerSupplyNodeId&&section.powerSupplyNodeId!=='0'&&!sourceIds.has(section.powerSupplyNodeId)){sourceIds.add(section.powerSupplyNodeId);expanded=true;}
+        if(section.controllerNodeId&&!controllerIds.has(section.controllerNodeId)){controllerIds.add(section.controllerNodeId);expanded=true;}
+      }}sections=sections.filter(s=>selectedSections.has(s.id));
+    }
+    const scopeSectionIds=sections.map(s=>s.id);
+    // Obtain independent calculated section demand, including a separate controller's input.
+    const baseline=calculatePowerSupplyPlacement(project,scopeSectionIds).calculation;
+    const groups=[];
+    for(const section of sections){
+      let group=section.controllerNodeId?groups.find(g=>g.controllerId===section.controllerNodeId):null;
+      if(!group){group={sections:[],controllerId:section.controllerNodeId||null};groups.push(group);}group.sections.push(section);
+    }
+    for(const group of groups){
+      const rows=group.sections.map(s=>baseline.values.sections.find(r=>r.ref.id===s.id));
+      group.powerW=group.controllerId?baseline.values.controllers.find(c=>c.ref.id===group.controllerId)?.inputPowerW:rows.reduce((n,r)=>n===null||!Number.isFinite(r?.powerW)?null:n+r.powerW,0);
+      group.fixedIds=[...new Set(group.sections.filter(s=>supplyPlacementFixed(s)||input.selection.sectionIds&&!input.selection.sectionIds.includes(s.id)).map(s=>s.powerSupplyNodeId))];
+      if(!Number.isFinite(group.powerW)||group.fixedIds.length>1)reject(supplyPlacementIssue('placementLoad','routingLedSections',group.sections[0].id,'profileSnapshot'));
+    }
+    if(groups.some(g=>!Number.isFinite(g.powerW)||g.fixedIds.length>1)){empty.diagnostics=rejected;return empty;}
+    groups.sort((a,b)=>b.fixedIds.length-a.fixedIds.length||b.powerW-a.powerW||routeIdOrder(a.sections[0],b.sections[0]));
+    // A potential existing source is not yet an affected source. Reserve all of
+    // its unchanged loads only when choosing it; an independent unfinished circuit
+    // must not poison an otherwise complete choice on another source.
+    const reserves=new Map();
+    for(const option of possibilities){
+      const outside=option.additional?[]:(project.routingLedSections||[]).filter(s=>s.powerSupplyNodeId===option.node.id&&!scopeSectionIds.includes(s.id));
+      if(!outside.length){option.reservedGroups=[];option.reservedPowerW=0;continue;}
+      if(!reserves.has(option.node.id)){
+        const assessed=calculatePowerSupplyPlacement(project,outside.map(s=>s.id));
+        const all=(project.routingLedSections||[]).filter(s=>assessed.sectionIds.includes(s.id)&&!scopeSectionIds.includes(s.id));
+        const fixedIds=[...new Set(all.map(s=>s.powerSupplyNodeId))];
+        const powerW=assessed.calculation.values.supplies.find(s=>s.ref.id===option.node.id)?.loadW;
+        reserves.set(option.node.id,{sections:all,fixedIds,powerW});
+      }
+      const reserve=reserves.get(option.node.id);option.reservedGroups=[reserve];option.reservedPowerW=reserve.powerW;
+      if(!Number.isFinite(reserve.powerW)||reserve.fixedIds.length!==1||!reserve.sections.every(s=>s.profileSnapshot?.data?.voltageV===option.profile.data.outputVoltageV&&(s.controllerNodeId||s.profileSnapshot?.data?.control===option.profile.data.control))){
+        option.unavailable=true;reject(supplyPlacementIssue('placementLoad','routingLedSections',outside[0].id,'profileSnapshot'));
+      }
+    }
+    const complete=[];
+    async function evaluate(slots){
+      await progress('placementRoutes');tried++;
+      const next=structuredClone(project),counter={...project.counters};
+      const mint=kind=>{counter['#'+kind]=Math.max(counter['#'+kind]||0,...(kind==='routingPorts'?next.routingNodes.flatMap(n=>n.ports||[]):next[kind]||[]).map(r=>Number(r.id)))+1;return String(counter['#'+kind]);};
+      const selected=new Set();const installations=new Map();const previewSupplies=[];const assignments=[];
+      function fail(code,collection,id,field){reject(supplyPlacementIssue(code,collection,id,field));return null;}
+      const replaceEnd=(end,old,nextEnd)=>end?.nodeId===old.nodeId&&end.portId===old.portId?{...end,...nextEnd}:end;
+      const rewire=(cable,old,newEnd)=>({...cable,from:replaceEnd(cable.from,old,newEnd),to:replaceEnd(cable.to,old,newEnd),roles:cable.roles.map(r=>({...r,coreMap:r.coreMap.map(m=>({...m,from:replaceEnd(m.from,old,newEnd),to:replaceEnd(m.to,old,newEnd)}))}))});
+      for(const slot of slots){
+        const source=slot.node,profile=slot.profile;
+        let node=next.routingNodes.find(n=>n.id===source.id);
+        if(slot.additional){
+          node={...structuredClone(source),id:mint('routingNodes'),label:profile.label+' · '+(previewSupplies.length+1),schemeId:slot.zone.schemeId,ports:source.ports.map(port=>({...port,id:mint('routingPorts')}))};delete node.host;
+          // A new unit has its own AC cable, connected to the template's existing AC circuit.
+          const ac=source.ports.filter(p=>p.kind==='acInput');
+          const originals=project.routingCables.filter(c=>c.status==='connected'&&[c.from,c.to].some(e=>e.nodeId===source.id&&ac.some(p=>p.id===e.portId)));
+          if(originals.length!==1)return fail('placementAc','routingNodes',source.id,'ports');
+          const old=originals[0];const oldEnd=[old.from,old.to].find(e=>e.nodeId===source.id);const port=node.ports.find(p=>p.kind==='acInput');
+          const line=next.routingLines.find(l=>old.roles.some(r=>r.lineId===l.id)&&l.system==='power');
+          if(!line||line.source.nodeId===source.id||old.roles.length!==1)return fail('placementAc','routingCables',old.id,'roles');
+          const end={nodeId:node.id,portId:port.id},copy={...rewire(structuredClone(old),oldEnd,end),id:mint('routingCables'),label:old.label+' · '+node.label,walk:[],review:{}};
+          next.routingCables.push(copy);line.members.push(end);selected.add(copy.id);
+          installations.set(copy.id,old);
+          node.data={};next.routingNodes.push(node);
+        }
+        node.position=structuredClone(slot.position);node.data={...node.data,powerSupplySnapshot:structuredClone(profile),ledConditions:slot.conditions};
+        const port=node.ports?.filter(p=>p.kind==='dcOutput');if(port?.length!==1)return fail('placementWiring','routingNodes',node.id,'ports');
+        previewSupplies.push({nodeId:node.id,label:node.label,zoneId:slot.zone.id,profileLabel:profile.label,profileSnapshot:profile,position:node.position,additional:slot.additional,loadW:slot.loadW,capacityW:slot.capacityW,sectionIds:slot.groups.flatMap(g=>g.sections.map(s=>s.id))});
+        for(const group of slot.groups)for(const section of group.sections){
+          const existing=next.routingLedSections.find(s=>s.id===section.id);const oldSource=project.routingNodes.find(n=>n.id===section.powerSupplyNodeId);const oldPort=oldSource?.ports?.filter(p=>p.kind==='dcOutput');
+          assignments.push({sectionId:section.id,beforeNodeId:section.powerSupplyNodeId||null,powerSupplyNodeId:node.id,fixed:supplyPlacementFixed(section)});
+          if(!oldSource||oldPort?.length!==1)return fail('placementWiring','routingLedSections',section.id,'powerSupplyNodeId');
+          if(existing.powerSupplyNodeId!==node.id){
+            const targets=group.controllerId?[group.controllerId]:section.feedNodeIds;
+            const incoming=next.routingCables.filter(c=>c.status==='connected'&&c.roles.every(r=>next.routingLines.some(l=>l.id===r.lineId&&l.system==='ledDc'))&&[c.from,c.to].some(e=>e.nodeId===oldSource.id&&e.portId===oldPort[0].id)&&[c.from,c.to].some(e=>targets.includes(e.nodeId)));
+            if(!targets.every(id=>incoming.some(c=>c.from.nodeId===id||c.to.nodeId===id)||group.controllerId&&next.routingCables.some(c=>c.from.nodeId===node.id&&c.to.nodeId===id||c.to.nodeId===node.id&&c.from.nodeId===id)))return fail('placementWiring','routingLedSections',section.id,'feedNodeIds');
+            for(const cable of incoming){
+              if(cable.walk.some(step=>next.routingSegments.find(s=>s.id===step.segmentId)?.locked))return fail('plannerLocked','routingCables',cable.id,'walk');
+              const changed=rewire(cable,{nodeId:oldSource.id,portId:oldPort[0].id},{nodeId:node.id,portId:port[0].id});next.routingCables[next.routingCables.indexOf(cable)]=changed;selected.add(cable.id);
+              for(const role of cable.roles){const line=next.routingLines.find(l=>l.id===role.lineId);const others=next.routingCables.filter(c=>c.id!==cable.id&&c.roles.some(r=>r.lineId===line.id));
+                if(others.some(c=>c.from.nodeId===oldSource.id||c.to.nodeId===oldSource.id))return fail('placementWiring','routingLines',line.id,'source');
+                line.source=replaceEnd(line.source,{nodeId:oldSource.id,portId:oldPort[0].id},{nodeId:node.id,portId:port[0].id});line.members=line.members.map(end=>replaceEnd(end,{nodeId:oldSource.id,portId:oldPort[0].id},{nodeId:node.id,portId:port[0].id}));}
+            }
+            existing.powerSupplyNodeId=node.id;
+          }
+        }
+        // Include every incident cable: moving a common source cannot leave an unselected path behind.
+        for(const cable of next.routingCables)if([cable.from.nodeId,cable.to.nodeId].includes(node.id))selected.add(cable.id);
+      }
+      for(const id of selected){const original=installations.get(id)||project.routingCables.find(c=>c.id===id);if(original)installations.set(id,original);}
+      const route=await planRouting(buildRoutingInput(next,{cableIds:[...selected],connections:'keep'}).input,{signal,...routeOptions,onProgress:value=>onProgress?.({...value,phase:'placementRoutes',candidate:tried})});
+      if(route.status==='cancelled'||route.status==='resourceLimit')throw route.status;
+      if(route.status!=='ready'){route.diagnostics.forEach(reject);for(const pair of route.unrouted)reject(supplyPlacementIssue(pair.code||'plannerNoPath','routingCables',pair.cableId,'walk'));return;}
+      // A uniform, explicitly shown installation passport follows a cable's new path.
+      // Different old conditions are not interpolated onto a newly proposed segment.
+      for(const cable of route.patch.put.routingCables){
+        const original=installations.get(cable.id);const snapshots=original?.walk.map(step=>project.routingSegments.find(s=>s.id===step.segmentId)?.installationProfileSnapshot);
+        const snapshot=snapshots?.[0];
+        if(!snapshot||snapshots.some(s=>routingInputStamp(s)!==routingInputStamp(snapshot)))return fail('placementInstallation','routingCables',cable.id,'installationProfileSnapshot');
+        for(const step of cable.walk){const segment=route.patch.put.routingSegments.find(s=>s.id===step.segmentId);if(!segment)continue;
+          if(segment.installationProfileSnapshot&&routingInputStamp(segment.installationProfileSnapshot)!==routingInputStamp(snapshot))return fail('placementInstallation','routingCables',cable.id,'installationProfileSnapshot');
+          segment.installationProfileSnapshot=structuredClone(snapshot);
+        }
+      }
+      const applied=applyRoutingPatch(next,route.patch);if(applied.problems.length){applied.problems.forEach(reject);return;}
+      const candidate=applied.project;const evaluationSectionIds=[...new Set([...scopeSectionIds,...slots.flatMap(s=>s.groups.flatMap(g=>g.sections.map(section=>section.id)))])];const assessment=calculatePowerSupplyPlacement(candidate,evaluationSectionIds,{pendingPassageIds:route.requiredConfirmations.map(c=>c.constraintId)});const calculation=assessment.calculation;
+      if(assessment.status==='blocked'){
+        for(const check of assessment.blockingChecks)reject({...routingIssue('placementCalculation',check.missing[0]||'',check.refs),check});return;
+      }
+      const routes=route.preview.routes.map(r=>({...r,system:candidate.routingLines.find(l=>candidate.routingCables.find(c=>c.id===r.cableId).roles.some(role=>role.lineId===l.id))?.system}));
+      const dcMm=routes.filter(r=>r.system==='ledDc').reduce((n,r)=>n+r.lengthMm,0);const acMm=routes.filter(r=>r.system==='power').reduce((n,r)=>n+r.lengthMm,0);
+      const key=slots.map(s=>s.key+':'+s.groups.flatMap(g=>g.sections.map(s=>s.id)).join(',')).join('|');
+      const preview={...empty.preview,powerSupplies:previewSupplies,assignments,routes,orders:route.preview.orders,connections:route.preview.connections,calculation,placementStatus:route.requiredConfirmations.length?'pendingConfirmations':assessment.status,afterConfirmationsStatus:assessment.status,pendingGeometryProblems:assessment.pendingGeometryProblems,preliminaryChecks:assessment.preliminaryChecks,cost:[slots.filter(s=>s.additional).length,dcMm,acMm,key],installation:'existingUniformCablePassport',scopeSectionIds:evaluationSectionIds,movableNodeIds:options.movableNodeIds||[],rejections:[]};
+      const proposal={sourceStamp:input.sourceStamp,status:'ready',patch:supplyPlacementPatch(project,candidate),preview,requiredConfirmations:route.requiredConfirmations,unrouted:[],diagnostics:[]};proposal.proposalStamp=supplyPlacementSeal(proposal);
+      if(!proposal.requiredConfirmations.length){const checked=routingApplyProposal(project,proposal,applyRoutingPatch);if(checked.problems.length){checked.problems.forEach(reject);return;}}
+      complete.push(proposal);
+    }
+    function compatible(group,slot){
+      const d=slot.profile.data;
+      return (!group.fixedIds.length||!slot.additional&&slot.node.id===group.fixedIds[0])&&group.sections.every(s=>s.profileSnapshot?.data?.voltageV===d.outputVoltageV&&(s.controllerNodeId||s.profileSnapshot?.data?.control===d.control));
+    }
+    async function visit(index,slots){
+      if(++searchStates>5000||tried>=maxCandidates){limit=true;return;}
+      if(searchStates%32===0)await progress('placementSearch');
+      if(index===groups.length){await evaluate(slots);return;}
+      const group=groups[index];
+      for(let i=0;i<slots.length;i++)if(compatible(group,slots[i])&&slots[i].loadW+group.powerW<=slots[i].capacityW+1e-9){const next=slots.map((s,j)=>j===i?{...s,loadW:s.loadW+group.powerW,groups:[...s.groups,group]}:s);await visit(index+1,next);if(limit)return;}
+      for(const option of possibilities){
+        if(option.unavailable||!compatible(group,option)||group.powerW+option.reservedPowerW>option.capacityW+1e-9||slots.some(s=>s.key===option.key||!s.additional&&!option.additional&&s.node.id===option.node.id)||option.additional&&slots.filter(s=>s.additional).length>=additional)continue;
+        // One explicit mounting position per zone: two physical units never overlap there.
+        if(slots.some(s=>s.zone.id===option.zone.id))continue;
+        await visit(index+1,[...slots,{...option,loadW:group.powerW+option.reservedPowerW,groups:[...option.reservedGroups,group]}]);if(limit)return;
+      }
+    }
+    await visit(0,[]);await progress('placementComplete');
+    if(limit){empty.status='resourceLimit';empty.diagnostics=[routingIssue('plannerLimit')];return empty;}
+    complete.sort((a,b)=>{for(let i=0;i<3;i++){const delta=a.preview.cost[i]-b.preview.cost[i];if(Math.abs(delta)>1e-6)return delta;}return a.preview.cost[3].localeCompare(b.preview.cost[3]);});
+    if(!complete.length){empty.status=limit?'resourceLimit':'blocked';empty.diagnostics=rejected.length?rejected:[routingIssue(limit?'plannerLimit':'placementCapacity')];return empty;}
+    // Every returned choice is independently sealed; the UI applies exactly the chosen one.
+    for(const p of complete){p.preview.rejections=rejected;p.preview.search={evaluated:tried,limited:limit,globalOptimum:false};p.proposalStamp=supplyPlacementSeal(p);}
+    return {...complete[0],variants:complete};
+  } catch(error){if(error==='cancelled'||error==='resourceLimit'){empty.status=error;empty.diagnostics=[routingIssue(error==='cancelled'?'plannerCancelled':'plannerLimit')];return empty;}throw error;}
 }

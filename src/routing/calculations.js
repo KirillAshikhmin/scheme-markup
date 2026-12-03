@@ -1,5 +1,6 @@
-import { buildRoutingGeometry, routingCablePath, routingLedGeometry } from "./geometry.js";
-import { routingInputStamp, routingIssue, ROUTING_PROFILE_FIELDS, ROUTING_ELECTRICAL_FIELDS } from "./model.js";
+import { pointInOutline } from "../model.js";
+import { buildRoutingGeometry, routingCablePath, routingLedGeometry, routingPointWorld } from "./geometry.js";
+import { routingInputStamp, routingIssue, ROUTING_PROFILE_FIELDS, ROUTING_ELECTRICAL_FIELDS, routingConstraintValid, registerRoutingPlacementValidator } from "./model.js";
 import { routingRuleSet, lookupRoutingTable, routingCalculationCheck } from "./rules.js";
 
 export const ROUTING_ALLOWANCE_FIELDS = Object.freeze(["startAllowanceMm", "endAllowanceMm", "otherInstalledAllowanceMm", "purchasePercent"]);
@@ -945,3 +946,93 @@ export function routingLedReportState(project,report,ruleSet=routingRuleSet()){
   const current=buildCalculationInput(project,report.inputSnapshot.selection||{});
   return current.stamp===report.inputStamp&&routingInputStamp(report.inputSnapshot)===report.inputStamp?'current':'stale';
 }
+
+// Close over every section sharing these sources, every DC path, and all members
+// of their AC circuits. An unrelated circuit/report cannot invalidate this choice.
+function supplyPlacementCalculationInput(project,sectionIds,pendingPassageIds=[]) {
+  const sections=(project.routingLedSections||[]).filter(s=>!sectionIds||sectionIds.includes(s.id)),nodes=new Set(sections.flatMap(s=>[s.powerSupplyNodeId,s.controllerNodeId,...s.feedNodeIds].filter(Boolean)));
+  const lines=project.routingLines||[],cables=project.routingCables||[];const lineIds=new Set();
+  let changed=true;
+  while(changed){changed=false;for(const cable of cables){if(!cable.roles.some(r=>lines.some(l=>l.id===r.lineId&&l.system==='ledDc'))||![cable.from.nodeId,cable.to.nodeId].some(id=>nodes.has(id)))continue;
+    for(const end of [cable.from,cable.to])if(!nodes.has(end.nodeId)){nodes.add(end.nodeId);changed=true;}
+    for(const role of cable.roles)lineIds.add(role.lineId);
+  }}
+  for(const line of lines)if(line.system==='power'&&line.members.some(m=>sections.some(s=>s.powerSupplyNodeId===m.nodeId)))lineIds.add(line.id);
+  const cableIds=cables.filter(c=>c.roles.some(r=>lineIds.has(r.lineId))).map(c=>c.id);
+  // Empty selections have a legacy "all" meaning in buildCalculationInput.
+  const raw=buildCalculationInput(project,{lineIds:[...lineIds],cableIds}).input;
+  const selectedCables=raw.cables.filter(c=>cableIds.includes(c.id)),selectedLines=raw.lines.filter(l=>lineIds.has(l.id));
+  for(const line of selectedLines)for(const end of [line.source,...line.members])nodes.add(end.nodeId);
+  const segmentIds=new Set(selectedCables.flatMap(c=>c.walk.map(step=>step.segmentId)));
+  for(const segment of raw.segments)if(segmentIds.has(segment.id)){nodes.add(segment.fromNodeId);nodes.add(segment.toNodeId);}
+  const relevant=p=>p.refs?.some(r=>r.collection==='routingCables'&&cableIds.includes(r.id)||r.collection==='routingNodes'&&nodes.has(r.id)||r.collection==='routingSegments'&&segmentIds.has(r.id));
+  const allProblems=[...raw.geometryProblems,...buildRoutingGeometry(project).problems].filter(relevant);
+  const pendingGeometryProblems=allProblems.filter(p=>p.code==='passage'&&p.refs?.some(r=>r.collection==='routingSegments'&&raw.segments.some(s=>s.id===r.id&&pendingPassageIds.includes(s.passageId))));
+  const geometryProblems=allProblems.filter(p=>!pendingGeometryProblems.includes(p)).filter((p,index,all)=>all.findIndex(other=>routingInputStamp(other)===routingInputStamp(p))===index);
+  return {input:{...raw,sections:raw.sections.filter(s=>sections.some(row=>row.id===s.id)),cables:selectedCables,lines:selectedLines,nodes:raw.nodes.filter(n=>nodes.has(n.id)),segments:raw.segments.filter(s=>segmentIds.has(s.id)),geometryProblems},pendingGeometryProblems};
+}
+
+/** Authoritative placement assessment: the only permitted preliminary gap is the
+ * strip's documented internal bound. Every related source/controller load and
+ * member of the AC circuit participates, independently of stored reports.
+ */
+export function calculatePowerSupplyPlacement(project,sectionIds,{pendingPassageIds=[]}={}) {
+  const allSections=project.routingLedSections||[];
+  const closeSections=(initial,includeAc)=>{
+    const selected=new Set(initial),sources=new Set(),controllers=new Set();let expanded=true;
+    while(expanded){expanded=false;for(const s of allSections){
+      if(!selected.has(s.id)&&!sources.has(s.powerSupplyNodeId)&&!controllers.has(s.controllerNodeId))continue;
+      if(!selected.has(s.id)){selected.add(s.id);expanded=true;}
+      if(s.powerSupplyNodeId&&s.powerSupplyNodeId!=='0'&&!sources.has(s.powerSupplyNodeId)){sources.add(s.powerSupplyNodeId);expanded=true;}
+      if(s.controllerNodeId&&!controllers.has(s.controllerNodeId)){controllers.add(s.controllerNodeId);expanded=true;}
+    }
+    if(includeAc)for(const line of project.routingLines||[])if(line.system==='power'&&line.members.some(m=>sources.has(m.nodeId)))for(const member of line.members){
+      if(!sources.has(member.nodeId)&&project.routingNodes?.some(n=>n.id===member.nodeId&&n.kind==='powerSupply')){sources.add(member.nodeId);expanded=true;}
+    }}
+    return allSections.filter(s=>selected.has(s.id)).map(s=>s.id);
+  };
+  const ids=closeSections(sectionIds||allSections.map(s=>s.id),false);
+  // Other sources sharing AC protection contribute their complete actual loads.
+  // They are calculation dependencies, not permission to relocate/reassign them.
+  const calculationSectionIds=closeSections(ids,true);
+  const prepared=supplyPlacementCalculationInput(project,calculationSectionIds,pendingPassageIds);const calculation=calculateLedSupply(prepared.input);
+  const preliminaryChecks=calculation.checks.filter(check=>check.status==='incomplete'&&check.reason==='ledInternalModel'&&check.missing.length>0&&check.missing.every(field=>field==='led.internalModel'));
+  const blockingChecks=calculation.checks.filter(check=>check.status==='fail'||check.status==='incomplete'&&!preliminaryChecks.includes(check));
+  return {status:blockingChecks.length||!ids.length?'blocked':preliminaryChecks.length?'draft':'complete',calculation,sectionIds:ids,calculationSectionIds,blockingChecks,preliminaryChecks,pendingGeometryProblems:prepared.pendingGeometryProblems};
+}
+
+/** Site checks repeated by the model writer, using actual nodes and passports.
+ * Preview labels, client statuses and claimed capacities confer no permission.
+ */
+export function validatePowerSupplyPlacementSites(project,placements,sectionIds) {
+  const problems=[],nodes=project.routingNodes||[];
+  const problem=(code,id,field)=>problems.push(routingIssue(code,field,[{collection:'routingNodes',id}]));
+  const inside=(point,polygon)=>pointInOutline(point,polygon)||polygon.some((a,i)=>{const b=polygon[(i+1)%polygon.length],len=Math.hypot(b.x-a.x,b.y-a.y);return len>0&&Math.abs((b.x-a.x)*(point.y-a.y)-(b.y-a.y)*(point.x-a.x))<=.001*len&&(point.x-a.x)*(point.x-b.x)+(point.y-a.y)*(point.y-b.y)<=.001;});
+  const required=[...new Set((project.routingLedSections||[]).filter(s=>sectionIds.includes(s.id)).map(s=>s.powerSupplyNodeId))];
+  if(!Array.isArray(placements)||required.some(id=>placements.filter(p=>p.nodeId===id).length!==1))return [routingIssue('placementInvariant')];
+  for(const placed of placements){
+    const node=nodes.find(n=>n.id===placed.nodeId&&n.kind==='powerSupply'),zone=project.routingConstraints?.find(z=>z.id===placed.zoneId&&z.kind==='equipmentZone');
+    if(!node||!zone||zone.schemeId!==node.schemeId||!routingConstraintValid(zone)){problem('placementZone',placed.nodeId,'position');continue;}
+    const d=node.data?.powerSupplySnapshot?.data||{},conditions=node.data?.ledConditions||{},settings=zone.settings;
+    if(settings.accessible!==true||!electricalNumber(settings.ambientC)||!settings.cooling||conditions.accessible!==true||conditions.ambientC!==settings.ambientC||conditions.cooling!==settings.cooling)problem('placementConditions',node.id,'data.ledConditions');
+    if(['widthMm','depthMm','heightMm'].some(k=>!electricalPositive(d[k])||!electricalPositive(settings[k])||settings[k]<d[k])){problem('placementDimensions',node.id,'data.powerSupplySnapshot');continue;}
+    const p=node.position,polygon=zone.geometry.pointsMm;
+    const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>({x:p.xMm+x*d.widthMm/2,y:p.yMm+y*d.depthMm/2}));
+    // Check corners and polygon/rectangle edge intersections, including concave places.
+    const crosses=(a,b,c,e)=>{const cross=(p,q,r)=>(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);return cross(a,b,c)*cross(a,b,e)<-1e-8&&cross(c,e,a)*cross(c,e,b)<-1e-8;};
+    if(!corners.every(c=>inside(c,polygon))||corners.some((a,i)=>polygon.some((b,j)=>crosses(a,corners[(i+1)%4],b,polygon[(j+1)%polygon.length]))))problem('placementDimensions',node.id,'position');
+    const world=routingPointWorld(project,node);
+    if(!world.xyzMm||settings.fullHeight!==true&&(world.xyzMm.z-world.source.baseMm<zone.geometry.minZMm||world.xyzMm.z-world.source.baseMm+d.heightMm>zone.geometry.maxZMm))problem('placementDimensions',node.id,'position.offsetMm');
+    for(const other of nodes){if(other.id===node.id||other.kind!=='powerSupply'||other.schemeId!==node.schemeId)continue;
+      const od=other.data?.powerSupplySnapshot?.data||{};const ow=routingPointWorld(project,other);
+      if(!ow.xyzMm||!world.xyzMm)continue;
+      if(Math.abs(p.xMm-other.position.xMm)<(d.widthMm+(od.widthMm||0))/2&&Math.abs(p.yMm-other.position.yMm)<(d.depthMm+(od.depthMm||0))/2&&world.xyzMm.z<ow.xyzMm.z+(od.heightMm||.001)&&ow.xyzMm.z<world.xyzMm.z+d.heightMm)problem('placementDimensions',node.id,'position');
+    }
+  }
+  return problems;
+}
+
+registerRoutingPlacementValidator((project,preview)=>{
+  const assessment=calculatePowerSupplyPlacement(project,preview.scopeSectionIds);
+  return {assessment,siteProblems:validatePowerSupplyPlacementSites(project,preview.powerSupplies,assessment.sectionIds)};
+});
