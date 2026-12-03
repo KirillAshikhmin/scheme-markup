@@ -12994,6 +12994,7 @@ function idsRewrite(project, maps, aids, whole) {
 
   if (patch.routingReports) patch.routingReports = patch.routingReports.map(report => {
     const next = routingReportReferences(report, moveBy);
+    if (report.kind === "electrical") return next;
     if (!report.inputSnapshot || typeof report.inputSnapshot !== "object") return next;
     return { ...next, inputSnapshot: { ...report.inputSnapshot, ...idsRewrite(report.inputSnapshot, maps, null, whole) } };
   });

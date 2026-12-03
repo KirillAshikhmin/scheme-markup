@@ -40,3 +40,15 @@ export function lookupRoutingTable(tableId, query, ruleSet = RU_RESIDENTIAL_RULE
   if (row.value == null) return result("unsupported", { reason: "sourceDash" });
   return result("value", { value: structuredClone(row.value), row: Object.fromEntries(table.keys.map(key => [key, q[key]])), assumptions: structuredClone(table.scope) });
 }
+
+// Один формат доказательства для AC и следующих расчётных модулей.
+// Число из lookup не превращается в успех: caller задаёт применимость и сравнение.
+export function routingCalculationCheck(ruleSet, ruleId, detail = {}) {
+  const rule=ruleSet?.rules?.find(row=>row.id===ruleId);
+  const sources=(rule?.sourceIds||[]).map(id=>ruleSet.sources.find(row=>row.id===id)).filter(Boolean);
+  const check={ruleId,source:sources[0]||null,sources,version:ruleSet?.version||null,clauses:rule?.clauses||[],formula:rule?.formula||null,
+    inputs:[],refs:[],applicability:'applicable',limit:null,value:null,unit:null,status:'incomplete',reason:'missingInput',missing:[],...detail};
+  if(!rule){check.status='incomplete';check.reason='ruleNotBundled';check.missing=[...check.missing,'ruleSet.'+ruleId];}
+  const json=value=>value===undefined||typeof value==='number'&&!Number.isFinite(value)?null:Array.isArray(value)?value.map(json):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).map(([key,item])=>[key,json(item)])):value;
+  return json(check);
+}
