@@ -180,6 +180,21 @@
     "expected": null
   },
   {
+    "id": "ampacityXlpe3-Al240-A2",
+    "tableId": "ampacityXlpe3",
+    "query": {
+      "continuousDuty": true,
+      "frequencyHz": 50,
+      "installationConfirmed": true,
+      "conductorShapeConfirmed": true,
+      "material": "Al",
+      "sectionMm2": 240,
+      "method": "A2"
+    },
+    "expectedStatus": "value",
+    "expected": 273
+  },
+  {
     "id": "ampacityXlpe3-Cu2.5-B2",
     "tableId": "ampacityXlpe3",
     "query": {
@@ -551,7 +566,9 @@
       "sameMaterial": true,
       "role": "PE",
       "inCableOrCommonEnclosure": true,
-      "phaseSectionMm2": 16
+      "phaseSectionMm2": 16,
+      "material": "Cu",
+      "peMaterial": "Cu"
     },
     "expectedStatus": "value",
     "expected": {
@@ -566,7 +583,9 @@
       "sameMaterial": true,
       "role": "PE",
       "inCableOrCommonEnclosure": true,
-      "phaseSectionMm2": 16.1
+      "phaseSectionMm2": 16.1,
+      "material": "Cu",
+      "peMaterial": "Cu"
     },
     "expectedStatus": "value",
     "expected": {
@@ -581,7 +600,9 @@
       "sameMaterial": true,
       "role": "PE",
       "inCableOrCommonEnclosure": true,
-      "phaseSectionMm2": 35
+      "phaseSectionMm2": 35,
+      "material": "Cu",
+      "peMaterial": "Cu"
     },
     "expectedStatus": "value",
     "expected": {
@@ -596,7 +617,9 @@
       "sameMaterial": true,
       "role": "PE",
       "inCableOrCommonEnclosure": true,
-      "phaseSectionMm2": 35.1
+      "phaseSectionMm2": 35.1,
+      "material": "Cu",
+      "peMaterial": "Cu"
     },
     "expectedStatus": "value",
     "expected": {
@@ -611,7 +634,118 @@
       "sameMaterial": false,
       "role": "PE",
       "inCableOrCommonEnclosure": true,
-      "phaseSectionMm2": 16
+      "phaseSectionMm2": 16,
+      "material": "Cu",
+      "peMaterial": "Al"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "PE-Cu25",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": true,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 25,
+      "material": "Cu",
+      "peMaterial": "Cu"
+    },
+    "expectedStatus": "value",
+    "expected": {
+      "factor": 0,
+      "minimumMm2": 16
+    }
+  },
+  {
+    "id": "PE-unknown-materials",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": true,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 25
+    },
+    "expectedStatus": "incomplete",
+    "expected": null,
+    "expectedMissing": [
+      "material",
+      "peMaterial"
+    ]
+  },
+  {
+    "id": "PE-unknown-phase-material",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": true,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 25,
+      "material": null,
+      "peMaterial": "Cu"
+    },
+    "expectedStatus": "incomplete",
+    "expected": null,
+    "expectedMissing": [
+      "material"
+    ]
+  },
+  {
+    "id": "PE-unknown-pe-material",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": true,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 25,
+      "material": "Cu",
+      "peMaterial": null
+    },
+    "expectedStatus": "incomplete",
+    "expected": null,
+    "expectedMissing": [
+      "peMaterial"
+    ]
+  },
+  {
+    "id": "PE-Al25",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": true,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 25,
+      "material": "Al",
+      "peMaterial": "Al"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "PE-steel25",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": true,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 25,
+      "material": "Steel",
+      "peMaterial": "Steel"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "PE-mixed-materials",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": true,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 25,
+      "material": "Cu",
+      "peMaterial": "Al"
     },
     "expectedStatus": "unsupported",
     "expected": null

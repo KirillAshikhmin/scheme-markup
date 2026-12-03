@@ -24,6 +24,27 @@ test("T08: полный локальный пакет содержит пров�
     assert.equal(actual.status,c.expectedStatus,c.id);
     if(c.expectedStatus==="value") assert.deepEqual(actual.value,c.expected,c.id);
     else assert.equal(actual.value,null,c.id);
+    if(c.expectedMissing) assert.deepEqual(actual.missing,c.expectedMissing,c.id+" missing");
     assert.ok(actual.source && actual.clause,c.id);
   }
+});
+
+// Эталон из ГОСТ Р 50571.5.52-2011, B.52.5, PDF38/стр.33: Al240, графа3/A2.
+test("T08 F1: B.52.5 Al 240 мм² A2 даёт 273 А", () => {
+  const actual=rules.lookupRoutingTable("ampacityXlpe3",{material:"Al",sectionMm2:240,method:"A2",continuousDuty:true,frequencyHz:50,installationConfirmed:true,conductorShapeConfirmed:true});
+  assert.equal(actual.status,"value");
+  assert.equal(actual.unit,"A");
+  assert.equal(actual.value,273);
+});
+
+// Таблица54.2, PDF13/стр.9: заголовки обоих сечений указывают Cu.
+test("T08 F2: ступени PE требуют подтверждённые Cu/Cu, Cu25 даёт PE16", () => {
+  const query={phaseSectionMm2:25,sameMaterial:true,role:"PE",inCableOrCommonEnclosure:true};
+  const materials=[{}, {material:null,peMaterial:"Cu"}, {material:"Cu",peMaterial:null}, {material:"Al",peMaterial:"Al"}, {material:"Steel",peMaterial:"Steel"}, {material:"Cu",peMaterial:"Al"}, {material:"Cu",peMaterial:"Cu"}];
+  const results=materials.map(item=>rules.lookupRoutingTable("protectiveSection",{...query,...item}));
+  assert.deepEqual(results.map(item=>item.status),["incomplete","incomplete","incomplete","unsupported","unsupported","unsupported","value"]);
+  assert.deepEqual(results.slice(0,3).map(item=>item.missing),[["material","peMaterial"],["material"],["peMaterial"]]);
+  assert.ok(results.slice(0,6).every(item=>item.value===null));
+  assert.deepEqual(results[6].value,{factor:0,minimumMm2:16});
+  assert.equal(Math.max(results[6].value.factor*25,results[6].value.minimumMm2),16);
 });
