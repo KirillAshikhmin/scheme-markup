@@ -28,7 +28,7 @@ test("снимок вида хранит точную камеру и видим
   const settings = { kind: "nature", minimap: false, engineering: true, simulation: true, clock: { mode: "fixed" }, speed: 100, ghost: true, lookSpeed: 2 };
   const snapshot = capture(state, place, settings);
   assert.deepEqual(snapshot.camera, camera());
-  assert.deepEqual(snapshot.settings, { kind: "nature", minimap: false, engineering: true });
+  assert.deepEqual(snapshot.settings, { kind: "nature", minimap: false });
   assert.deepEqual(snapshot.visibility, { objectsShown: false, marksHighlight: true, linksShown: true, query: "свет", comments: false });
   assert.deepEqual(snapshot.hiddenObjectIds, ["4"]);
   state.filter.categoryIds.push("7"); place.look.eye.dx = 999;
@@ -40,10 +40,12 @@ test("снимок вида хранит точную камеру и видим
 test("применение вида планирует только экранные поля и отбрасывает вредные поля импортированного снимка", () => {
   const plan = feature("savedViewApplyPlan");
   const { project, first } = fixture();
-  const entry = { ...content(first), id: "1", settings: { simulation: true, speed: 100, roofOff: false }, visibility: { ...content(first).visibility, project: { name: "Подмена" }, selectedMarkIds: ["1"] } };
+  const entry = { ...content(first), id: "1", settings: { simulation: true, speed: 100, roofOff: false, engineering: true }, visibility: { ...content(first).visibility, project: { name: "Подмена" }, selectedMarkIds: ["1"] } };
   const before = JSON.stringify(project);
+  const entryBefore = JSON.stringify(entry);
   const result = plan(project, entry);
   assert.equal(result.ok, true);
+  assert.equal(JSON.stringify(entry), entryBefore);
   assert.deepEqual(result.settings, { roofOff: false });
   assert.equal(result.patch.schemeId, first);
   assert.equal(result.patch.project, undefined);

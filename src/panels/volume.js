@@ -127,7 +127,6 @@ import {
   volumeDrawBackdropNear,
   volumeDrawHouse,
   volumeMood,
-  volumeEngineeringMood,
   volumeFloorAt,
   volumeFloorPlan,
   volumeFloors,
@@ -3233,8 +3232,7 @@ function createVolume({ api, hosts }) {
     ctx.clearRect(0, 0, node.width, node.height);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     const spot = camera();
-    const actual = hourNow();
-    const at = volumeEngineeringMood(actual, volumeParamsRead().engineering);
+    const at = hourNow();
     // Фон — настоящая панорама вокруг дома (G208): он знает о камере её
     // направление и больше ничего, и поворачивается вслед за головой. Про время
     // он не считает ничего — час приходит готовым снимком.
@@ -3261,7 +3259,6 @@ function createVolume({ api, hosts }) {
     if (gl && gl.lost()) glStop();
     const byGl = glOn() && glScene;
     const lights = homeLights(at, byGl);
-    if (at.engineering) lights.light = null;
     const roofGone = volumeParamsRead().roofOff === true;
     let picture = null;
     if (byGl) {
@@ -3286,7 +3283,7 @@ function createVolume({ api, hosts }) {
       ctx.drawImage(picture, 0, 0, box.width, box.height);
     } else {
       shownStale = false;
-      shown = volumeFrame(scene, spot, box, [...(at.engineering ? [] : [...shadow, ...spots, ...moonSpots]), ...overlay, ...marker, ...lights.signs], at.tint, lights.light);
+      shown = volumeFrame(scene, spot, box, [...shadow, ...spots, ...moonSpots, ...overlay, ...marker, ...lights.signs], at.tint, lights.light);
       // Дом вокруг квартиры (правка 2026-11-20): часть до сцены и часть после —
       // правило порядка у `volumeHouseParts`. «Снять крышу» снимает и его верх.
       volumeDrawHouse(ctx, box, spot, at, scene, "before", roofGone);

@@ -7271,7 +7271,7 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 3415192;
+    var PAGE_BYTES = 3414173;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -7864,7 +7864,7 @@ const VOLUME_CITY_LIT_MAX = 0.55;
 // src/savedViews.js
 const SAVED_VIEW_FLAGS = Object.freeze([
 "floorsAll", "roofOff", "smooth", "hideCard", "physical", "gl",
-"engineering", "objectsClear", "linkArrows",
+"objectsClear", "linkArrows",
 ]);
 const savedViewRecord = (value) => value && typeof value === "object" && !Array.isArray(value);
 const savedViewFinite = (value) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1e9;
@@ -8121,8 +8121,6 @@ templateCreate: "Создать сценарий",
 templateIncomplete: "Создать незаполненным",
 templateUnassigned: "Не назначено",
 templateNoDevices: "Совместимых устройств пока нет",
-engineering: "Инженерный вид",
-engineeringHint: "Нейтральное освещение для проверки геометрии. Часы и работа дома продолжаются без изменений.",
 save: "Скачать ZIP",
 saveShort: "ZIP",
 share: "Поделиться",
@@ -41483,10 +41481,6 @@ weather,
 season,
 };
 }
-function volumeEngineeringMood(mood, engineering = false) {
-if (!engineering) return mood;
-return { ...mood, engineering: true, tint: { rgb: [255, 255, 255], share: 0 }, shadow: null, moonLight: null };
-}
 const VOLUME_OVERCAST_DIM = 0.16;
 const VOLUME_OVERCAST_RGB = [92, 98, 108];
 const VOLUME_RAIN_DIM = 0.08;
@@ -72594,7 +72588,6 @@ const VOLUME_GHOST_SETTING = "volumeThroughWalls";
 const VOLUME_SIMULATION_SETTING = "volumeSimulation";
 const VOLUME_HIDE_CARD_SETTING = "volumeHideCard";
 const VOLUME_PHYSICAL_SETTING = "volumePhysicalLight";
-const VOLUME_ENGINEERING_SETTING = "volumeEngineering";
 const VOLUME_GL_SETTING = "volumeGl";
 const VOLUME_LOOK_SPEED_SETTING = "volumeTouchLookSpeed";
 const VOLUME_LOOK_INVERT_SETTING = "volumeTouchLookInvert";
@@ -72633,7 +72626,6 @@ simulation: true,
 hideCard: false,
 physical: true,
 gl: true,
-engineering: false,
 lookSpeed: 1,
 lookInvert: false,
 objectsClear: true,
@@ -72708,7 +72700,6 @@ tell();
 appClockWatch(() => tell());
 for (const [key, name] of [
 [VOLUME_FLOORS_SETTING, "floorsAll"],
-[VOLUME_ENGINEERING_SETTING, "engineering"],
 [VOLUME_SMOOTH_SETTING, "smooth"],
 [VOLUME_GHOST_SETTING, "ghost"],
 [VOLUME_HIDE_CARD_SETTING, "hideCard"],
@@ -72744,7 +72735,6 @@ simulation: params.simulation,
 hideCard: params.hideCard,
 physical: params.physical,
 gl: params.gl,
-engineering: params.engineering,
 lookSpeed: params.lookSpeed,
 lookInvert: params.lookInvert,
 objectsClear: params.objectsClear,
@@ -72781,7 +72771,6 @@ simulation: VOLUME_SIMULATION_SETTING,
 hideCard: VOLUME_HIDE_CARD_SETTING,
 physical: VOLUME_PHYSICAL_SETTING,
 gl: VOLUME_GL_SETTING,
-engineering: VOLUME_ENGINEERING_SETTING,
 lookInvert: VOLUME_LOOK_INVERT_SETTING,
 objectsClear: VOLUME_OBJECTS_CLEAR_SETTING,
 linkArrows: VOLUME_LINK_ARROWS_SETTING,
@@ -72891,7 +72880,6 @@ const stopped = Boolean(chosen.clock && chosen.clock.fixed);
 groupNodes.clear();
 const rooms = (options.rooms ? options.rooms() : []) || [];
 box.replaceChildren(
-checkRow(strings.workflowUi.engineering, chosen.engineering, strings.workflowUi.engineeringHint, (on) => volumeParamsFlag("engineering", on)),
 group("floors", volumeParamsFloorsShort(stacked, chosen.roofOff), [
 uiEl(
 "div",
@@ -77967,13 +77955,6 @@ swap(overClear, geometry(mesh.clear, 4));
 swap(overLines, geometry(mesh.lines, 3));
 }
 function look(mood, scene) {
-if (mood && mood.engineering) {
-hemi.intensity = 2.1;
-linearRgb(hemi.color, [255, 255, 255]);
-linearRgb(hemi.groundColor, [210, 210, 210]);
-sun.intensity = 0;
-return;
-}
 const tint = mood && mood.tint;
 const night = Math.max(0, Math.min(1, (Number(tint && tint.share) || 0) / VOLUME_NIGHT_SHARE));
 const day = 1 - night;
@@ -79481,8 +79462,7 @@ ctx.setTransform(1, 0, 0, 1, 0, 0);
 ctx.clearRect(0, 0, node.width, node.height);
 ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 const spot = camera();
-const actual = hourNow();
-const at = volumeEngineeringMood(actual, volumeParamsRead().engineering);
+const at = hourNow();
 volumeDrawBackdrop(ctx, box, spot, at, scene.landMm, scene.groundMm || 0);
 if (scene.empty) {
 shown = [];
@@ -79493,7 +79473,6 @@ const marker = view === "around" ? volumeMarkerFaces({ x: person.x, y: person.y 
 if (gl && gl.lost()) glStop();
 const byGl = glOn() && glScene;
 const lights = homeLights(at, byGl);
-if (at.engineering) lights.light = null;
 const roofGone = volumeParamsRead().roofOff === true;
 let picture = null;
 if (byGl) {
@@ -79516,7 +79495,7 @@ volumeDrawHouse(ctx, box, spot, at, scene, "before", roofGone);
 ctx.drawImage(picture, 0, 0, box.width, box.height);
 } else {
 shownStale = false;
-shown = volumeFrame(scene, spot, box, [...(at.engineering ? [] : [...shadow, ...spots, ...moonSpots]), ...overlay, ...marker, ...lights.signs], at.tint, lights.light);
+shown = volumeFrame(scene, spot, box, [...shadow, ...spots, ...moonSpots, ...overlay, ...marker, ...lights.signs], at.tint, lights.light);
 volumeDrawHouse(ctx, box, spot, at, scene, "before", roofGone);
 volumeDraw(ctx, shown);
 }

@@ -171,8 +171,6 @@ export const strings = {
     templateIncomplete: "Создать незаполненным",
     templateUnassigned: "Не назначено",
     templateNoDevices: "Совместимых устройств пока нет",
-    engineering: "Инженерный вид",
-    engineeringHint: "Нейтральное освещение для проверки геометрии. Часы и работа дома продолжаются без изменений.",
     save: "Скачать ZIP",
     saveShort: "ZIP",
     share: "Поделиться",

@@ -2,8 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as scenarios from '../src/panels/scenarios.js';
 import * as files from '../src/panels/file.js';
-import * as params from '../src/panels/volumeParams.js';
-import { getSetting } from '../src/store.js';
+import { getSetting, setSetting } from '../src/store.js';
 import { appClockNow } from '../src/appClock.js';
 import { SCENARIO_TEMPLATES, scenarioIssues } from '../src/scenarioTree.js';
 import { simHouse } from './fixtures/simHome.js';
@@ -28,15 +27,17 @@ test('незаполненный шаблон создаётся только я
   const made = scenarios.scenariosCreatePrepared(project, template, {}, { allowIncomplete: true });
   assert.ok(scenarioIssues(made.project, made.project.scenarios.at(-1)).length > 0);
 });
-test('инженерный вид — локальная настройка, часы остаются тем же объектом', async () => {
+test('прежняя настройка инженерного вида игнорируется при восстановлении и переключении', async () => {
+  await setSetting('volumeEngineering', true);
+  const params = await import('../src/panels/volumeParams.js?removed-engineering');
+  await params.volumeParamsReady();
   const now = Date.now(); const clock = appClockNow(now);
+  const before = params.volumeParamsRead();
+  assert.equal(Object.hasOwn(before, 'engineering'), false);
   params.volumeParamsFlag('engineering', true);
-  assert.equal(params.volumeParamsRead().engineering, true);
+  assert.deepEqual(params.volumeParamsRead(), before);
   assert.equal(appClockNow(now), clock);
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal(await getSetting('volumeEngineering'), true);
-  params.volumeParamsFlag('engineering', false);
-  assert.equal(params.volumeParamsRead().engineering, false);
+  assert.equal(await getSetting('volumeEngineering'), true, 'старую запись не нужно мигрировать или переписывать');
 });
 test('статус различает локальную копию, ожидание, подтверждённую запись и ошибку', () => {
   assert.equal(typeof files.fileSaveState, 'function');
@@ -46,19 +47,6 @@ test('статус различает локальную копию, ожида�
   assert.equal(files.fileSaveState({dirty:false}).state, 'local');
   assert.equal(files.fileSaveState({error: new Error('fail'), pending:true}).state, 'error');
   assert.equal(files.fileSaveState({dirty:true, folder:'X', permission:'granted'}).state, 'local');
-});
-
-
-test('нейтральный свет одинаков в полночь и полдень, исходный снимок не меняется', async () => {
-  const volume = await import('../src/volume.js');
-  assert.equal(typeof volume.volumeEngineeringMood, 'function');
-  const night = volume.volumeMood({ minutes: 0 });
-  const day = volume.volumeMood({ minutes: 720 });
-  const before = JSON.stringify(night);
-  assert.deepEqual(volume.volumeEngineeringMood(night, true).tint, volume.volumeEngineeringMood(day, true).tint);
-  assert.equal(volume.volumeEngineeringMood(night, true).shadow, null);
-  assert.equal(volume.volumeEngineeringMood(night, false), night);
-  assert.equal(JSON.stringify(night), before);
 });
 
 

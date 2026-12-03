@@ -4,7 +4,7 @@ import { VOLUME_BACKDROP_KINDS } from "./volume/palette.js";
 
 export const SAVED_VIEW_FLAGS = Object.freeze([
   "floorsAll", "roofOff", "smooth", "hideCard", "physical", "gl",
-  "engineering", "objectsClear", "linkArrows",
+  "objectsClear", "linkArrows",
 ]);
 const savedViewRecord = (value) => value && typeof value === "object" && !Array.isArray(value);
 const savedViewFinite = (value) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1e9;
