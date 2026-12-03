@@ -1,6 +1,6 @@
-import { routingRouteContextStamp, routingRouteStamp, routingIssue } from "./model.js";
+import { routingRouteContextStamp, routingRouteStamp, routingIssue, routingInputStamp } from "./model.js";
 // Геометрические и протокольные проверки маршрутов.
-import { buildRoutingGeometry, routingCablePath } from "./geometry.js";
+import { buildRoutingGeometry, routingCablePath, routingLedGeometry } from "./geometry.js";
 import { classicCircuitProblems } from "./connections.js";
 
 const routingDaliGuide = "https://www.dali-alliance.org/data/downloadables/3/4/8/dali-quick-start-guide_public-v1_1_april-2023.pdf";
@@ -168,7 +168,8 @@ function routingDaliChecks(project, line, members, wired, issue) {
 
 export function validateRouting(project, context = {}) {
   const geometry = context.geometry || buildRoutingGeometry(project);
-  const issues = [...(geometry.problems || [])];
+  const issues = [...(geometry.problems || []), ...routingLedChecks(project, geometry)];
+  if (Array.isArray(geometry.segments)) for (const cable of project.routingCables || []) issues.push(...routingCablePath(project, cable.id, geometry).problems);
   const routeContext = routingRouteContextStamp(project);
   for (const cable of project.routingCables || []) if (cable.review?.routeStamp && cable.review.routeStamp !== routingRouteStamp(project, cable, routeContext)) issues.push({ ...routingIssue("routeStale", "review.routeStamp", [{ collection: "routingCables", id: cable.id }]), key: "routing:routeStale:routingCables:" + cable.id, severity: "incomplete" });
   const nodes = new Map((project.routingNodes || []).map(node => [node.id, node]));
@@ -350,4 +351,102 @@ function routingModbusChecks(project, line, members, wired, nodes, issue) {
     if (!connected.has(assigned.get(routingPortKey(member)))) issue("segmentAssignment", segments.length ? "error" : "incomplete", "members." + member.portId, routingBusRefs(member));
   }
   if (segments.length && wired.links.some(edge => !reachedCables.has(edge.cable.id))) issue("segmentOrder", "error", "settings.modbus.segments.cables");
+}
+
+
+function routingLedChecks(project, geometry) {
+  const issues = [];
+  for (const section of project.routingLedSections || []) {
+    const add = (code, severity, field, refs = []) => issues.push({ ...routingIssue("led." + code, field, [{ collection: "routingLedSections", id: section.id }, ...refs]), key: "routingLedSections:" + section.id + ":" + code + ":" + field, severity, scope: "geometry" });
+    const path = routingLedGeometry(project, section.id, geometry);
+    for (const problem of path.problems) issues.push(problem.code === "hostStale" ? { ...problem, code: "led.geometryChanged", messageKey: "routing.problems.led.geometryChanged" } : problem);
+    const profile = section.profileSnapshot?.data || {};
+    if (!["mono", "cct", "rgb", "rgbw", "rgbcct"].includes(profile.mode)) add("mode", "incomplete", "profileSnapshot.data.mode");
+    const supply = project.routingNodes?.find(n => n.id === section.powerSupplyNodeId && n.kind === "powerSupply");
+    const controller = project.routingNodes?.find(n => n.id === section.controllerNodeId && n.kind === "controller");
+    if (!supply) add("supplyMissing", "incomplete", "powerSupplyNodeId");
+    if (section.controllerNodeId && !controller) add("controllerMissing", "incomplete", "controllerNodeId");
+    if (!section.feedNodeIds.length) add("feedMissing", "incomplete", "feedNodeIds");
+    if (Number.isFinite(profile.cutStepMm) && profile.cutStepMm > 0) for (const field of ["start", "end"]) {
+      const value = section[field].alongMm / profile.cutStepMm;
+      if (Math.abs(value - Math.round(value)) > 1e-8) add("cutStep", "error", field + ".alongMm");
+    }
+    if (Number.isFinite(profile.maxLengthMm) && path.lengthMm > profile.maxLengthMm) add("maxLength", "error", "end.alongMm");
+    if (Number.isFinite(profile.voltageV) && Number.isFinite(supply?.data?.outputVoltageV) && profile.voltageV !== supply.data.outputVoltageV) add("voltage", "error", "powerSupplyNodeId", [{ collection: "routingNodes", id: supply.id }]);
+    if (Number.isFinite(profile.voltageV) && Number.isFinite(controller?.data?.voltageV) && profile.voltageV !== controller.data.voltageV) add("voltage", "error", "controllerNodeId", [{ collection: "routingNodes", id: controller.id }]);
+  }
+  return issues;
+}
+
+
+export const ROUTING_CHECK_METHOD = "routing-checks:1";
+
+/** Exact inputs for the chosen area. House state, UI, names of other floors,
+ * timestamps and unrelated devices cannot invalidate this report. */
+export function routingCheckInput(project, kind, selection = {}) {
+  const all = !Object.keys(selection).length;
+  const explicitLines = new Set(selection.lineIds || []);
+  const cables = (project.routingCables || []).filter(c => all || (selection.cableIds || []).includes(c.id) || c.roles.some(r => explicitLines.has(r.lineId)));
+  const lineIds = new Set([...explicitLines, ...cables.flatMap(c => c.roles.map(r => r.lineId))]);
+  const lines = (project.routingLines || []).filter(l => all || lineIds.has(l.id));
+  const sections = (project.routingLedSections || []).filter(s => all || (selection.sectionIds || []).includes(s.id) || s.feedNodeIds.some(id => cables.some(c => c.from.nodeId === id || c.to.nodeId === id)));
+  const segmentIds = new Set(cables.flatMap(c => c.walk.map(step => step.segmentId)));
+  const segments = (project.routingSegments || []).filter(s => segmentIds.has(s.id));
+  const nodeIds = new Set([...cables.flatMap(c => [c.from.nodeId, c.to.nodeId]), ...segments.flatMap(s => [s.fromNodeId,s.toNodeId]), ...lines.flatMap(l => [l.source.nodeId,...l.members.map(m => m.nodeId)]), ...sections.flatMap(s => [...s.feedNodeIds,s.powerSupplyNodeId,s.controllerNodeId])]);
+  const nodes = (project.routingNodes || []).filter(n => all || nodeIds.has(n.id));
+  const markIds = new Set([...nodes.map(n => n.host?.markId), ...sections.map(s => s.markId)]);
+  const marks = (project.marks || []).filter(m => markIds.has(m.id));
+  const schemeIds = new Set([...nodes.map(n => n.schemeId), ...marks.map(m => m.schemeId)]);
+  const outlines = (project.outlines || []).filter(o => schemeIds.has(o.schemeId));
+  const physical = {
+    singleFloor:project.schemes?.length===1, nodes, segments, marks,
+    schemes: (project.schemes || []).filter(s => schemeIds.has(s.id)),
+    rooms: (project.rooms || []).filter(r => outlines.some(o => o.roomId === r.id)), outlines,
+    walls: (project.walls || []).filter(w => schemeIds.has(w.schemeId)),
+    objects: (project.schemeObjects || []).filter(o => nodes.some(n => n.host?.objectId === o.id) || marks.some(m => m.objectId === o.id)),
+    datums: (project.routingSettings?.floorDatums || []).filter(d => schemeIds.has(d.schemeId)),
+    constraints: (project.routingConstraints || []).filter(c => schemeIds.has(c.schemeId) || schemeIds.has(c.geometry?.toSchemeId)),
+  };
+  const cableData = cables.map(({ review, ...cable }) => cable);
+  const lineData = lines.map(({ review, ...line }) => line);
+  const profileIds = new Set([...cables.map(c => c.profileId), ...lines.map(l => l.profileId), ...segments.map(s => s.installationProfileId)]);
+  const common = { projectId: project.id, selection, kind, cables: cableData, lines: lineData,
+    profiles: (project.routingProfiles || []).filter(p => profileIds.has(p.id)) };
+  if (kind === "topology") {
+    const bus = lines.some(l => ["dali","modbusRtu"].includes(l.system));
+    return { ...common, nodes: nodes.map(n => ({ id: n.id, ports: n.ports, kind: n.kind, host: n.host })), ...(bus ? { physical } : {}) };
+  }
+  // Separation checks also depend on other systems in the same physical floor.
+  const neighbouring = (project.routingCables || []).filter(c => !cables.includes(c) && c.walk.some(step => {
+    const segment = project.routingSegments?.find(s => s.id === step.segmentId);
+    return segment && [segment.fromNodeId,segment.toNodeId].some(id => project.routingNodes?.some(n => n.id === id && schemeIds.has(n.schemeId)));
+  }));
+  const neighbourSegments = (project.routingSegments || []).filter(s => neighbouring.some(c => c.walk.some(step => step.segmentId === s.id)));
+  return { ...common, physical, sections, separation: { distanceMm: project.routingSettings?.systemDistanceMm ?? null,
+    cables: neighbouring.map(({review,...c}) => c), segments: neighbourSegments,
+    nodes: (project.routingNodes || []).filter(n => neighbourSegments.some(s => s.fromNodeId === n.id || s.toNodeId === n.id)) } };
+}
+
+export function routingIssueState(project, report) {
+  if (!report) return "idle";
+  if (!project || !["geometry","topology"].includes(report.kind) || report.methodVersion !== ROUTING_CHECK_METHOD || !report.inputSnapshot || !report.results || !Array.isArray(report.results.issues)) return "stale";
+  const current = routingCheckInput(project, report.kind, report.inputSnapshot.selection || {});
+  return report.inputStamp === routingInputStamp(current) && report.inputStamp === routingInputStamp(report.inputSnapshot) ? "current" : "stale";
+}
+
+export function buildRoutingReport(project, kind = "geometry", selection = {}, context = {}) {
+  if (!["geometry", "topology"].includes(kind)) throw new Error("routing check kind");
+  const inputSnapshot = routingCheckInput(project, kind, selection);
+  const inputStamp = routingInputStamp(inputSnapshot);
+  const chosen = new Set([...(inputSnapshot.cables || []).map(c => "routingCables:" + c.id), ...(inputSnapshot.lines || []).map(l => "routingLines:" + l.id),
+    ...(inputSnapshot.physical?.nodes || inputSnapshot.nodes || []).map(n => "routingNodes:" + n.id), ...(inputSnapshot.physical?.segments || []).map(s => "routingSegments:" + s.id),
+    ...(inputSnapshot.sections || []).map(s => "routingLedSections:" + s.id), ...(inputSnapshot.physical?.constraints || []).map(s => "routingConstraints:" + s.id), ...(inputSnapshot.physical?.marks || []).map(s => "marks:" + s.id)]);
+  const issues = (context.issues || validateRouting(project)).filter(issue => {
+    const topology = issue.messageKey.startsWith("routingBus.") || issue.messageKey.startsWith("routingConnections.");
+    return (kind === "topology" ? topology : !topology) && (!Object.keys(selection).length || issue.refs.some(r => chosen.has(r.collection + ":" + r.id)));
+  });
+  const unique = [...new Map(issues.map(issue => [issue.key, issue])).values()];
+  const applicable = inputSnapshot.cables.length > 0 || (kind === "geometry" && inputSnapshot.sections?.length > 0);
+  return { createdAt: new Date().toISOString(), kind, inputStamp, methodVersion: ROUTING_CHECK_METHOD, sourceVersions: {}, inputSnapshot,
+    results: { issues: unique, applicable, electrical: "notRun" }, issuedState: applicable && !unique.some(i => ["error","incomplete"].includes(i.severity)) ? "checked" : "draft" };
 }

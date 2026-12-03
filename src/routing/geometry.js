@@ -66,7 +66,7 @@ export function routingPointWorld(project, node, context = {}) {
     z = base + ceiling.heightMm - position.offsetMm;
   }
   const problems = [];
-  if (node.host?.markId) {
+  if (node.host?.markId && node.host.binding !== "ledAlong") {
     const mark = (project.marks || []).find(item => item.id === node.host.markId);
     const point = mark && markPlace(project, mark)?.points?.[0];
     const mm = point && planFractionToMm(project, node.schemeId, point);
@@ -365,7 +365,12 @@ function routingConstraintProblems(project, geometry) {
 export function routingLedHostStamp(project, markId) {
   const mark = (project.marks || []).find(item => item.id === markId);
   const place = mark && markPlace(project, mark);
-  return routingInputStamp({ schemeId: mark?.schemeId, points: place?.points, heightMm: place?.heightAboveFloor, closed: mark?.closed || false, scheme: findScheme(project, mark?.schemeId), outlines: (project.outlines || []).filter(o => o.schemeId === mark?.schemeId), rooms: project.rooms, datums: project.routingSettings?.floorDatums });
+  const scheme = findScheme(project, mark?.schemeId);
+  const outlines = (project.outlines || []).filter(o => o.schemeId === mark?.schemeId);
+  return routingInputStamp({ schemeId: mark?.schemeId, points: place?.points, heightMm: place?.heightAboveFloor, closed: mark?.closed || false,
+    scheme: scheme && { scale: scheme.scale, origin: scheme.origin, anchor: scheme.anchor, width: scheme.width, height: scheme.height, wallHeightMm: scheme.wallHeightMm },
+    outlines, rooms: (project.rooms || []).filter(r => outlines.some(o => o.roomId === r.id)),
+    datum: project.routingSettings?.floorDatums?.find(d => d.schemeId === mark?.schemeId) || null });
 }
 
 export function routingLedGeometry(project, sectionId, geometry = buildRoutingGeometry(project)) {
@@ -375,21 +380,9 @@ export function routingLedGeometry(project, sectionId, geometry = buildRoutingGe
   if (!section || !mark) return fail("reference");
   const stamp = routingLedHostStamp(project, mark.id);
   if (section.start.hostGeometryStamp !== stamp || section.end.hostGeometryStamp !== stamp) return fail("hostStale");
-  const place = markPlace(project, mark);
-  const mm = place.points.map(p => planFractionToMm(project, mark.schemeId, p));
-  if (mm.length < 2 || mm.some(p => !p)) return fail("scale");
-  if (mark.closed) mm.push(mm[0]);
-  const nodes = mm.map(p => ({ id: mark.id, schemeId: mark.schemeId, position: { xMm: p.x, yMm: p.y, zRef: place.heightAboveFloor === null ? "ceiling" : "floor", offsetMm: place.heightAboveFloor ?? 0 } }));
-  const points = []; const paths = [];
-  for (let i = 1; i < nodes.length; i++) {
-    const a = routingPointWorld(project, nodes[i - 1], { surfaces: geometry.surfaces }); const b = routingPointWorld(project, nodes[i], { surfaces: geometry.surfaces });
-    if (!a.xyzMm || !b.xyzMm) return fail("height");
-    const ceiling = nodes[i].position.zRef === "ceiling" ? routingCeilingPath(project, nodes[i - 1], nodes[i], geometry.surfaces, a.source.baseMm) : null;
-    if (ceiling?.code) return fail(ceiling.code);
-    const vertices = ceiling?.points || [a.xyzMm, b.xyzMm];
-    paths.push(...(paths.length ? vertices.slice(1) : vertices));
-  }
-  const total = paths.slice(1).reduce((sum, p, i) => sum + routingXYZDistance(paths[i], p), 0);
+  const host = routingLedHostGeometry(project, mark.id, geometry);
+  if (host.lengthMm === null) return { ...host, feedPoints: [] };
+  const paths = host.points, points = [], total = host.lengthMm;
   const start = section.start.alongMm; const end = section.end.alongMm;
   if (![start, end].every(Number.isFinite) || start < 0 || end <= start || end > total + ROUTING_EPS_MM) return fail("position");
   let along = 0;
@@ -405,8 +398,63 @@ export function routingLedGeometry(project, sectionId, geometry = buildRoutingGe
   const problems = [];
   const feedPoints = section.feedNodeIds.flatMap(nodeId => {
     const node = geometry.nodes.find(item => item.id === nodeId);
-    if (!node?.xyzMm || !points.slice(1).some((p, i) => routingXYZDistance(node.xyzMm, routingClosestPoint(node.xyzMm, points[i], p)) < ROUTING_EPS_MM)) { problems.push(routingGeomIssue("position", "routingNodes", nodeId)); return []; }
+    const raw = project.routingNodes?.find(item => item.id === nodeId);
+    if (raw?.host?.binding === "ledAlong") {
+      const expected = routingPointAlong(paths, raw.data?.alongMm);
+      if (raw.data?.hostGeometryStamp !== stamp) { problems.push(routingGeomIssue("led.geometryChanged", "routingNodes", nodeId, "data.hostGeometryStamp")); return []; }
+      if (raw.host.markId !== mark.id || !expected || !node?.xyzMm || raw.data.alongMm < start || raw.data.alongMm > end || routingXYZDistance(expected, node.xyzMm) > ROUTING_EPS_MM) {
+        problems.push(routingGeomIssue("led.feedPosition", "routingNodes", nodeId, "data.alongMm")); return [];
+      }
+    }
+    if (!node?.xyzMm || !points.slice(1).some((p, i) => routingXYZDistance(node.xyzMm, routingClosestPoint(node.xyzMm, points[i], p)) < ROUTING_EPS_MM)) { problems.push(routingGeomIssue("led.feedPosition", "routingNodes", nodeId, "position")); return []; }
     return [{ nodeId, xyzMm: node.xyzMm }];
   });
   return { lengthMm: end - start, feedPoints, points, problems };
+}
+
+
+/** Physical host path. Reads only; never cuts marks or creates feed nodes. */
+export function routingLedHostGeometry(project, markId, geometry = buildRoutingGeometry(project)) {
+  const mark = (project.marks || []).find(item => item.id === markId);
+  const fail = code => ({ lengthMm: null, points: [], problems: [routingGeomIssue(code, "marks", markId)] });
+  if (!mark || mark.kind !== "line") return fail("reference");
+  const place = markPlace(project, mark);
+  const mm = place.points.map(p => planFractionToMm(project, mark.schemeId, p));
+  if (mm.length < 2 || mm.some(p => !p)) return fail("scale");
+  if (mark.closed) mm.push(mm[0]);
+  const nodes = mm.map(p => ({ id: mark.id, schemeId: mark.schemeId, position: { xMm: p.x, yMm: p.y, zRef: place.heightAboveFloor === null ? "ceiling" : "floor", offsetMm: place.heightAboveFloor ?? 0 } }));
+  const paths = [];
+  for (let i = 1; i < nodes.length; i++) {
+    const a = routingPointWorld(project, nodes[i - 1], { surfaces: geometry.surfaces }); const b = routingPointWorld(project, nodes[i], { surfaces: geometry.surfaces });
+    if (!a.xyzMm || !b.xyzMm) return fail("height");
+    const ceiling = nodes[i].position.zRef === "ceiling" ? routingCeilingPath(project, nodes[i - 1], nodes[i], geometry.surfaces, a.source.baseMm) : null;
+    if (ceiling?.code) return fail(ceiling.code);
+    const vertices = ceiling?.points || [a.xyzMm, b.xyzMm];
+    paths.push(...(paths.length ? vertices.slice(1) : vertices));
+  }
+  const total = paths.slice(1).reduce((sum, p, i) => sum + routingXYZDistance(paths[i], p), 0);
+  return { lengthMm: total, points: paths, problems: [] };
+}
+
+function routingPointAlong(points, alongMm) {
+  if (!Number.isFinite(alongMm) || alongMm < 0) return null;
+  let along = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i], length = routingXYZDistance(a, b);
+    if (length && alongMm <= along + length + ROUTING_EPS_MM) {
+      const t = Math.min(1, (alongMm - along) / length);
+      return { ...routingLerp(a, b, t), z: a.z + (b.z - a.z) * t };
+    }
+    along += length;
+  }
+  return null;
+}
+
+export function routingLedPoint(project, markId, alongMm, geometry = buildRoutingGeometry(project)) {
+  const host = routingLedHostGeometry(project, markId, geometry);
+  const xyzMm = routingPointAlong(host.points, alongMm);
+  const mark = project.marks?.find(m => m.id === markId);
+  const origin = schemeAnchorOriginMm(project, mark?.schemeId);
+  return { xyzMm, position: xyzMm ? { xMm: xyzMm.x - origin.x, yMm: xyzMm.y - origin.y, zRef: "absolute", offsetMm: xyzMm.z } : null,
+    hostGeometryStamp: routingLedHostStamp(project, markId), problems: host.problems };
 }

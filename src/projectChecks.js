@@ -1,3 +1,4 @@
+import { buildRoutingReport, validateRouting } from "./routing/checks.js";
 // Проверка полноты — рекомендации инженеру, без назначения значений.
 // Дорогая геометрия запускается только по явному запросу панели.
 import {
@@ -110,3 +111,21 @@ export function createProjectCheckSession() {
     status: (project) => checked === project && project ? "ready" : checked && project && checked.id === project.id ? "stale" : "idle",
   };
 }
+
+// Each routing result keeps its own inputs. General recommendations keep their
+// existing lifecycle and never supply a ready flag for routing.
+export function createRoutingCheckSession() {
+  const reports = new Map();
+  return {
+    run(project) {
+      const result = [];
+      const context = {issues:validateRouting(project)};
+      for (const cable of project.routingCables || []) for (const kind of ["geometry","topology"]) result.push(buildRoutingReport(project,kind,{cableIds:[cable.id]},context));
+      for (const section of project.routingLedSections || []) result.push(buildRoutingReport(project,"geometry",{sectionIds:[section.id]},context));
+      reports.set(project.id,result);
+      return result;
+    },
+    reports(project) { return project ? reports.get(project.id) || project.routingReports || [] : []; },
+  };
+}
+export const routingWorkspaceChecks = createRoutingCheckSession();

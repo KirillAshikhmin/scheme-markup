@@ -1,3 +1,4 @@
+import { volumeRoutingOverlay } from "./routing.js";
 // «Объём»: сцена — `volumeScene` собирает грани, стены, комнаты, призмы теней и
 // дерево порядка из объекта; этажи стопкой — `volumeStackScene`.
 //
@@ -597,7 +598,9 @@ function volumeSkylightInner(object) {
  */
 export function volumeScene(project, schemeId, options = {}) {
   // Круглые тела — довод сборки (`options.roundSides`, `volumeRoundWith`).
-  return volumeRoundWith(options.roundSides, () => volumeSceneBuild(project, schemeId, options));
+  const scene = volumeRoundWith(options.roundSides, () => volumeSceneBuild(project, schemeId, options));
+  if (scene && options.routing) return { ...scene, routing: volumeRoutingOverlay(project, schemeId, options.routing) };
+  return scene;
 }
 
 function volumeSceneBuild(project, schemeId, options = {}) {

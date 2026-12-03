@@ -1,3 +1,5 @@
+import { validateRouting, routingIssueState } from "../routing/checks.js";
+import { routingIssueTarget } from "../routing/presentation.js";
 // Предупреждения объекта: всё, что нашёл `model.validate`, одним списком со
 // счётчиком в шапке.
 //
@@ -41,7 +43,7 @@ import {
   updateType,
   validate,
 } from "../model.js";
-import { PROJECT_CHECK_CODES, createProjectCheckSession } from "../projectChecks.js";
+import { PROJECT_CHECK_CODES, createProjectCheckSession, routingWorkspaceChecks } from "../projectChecks.js";
 import { strings, text } from "../strings.js";
 import { canvasCommit } from "../canvas.js";
 import { uiButton, uiDialogDepth, uiEl, uiIcon, uiIconButton } from "./ui.js";
@@ -310,14 +312,15 @@ export function warningsModel(project, recommendations = []) {
     });
   }
 
-  const total = groups.reduce((sum, group) => sum + group.count, 0);
+  const routingIssues = project.routingVersion ? [...new Map(validateRouting(project).map(issue=>[issue.key,issue])).values()] : [];
+  const total = groups.reduce((sum, group) => sum + group.count, 0) + routingIssues.length;
   // Принятые ошибки видно отдельно от принятых предупреждений: «принял и
   // забыл» не должно навсегда спрятать порванную связь.
   const accepted = acceptedProblems(project).map((record) => ({
     ...record,
     level: PROJECT_CHECK_CODES.includes(record.code) ? "ask" : record.kind === "warning" ? "warning" : "error",
   }));
-  return { total, level: total === 0 ? "ok" : groups[0].level, groups, accepted };
+  return { total, level: total === 0 ? "ok" : groups[0]?.level || (routingIssues.some(i=>i.severity==="error") ? "error":"warning"), groups, accepted, routingIssues };
 }
 
 function mountWarningsPanel(host, api) {
@@ -741,6 +744,19 @@ function mountWarningsPanel(host, api) {
       }),
       uiEl("p", { class: "warnings__why", text: strings.projectChecks[status] }),
     ]);
+    if(state.project.routingVersion && appAllows("viewRouting",state)) {
+      const routing=uiEl("div",{class:"warnings__section"});
+      routing.append(uiButton(strings.routing.check,{class:"ui-btn ui-btn--wide",on:{click:()=>{routingWorkspaceChecks.run(getState().project);refresh(getState());}}}));
+      const reports=routingWorkspaceChecks.reports(state.project);
+      for(const kind of ["geometry","topology"]){const chosen=reports.filter(r=>r.kind===kind),states=chosen.map(r=>routingIssueState(state.project,r));const status=!states.length?"idle":states.every(s=>s==="current")?"current":"stale";routing.append(uiEl("p",{class:"warnings__why",text:strings.routing.checkKinds[kind]+" · "+strings.routing.checkStates[status]}));}
+      routing.append(uiEl("p",{class:"warnings__why",text:strings.routing.checkKinds.electrical+" · "+strings.routing.electricalNotRun}));
+      for(const issue of model.routingIssues || [])routing.append(uiButton(text(issue.messageKey,issue.args),{class:"ui-btn ui-btn--wide routing-error",on:{click:()=>{
+        const target=routingIssueTarget(getState().project,issue);setOpen(false);setScreen("routing");
+        setState({routingSelection:target.selection,...(target.schemeId?{schemeId:target.schemeId}:{})});
+        queueMicrotask(()=>document.dispatchEvent(new window.CustomEvent("routing-issue",{detail:issue})));
+      }}}));
+      analysis.append(routing);
+    }
     if (model.total === 0) {
       const icon = uiIcon("ok");
       icon.classList.add("warnings__okIcon");

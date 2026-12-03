@@ -1,5 +1,5 @@
-import { ROUTING_COLLECTIONS, ROUTING_FIELDS, ROUTING_ID_OWNERS, routingState, routingInputStamp, routingMovePath, routingMapReferences, routingReconcile, routingPrepareLine, routingPreparePatch, routingReportReferences, routingIssue, routingPresetRowValid, routingApplyProposal } from "./routing/model.js";
-export { routingState, routingInputStamp };
+import { ROUTING_COLLECTIONS, ROUTING_FIELDS, ROUTING_ID_OWNERS, routingState, routingInputStamp, routingMovePath, routingMapReferences, routingReconcile, routingPrepareLine, routingPreparePatch, routingReportReferences, routingIssue, routingPresetRowValid, routingApplyProposal, routingSetLedFeeds, routingDependencies } from "./routing/model.js";
+export { routingState, routingInputStamp, routingDependencies };
 import { savedViewData, savedViewsInOrder } from "./savedViews.js";
 import { REVIEW_NOTE_LIMIT, reviewNoteRead, reviewReplyRead, reviewNotesRead, reviewNotesMerge, reviewNotesError, reviewNotesSource, reviewProjectFingerprint } from "./reviewNotes.js";
 import { arrangeMatrices, arrangePoint } from "./markArrange.js";
@@ -15219,4 +15219,8 @@ export function applyRoutingPatch(project, patch, options = {}) {
 /** Accept one sealed physical routing proposal through the ordinary model writer. */
 export function applyRoutingProposal(project, proposal) {
   return routingApplyProposal(project, proposal, applyRoutingPatch);
+}
+
+export function setRoutingLedFeeds(project, input) {
+  return routingSetLedFeeds(project, input, applyRoutingPatch);
 }

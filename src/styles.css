@@ -1370,3 +1370,23 @@ body {
 #app.is-mobile .routing-properties { max-height: 22vh; }
 #app.is-mobile .routing-dock .ui-btn { min-height: 44px; }
 #app.is-mobile .routing-workspace.is-plan-only { grid-template-rows: 1fr; }
+
+/* Routing keeps the compact header. Mobile panes use a single bottom sheet. */
+.routing-dock [aria-pressed="true"] { color:#174d89; border-color:#1565c0; background:#eaf3ff; }
+.routing-lines details > .ui-btn { margin:4px 4px 4px 0; }
+.routing-lines details > p { margin:8px 0; font-size:13px; }
+.routing-pane textarea { resize:vertical; min-height:72px; }
+.routing-workspace[data-display="volume"] .routing-canvas { cursor:grab; }
+.routing-workspace[data-display="volume"] .routing-properties { opacity:.8; }
+#app.is-mobile .routing-workspace { display:block; position:relative; }
+#app.is-mobile .routing-plan { height:100%; }
+#app.is-mobile .routing-pane { display:none; position:absolute; z-index:3; bottom:118px; left:8px; right:8px; max-height:58%; border:1px solid #cbd5e1; border-radius:12px; padding:14px; background:#fff; box-shadow:0 8px 30px #14284030; }
+#app.is-mobile .routing-workspace[data-pane="lines"]:not(.is-plan-only) .routing-lines,
+#app.is-mobile .routing-workspace[data-pane="properties"]:not(.is-plan-only) .routing-properties { display:block; }
+#app.is-mobile .routing-dock { z-index:4; left:6px;right:6px;bottom:6px;gap:4px;padding:6px; }
+#app.is-mobile .routing-dock .ui-btn { padding:8px 10px; }
+#app.is-mobile .routing-plan-note { font-size:12px; }
+.routing-filters { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:0 8px; }
+.routing-filters .ui-field { min-width:0; }
+.routing-filters .ui-select { min-height:34px; }
+#app.is-mobile .routing-filters .ui-select { min-height:44px; }
