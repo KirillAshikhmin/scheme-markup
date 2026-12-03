@@ -1,3 +1,4 @@
+import { openRoutingCalculation } from "./routingCalculation.js";
 // Оборудование: справочник моделей объекта и планирование, что где стоит.
 //
 // Заказчик разделил две вещи, и окно держит их рядом, но не путает. Модель —
@@ -121,6 +122,7 @@ export function openEquipmentWindow(api, options = {}) {
         commit((current) => updateEquipment(current, item.id, { typeId }).project, strings.history.editEquipment),
       ),
       uiEl("span", { class: "equip__used", text: text("equipment.used", { count: used }) }),
+      ...(appAllows("editRouting",api.getState())?[uiButton(strings.routingCalculation.passports,{on:{click:()=>openRoutingCalculation(api,{family:"load",equipmentId:item.id})}})]:[]),
       remove,
     ]);
   }

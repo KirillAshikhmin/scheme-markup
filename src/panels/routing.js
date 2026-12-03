@@ -1,3 +1,4 @@
+import { openRoutingCalculation } from "./routingCalculation.js";
 import { volumeParamsRead, volumeParamsClock, volumeParamsWatch } from "./volumeParams.js";
 import { volumeSimLive } from "./volume.js";
 import { simLive, simWatch } from "../simulation.js";
@@ -299,6 +300,7 @@ function mountRouting(host, api) {
     for (const issue of cable.path.problems) right.append(uiEl("p", { class: "routing-error", text: text(issue.messageKey, issue.args) }));
     if (appAllows("editRouting", getState())) {
       right.append(uiButton(words.plannerBuild, { attrs: { "data-routing-plan-selected": "" }, on: { click: () => showPlanner([cable.id]) } }));
+      right.append(uiButton(strings.routingCalculation.passports,{attrs:{"data-routing-cable-passports":cable.id},on:{click:()=>openRoutingCalculation(api,{cableId:cable.id})}}));
       showRouteEditor(cable);
       right.append(uiButton(words.delete, { class: "ui-btn ui-btn--danger", on: { click: () => {
         const state = getState();
@@ -318,6 +320,7 @@ function mountRouting(host, api) {
   function showList() {
     const state = getState();
     left.replaceChildren(uiEl("h2", { text: words.title }));
+    if(appAllows("editRouting",state))left.append(uiButton(strings.routingCalculation.passports,{attrs:{"data-routing-passports":""},on:{click:()=>openRoutingCalculation(api)}}),uiButton(strings.routingCalculation.journal,{attrs:{"data-routing-journal":""},on:{click:()=>openRoutingCalculation(api,{page:"journal"})}}),uiButton(strings.routingCalculation.allowances,{attrs:{"data-routing-allowances":""},on:{click:()=>openRoutingCalculation(api,{page:"allowances"})}}));
     const schemes = routingSelectControl(schemesInOrder(state.project).map(scheme => [scheme.id, scheme.name]), state.schemeId, event => setState({ schemeId: event.target.value }));
     const search = uiEl("input", { class: "ui-input", type:"search", value: query, placeholder: words.search, attrs: { "aria-label": words.search }, on: { input: event => { query = event.target.value; showRows(); paint(); } } });
     const systems = routingSelectControl([["", words.all], ...ROUTING_SYSTEMS.map(key => [key, words.systems[key]])], system, event => { system = event.target.value; showRows(); paint(); });

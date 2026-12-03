@@ -1,3 +1,4 @@
+import { buildCalculationInput, calculateCableQuantities } from "./calculations.js";
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry, routingPassageStamp, routingPointWorld } from "./geometry.js";
 import { routingState } from "./model.js";
 import { validateRouting, routingIssueState } from "./checks.js";
@@ -237,4 +238,21 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
   tabulate("problems",words.problems,words.problemHeaders,problemRows);
   pages.unshift(...pages.splice(first));
   return pages;
+}
+
+
+// Количества сохраняют исходную точность. Округление принадлежит ведомости.
+export function buildCableSchedule(project, results, options = {}) {
+  const result=results || calculateCableQuantities(buildCalculationInput(project,options.selection).input);
+  const format=value=>Number.isFinite(value)?new Intl.NumberFormat("ru-RU",{maximumFractionDigits:3}).format(value):"—";
+  const fields=["routeM","startAllowanceM","endAllowanceM","otherInstalledAllowanceM","installedM","electricalM","purchasePercent","purchaseExtraM","purchaseM"];
+  const cables=result.cables.map(row=>({...row,display:Object.fromEntries(fields.map(field=>[field,format(row[field])]))}));
+  const procurement=result.procurement.map(row=>{
+    // Убираем только машинный шум у точного десятичного шага (12.1*10).
+    const scaled=row.purchaseM*10,nearest=Math.round(scaled);
+    const purchaseRoundedM=row.purchaseM==null?null:Math.ceil(Math.abs(scaled-nearest)<=Number.EPSILON*Math.max(1,Math.abs(scaled))*4?nearest:scaled)/10;
+    const roundingM=purchaseRoundedM==null?null:purchaseRoundedM-row.purchaseM;
+    return {...row,purchaseRoundedM,roundingM,display:{installedM:format(row.installedM),purchaseM:format(row.purchaseM),purchaseRoundedM:format(purchaseRoundedM),roundingM:format(roundingM)}};
+  });
+  return {cables,procurement,report:{status:result.status,methodVersion:result.methodVersion,inputStamp:result.inputStamp,electricalChecked:false},issues:result.issues};
 }

@@ -22,6 +22,25 @@ export const ROUTING_ID_OWNERS = [
   { key: "routingReports", paths: { "results.lineStates.*.lineId": "routingLines", "results.tables.*.cableId": "routingCables", "results.tables.*.lineId": "routingLines" } },
 ];
 
+// Явно зарегистрированные назначения стандартной формы RoutingProfile.
+const ROUTING_PASSPORT_SNAPSHOTS = [
+  ["routingNodes", "data.loadSnapshot"],
+  ["routingNodes", "data.powerSupplySnapshot"],
+  ["routingSegments", "installationProfileSnapshot"],
+  ["routingLines", "settings.loadOverrideSnapshot"],
+  ["routingLines", "settings.protectionSnapshot"],
+];
+for (const [collection, path] of ROUTING_PASSPORT_SNAPSHOTS) {
+  const owner=ROUTING_ID_OWNERS.find(row=>row.key===collection);
+  owner.paths={...owner.paths,[path+".id"]:"routingProfiles",[path+".equipmentId"]:"equipment",[path+".data.equipmentId"]:"equipment"};
+}
+for (const [collection,path] of [
+  ["routingCables", "profileSnapshot.data.equipmentId"],
+  ["routingLedSections", "profileSnapshot.data.equipmentId"],
+  ["routingLines", "settings.dali.profileSnapshot.data.equipmentId"],
+  ["routingLines", "settings.modbus.profileSnapshot.data.equipmentId"],
+]) ROUTING_ID_OWNERS.find(row=>row.key===collection).paths[path]="equipment";
+
 export function routingState(project) {
   const out = {};
   for (const key of ROUTING_COLLECTIONS) out[key] = Array.isArray(project?.[key]) ? project[key] : [];
@@ -229,7 +248,7 @@ export function routingPreparePatch(project, input, options, mint) {
   if (Object.hasOwn(input, "settings")) {
     if (!input.settings || !routingJsonValid(input.settings) || Array.isArray(input.settings)) return fail("input", "settings");
     if (input.settings.floorDatums !== undefined && (!Array.isArray(input.settings.floorDatums) || input.settings.floorDatums.some(datum => typeof datum.schemeId !== "string" || datum.baseMm !== null && !Number.isFinite(datum.baseMm) || datum.slabMm != null && (!Number.isFinite(datum.slabMm) || datum.slabMm < 0)))) return fail("input", "settings.floorDatums");
-    for (const key of ["endAllowanceMm", "purchasePercent", "systemDistanceMm"]) if (input.settings[key] != null && (!Number.isFinite(input.settings[key]) || input.settings[key] < 0)) return fail("input", "settings." + key);
+    for (const key of ["startAllowanceMm", "endAllowanceMm", "otherInstalledAllowanceMm", "purchasePercent", "systemDistanceMm"]) if (input.settings[key] != null && (!Number.isFinite(input.settings[key]) || input.settings[key] < 0)) return fail("input", "settings." + key);
     if (routingInputStamp(input.settings) !== routingInputStamp(project.routingSettings || {})) patch.routingSettings = structuredClone(input.settings);
   }
   if (Object.hasOwn(input, "presets")) {
@@ -418,4 +437,54 @@ export function routingDependencies(project, changes = {}) {
     return !selection || !Object.keys(selection).length || (selection.cableIds || []).some(id => cables.has(id)) || (selection.lineIds || []).some(id => lines.has(id)) || (selection.sectionIds || []).some(id => sections.has(id));
   }).map(report => report.id);
   return { nodeIds: [...nodes], segmentIds: [...segments], cableIds: [...cables], lineIds: [...lines], sectionIds: [...sections], reportIds };
+}
+
+// Поля паспортов общие для проверки ввода и именованных форм. Не типовые
+// значения: незаполненное число остаётся null, источник сохраняется со снимком.
+export const ROUTING_PROFILE_FIELDS = Object.freeze({
+  cable: {execution:"text",material:"text",insulation:"text",ratedVoltageV:"number",maximumTemperatureC:"number",diameterMm:"number",firePerformance:"text",shield:"text",pairs:"number",cores:{label:"text",function:"text",material:"text",sectionMm2:"positive",r20OhmKm:"number",alphaPerC:"number",xOhmKm:"number",temperatureC:"number"}},
+  installation: {method:"text",medium:"text",ambientC:"number",arrangement:"text",circuits:"positive",spacingMm:"number",soilThermalKmW:"positive",depthMm:"number",soilDrying:"boolean",thermalInsulation:"text",sameType:"boolean",equallyLoaded:"boolean",confirmed:"boolean",groupingFactor:"positive",temperatureFactor:"positive",notes:"text"},
+  load: {inputKind:"text",network:"text",powerW:"number",currentA:"number",voltageV:"positive",cosPhi:"fraction",efficiency:"fraction",simultaneity:"fractionZero",phase:"text",balanced:"boolean",thirdHarmonicPercent:"percent",inrushA:"number",inrushMs:"number",leakageMa:"number",requiredRcdType:"text",voltageDropPercent:"percent",notes:"text"},
+  protection: {kind:"text",standard:"text",curve:"text",ratedA:"positive",settingA:"positive",I2A:"positive",breakingCapacityA:"positive",poles:"positive",deltaMa:"positive",rcdType:"text",delay:"text",calibrationC:"number",I2tA2s:"number",pairedScpd:"text",conditionsConfirmed:"boolean",timeCurve:{currentA:"positive",maximumTimeS:"positive",waveform:"text",source:"text"},notes:"text"},
+  led: {mode:"text",voltageV:"positive",powerPerMeterW:"number",cutStepMm:"positive",maximumLengthM:"positive",simultaneity:"fractionZero",commonCurrentPerMeterA:"number",minimumVoltageV:"positive",voltageDropPercent:"percent",allowedFeeds:"text",ribbonResistanceOhmM:"number",channels:{label:"text",powerPerMeterW:"number",currentPerMeterA:"number"},notes:"text"},
+  powerSupply: {outputKind:"text",outputVoltageV:"positive",ratedPowerW:"positive",ratedCurrentA:"positive",availablePowerW:"number",inputVoltageV:"positive",inputCurrentA:"number",efficiency:"fraction",powerFactor:"fraction",inrushA:"number",inrushMs:"number",powerReservePercent:"percent",ambientC:"number",cooling:"text",control:"text",outputProtection:"text",currentLimitA:"number",accessible:"boolean",derating:{ambientC:"number",availablePowerW:"number"},notes:"text"},
+});
+function routingPassportDataValid(data,schema) {
+  if(!data||!routingJsonValid(data)||Array.isArray(data))return false;
+  return Object.entries(schema).every(([field,type])=>{
+    const value=data[field];if(value==null)return true;
+    if(typeof type==="object")return Array.isArray(value)&&value.every(row=>routingPassportDataValid(row,type));
+    if(type==="text")return typeof value==="string";
+    if(type==="boolean")return typeof value==="boolean";
+    if(!Number.isFinite(value))return false;
+    if(type==="fraction"||type==="fractionZero")return value>=(type==="fractionZero"?0:Number.MIN_VALUE)&&value<=1;
+    if(type==="percent")return value>=0&&value<=100;
+    if(type==="positive")return value>0;
+    return /C$/.test(field)?true:value>=0;
+  });
+}
+export function routingProfilePatch(project,input) {
+  const fail=field=>({problems:[routingIssue("passportInput",field)]});
+  if(!input||!ROUTING_PROFILE_FIELDS[input.family]||typeof input.label!=="string"||!input.label.trim()||!routingPassportDataValid(input.data,ROUTING_PROFILE_FIELDS[input.family]))return fail("profile");
+  if(input.source!=null&&(!routingJsonValid(input.source)||Array.isArray(input.source)))return fail("source");
+  const previous=input.id?(project.routingProfiles||[]).find(p=>p.id===input.id):null;
+  if(input.id&&!previous||previous&&previous.family!==input.family)return fail("profileId");
+  const profile={...(previous?{id:previous.id}:{}),label:input.label.trim(),family:input.family,revision:(previous?.revision||0)+1,data:structuredClone(input.data),source:structuredClone(input.source||{})};
+  if(input.equipmentId)profile.equipmentId=input.equipmentId;
+  return {patch:{put:{routingProfiles:[profile]}},problems:[]};
+}
+export function routingProfileAssignmentPatch(project,{profileId,target}={}) {
+  const fail=()=>({problems:[routingIssue("passportAssignment","profileId")]});
+  const profile=(project.routingProfiles||[]).find(p=>p.id===profileId),item=project[target?.collection]?.find(row=>row.id===target.id);
+  if(!profile||!item)return fail();
+  const snapshot=structuredClone(profile),next=structuredClone(item);
+  if(profile.family==="cable"&&target.collection==="routingCables"){next.profileId=profile.id;next.profileSnapshot=snapshot;}
+  else if(profile.family==="installation"&&target.collection==="routingSegments"){next.installationProfileId=profile.id;next.installationProfileSnapshot=snapshot;}
+  else if(profile.family==="load"&&target.collection==="routingNodes")next.data={...next.data,loadSnapshot:snapshot};
+  else if(profile.family==="load"&&target.collection==="routingLines")next.settings={...next.settings,loadSource:"circuitOverride",loadOverrideSnapshot:snapshot};
+  else if(profile.family==="protection"&&target.collection==="routingLines")next.settings={...next.settings,protectionSnapshot:snapshot};
+  else if(profile.family==="powerSupply"&&target.collection==="routingNodes")next.data={...next.data,powerSupplySnapshot:snapshot};
+  else if(profile.family==="led"&&target.collection==="routingLedSections")next.profileSnapshot=snapshot;
+  else return fail();
+  return {patch:{put:{[target.collection]:[next]}},problems:[]};
 }
