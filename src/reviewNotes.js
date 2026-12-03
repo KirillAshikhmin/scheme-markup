@@ -68,6 +68,7 @@ export function reviewNoteRead(value) {
       !reviewString(value.schemeId, 160) || !reviewString(value.schemeName, 300, true) ||
       !reviewCoord(value.x) || !reviewCoord(value.y) || !reviewString(value.text, REVIEW_TEXT_LIMIT) ||
       !reviewString(value.author, 120) || !reviewDate(value.createdAt) || !reviewDate(value.updatedAt) ||
+      ("deleted" in value && typeof value.deleted !== "boolean") ||
       !["open", "resolved"].includes(value.status) || (value.replies != null && !Array.isArray(value.replies)) ||
       (value.ancestors != null && (!Array.isArray(value.ancestors) || value.ancestors.length > 4096 ||
         value.ancestors.some(key => !reviewString(key, 160) || key === value.revision)))) {
@@ -81,7 +82,7 @@ export function reviewNoteRead(value) {
     ancestors: [...new Set([...(value.ancestors || []), ...(value.baseRevision ? [value.baseRevision] : [])])],
     schemeId: value.schemeId, schemeName: value.schemeName, x: value.x, y: value.y,
     text: value.text, author: value.author, createdAt: value.createdAt, updatedAt: value.updatedAt,
-    status: value.status, source: reviewNotesSource(value.source), replies,
+    status: value.status, ...(value.deleted ? { deleted: true } : {}), source: reviewNotesSource(value.source), replies,
   };
 }
 
@@ -115,7 +116,7 @@ export function reviewNotesPack(project, options = {}) {
 function reviewCore(note) {
   // Sharing links round coordinates to 6 decimals. Do not interpret that as editing.
   return JSON.stringify([note.key, note.schemeId, note.schemeName, Number(note.x.toFixed(6)), Number(note.y.toFixed(6)),
-    note.text, note.author, note.createdAt, note.status]);
+    note.text, note.author, note.createdAt, note.status, note.deleted === true]);
 }
 function reviewReplySame(a, b) {
   return a.key === b.key && a.text === b.text && a.author === b.author && a.createdAt === b.createdAt;

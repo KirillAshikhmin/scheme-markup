@@ -6079,6 +6079,8 @@ function mountCanvasFullscreen(host, api) {
   const render = () => {
     const state = api.getState();
     const on = canvasFullscreenOn(doc);
+    const buttonHost = state.screen === "routing" ? doc?.querySelector(".routing-plan") || host : host;
+    if (button.parentNode !== buttonHost) buttonHost.append(button);
     // Поле во весь экран (таск 166, G246): страница убирает с себя всё, кроме
     // поля, и говорит об этом отметкой на своём корне — что именно уходит,
     // решают стили (`styles.css`). Отметка ставится здесь потому, что это
@@ -6100,7 +6102,7 @@ function mountCanvasFullscreen(host, api) {
     button.setAttribute("aria-pressed", on ? "true" : "false");
     // Шкала занимает полосу сверху — кнопка начинается за ней, как и
     // подсказка, и мера у них общая.
-    button.style.setProperty("--canvas-hint-inset", canvasHintInset(state) + "px");
+    button.style.setProperty("--canvas-hint-inset", (state.screen === "routing" ? 0 : canvasHintInset(state)) + "px");
   };
   api.subscribe((state, changed) => {
     if (

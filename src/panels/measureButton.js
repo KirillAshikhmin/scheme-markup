@@ -45,7 +45,7 @@ export function measureButtonStep(state) {
 /** Показывать ли кнопку: поле — одно из трёх, и объект открыт. */
 export function measureButtonShown(state) {
   if (!state || !state.project) return false;
-  return MEASURE_FIELDS.includes(state.screen || "");
+  return MEASURE_FIELDS.includes(state.screen || "") || state.screen === "routing";
 }
 
 function mountMeasureButton(host, api) {
@@ -101,7 +101,8 @@ function mountMeasureButton(host, api) {
   }
 
   function refresh(state) {
-    host.hidden = !measureButtonShown(state);
+    host.hidden = state.app === "view";
+    button.disabled = !measureButtonShown(state) || state.screen === "routing" && document.querySelector(".routing-workspace")?.dataset.display === "volume";
     const on = state.measuring === true;
     button.classList.toggle("is-on", on);
     button.setAttribute("aria-pressed", on ? "true" : "false");
@@ -113,6 +114,7 @@ function mountMeasureButton(host, api) {
     if ("project" in changed || "screen" in changed || "measuring" in changed || "schemeId" in changed) refresh(state);
   });
 
+  document.addEventListener("routing-display-change", () => refresh(getState()));
   refresh(getState());
 }
 

@@ -81,7 +81,8 @@ function mountLinksPanel(host, api) {
 
   function refresh(state) {
     const shown = Boolean(state.project) && appAllows("markLinks", state);
-    host.hidden = !shown;
+    host.hidden = state.app === "view" && !shown;
+    toggle.disabled = !shown || !["drawing", "scheme", "volume"].includes(state.screen);
     const on = state.linksShown === true;
     toggle.classList.toggle("is-on", on);
     toggle.setAttribute("aria-pressed", on ? "true" : "false");
@@ -90,7 +91,7 @@ function mountLinksPanel(host, api) {
   }
 
   subscribe((state, changed) => {
-    if ("project" in changed || "layout" in changed || "linksShown" in changed) refresh(state);
+    if ("project" in changed || "layout" in changed || "screen" in changed || "linksShown" in changed) refresh(state);
   });
 
   refresh(getState());

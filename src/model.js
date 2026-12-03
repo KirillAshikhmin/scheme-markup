@@ -15158,7 +15158,7 @@ export function addReviewNote(project, input = {}) {
 
 export function updateReviewNote(project, noteId, patch = {}) {
   const before = (project.reviewNotes || []).find(note => note.id === noteId);
-  if (!before || Object.keys(patch).some(key => !["text", "author", "status"].includes(key))) throw reviewNotesError("reviewNoteInvalid");
+  if (!before || before.deleted || Object.keys(patch).some(key => !["text", "author", "status"].includes(key))) throw reviewNotesError("reviewNoteInvalid");
   const fields = { ...patch };
   for (const key of ["text", "author"]) if (typeof fields[key] === "string") fields[key] = fields[key].trim();
   if (Object.keys(fields).every(key => fields[key] === before[key])) return { project, note: before };
@@ -15166,9 +15166,19 @@ export function updateReviewNote(project, noteId, patch = {}) {
   return { project: withProject(project, { reviewNotes: project.reviewNotes.map(item => item.id === noteId ? note : item) }), note };
 }
 
-export function addReviewReply(project, noteId, input = {}) {
+/** Сохраняем ревизию удаления: повтор старого пакета не возвращает обсуждение. */
+export function deleteReviewNote(project, noteId) {
   const before = (project.reviewNotes || []).find(note => note.id === noteId);
   if (!before) throw reviewNotesError("reviewNoteInvalid");
+  if (before.deleted) return { project, note: before };
+  const note = reviewNoteRead({ ...before, deleted: true, revision: newStorageId(),
+    baseRevision: before.revision, ancestors: [...(before.ancestors || []), before.revision], updatedAt: nowIso() });
+  return { project: withProject(project, { reviewNotes: project.reviewNotes.map(item => item.id === noteId ? note : item) }), note };
+}
+
+export function addReviewReply(project, noteId, input = {}) {
+  const before = (project.reviewNotes || []).find(note => note.id === noteId);
+  if (!before || before.deleted) throw reviewNotesError("reviewNoteInvalid");
   const mint = idMint(project);
   const reply = reviewReplyRead({ id: mint.next("reviewReplies"), key: newStorageId(),
     text: typeof input.text === "string" ? input.text.trim() : input.text,

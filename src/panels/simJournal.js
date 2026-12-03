@@ -18,7 +18,7 @@ import { simJournal, simJournalClear, simWatch } from "../simulation.js";
 import { getSetting, setSetting } from "../store.js";
 import { strings, text } from "../strings.js";
 import { deviceValueText } from "./deviceCard.js";
-import { uiButton, uiEl, uiIcon } from "./ui.js";
+import { uiButton, uiEl, uiIcon, uiDialogDepth } from "./ui.js";
 
 /** Настройка браузера: журнал свёрнут (по умолчанию — да). */
 export const SIM_JOURNAL_SETTING = "simJournalCollapsed";
@@ -258,7 +258,8 @@ export function simJournalMount(host, api, options = {}) {
   const list = uiEl("ol", { class: "sim-journal__list" });
   const empty = uiEl("p", { class: "sim-journal__empty" });
   const body = uiEl("div", { class: "sim-journal__body" }, [tools, list, empty]);
-  host.replaceChildren(head, body);
+  if (options.headHost) { options.headHost.replaceChildren(head); host.replaceChildren(body); }
+  else host.replaceChildren(head, body);
 
   function flip(value) {
     collapsed = value;
@@ -281,6 +282,7 @@ export function simJournalMount(host, api, options = {}) {
     const state = api.getState();
     const visible = typeof options.visible === "function" ? options.visible(state) : true;
     host.hidden = !visible;
+    if (options.headHost) options.headHost.hidden = !visible;
     if (!visible) return;
     const entries = entriesOf();
     host.classList.toggle("is-collapsed", collapsed);
@@ -350,6 +352,7 @@ function mountSimJournal(host, api) {
   let frame = 0;
   const journal = simJournalMount(host, api, {
     title: strings.sim.log.title,
+    headHost: document.getElementById("workspace-sim-journal-control"),
     setting: SIM_JOURNAL_SETTING,
     collapsed: true,
     visible: (state) => Boolean(state.schemeId) && state.screen === "scheme",
@@ -373,6 +376,12 @@ function mountSimJournal(host, api) {
   });
   simWatch((payload) => {
     if (payload.log.length > 0 || !journal.collapsed()) later();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !host.hidden && !journal.collapsed() && !uiDialogDepth()) {
+      journal.flip(true); document.querySelector("#workspace-sim-journal-control button")?.focus();
+      event.preventDefault();
+    }
   });
   draw();
 }

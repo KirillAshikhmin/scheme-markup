@@ -1,6 +1,9 @@
 import { openRoutingCalculation } from "./routingCalculation.js";
 import { volumeParamsRead, volumeParamsClock, volumeParamsWatch } from "./volumeParams.js";
-import { volumeSimLive } from "./volume.js";
+import { volumeSimLive, volumeKeyMove, volumeStanceKey, volumeTouchZone, volumeStickFollow, volumePadVector, volumeTouchLook, volumeClampPitch, VOLUME_STICK_RADIUS, VOLUME_STICK_RUN, VOLUME_TAP_SLOP_PX } from "./volume.js";
+import { volumeNavigationLook, volumeNavigationZoom, volumeNavigationFly } from "../volume/navigation.js";
+import { volumeAroundEye, volumeAroundReach, volumeAroundSpeed, volumeAroundPan, volumeAroundFit, VOLUME_AROUND_PITCH_DEG } from "../volume.js";
+import { gestureWheel, gesturePinchOf, gesturePinchStep } from "../gestures.js";
 import { simLive, simWatch } from "../simulation.js";
 import { volumeLiveLight, volumeMeshLamps, volumeMood, volumeSiteOf } from "../volume.js";
 import { volumeClockStamp, volumeDayDateOf, volumeDayTimes } from "../clockMath.js";
@@ -12,7 +15,7 @@ import { measureAdd, measureAim, measureEnds, measureDrop, measureKeyOf, measure
 import { buildRoutingInput, planRouting } from "../routing/planner.js";
 import { routingCableContacts, routingConnectionsButton, routingConnectionsPicker, routingBusDialog, routingBusCableDialog } from "./routingConnections.js";
 import { PANEL_IDS, registerPanel, appAllows, panelHidden, setPanelHidden, setScreen } from "../app.js";
-import { createRoutingLine, setRoutingLedFeeds, applyRoutingPatch, applyRoutingProposal, routingInputStamp, findScheme, schemesInOrder, labelOf, markPlace, planFractionToMm, drawingBoundsMm, schemeAnchorOriginMm, setSchemeAnchor, setSchemeWallHeight, schemeAnchorOf, wallHeightOf, nextIds, wallCornerTargets } from "../model.js";
+import { createRoutingLine, setRoutingLedFeeds, applyRoutingPatch, applyRoutingProposal, routingInputStamp, findScheme, schemesInOrder, labelOf, markSizes, markPlace, planFractionToMm, drawingBoundsMm, schemeAnchorOriginMm, setSchemeAnchor, setSchemeWallHeight, schemeAnchorOf, wallHeightOf, nextIds, wallCornerTargets } from "../model.js";
 import { ROUTING_SYSTEMS } from "../routing/model.js";
 import { routingEditPatch, routingAffectedCables } from "../routing/editing.js";
 import { routingPlanItems, drawRoutingPlan, hitRoutingPlan, routingPlanLegend } from "../routing/render.js";
@@ -24,7 +27,7 @@ import { drawDrawing, drawMeasure, drawingUnitBridge, drawFont, draftSnap } from
 import { createPlanNav } from "../planNav.js";
 import { getImage } from "../store.js";
 import { strings, text } from "../strings.js";
-import { uiEl, uiButton, uiIconButton, uiField, uiTypingTarget, uiFieldTarget } from "./ui.js";
+import { uiEl, uiButton, uiIconButton, uiField, uiTypingTarget, uiFieldTarget, uiSpaceTarget, uiDialogDepth } from "./ui.js";
 
 function routingSelectControl(options, value, change) {
   const select = uiEl("select", { class: "ui-select", on: change ? { change } : {} });
@@ -65,14 +68,21 @@ function mountRouting(host, api) {
   let checkStatus = "";
   let floorFilter = "";
   let display="plan";
-  let measuring=false;
+  const measuring = () => getState().measuring === true;
   let volumeRenderer=null;
   let volumeAsked=false;
   let volumeSceneData=null;
   let volumeProject=null;
   let volumeScheme=null;
   let volumeDrag=null;
-  const orbit={yaw:-2.2,pitch:-.65,distance:16000,center:{x:3000,y:2500,z:1000}};
+  let freeCamera={eye:{x:3000,y:2500,z:7000},yaw:-2.2,pitch:VOLUME_AROUND_PITCH_DEG*Math.PI/180};
+  let volumeWheelStreak=null;
+  let volumePinch=null;
+  let volumeStick=null;
+  let volumePad=null;
+  let volumeFrame=0;
+  let volumeTime=0;
+  const volumeKeys=new Set(),volumeTouches=new Map();
   root.dataset.display=display; root.dataset.pane="";
   let editSelection = null;
   let gesture = null;
@@ -99,12 +109,14 @@ function mountRouting(host, api) {
   function showPlanner(ids = null, automatic = false) {
     const initial = getState();
     if (!appAllows("editRouting", initial) || display!=="plan") return;
+    if (!data.cables.length) { cancelForm(false); showForm({ planAfterCreate: true }); return; }
     stopPlanning(); cancelForm(false); revealProperties();
     form = uiEl("form", { class: "routing-form", attrs: { "data-routing-planner": "" } });
     const editor = form;
     const chosen = new Set(ids || (initial.routingSelection?.id ? [initial.routingSelection.id] : filtered().map(c => c.id)));
     const choices = new Map();
-    const source = data.cables.filter(c => chosen.has(c.id) || filtered().some(item => item.id === c.id));
+    const visible = data.cables.filter(c => chosen.has(c.id) || filtered().some(item => item.id === c.id));
+    const source = visible.length ? visible : data.cables;
     const controls = uiEl("div");
     const selectedLines = data.lines.filter(l => data.cables.some(c => chosen.has(c.id) && c.roles.some(r => r.lineId === l.id)));
     const profile = routingSelectControl(Object.entries(words.plannerProfiles), selectedLines.length && selectedLines.every(l => l.settings.mount) ? "existing" : "floor");
@@ -262,7 +274,7 @@ function mountRouting(host, api) {
       const origin=schemeAnchorOriginMm(state.project,state.schemeId);ctx.strokeStyle="#9333ea";ctx.lineWidth=4;ctx.beginPath();
       section.geometry.points.forEach((p,i)=>{const at=bridge.toScreen({x:p.x-origin.x,y:p.y-origin.y});if(i)ctx.lineTo(at.x,at.y);else ctx.moveTo(at.x,at.y);});ctx.stroke();
     }
-    const measured=measuring && measureEnds("drawing",measureKeyOf(state));
+    const measured=measuring() && measureEnds("drawing",measureKeyOf(state));
     if(measured?.from && measured.to)drawMeasure(ctx,bridge.toScreen(measured.from),bridge.toScreen(measured.to),measureDrawingLines(measured.from,measured.to));
     const shown = gesture?.previewData || data;
     planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, state.routingSelection?.id);
@@ -678,16 +690,110 @@ function mountRouting(host, api) {
     routingWorkspaceChecks.run(state.project);
     render();
   }
+
+  function volumeGround() { return volumeSceneData?.stackMm?.bottomMm ?? volumeSceneData?.groundMm ?? 0; }
+  function volumeZoomBy(factor) { freeCamera = volumeNavigationZoom(freeCamera, factor, volumeGround()); }
+  function volumeSlideBy(x, y) {
+    const moved = volumeAroundPan({...freeCamera, distance:volumeAroundReach(freeCamera.eye,freeCamera.pitch)},
+      {width:canvas.clientWidth,height:canvas.clientHeight},x,y);
+    freeCamera = {...freeCamera,eye:{...freeCamera.eye,x:freeCamera.eye.x+moved.dx,y:freeCamera.eye.y+moved.dy}};
+  }
+  function stopVolumeNavigation() {
+    volumeKeys.clear(); volumeTouches.clear(); volumeStick=null; volumePad=null; volumeDrag=null; volumePinch=null;
+    if(volumeFrame)cancelAnimationFrame(volumeFrame);volumeFrame=0;
+  }
+  function volumeSchedule() {
+    if(volumeFrame)return;
+    volumeTime=performance.now(); volumeFrame=requestAnimationFrame(volumeStepFrame);
+  }
+  function volumeStepFrame(now) {
+    volumeFrame=0;
+    if(display!=="volume" || getState().screen!=="routing" || uiDialogDepth()) { stopVolumeNavigation(); return; }
+    const seconds=Math.min(.1,Math.max(0,(now-volumeTime)/1000));volumeTime=now;
+    let forward=volumePad?.forward||0,side=volumePad?.side||0,turn=0,run=volumePad?.run===true;
+    for(const code of volumeKeys) {
+      if(code==="ShiftLeft"||code==="ShiftRight"){run=true;continue;}
+      const move=volumeKeyMove(code);if(move){forward+=move.forward;side+=move.side;turn+=move.turn;}
+    }
+    const lift=Number(volumeKeys.has("Space"))-Number(volumeKeys.has("ControlLeft")||volumeKeys.has("ControlRight"));
+    const speed=volumeAroundSpeed(volumeAroundReach(freeCamera.eye,freeCamera.pitch),run)*seconds;
+    freeCamera={...freeCamera,yaw:freeCamera.yaw+Math.max(-1,Math.min(1,turn))*seconds*2.2};
+    const length=Math.hypot(forward,side),scale=length?Math.min(1,length)/length*speed:0;
+    freeCamera=volumeNavigationFly(freeCamera,{forward,side,scale,speed,lift},volumeGround());
+    if(forward||side||turn||lift)paint();
+    if(volumeKeys.size||volumePad)volumeFrame=requestAnimationFrame(volumeStepFrame);
+  }
+  function volumePointerDown(event,point) {
+    if(event.button!==0)return;
+    if(event.pointerType==="touch"){
+      event.preventDefault();
+      if(volumeTouchZone(point.x,canvas.clientWidth)==="move"&&!volumeStick){
+        volumeStick={id:event.pointerId,base:point,start:point};return;
+      }
+      if(volumeTouches.size>=2)return;
+      volumeTouches.set(event.pointerId,{...point,start:point,moved:false});
+      if(volumeTouches.size===2)volumePinch=gesturePinchOf(volumeTouches.values());
+    }else volumeDrag={id:event.pointerId,point};
+  }
+  function volumePointerMove(event,point) {
+    if(volumeStick?.id===event.pointerId){
+      const next=volumeStickFollow(volumeStick.base,point,VOLUME_STICK_RADIUS);volumeStick.base=next.base;
+      if(Math.hypot(point.x-volumeStick.start.x,point.y-volumeStick.start.y)<=VOLUME_TAP_SLOP_PX&&!volumePad)return;
+      const move=volumePadVector(next.dx,next.dy,VOLUME_STICK_RADIUS);
+      volumePad={...move,run:Math.hypot(move.forward,move.side)>=VOLUME_STICK_RUN};volumeSchedule();return;
+    }
+    const old=volumeTouches.get(event.pointerId);
+    if(old){
+      volumeTouches.set(event.pointerId,{...old,...point});
+      if(volumeTouches.size===2){
+        const step=gesturePinchStep(volumePinch,volumeTouches.values());volumePinch=step.pinch;
+        volumeZoomBy(step.factor);volumeSlideBy(step.panX,step.panY);
+      }else{
+        if(!old.moved&&Math.hypot(point.x-old.start.x,point.y-old.start.y)<=VOLUME_TAP_SLOP_PX)return;
+        const origin=old.moved?old:old.start;
+        const chosen=volumeParamsRead(),turn=volumeTouchLook(point.x-origin.x,point.y-origin.y,chosen.lookSpeed,chosen.lookInvert);
+        freeCamera={...freeCamera,yaw:freeCamera.yaw+turn.yaw,pitch:volumeClampPitch(freeCamera.pitch+turn.pitch)};
+        volumeTouches.get(event.pointerId).moved=true;
+      }
+      paint();return;
+    }
+    if(volumeDrag?.id===event.pointerId){
+      freeCamera=volumeNavigationLook(freeCamera,point.x-volumeDrag.point.x,point.y-volumeDrag.point.y);
+      volumeDrag.point=point;paint();
+    }
+  }
+  function volumePointerUp(event) {
+    if(volumeStick?.id===event.pointerId){volumeStick=null;volumePad=null;}
+    if(volumeDrag?.id===event.pointerId)volumeDrag=null;
+    volumeTouches.delete(event.pointerId);volumePinch=null;
+    for(const point of volumeTouches.values()){point.start={x:point.x,y:point.y};point.moved=true;}
+  }
+  function volumeKeyDown(event) {
+    if(uiDialogDepth()||uiTypingTarget(event.target)||uiFieldTarget(event.target))return;
+    if(event.code==="Space"&&uiSpaceTarget(event.target))return;
+    const stance=volumeStanceKey(event);
+    if(stance==="combo"){volumeKeys.delete("ControlLeft");volumeKeys.delete("ControlRight");return;}
+    if(stance==="crouch"){volumeKeys.add(event.code);volumeSchedule();return;}
+    if(stance==="jump"){volumeKeys.add("Space");volumeSchedule();event.preventDefault();return;}
+    if(event.ctrlKey||event.metaKey||event.altKey)return;
+    if(event.code==="KeyF"){fitVolume();event.preventDefault();return;}
+    if(volumeKeyMove(event.code)||event.code==="ShiftLeft"||event.code==="ShiftRight"){
+      volumeKeys.add(event.code);volumeSchedule();event.preventDefault();
+    }
+  }
+
   function switchDisplay(next) {
-    cancelGesture(); volumeDrag=null; nav.dragEnd();
+    cancelGesture(); stopVolumeNavigation(); fingers.clear(); nav.dragEnd(); nav.pinchEnd();
     display=next; root.dataset.display=display;
+    if (next === "volume") { measureDrop("drawing"); setState({measuring: false}); }
+    document.dispatchEvent(new window.Event("routing-display-change"));
     if (display === "volume") {
       if (!volumeRenderer && !volumeAsked) { volumeAsked=true; volumeGlLoad().then(library=>{ if (library) { try { volumeRenderer=volumeGlMake(library); } catch { volumeRenderer=null; } } paint(); }); }
       volumeProject=null;
     }
     render();
   }
-  function changeZoom(factor) {if(display==="volume"){orbit.distance=Math.max(300,Math.min(200000,orbit.distance/factor));paint();}else nav.zoomBy(factor);}
+  function changeZoom(factor) {if(display==="volume"){volumeZoomBy(factor);paint();}else nav.zoomBy(factor);}
   function fitVolume() {
     const points=[...(data?.geometry.segments || []).flatMap(s=>s.points),...(data?.geometry.nodes || []).map(n=>n.xyzMm).filter(Boolean)];
     const floor=data?.geometry.floors.find(f=>f.schemeId===getState().schemeId),origin=floor?.originMm || {x:0,y:0},base=floor?.datum?.baseMm ?? 0;
@@ -696,8 +802,10 @@ function mountRouting(host, api) {
     if(!points.length) points.push({x:origin.x,y:origin.y,z:base},{x:origin.x+6000,y:origin.y+5000,z:base+2500});
     const range=key=>[Math.min(...points.map(p=>p[key])),Math.max(...points.map(p=>p[key]))];
     const [x0,x1]=range("x"),[y0,y1]=range("y"),[z0,z1]=range("z");
-    orbit.center={x:(x0+x1)/2-origin.x,y:(y0+y1)/2-origin.y,z:(z0+z1)/2-base};
-    orbit.distance=Math.max(5000,Math.hypot(x1-x0,y1-y0,z1-z0)*.8); paint();
+    const fitted=volumeAroundFit({boundsMm:{minX:x0-origin.x,maxX:x1-origin.x,minY:y0-origin.y,maxY:y1-origin.y,widthMm:x1-x0,heightMm:y1-y0},stackMm:{bottomMm:z0-base,topMm:z1-base}},
+      {width:canvas.clientWidth,height:canvas.clientHeight});
+    const pitch=Math.min(freeCamera.pitch,VOLUME_AROUND_PITCH_DEG*Math.PI/180);
+    freeCamera={eye:volumeAroundEye(fitted.target,freeCamera.yaw,pitch,fitted.distance),yaw:freeCamera.yaw,pitch};paint();
   }
   function paintVolume(ctx,width,height,dpr) {
     const state=getState();
@@ -714,13 +822,13 @@ function mountRouting(host, api) {
     scene.routing=overlay;
     // The physical overlay has its own no-light material; the house renderer
     // and its light parameters are the same renderer used by the Volume mode.
-    const cp=Math.cos(orbit.pitch),at={x:orbit.center.x-Math.cos(orbit.yaw)*cp*orbit.distance,y:orbit.center.y-Math.sin(orbit.yaw)*cp*orbit.distance,z:orbit.center.z-Math.sin(orbit.pitch)*orbit.distance};
+
     const clock=volumeClockStamp(volumeParamsClock(Date.now()),Date.now());
     const site=volumeSiteOf(state.project);
     const mood=volumeMood({minutes:clock.minutes,times:volumeDayTimes(site,volumeDayDateOf(clock.day)),topDeg:site.topDeg,kind:volumeParamsRead().kind});
     const live=volumeSimLive(state.project,simLive(state.project));
     const light=volumeLiveLight(scene,live,{physical:false});
-    const image=volumeRenderer.draw({scene,eye:{at,yaw:orbit.yaw,pitch:orbit.pitch},box:{width,height},ratio:dpr,inside:false,mood,lamps:light?volumeMeshLamps(scene,light,live):[],glow:light?.glow || null,extra:null});
+    const image=volumeRenderer.draw({scene,eye:{at:freeCamera.eye,yaw:freeCamera.yaw,pitch:freeCamera.pitch},box:{width,height},ratio:dpr,inside:false,mood,lamps:light?volumeMeshLamps(scene,light,live):[],glow:light?.glow || null,extra:null});
     if(image) ctx.drawImage(image,0,0,width,height);
   }
   function showNodeForm(kind,existing=null) {
@@ -811,7 +919,7 @@ function mountRouting(host, api) {
     editor.append(uiButton(words.close,{on:{click:()=>{cancelForm(false);setState({routingSelection:null});root.dataset.pane="";canvas.focus();}}}));right.replaceChildren(editor); syncPaneClose();
   }
 
-  function showForm() {
+  function showForm(options = {}) {
     const state = getState();
     if (!appAllows("editRouting", state) || display!=="plan" || form) return;
     const initialProject = state.project;
@@ -836,6 +944,9 @@ function mountRouting(host, api) {
         if (!found) { error.textContent = words.problems.scale; return; }
         fields.x.value = found.position.xMm; fields.y.value = found.position.yMm;
         name.value = labelOf(state.project, event.target.value);
+        const height = markSizes(state.project, state.project.marks.find(mark => mark.id === event.target.value)).heightAboveFloor;
+        fields.height.value = Number.isFinite(height) ? height : "";
+        ref.value = "floor";
         error.textContent = "";
       });
       const ref = routingSelectControl(Object.entries(words.zRefs), "floor");
@@ -860,8 +971,8 @@ function mountRouting(host, api) {
     const junction = endpoint(words.junction); junction.box.hidden = true;
     const toggleJunction = () => { junction.box.hidden = topologyInput.value !== "tree"; for (const input of junction.box.querySelectorAll("input,select,button")) input.disabled = junction.box.hidden; };
     topologyInput.addEventListener("change", toggleJunction); toggleJunction();
-    form.append(uiEl("h3", { text: words.newLine }), uiField(words.label, label), uiField(words.system, systemInput), uiField(words.status, statusInput), uiField(words.topology, topologyInput), uiEl("p", { text: words.localBase }), endpointsHost, uiButton(words.addRecipient, { on: { click: () => endpoint(words.recipient) } }), error);
-    const submit = uiEl("button", { class: "ui-btn ui-btn--primary", type: "submit", text: words.save });
+    form.append(uiEl("h3", { text: options.planAfterCreate ? words.plannerSetupTitle : words.newLine }), ...(options.planAfterCreate ? [uiEl("p", {text: words.plannerSetupHint})] : []), uiField(words.label, label), uiField(words.system, systemInput), uiField(words.status, statusInput), uiField(words.topology, topologyInput), uiEl("p", { text: words.localBase }), endpointsHost, uiButton(words.addRecipient, { on: { click: () => endpoint(words.recipient) } }), error);
+    const submit = uiEl("button", { class: "ui-btn ui-btn--primary", type: "submit", text: options.planAfterCreate ? words.plannerSetupCreate : words.save });
     form.append(submit, uiButton(words.cancel, { on: { click: cancelForm } }));
     form.addEventListener("submit", event => {
       event.preventDefault();
@@ -879,6 +990,10 @@ function mountRouting(host, api) {
       form = null; pickEndpoint = null; editSelection = null;
       canvasCommit(now.project, result.project, words.create, { patch: { routingSelection: { kind: "cable", id: result.project.routingCables.at(-1).id } } });
       fit();
+      if (options.planAfterCreate) {
+        const existingIds = new Set((now.project.routingCables || []).map(c => c.id));
+        showPlanner(result.project.routingCables.filter(c => !existingIds.has(c.id)).map(c => c.id));
+      }
     });
     right.replaceChildren(form); syncPaneClose();
     root.dataset.pane="properties";
@@ -904,11 +1019,10 @@ function mountRouting(host, api) {
     showList(); showProperties();
     right.inert=display==="volume";
     for(const button of left.querySelectorAll("[data-routing-create-node],[data-routing-create-led],[data-routing-create-zone],[data-routing-constraint]"))button.disabled=display!=="plan";
-    dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("minus", { title: strings.routing.zoomOut, on: { click: () => changeZoom(1 / 1.2) } }), uiIconButton("plus", { title: strings.routing.zoomIn, on: { click: () => changeZoom(1.2) } }), uiButton(root.classList.contains("is-plan-only") ? words.panels : words.planOnly, { on: { click: () => { if (getState().layout === "desktop") document.querySelector("#workspace-focus button")?.click(); else root.classList.toggle("is-plan-only"); if(compact())root.dataset.pane=root.classList.contains("is-plan-only")?"":"lines"; render(); } } }));
+    dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("minus", { title: strings.routing.zoomOut, on: { click: () => changeZoom(1 / 1.2) } }), uiIconButton("plus", { title: strings.routing.zoomIn, on: { click: () => changeZoom(1.2) } }), ...(state.layout !== "desktop" ? [uiButton(root.classList.contains("is-plan-only") ? words.panels : words.planOnly, { on: { click: () => { if (getState().layout === "desktop") document.querySelector("#workspace-focus button")?.click(); else root.classList.toggle("is-plan-only"); if(compact())root.dataset.pane=root.classList.contains("is-plan-only")?"":"lines"; render(); } } })] : []));
     if (appAllows("editRouting", state)) dock.append(uiButton(words.create, { class: "ui-btn ui-btn--primary", on: { click: showForm } }), uiButton(words.plannerTitle, { attrs: { "data-routing-plan": "" }, on: { click: () => showPlanner() } }));
     dock.prepend(uiButton(words.plan,{attrs:{"data-routing-display":"plan","aria-pressed":String(display==="plan")},on:{click:()=>{if(compact())root.dataset.pane="";switchDisplay("plan");}}}),uiButton("3D",{attrs:{"data-routing-display":"volume","aria-pressed":String(display==="volume")},on:{click:()=>{switchDisplay("volume");fitVolume();}}}));
     if (appAllows("checkRouting",state)) dock.append(uiButton(words.check,{attrs:{"data-routing-check":""},on:{click:runChecks}}));
-    if(display==="plan")dock.append(uiButton(words.measure,{attrs:{"aria-pressed":String(measuring),"data-routing-measure":""},on:{click:()=>{measuring=!measuring;measureDrop("drawing");render();}}}));
     if(compact())dock.append(uiButton(words.linesAndSearch,{attrs:{"data-routing-search-open":""},on:{click:()=>{root.classList.remove("is-plan-only");root.dataset.pane="lines";left.querySelector("input[type=search]")?.focus();}}}),uiButton(words.properties,{attrs:{"data-routing-properties-open":""},on:{click:()=>togglePane("properties")}}));
     if(display==="volume")for(const button of dock.querySelectorAll("[data-routing-plan],.ui-btn--primary"))button.disabled=true;
     note.textContent = display==="volume" ? words.volumeHint : notice || (appAllows("editRouting", state) ? words.draft + " " + words.editHint : words.readonly);
@@ -966,15 +1080,19 @@ function mountRouting(host, api) {
     note.textContent = notice; paint();
   }
 
-  canvas.addEventListener("wheel", event => { if(display==="volume"){event.preventDefault();orbit.distance=Math.max(300,Math.min(200000,orbit.distance*Math.exp(event.deltaY*.001)));paint();return;} if (!gesture) nav.wheel(event, pointOf(event)); else event.preventDefault(); }, { passive: false });
+  canvas.addEventListener("wheel", event => { if(display==="volume"){
+      event.preventDefault();const step=gestureWheel(event,volumeWheelStreak);volumeWheelStreak=step.streak;
+      if(step.kind==="pan")volumeSlideBy(step.panX,step.panY);else volumeZoomBy(step.factor);paint();return;
+    } if (!gesture) nav.wheel(event, pointOf(event)); else event.preventDefault(); }, { passive: false });
   canvas.addEventListener("pointerdown", event => {
     canvas.focus(); canvas.setPointerCapture(event.pointerId);
-    const point = pointOf(event); fingers.set(event.pointerId, point);
+    const point = pointOf(event);
+    if(display==="volume"){volumePointerDown(event,point);return;}
+    fingers.set(event.pointerId, point);
     if (fingers.size === 2) { gesture = null; nav.dragEnd(); nav.pinchStart([...fingers.values()]); paint(); return; }
     const state = getState();
-    if(display==="volume"){volumeDrag={point,yaw:orbit.yaw,pitch:orbit.pitch};return;}
     const hit = planItems && hitRoutingPlan(planItems, point, view, { handles: appAllows("editRouting", state) });
-    if (!measuring && !form && !pointPicker && !pickEndpoint && !event.shiftKey && !panHeld && event.button === 0 && appAllows("editRouting", state) && hit && (hit.kind !== "segment" || hit.selected)) {
+    if (!measuring() && !form && !pointPicker && !pickEndpoint && !event.shiftKey && !panHeld && event.button === 0 && appAllows("editRouting", state) && hit && (hit.kind !== "segment" || hit.selected)) {
       editSelection = hit.kind === "insert" ? { kind: "segment", id: hit.id } : { kind: hit.kind, id: hit.id };
       gesture = { project: state.project, hit, start: { x: (point.x - view.offsetX) / view.zoom, y: (point.y - view.offsetY) / view.zoom }, screenStart: point, moved: false, result: null };
       showProperties(); paint();
@@ -984,8 +1102,8 @@ function mountRouting(host, api) {
     nav.dragStart(point, { touch: event.pointerType === "touch" });
   });
   canvas.addEventListener("pointermove", event => {
-    if(display==="volume" && volumeDrag){const p=pointOf(event);orbit.yaw=volumeDrag.yaw-(p.x-volumeDrag.point.x)*.005;orbit.pitch=Math.max(-1.5,Math.min(-.05,volumeDrag.pitch+(p.y-volumeDrag.point.y)*.005));paint();return;}
-    if(measuring && display==="plan"){const p=pointOf(event);measureAim("drawing",measureKeyOf(getState()),{x:(p.x-view.offsetX)/view.zoom,y:(p.y-view.offsetY)/view.zoom});paint();}
+    if(display==="volume"){volumePointerMove(event,pointOf(event));return;}
+    if(measuring() && display==="plan"){const p=pointOf(event);measureAim("drawing",measureKeyOf(getState()),{x:(p.x-view.offsetX)/view.zoom,y:(p.y-view.offsetY)/view.zoom});paint();}
     if (!fingers.has(event.pointerId)) return;
     const point = pointOf(event); fingers.set(event.pointerId, point);
     if (fingers.size > 1) nav.pinchMove([...fingers.values()]);
@@ -993,7 +1111,7 @@ function mountRouting(host, api) {
     else nav.dragMove(point);
   });
   canvas.addEventListener("pointerup", event => {
-    if(display==="volume"){volumeDrag=null;fingers.delete(event.pointerId);return;}
+    if(display==="volume"){volumePointerUp(event);return;}
     if (!fingers.has(event.pointerId)) return;
     const point = pointOf(event); const pinched = nav.pinching(); const moved = nav.dragEnd();
     fingers.delete(event.pointerId); nav.pinchEnd();
@@ -1009,7 +1127,7 @@ function mountRouting(host, api) {
     }
     if (moved || pinched) return;
     const mm = snappedPoint(getState().project, { kind: "pick" }, { x: (point.x - view.offsetX) / view.zoom, y: (point.y - view.offsetY) / view.zoom }, event.ctrlKey || event.metaKey);
-    if(measuring){measureAdd("drawing",measureKeyOf(getState()),mm);paint();return;}
+    if(measuring()){measureAdd("drawing",measureKeyOf(getState()),mm);paint();return;}
     if(!form && !pointPicker && !pickEndpoint){const node=data.nodes.find(n=>n.schemeId===getState().schemeId && ["powerSupply","controller","ledFeed"].includes(n.kind) && Math.hypot((n.position.xMm-mm.x)*view.zoom,(n.position.yMm-mm.y)*view.zoom)<13);if(node){setState({routingSelection:{kind:"node",id:node.id}});return;}}
     if (pointPicker) { pointPicker(mm); paint(); return; }
     if (pickEndpoint) {
@@ -1025,12 +1143,13 @@ function mountRouting(host, api) {
     const hit = planItems && hitRoutingPlan(planItems, pointOf(event), view);
     if (hit?.kind === "node") { const error = errorNode(); right.append(error); applyEdit({ kind: "removeBend", nodeId: hit.id }, error); }
   });
-  canvas.addEventListener("pointercancel", () => { cancelGesture(); fingers.clear(); nav.dragEnd(); nav.pinchEnd(); });
-  canvas.addEventListener("lostpointercapture", event => { if (fingers.has(event.pointerId)) cancelGesture(); });
+  canvas.addEventListener("pointercancel", () => { stopVolumeNavigation(); cancelGesture(); fingers.clear(); nav.dragEnd(); nav.pinchEnd(); });
+  canvas.addEventListener("lostpointercapture", event => { if(display==="volume")volumePointerUp(event); else if (fingers.has(event.pointerId)) cancelGesture(); });
   right.addEventListener("submit",event=>{if(display!=="plan"){event.preventDefault();event.stopImmediatePropagation();}},true);
   host.addEventListener("keydown", event => {
-    if (getState().screen !== "routing") return;
-    if (event.key === "Escape") { measuring=false;measureDrop("drawing");volumeDrag=null; cancelGesture(); pointPicker = null; pickEndpoint = null; cancelForm(); root.dataset.pane="";canvas.focus(); notice = ""; note.textContent = words.editHint; event.preventDefault(); event.stopPropagation(); return; }
+    if (getState().screen !== "routing" || uiDialogDepth()) return;
+    if (event.key === "Escape") { setState({measuring:false});measureDrop("drawing");stopVolumeNavigation(); cancelGesture(); pointPicker = null; pickEndpoint = null; cancelForm(); root.dataset.pane="";canvas.focus(); notice = ""; note.textContent = words.editHint; event.preventDefault(); event.stopPropagation(); return; }
+    if(display==="volume"){volumeKeyDown(event);return;}
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && gesture) { cancelGesture(); event.preventDefault(); event.stopPropagation(); return; }
     if (uiTypingTarget(event.target) || uiFieldTarget(event.target)) return;
     if (event.code === "Space" || event.key === "Shift") { panHeld = true; event.preventDefault(); }
@@ -1038,7 +1157,8 @@ function mountRouting(host, api) {
     if (nav.panKeyDown(event.code) || nav.zoomKey(event)) event.preventDefault();
   });
   host.addEventListener("keyup", event => { if (event.code === "Space" || event.key === "Shift") panHeld = false; nav.panKeyUp(event.code); });
-  window.addEventListener("blur", () => { panHeld = false; nav.panKeyUp(null); cancelGesture(); });
+  window.addEventListener("keyup",event=>{volumeKeys.delete(event.code);});
+  window.addEventListener("blur", () => { stopVolumeNavigation(); panHeld = false; nav.panKeyUp(null); cancelGesture(); });
   compactMedia.addEventListener("change",()=>render());
   new ResizeObserver(() => { cancelGesture(); paint(); }).observe(middle);
   new ResizeObserver(() => { root.style.setProperty("--routing-dock-height",dock.getBoundingClientRect().height+"px"); }).observe(dock);
@@ -1046,7 +1166,7 @@ function mountRouting(host, api) {
   simWatch(()=>{if(getState().screen==="routing" && display==="volume")paint();});
   volumeParamsWatch(()=>{volumeProject=null;if(getState().screen==="routing" && display==="volume")paint();});
   document.addEventListener("routing-issue",event=>{if(getState().screen==="routing")focusIssue(event.detail);});
-  subscribe((state, changed) => { if (["project", "screen", "schemeId", "routingSelection", "layout"].some(key => key in changed)) render(); });
+  subscribe((state, changed) => { if ("project" in changed || "screen" in changed || "schemeId" in changed) stopVolumeNavigation(); if (["project", "screen", "schemeId", "routingSelection", "layout", "measuring"].some(key => key in changed)) render(); });
   render();
 }
 

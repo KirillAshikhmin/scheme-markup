@@ -1,5 +1,5 @@
 import { appAllows, registerPanel, setScreen } from "../app.js";
-import { addReviewNote, updateReviewNote, addReviewReply, importReviewNotes, findScheme } from "../model.js";
+import { addReviewNote, updateReviewNote, deleteReviewNote, addReviewReply, importReviewNotes, findScheme } from "../model.js";
 import { canvasCommit } from "../canvas.js";
 import { planToScreen, screenToPlan } from "../render.js";
 import { createPlanNav } from "../planNav.js";
@@ -10,7 +10,7 @@ import { REVIEW_AUTHOR_SETTING, REVIEW_DRAFT_SETTING, REVIEW_FILE_LIMIT, REVIEW_
   REVIEW_PROTOCOL_VERSION, reviewNotesPack, reviewNotesRead, reviewNotesMerge, reviewDraftRecord, reviewDraftForget,
   reviewNotesFileName, reviewProjectFingerprint } from "../reviewNotes.js";
 import { VIEW_SLOT_SETTING } from "./viewStart.js";
-import { uiEl, uiButton, uiIconLabelButton, uiField, uiModal, uiDialogDepth, uiTypingTarget, uiCheckRow } from "./ui.js";
+import { uiEl, uiButton, uiIconLabelButton, uiField, uiModal, uiConfirm, uiDialogDepth, uiTypingTarget, uiCheckRow } from "./ui.js";
 
 export function reviewNoteCenteredView(note, scheme, view, box) {
   if (!note || !scheme || !box || !(box.width > 0) || !(box.height > 0)) return null;
@@ -74,9 +74,9 @@ function mountReviewNotes(host, api) {
     memo = { source: project, draft, project: result.project };
     return result.project;
   }
-  function currentNotes() { return working()?.reviewNotes || []; }
+  function currentNotes() { return (working()?.reviewNotes || []).filter(note => !note.deleted); }
   function noteByKey(key) { return currentNotes().find(note => note.key === key); }
-  function statusText(note) { return note.status === "resolved" ? strings.reviewNotes.resolvedStatus : strings.reviewNotes.openStatus; }
+  function statusText(note) { return note.deleted ? strings.reviewNotes.deleted : note.status === "resolved" ? strings.reviewNotes.resolvedStatus : strings.reviewNotes.openStatus; }
   function dateText(date) {
     return date && Number.isFinite(Date.parse(date)) ? new Date(date).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" }) : strings.reviewNotes.unknownDate;
   }
@@ -180,15 +180,16 @@ function mountReviewNotes(host, api) {
     const reply = uiButton(strings.reviewNotes.reply, { on: { click: () => openForm("reply", note.key) } });
     const status = uiButton(note.status === "resolved" ? strings.reviewNotes.reopen : strings.reviewNotes.resolve,
       { on: { click: () => changeStatus(note.key) } });
-    for (const button of [edit, reply, status]) button.disabled = !canWrite() || loading;
+    const remove = uiButton(strings.reviewNotes.remove, { class: "ui-btn ui-btn--danger", on: { click: () => deleteThread(note.key) } });
+    for (const button of [edit, reply, status, remove]) button.disabled = !canWrite() || loading;
     const scheme = findScheme(source, note.schemeId);
     dialogBody.replaceChildren(uiEl("p", { class: "review-note-status", text: statusText(note) + " · " + note.author + " · " + dateText(note.createdAt) }),
       uiEl("p", { class: "review-note-text", text: note.text }),
       uiEl("p", { class: "review-help", text: scheme ? scheme.name : strings.reviewNotes.missingScheme + " · " + note.schemeName }),
       uiEl("p", { class: "review-help", text: text("reviewNotes.source", { date: dateText(note.source?.updatedAt) }) }),
       uiEl("p", { class: "review-help", text: strings.reviewNotes.sourceInfo }),
-      uiEl("div", { class: "review-actions" }, [uiButton(strings.reviewNotes.goTo, { on: { click: () => jump(note) }, attrs: scheme ? {} : { disabled: "" } }), edit, status, reply]),
-      ...note.replies.map(item => uiEl("div", { class: "review-reply" }, [
+      uiEl("div", { class: "review-actions" }, [uiButton(strings.reviewNotes.goTo, { on: { click: () => jump(note) }, attrs: scheme ? {} : { disabled: "" } }), edit, status, reply, remove]),
+      ...(note.replies || []).map(item => uiEl("div", { class: "review-reply" }, [
         uiEl("small", { text: item.author + " · " + dateText(item.createdAt) }), uiEl("p", { text: item.text }),
       ])),
       ...([...conflicts, ...draftConflicts()].filter(item => item.key === note.key).length ?
@@ -239,6 +240,24 @@ function mountReviewNotes(host, api) {
       const result = updateReviewNote(project, note.id, { status: note.status === "resolved" ? "open" : "resolved" });
       apply(result, strings.reviewNotes.editHistory, result.note, { preserveProposal: true, statusChanged: true });
       renderThread();
+    } catch (error) { sayFailure(error); }
+  }
+  async function deleteThread(key) {
+    const captured = getState().project;
+    const held = noteByKey(key);
+    if (!held || !canWrite() || loading) return;
+    if (!await uiConfirm({ title: strings.reviewNotes.removeTitle, message: viewer() ? strings.reviewNotes.removeViewerMessage : strings.reviewNotes.removeMessage,
+      confirmLabel: strings.reviewNotes.remove })) return;
+    if (getState().project !== captured || !canWrite() || noteByKey(key)?.revision !== held.revision) {
+      notify(strings.reviewNotes.stale, "warning"); return;
+    }
+    try {
+      const result = deleteReviewNote(working(), held.id);
+      if (apply(result, strings.reviewNotes.removeHistory, result.note)) {
+        if (focus?.key === key) focus = null;
+        conflicts = conflicts.filter(item => item.key !== key);
+        openList(); renderPins();
+      }
     } catch (error) { sayFailure(error); }
   }
   function downloadNotes() {

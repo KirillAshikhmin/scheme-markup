@@ -306,3 +306,76 @@ test("предел количества замечаний проверяетс�
   assert.throws(() => model.addReviewNote(last.project, input(last.project)));
   assert.equal(last.project.reviewNotes.length, 10000);
 });
+
+test("удаление обсуждения сохраняет факт удаления и ответы, не меняя исходный объект", () => {
+  const made = model.addReviewNote(base(), input(base()));
+  const answered = model.addReviewReply(made.project, made.note.id, {text: "Ответ", author: "Инженер"});
+  const snapshot = JSON.stringify(answered.project);
+  assert.equal(typeof model.deleteReviewNote, "function");
+  const removed = model.deleteReviewNote(answered.project, made.note.id);
+  assert.equal(removed.note.deleted, true);
+  assert.equal(removed.note.key, made.note.key);
+  assert.equal(removed.note.baseRevision, answered.note.revision);
+  assert.deepEqual(removed.note.replies, answered.note.replies);
+  assert.equal(JSON.stringify(answered.project), snapshot);
+  assert.equal(model.deleteReviewNote(removed.project, made.note.id).project, removed.project);
+  assert.throws(() => model.updateReviewNote(removed.project, made.note.id, {text: "Нельзя"}));
+  assert.throws(() => model.addReviewReply(removed.project, made.note.id, {text: "Нельзя", author: "Автор"}));
+});
+
+test("удаление передаётся через JSON и старый пакет не возвращает замечание", async () => {
+  const {reviewNotesPack} = await import("../src/reviewNotes.js");
+  const made = model.addReviewNote(base(), input(base()));
+  assert.equal(typeof model.deleteReviewNote, "function");
+  const removed = model.deleteReviewNote(made.project, made.note.id).project;
+  const delivered = model.importReviewNotes(made.project, reviewNotesPack(removed));
+  assert.equal(delivered.updated, 1);
+  assert.equal(delivered.project.reviewNotes[0].deleted, true);
+  const replayed = model.importReviewNotes(delivered.project, reviewNotesPack(made.project));
+  assert.equal(replayed.project, delivered.project);
+  assert.deepEqual(replayed.conflicts, []);
+});
+
+test("удаление в черновике просмотра не изменяет выдачу и сохраняется при повторном открытии", async () => {
+  const {reviewDraftRecord, reviewNotesMerge} = await import("../src/reviewNotes.js");
+  const made = model.addReviewNote(base(), input(base()));
+  assert.equal(typeof model.deleteReviewNote, "function");
+  const removed = model.deleteReviewNote(made.project, made.note.id);
+  const draft = JSON.parse(JSON.stringify(reviewDraftRecord({notes: []}, removed.note)));
+  assert.equal(reviewNotesMerge(made.project.reviewNotes, draft.notes).notes[0].deleted, true);
+  assert.equal(made.project.reviewNotes[0].deleted, undefined);
+});
+
+test("удаление и независимая правка дают конфликт без молчаливого восстановления", async () => {
+  const {reviewNotesMerge} = await import("../src/reviewNotes.js");
+  const made = model.addReviewNote(base(), input(base()));
+  assert.equal(typeof model.deleteReviewNote, "function");
+  const removed = model.deleteReviewNote(made.project, made.note.id);
+  const edited = model.updateReviewNote(made.project, made.note.id, {text: "Другой текст"});
+  const result = reviewNotesMerge(removed.project.reviewNotes, edited.project.reviewNotes);
+  assert.equal(result.notes[0].deleted, true);
+  assert.equal(result.conflicts[0].incoming.text, "Другой текст");
+  const reverse = reviewNotesMerge(edited.project.reviewNotes, removed.project.reviewNotes);
+  assert.equal(reverse.notes[0].deleted, undefined);
+  assert.equal(reverse.conflicts[0].incoming.deleted, true);
+});
+
+test("старые замечания не получают новых полей, невалидный флаг удаления отвергается", async () => {
+  const {reviewNoteRead} = await import("../src/reviewNotes.js");
+  const made = model.addReviewNote(base(), input(base()));
+  assert.deepEqual(reviewNoteRead(made.note), made.note);
+  for (const deleted of ["true", 1, null, {}, []]) {
+    assert.throws(() => reviewNoteRead({...made.note, deleted}), {code:"reviewNoteInvalid"});
+  }
+});
+
+test("факт удаления переживает сохранение проекта и выдачу ссылки", async () => {
+  const {adoptLoadedProject} = await import("../src/autosave.js");
+  const {viewLinkStrip} = await import("../src/viewLink.js");
+  const made = model.addReviewNote(base(), input(base()));
+  assert.equal(typeof model.deleteReviewNote, "function");
+  const removed = model.deleteReviewNote(made.project, made.note.id).project;
+  const loaded = adoptLoadedProject({project: JSON.parse(JSON.stringify(removed)), images:new Map()}).project;
+  assert.equal(loaded.reviewNotes[0].deleted, true);
+  assert.equal(viewLinkStrip(loaded).reviewNotes[0].deleted, true);
+});

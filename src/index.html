@@ -44,26 +44,22 @@
              перед отступом, который разводит шапку на две стороны. Пустая точка
              монтирования ничего не занимает — правило `:empty` в styles.css. -->
         <div id="header-warnings" class="mount"></div>
+        <div id="header-secondary" class="header-group">
+          <div id="header-review" class="mount"></div>
+          <div id="header-actions" class="mount"></div>
+          <div id="header-sizes" class="mount"></div>
+        </div>
         </div>
         <nav id="workspace-nav" data-title="screens.label">
           <div id="canvas-modes" class="mount"></div>
         </nav>
         <div id="header-end">
-        <!-- Исходные места общих инструментов. На настольном плане workspace
-             переносит эти же узлы в панель поля, в остальных режимах возвращает. -->
-        <div id="header-links" class="mount"></div>
-        <div id="header-review" class="mount"></div>
-        <div id="header-actions" class="mount"></div>
-        <!-- Линейка включает занятие на поле и остаётся прямой кнопкой. -->
-        <div id="header-measure" class="mount"></div>
-        <!-- «Интерфейс проекта» окном (таск 175, G272): на узком экране раздел
-             левой колонки в лист не приходит вовсе, и до размера меток,
-             подписей, слоёв и масштаба с телефона было не добраться. Кнопка
-             стоит рядом со значком принтера — обе открывают, а не правят, — и
-             на большом экране её нет: там раздел на своём месте в колонке.
-             Поля в окно собирает тот же код, что и в колонке. -->
-        <div id="header-sizes" class="mount"></div>
-        <div id="workspace-focus" class="mount"></div>
+        <div id="header-files" class="header-group"></div>
+        <div id="header-view-tools" class="header-group">
+          <div id="workspace-focus" class="mount"></div>
+          <div id="header-measure" class="mount"></div>
+          <div id="header-links" class="mount"></div>
+        </div>
         <!-- Переход к полной версии показывается только там, где экран сам
              выбрал просмотр: на десктопе кнопки нет. -->
         <button id="layout-toggle" class="ui-btn" type="button" hidden></button>
@@ -175,7 +171,6 @@
       </aside>
 
       <main id="canvas-area">
-        <div id="sim-bar" class="mount"></div>
         <div id="canvas-host" class="mount"></div>
         <!-- Чертёж и объём — содержимое основного экрана, а не окна (таск 153).
              Лежат там же, где план, и видна ровно одна поверхность: невидимые
@@ -287,7 +282,10 @@
 
       <div id="dialog-host" class="mount"></div>
       <div id="notifications"></div>
-      <footer id="workspace-status"><div id="workspace-file-status"></div></footer>
+      <footer id="workspace-status">
+        <div id="workspace-simulation"><div id="sim-bar" class="mount"></div><div id="workspace-sim-journal-control"></div></div>
+        <div id="workspace-file-status"></div>
+      </footer>
     </div>
     <script type="module" src="app.js"></script>
   </body>

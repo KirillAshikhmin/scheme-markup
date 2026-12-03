@@ -1088,29 +1088,6 @@ display: flex;
 align-items: center;
 gap: 8px;
 }
-.file__dot {
-display: inline-block;
-width: 8px;
-height: 8px;
-margin-right: 6px;
-vertical-align: middle;
-border: 1px solid transparent;
-border-radius: 50%;
-background: transparent;
-}
-.file__dot.is-fresh {
-background: #56d364;
-}
-.file__dot.is-stale,
-.file__dot.is-old {
-background: #ffd33d;
-}
-.file__dot.is-never {
-border-color: #ffd33d;
-}
-.file.is-busy .file__dot {
-opacity: 0.5;
-}
 .file .ui-btn.is-on {
 border-color: var(--ok);
 color: var(--ok);
@@ -1156,28 +1133,6 @@ border-color: var(--panel-line);
 .file__projectMenu > summary::-webkit-details-marker { display: none; }
 .file__projectDrop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 50; padding: 8px; border: 1px solid var(--panel-line); border-radius: 8px; background: var(--panel-bg); box-shadow: 0 8px 24px #0003; }
 @media (max-width: 1100px) { .file__status { max-width: 110px; font-size: 10px; } }
-.file__folder { display: inline-flex; align-items: center; min-width: 0; max-width: 180px; padding: 3px 8px; gap: 7px; text-align: left; }
-.file__folder > .ui-icon { flex: none; }
-.file__folderCopy { display: grid; min-width: 0; gap: 1px; line-height: 1.2; }
-.file__folderName, .file__folderStatus { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file__folderName { font-size: 12px; }
-.file__folderStatus { font-size: 10px; color: var(--panel-muted); }
-.file__folder[data-state="ready"] .file__folderStatus,
-.file__folder[data-state="saved"] .file__folderStatus { color: #7ee787; }
-.file__folder[data-state="access"] .file__folderStatus,
-.file__folder[data-state="pending"] .file__folderStatus { color: #ffd33d; }
-.file__folder[data-state="error"] .file__folderStatus { color: #ff929b; }
-@media (max-width: 1280px) { .file__folder { max-width: 145px; padding-inline: 6px; gap: 5px; } }
-.file__zipShort { display: none; }
-@media (max-width: 1280px) {
-#app-header #file-actions .file > .ui-btn--label .ui-btn__word { display: none; }
-}
-@media (max-width: 1000px) {
-#app-header #file-actions .file__save .ui-btn__word { display: none; }
-#app-header .file__zipShort { display: inline; }
-.file__folder { max-width: 135px; }
-#app-header #workspace-nav .canvas-modes__btn { padding-inline: 6px; }
-}
 .filters {
 display: flex;
 flex-direction: column;
@@ -6936,12 +6891,6 @@ grid-template-areas: "header" "nav" "canvas" "bar";
 #app.is-mobile #workspace-nav .canvas-modes__btn { min-height: 38px; font-size: 13px; padding: 7px 17px; }
 #app.is-mobile #workspace-nav #sim-bar { flex-basis: 100%; margin-left: 0; align-items: center; }
 #app.is-mobile #workspace-nav .sim-bar__row { font-size: 12px; }
-#app.is-mobile:not([data-app="view"]) #sim-journal {
-top: 50px; bottom: auto; max-height: 33%;
-}
-#app.is-mobile:not([data-app="view"]) #sim-journal.is-collapsed {
-top: 12px; right: 96px; max-width: calc(100% - 152px);
-}
 #app.is-mobile:not([data-app="view"]) #canvas-card { max-height: 38%; }
 #app.is-mobile:not([data-app="view"]) .mark-card { max-height: 100%; }
 #app-header .file__utility .ui-btn__word { display: none; }
@@ -6987,9 +6936,6 @@ top: 12px; right: 96px; max-width: calc(100% - 152px);
 #workspace-card.is-details .mark-card__empty { display: none; }
 #workspace-card.is-details .mark-card__body { gap: 8px; padding-top: 0; }
 .workspace-room__actions .ui-btn__word { white-space: normal; overflow: visible; text-overflow: clip; }
-#app.is-mobile:not([data-app="view"]) #sim-journal.is-collapsed { left: 58px; right: 96px; width: auto; }
-#app.is-mobile:not([data-app="view"]) #sim-journal.is-collapsed .sim-journal__toggle { padding-inline: 6px; font-size: 11px; min-width: 0; }
-#app.is-mobile:not([data-app="view"]) #sim-journal:not(.is-collapsed) { left: 12px; right: 12px; width: auto; }
 #screen-scenarios :is(.scn__center,.scn__bar,.scn__journal) .ui-input, #screen-scenarios :is(.scn__center,.scn__bar,.scn__journal) .ui-select {
 color: var(--canvas-text); background: #fff; border-color: #cad3df;
 }
@@ -7000,7 +6946,6 @@ color: var(--canvas-text); background: #fff; border-color: #cad3df;
 #screen-scenarios :is(.scn__center,.scn__bar,.scn__journal) .ui-btn--danger { color: #a62323; }
 #screen-scenarios :is(.scn__center,.scn__bar,.scn__journal) .ui-btn:hover:not(:disabled) { background: #e3ecf8; color: #233957; }
 .scn-prepare__slot > select.ui-select { width: 100%; max-width: none; }
-#app.is-mobile:not([data-app="view"]) #sim-journal.is-collapsed { left: 68px; right: 100px; }
 #app:not([data-app="view"]):not(.is-field-bare) {
 grid-template-rows: minmax(48px, auto) minmax(0, 1fr) 24px;
 grid-template-areas: "header header header" "left canvas right" "status status status";
@@ -7376,7 +7321,7 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
 .routing-plan-note summary, .routing-plan-legend summary { cursor:pointer; min-height:28px; align-content:center; }
 .routing-plan-note[open] { z-index:2; max-width:min(600px,calc(100% - 24px)); }
 .routing-plan-note p { margin:6px 0 0; max-width:100%; }
-.routing-plan-legend { position:absolute; top:8px; right:12px; max-width:calc(100% - 24px); padding:6px; border:1px solid #cbd5e1; border-radius:6px; background:#fffffff2; color:#25374f; font-size:12px; }
+.routing-plan-legend { position:absolute; top:8px; right:calc(var(--canvas-corner-edge) + var(--canvas-corner-size) + var(--canvas-corner-gap)); max-width:calc(100% - 56px); padding:6px; border:1px solid #cbd5e1; border-radius:6px; background:#fffffff2; color:#25374f; font-size:12px; }
 .routing-plan-legend[open] { width:360px; z-index:2; }
 .routing-plan-legend dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 10px; max-height:260px; overflow:auto; margin:6px 0 0; }
 .routing-plan-legend dt { font-weight:700; }
@@ -7399,7 +7344,7 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
 #app.is-compact-workspace :is(#panel-left,#panel-right) { display:none; top:auto; bottom:calc(var(--workspace-dock-inset, 12px) + 80px); left:8px; right:8px; width:auto; max-height:min(44%,calc(100% - var(--workspace-header-inset, 160px) - var(--workspace-dock-inset, 12px) - 176px)); border:1px solid var(--panel-line); border-radius:10px; }
 #app.is-compact-workspace[data-compact-pane="left"] #panel-left,
 #app.is-compact-workspace[data-compact-pane="right"] #panel-right { display:flex; }
-#app.is-compact-workspace .panel-handle { top:auto; bottom:27px; width:calc(50% - 12px); height:44px; transform:none; border:1px solid var(--panel-line); border-radius:8px; gap:6px; background:var(--panel-bg); color:var(--panel-text); }
+#app.is-compact-workspace .panel-handle { top:auto; bottom:calc(var(--workspace-status-height, 24px) + 3px); width:calc(50% - 12px); height:44px; transform:none; border:1px solid var(--panel-line); border-radius:8px; gap:6px; background:var(--panel-bg); color:var(--panel-text); }
 #app.is-compact-workspace .panel-handle--left { left:8px; }
 #app.is-compact-workspace .panel-handle--right { right:8px; }
 #app.is-compact-workspace .compact-panel-name { display:inline; }
@@ -7411,6 +7356,74 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
 #app.is-compact-workspace:is([data-screen="routing"],[data-screen="scenarios"]) :is(#panel-left,#panel-right),
 #app.is-compact-workspace[data-screen="volume"] #panel-right { display:none; }
 #app.is-compact-workspace[data-screen="volume"] #panel-left { bottom:220px; max-height:min(44%,calc(100% - var(--workspace-header-inset, 160px) - 240px)); }
+}
+#header-secondary, #header-files, #header-view-tools {
+display:flex; align-items:center; flex:none; gap:4px;
+}
+#header-secondary, #header-view-tools { padding-left:8px; border-left:1px solid var(--panel-line); }
+#header-end #header-files, #header-end #header-view-tools { order:0; }
+#header-secondary .ui-btn__word { display:none; }
+#header-secondary .ui-btn--label { gap:0; }
+#header-view-tools > .mount { flex:none; order:0; }
+#header-view-tools .ui-btn, #header-files .ui-btn--icon { width:34px; height:34px; min-width:34px; padding:7px; }
+#header-view-tools #workspace-focus { display:flex; order:0; }
+#header-view-tools .ui-btn:disabled { opacity:.38; cursor:default; }
+#app-header #header-files #file-actions { margin:0; }
+#app-header #header-files .file { gap:4px; }
+#app-header .file__folder { max-width:none; color:var(--panel-muted); border-color:var(--panel-line); }
+#app-header .file__folder[data-state="ready"],
+#app-header .file__folder[data-state="saved"] { color:#7ee787; background:#18382b; border-color:#32654a; }
+#app-header .file__folder[data-state="access"],
+#app-header .file__folder[data-state="pending"],
+#app-header .file__folder[data-state="choosing"] { color:#ffd778; background:#3e3320; border-color:#796238; }
+#app-header .file__folder[data-state="error"] { color:#ff9ca5; background:#48252d; border-color:#8d4552; }
+#app:not([data-app="view"]):not(.is-field-bare) { grid-template-rows:minmax(48px,auto) minmax(0,1fr) auto; }
+#workspace-status { min-height:24px; gap:12px; padding:3px 10px; position:relative; z-index:12; }
+#workspace-simulation { display:flex; align-items:center; gap:12px; flex:1; min-width:0; }
+#workspace-file-status { flex:none; }
+#workspace-simulation #sim-bar { position:static; display:flex; align-items:flex-start; gap:4px; pointer-events:auto; min-width:0; }
+#workspace-simulation #sim-bar[hidden] { display:none; }
+#workspace-simulation .sim-bar__row,
+#workspace-simulation .sim-bar__group { padding:0; border:0; border-radius:0; background:none; box-shadow:none; color:var(--panel-text); justify-content:flex-start; }
+#workspace-simulation .sim-bar__status { color:var(--panel-muted); font-size:12px; }
+#workspace-simulation .sim-bar__status.is-running { color:#91d7ab; }
+#workspace-simulation .sim-bar__clock { padding-top:4px; border-top:1px solid var(--panel-line); }
+#workspace-simulation .sim-bar__row .ui-btn { min-height:30px; }
+#workspace-sim-journal-control .sim-journal__head { padding:0; }
+#workspace-sim-journal-control .sim-journal__toggle { min-height:32px; border:1px solid var(--panel-line); border-radius:6px; color:var(--panel-text); white-space:nowrap; }
+#workspace-sim-journal-control .sim-journal__count { white-space:nowrap; color:var(--panel-muted); }
+#app:not([data-app="view"]) #sim-journal {
+position:fixed; top:auto; bottom:calc(var(--workspace-status-height, 40px) + 8px); right:12px;
+max-height:min(55dvh,calc(100dvh - var(--workspace-header-inset, 60px) - var(--workspace-status-height,40px) - 24px));
+width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--panel-bg); border-color:var(--panel-line); z-index:30;
+}
+#app:not([data-app="view"]) #sim-journal.is-collapsed { display:none; }
+#app:not([data-app="view"]) #sim-journal .sim-journal__tools { background:var(--panel-bg); }
+#app:not([data-app="view"]) #sim-journal .sim-journal__row { color:var(--panel-text); border-color:var(--panel-line); }
+#app:not([data-app="view"]) #sim-journal .sim-journal__time,
+#app:not([data-app="view"]) #sim-journal .sim-journal__chain,
+#app:not([data-app="view"]) #sim-journal .sim-journal__empty { color:var(--panel-muted); }
+#app:not([data-app="view"]) #sim-journal .sim-journal__row.is-link:hover { background:#263347; }
+@media (max-width:1100px) {
+#header-files .ui-btn__word { display:none!important; }
+#header-files .ui-btn--label { gap:0; }
+#header-secondary { padding-left:5px; }
+}
+@media (max-width:860px) {
+#app:not([data-app="view"]) #app-header { display:grid; grid-template-columns:minmax(0,1fr); gap:5px; padding:6px 8px; }
+#app:not([data-app="view"]) #header-start { grid-row:1; grid-column:1; flex-wrap:wrap; justify-content:center; gap:4px; }
+#app:not([data-app="view"]) #workspace-nav { grid-row:2; grid-column:1; justify-self:center; padding:0; }
+#app:not([data-app="view"]) #header-end { grid-row:3; grid-column:1; justify-content:center; flex-wrap:nowrap; gap:8px; }
+#header-view-tools .ui-btn, #header-files .ui-btn { min-width:40px; min-height:40px; width:40px; padding:8px; }
+#header-view-tools #workspace-focus { display:flex; }
+#app.is-mobile #workspace-status { display:flex; }
+#app.is-mobile:not([data-app="view"]) #sim-journal { bottom:calc(var(--workspace-status-height, 80px) + 62px); }
+#app.is-compact-workspace:not([data-app="view"]) #sim-journal { bottom:calc(var(--workspace-status-height, 40px) + 54px); }
+#workspace-status { flex-wrap:wrap; padding:4px 8px; gap:4px; }
+#workspace-simulation { width:100%; align-items:flex-start; flex-wrap:wrap; gap:4px 8px; }
+#workspace-file-status { margin-left:auto; }
+#workspace-simulation .sim-bar__row { gap:4px; }
+#workspace-simulation .sim-bar__row .ui-btn { min-height:36px; }
 }
 
     </style>
@@ -7503,7 +7516,7 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 4229629;
+    var PAGE_BYTES = 4244498;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -7791,26 +7804,22 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
              перед отступом, который разводит шапку на две стороны. Пустая точка
              монтирования ничего не занимает — правило `:empty` в styles.css. -->
         <div id="header-warnings" class="mount"></div>
+        <div id="header-secondary" class="header-group">
+          <div id="header-review" class="mount"></div>
+          <div id="header-actions" class="mount"></div>
+          <div id="header-sizes" class="mount"></div>
+        </div>
         </div>
         <nav id="workspace-nav" data-title="screens.label">
           <div id="canvas-modes" class="mount"></div>
         </nav>
         <div id="header-end">
-        <!-- Исходные места общих инструментов. На настольном плане workspace
-             переносит эти же узлы в панель поля, в остальных режимах возвращает. -->
-        <div id="header-links" class="mount"></div>
-        <div id="header-review" class="mount"></div>
-        <div id="header-actions" class="mount"></div>
-        <!-- Линейка включает занятие на поле и остаётся прямой кнопкой. -->
-        <div id="header-measure" class="mount"></div>
-        <!-- «Интерфейс проекта» окном (таск 175, G272): на узком экране раздел
-             левой колонки в лист не приходит вовсе, и до размера меток,
-             подписей, слоёв и масштаба с телефона было не добраться. Кнопка
-             стоит рядом со значком принтера — обе открывают, а не правят, — и
-             на большом экране её нет: там раздел на своём месте в колонке.
-             Поля в окно собирает тот же код, что и в колонке. -->
-        <div id="header-sizes" class="mount"></div>
-        <div id="workspace-focus" class="mount"></div>
+        <div id="header-files" class="header-group"></div>
+        <div id="header-view-tools" class="header-group">
+          <div id="workspace-focus" class="mount"></div>
+          <div id="header-measure" class="mount"></div>
+          <div id="header-links" class="mount"></div>
+        </div>
         <!-- Переход к полной версии показывается только там, где экран сам
              выбрал просмотр: на десктопе кнопки нет. -->
         <button id="layout-toggle" class="ui-btn" type="button" hidden></button>
@@ -7922,7 +7931,6 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
       </aside>
 
       <main id="canvas-area">
-        <div id="sim-bar" class="mount"></div>
         <div id="canvas-host" class="mount"></div>
         <!-- Чертёж и объём — содержимое основного экрана, а не окна (таск 153).
              Лежат там же, где план, и видна ровно одна поверхность: невидимые
@@ -8034,7 +8042,10 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
 
       <div id="dialog-host" class="mount"></div>
       <div id="notifications"></div>
-      <footer id="workspace-status"><div id="workspace-file-status"></div></footer>
+      <footer id="workspace-status">
+        <div id="workspace-simulation"><div id="sim-bar" class="mount"></div><div id="workspace-sim-journal-control"></div></div>
+        <div id="workspace-file-status"></div>
+      </footer>
     </div>
     <script>
 (function () {
@@ -9483,6 +9494,12 @@ invalidReply: "Проверьте текст и автора ответа. Те�
 importHistory: "импорт замечаний",
 addHistory: "добавить замечание",
 editHistory: "изменить замечание",
+remove: "Удалить замечание",
+removeTitle: "Удалить замечание вместе с ответами?",
+removeMessage: "Замечание исчезнет из списка и с плана. В редакторе удаление можно отменить через Ctrl/Cmd+Z.",
+removeViewerMessage: "Замечание исчезнет из списка и с плана в вашем черновике. Чтобы передать удаление инженеру, скачайте файл замечаний.",
+removeHistory: "удалить замечание",
+deleted: "Удалено",
 replyHistory: "ответить на замечание",
 unknownDate: "дата не указана",
 pointTitle: "Замечание {number}: {text}",
@@ -10236,7 +10253,7 @@ allFloors: "Все этажи", filterFloor: "Фильтр этажа", group: "
 reserveFilter: "Подключение", checkStatus: "Статус проверки", allChecks: "Все статусы", noResults: "По этим условиям линий нет.",
 check: "Проверить трассы", checkTitle: "Проверки кабелей", checkKinds: { geometry: "Геометрия", topology: "Соединения и шины", electrical: "Электрический расчёт" },
 checkStates: { idle: "Не запускалась", current: "Актуальна", stale: "Устарела" }, checkStatuses: { checked: "Проверено", draft: "Черновик", stale: "Устарело" },
-volumeHint: "3D — только проверка. Потяните для вращения, колесо — приближение. Правка на плане.",
+volumeHint: "3D: управление как в обзоре «Объёма». Мышь с зажатой кнопкой — взгляд, W A S D — полёт, стрелки — вперёд/назад и поворот, Shift — быстрее, пробел / Ctrl — выше / ниже, F — вписать. Колесо и щипок — приближение, два пальца на трекпаде — сдвиг. На сенсоре слева — движение, справа — взгляд. Правка кабелей — на плане.",
 volumeLoading: "Загрузка 3D…", volumeUnavailable: "3D недоступно. План и проверки доступны.",
 ledTitle: "Питание CV-лент", ledSection: "Участок ленты", addLed: "+ Участок ленты", chooseLed: "Выберите линейную метку", ledManual: "Границы и точки задаются вручную в миллиметрах от начала ленты. Применение подтверждает их на текущей геометрии.",
 ledStart: "Начало участка, мм", ledEnd: "Конец участка, мм", ledFeeds: "Точки питания", ledMode: "Исполнение CV", ledModes: { mono: "Одноцветная", cct: "CCT", rgb: "RGB", rgbw: "RGBW", rgbcct: "RGB+CCT" },
@@ -10249,6 +10266,9 @@ plannerConnections: "Физические соединения", plannerConnecti
 plannerConnectionChange: "{label}: {before} → {after}", plannerConnectionChanges: "Изменения физических подключений",
 plannerConnectionsFixed: "Заданные сегменты RTU, повторители, классика и ручные ветви сохраняются. При автоматическом порядке изменённые концы кабелей показаны перед применением.",
 topology: "Физическая схема", topologies: { star: "Звезда", chain: "Шлейф", tree: "Ветви через коробку" }, junction: "Распределительная коробка",
+plannerSetupTitle: "Автопрокладка: источник и получатели",
+plannerSetupHint: "Выберите щит или устройство-источник и получателей. По этим подключениям будут созданы кабели, затем вы выберете способ прокладки. Связи управления сами по себе не задают монтажную схему.",
+plannerSetupCreate: "Создать кабели и выбрать маршруты",
 plannerTitle: "Автопрокладка", plannerBuild: "Предложить маршруты", plannerApply: "Применить предложение", plannerApplied: "Принять маршруты", plannerStop: "Остановить поиск",
 plannerCancelled: "Поиск отменён. Исходные кабели и введённые параметры сохранены.", plannerProgress: "Поиск: {done} из {total}",
 plannerPreview: "Предложение показано пунктиром; прежние маршруты сохранены до применения.", plannerHint: "Отметьте физические кабели. Общий коридор не соединяет жилы; подключения и паспорта сохраняются.",
@@ -10836,6 +10856,9 @@ kindAll: "Все верны",
 kindAllHint: "Считать выведенные виды верными и убрать вопросы из списка",
 },
 file: {
+dropOneArchive: "Перетащите один ZIP-архив проекта за раз.",
+dropBusy: "Завершите текущее действие и повторите перенос архива.",
+dropFailed: "Не удалось открыть ZIP-архив проекта. Повторите попытку.",
 checking: "Проверяю архив: читаю обратно…",
 readme: `Разметка схем — файл проекта
 
@@ -13889,6 +13912,7 @@ if (!reviewRecord(value) || !reviewNumberId(value.id) || !reviewString(value.key
 !reviewString(value.schemeId, 160) || !reviewString(value.schemeName, 300, true) ||
 !reviewCoord(value.x) || !reviewCoord(value.y) || !reviewString(value.text, REVIEW_TEXT_LIMIT) ||
 !reviewString(value.author, 120) || !reviewDate(value.createdAt) || !reviewDate(value.updatedAt) ||
+("deleted" in value && typeof value.deleted !== "boolean") ||
 !["open", "resolved"].includes(value.status) || (value.replies != null && !Array.isArray(value.replies)) ||
 (value.ancestors != null && (!Array.isArray(value.ancestors) || value.ancestors.length > 4096 ||
 value.ancestors.some(key => !reviewString(key, 160) || key === value.revision)))) {
@@ -13902,7 +13926,7 @@ id: value.id, key: value.key, revision: value.revision, baseRevision: value.base
 ancestors: [...new Set([...(value.ancestors || []), ...(value.baseRevision ? [value.baseRevision] : [])])],
 schemeId: value.schemeId, schemeName: value.schemeName, x: value.x, y: value.y,
 text: value.text, author: value.author, createdAt: value.createdAt, updatedAt: value.updatedAt,
-status: value.status, source: reviewNotesSource(value.source), replies,
+status: value.status, ...(value.deleted ? { deleted: true } : {}), source: reviewNotesSource(value.source), replies,
 };
 }
 function reviewNotesRead(input, projectKey) {
@@ -13932,7 +13956,7 @@ return json;
 }
 function reviewCore(note) {
 return JSON.stringify([note.key, note.schemeId, note.schemeName, Number(note.x.toFixed(6)), Number(note.y.toFixed(6)),
-note.text, note.author, note.createdAt, note.status]);
+note.text, note.author, note.createdAt, note.status, note.deleted === true]);
 }
 function reviewReplySame(a, b) {
 return a.key === b.key && a.text === b.text && a.author === b.author && a.createdAt === b.createdAt;
@@ -27016,16 +27040,24 @@ return { project: withProject(project, { reviewNotes: [...(project.reviewNotes |
 }
 function updateReviewNote(project, noteId, patch = {}) {
 const before = (project.reviewNotes || []).find(note => note.id === noteId);
-if (!before || Object.keys(patch).some(key => !["text", "author", "status"].includes(key))) throw reviewNotesError("reviewNoteInvalid");
+if (!before || before.deleted || Object.keys(patch).some(key => !["text", "author", "status"].includes(key))) throw reviewNotesError("reviewNoteInvalid");
 const fields = { ...patch };
 for (const key of ["text", "author"]) if (typeof fields[key] === "string") fields[key] = fields[key].trim();
 if (Object.keys(fields).every(key => fields[key] === before[key])) return { project, note: before };
 const note = reviewNoteRead({ ...before, ...fields, revision: newStorageId(), baseRevision: before.revision, ancestors: [...(before.ancestors || []), before.revision], updatedAt: nowIso() });
 return { project: withProject(project, { reviewNotes: project.reviewNotes.map(item => item.id === noteId ? note : item) }), note };
 }
-function addReviewReply(project, noteId, input = {}) {
+function deleteReviewNote(project, noteId) {
 const before = (project.reviewNotes || []).find(note => note.id === noteId);
 if (!before) throw reviewNotesError("reviewNoteInvalid");
+if (before.deleted) return { project, note: before };
+const note = reviewNoteRead({ ...before, deleted: true, revision: newStorageId(),
+baseRevision: before.revision, ancestors: [...(before.ancestors || []), before.revision], updatedAt: nowIso() });
+return { project: withProject(project, { reviewNotes: project.reviewNotes.map(item => item.id === noteId ? note : item) }), note };
+}
+function addReviewReply(project, noteId, input = {}) {
+const before = (project.reviewNotes || []).find(note => note.id === noteId);
+if (!before || before.deleted) throw reviewNotesError("reviewNoteInvalid");
 const mint = idMint(project);
 const reply = reviewReplyRead({ id: mint.next("reviewReplies"), key: newStorageId(),
 text: typeof input.text === "string" ? input.text.trim() : input.text,
@@ -68770,6 +68802,8 @@ host.append(button);
 const render = () => {
 const state = api.getState();
 const on = canvasFullscreenOn(doc);
+const buttonHost = state.screen === "routing" ? doc?.querySelector(".routing-plan") || host : host;
+if (button.parentNode !== buttonHost) buttonHost.append(button);
 const app = doc ? doc.getElementById("app") : null;
 if (app) app.classList.toggle("is-field-bare", canvasFullscreenBare(on, state.screen));
 const shown = Boolean(state.schemeId) && !denied && canvasFullscreenSupported(doc, target);
@@ -68780,7 +68814,7 @@ button.replaceChildren(on ? uiIcon("fullscreenExit") : uiIcon("fullscreen"));
 button.title = label;
 button.setAttribute("aria-label", label);
 button.setAttribute("aria-pressed", on ? "true" : "false");
-button.style.setProperty("--canvas-hint-inset", canvasHintInset(state) + "px");
+button.style.setProperty("--canvas-hint-inset", (state.screen === "routing" ? 0 : canvasHintInset(state)) + "px");
 };
 api.subscribe((state, changed) => {
 if (
@@ -75232,6 +75266,45 @@ modal.close();
 return { close };
 }
 
+// src/panels/projectFileDrop.js
+const PROJECT_FILE_DROP_ZIP_TYPES = new Set(["application/zip", "application/x-zip", "application/x-zip-compressed"]);
+function projectFileDropIsZip(file) {
+const mime = String(file.type || "").split(";", 1)[0].trim().toLowerCase();
+return /\.zip$/i.test(file.name || "") || PROJECT_FILE_DROP_ZIP_TYPES.has(mime);
+}
+function mountProjectFileDrop(options) {
+const { target, canOpen, openFile, notify } = options;
+const isDialogOpen = options.isDialogOpen || (() => false);
+const onArchiveDrop = options.onArchiveDrop || (() => {});
+let busy = false;
+function onDragOver(event) {
+const transfer = event.dataTransfer;
+if (!transfer || !Array.from(transfer.types || []).includes("Files")) return;
+event.preventDefault();
+transfer.dropEffect = canOpen() && !busy && !isDialogOpen() ? "copy" : "none";
+}
+async function onDrop(event) {
+const files = Array.from(event.dataTransfer?.files || []);
+if (!files.some(projectFileDropIsZip)) return;
+event.preventDefault();
+event.stopImmediatePropagation();
+onArchiveDrop();
+if (!canOpen()) return;
+if (files.length !== 1) { notify(strings.file.dropOneArchive, "warning"); return; }
+if (busy || isDialogOpen()) { notify(strings.file.dropBusy, "warning"); return; }
+busy = true;
+try { await openFile(files[0]); }
+catch { notify(strings.file.dropFailed, "error"); }
+finally { busy = false; }
+}
+target.addEventListener("dragover", onDragOver, true);
+target.addEventListener("drop", onDrop, true);
+return () => {
+target.removeEventListener("dragover", onDragOver, true);
+target.removeEventListener("drop", onDrop, true);
+};
+}
+
 // src/panels/file.js
 const FILE_TICK_MS = 60000;
 const FILE_OLD_MS = 24 * 60 * 60 * 1000;
@@ -75311,32 +75384,27 @@ let fileWatching = false;
 let fileSnapshotName = null;
 const fileStaleTold = new Set();
 let fileAdoptedKey = null;
-const saveButton = uiIconLabelButton("fileSave", strings.workflowUi.save, {
-class: "ui-btn ui-btn--accent",
+const saveButton = uiIconButton("fileSave", {
+class: "ui-btn file__download", label: strings.workflowUi.save,
 title: strings.file.saveHint,
 on: { click: () => saveToFile() },
 });
-saveButton.append(uiEl("span", { class: "file__zipShort", text: strings.workflowUi.saveShort, attrs: { "aria-hidden": "true" } }));
-const saveLinkItem = uiIconLabelButton("link", strings.workflowUi.share, {
+const saveLinkItem = uiIconButton("link", {
+label: strings.workflowUi.share,
 title: strings.file.saveLinkHint,
 on: { click: () => { if (!saveLinkItem.disabled) exportLinkDialog(api); } },
 });
 const saveBox = uiEl("div", { class: "file__save" }, [saveButton]);
 const saveStatus = uiEl("span", { class: "file__status", attrs: { role: "status", "aria-live": "polite" } });
-const exportDot = uiEl("span", { class: "file__dot", attrs: { "aria-hidden": "true" } });
-saveButton.prepend(exportDot);
 const openButton = uiIconLabelButton("fileOpen", strings.file.open, {
 class: "ui-btn file__utility",
 title: strings.file.openHint,
 on: { click: () => picker.click() },
 });
-const folderName = uiEl("span", { class: "file__folderName" });
-const folderStatus = uiEl("span", { class: "file__folderStatus" });
-const folderButton = uiButton("", {
-class: "ui-btn file__folder",
+const folderButton = uiIconButton("folder", {
+class: "ui-btn file__folder", label: strings.autosave.shortTitle,
 on: { click: () => folderClick() },
 });
-folderButton.append(uiIcon("folder"), uiEl("span", { class: "file__folderCopy" }, [folderName, folderStatus]));
 const folderSettings = uiIconLabelButton("folder", strings.autosave.settings, {
 class: "ui-btn file__utility file__folderSettings",
 on: { click: () => folderDialog() },
@@ -75365,6 +75433,9 @@ const row = uiEl("div", { class: "file" }, [
 ]);
 host.replaceChildren(row);
 fileOpenDialog = () => picker.click();
+mountProjectFileDrop({ target: document, canOpen: () => appAllows("openFile", getState()),
+openFile: openFromFile, notify, isDialogOpen: () => uiDialogDepth() > 0,
+onArchiveDrop: () => document.getElementById("canvas-area")?.classList.remove("is-dropping") });
 async function saveToFile() {
 const project = getState().project;
 if (!project) {
@@ -75769,13 +75840,9 @@ if (!Number.isNaN(stamp)) {
 if (state.dirty) mark = "stale";
 else mark = Date.now() - stamp > FILE_OLD_MS ? "old" : "fresh";
 }
-exportDot.className = "file__dot is-" + mark;
 const said = text(FILE_EXPORT_STATE[mark], { ago: autosaveAgoText(exported) });
-uiButtonLabel(
-saveButton,
-strings.workflowUi.save,
-strings.file.saveHint + " · " + said + (status.supported ? "" : " · " + strings.autosave.unsupported),
-);
+saveButton.title = strings.file.saveHint + " · " + said;
+saveButton.setAttribute("aria-label", strings.workflowUi.save);
 row.classList.toggle("is-busy", Boolean(status.busy));
 row.classList.toggle("is-dirty", Boolean(state.dirty));
 const folder = fileFolderState({ ...status, dirty: state.dirty, pending: autosavePendingWrite(),
@@ -75788,8 +75855,6 @@ folderButton.dataset.state = folder.state;
 folderButton.setAttribute("aria-busy", String(fileFolderChoosing));
 folderButton.setAttribute("aria-label", folder.title + ". " + folder.label);
 folderButton.title = folder.title + " · " + folder.label + ". " + folder.hint;
-folderName.textContent = folder.title;
-folderStatus.textContent = folder.label;
 }
 function syncProjectSelect(project) {
 const select = document.querySelector("#project-actions select");
@@ -75852,7 +75917,7 @@ renderStatus();
 renderStatus();
 }
 function startFilePanel() {
-const header = document.getElementById("header-end") || document.getElementById("app-header");
+const header = document.getElementById("header-files") || document.getElementById("header-end") || document.getElementById("app-header");
 if (!header || document.getElementById("file-actions")) return;
 const host = uiEl("div", { class: "mount" });
 host.id = "file-actions";
@@ -75904,7 +75969,8 @@ if (notice) notify(notice, "info");
 }
 function refresh(state) {
 const shown = Boolean(state.project) && appAllows("markLinks", state);
-host.hidden = !shown;
+host.hidden = state.app === "view" && !shown;
+toggle.disabled = !shown || !["drawing", "scheme", "volume"].includes(state.screen);
 const on = state.linksShown === true;
 toggle.classList.toggle("is-on", on);
 toggle.setAttribute("aria-pressed", on ? "true" : "false");
@@ -75912,7 +75978,7 @@ toggle.setAttribute("aria-label", on ? strings.links.hide : strings.links.show);
 toggle.title = linksHint(on);
 }
 subscribe((state, changed) => {
-if ("project" in changed || "layout" in changed || "linksShown" in changed) refresh(state);
+if ("project" in changed || "layout" in changed || "screen" in changed || "linksShown" in changed) refresh(state);
 });
 refresh(getState());
 }
@@ -79742,7 +79808,7 @@ return "on";
 }
 function measureButtonShown(state) {
 if (!state || !state.project) return false;
-return MEASURE_FIELDS.includes(state.screen || "");
+return MEASURE_FIELDS.includes(state.screen || "") || state.screen === "routing";
 }
 function mountMeasureButton(host, api) {
 const { getState, setState, subscribe } = api;
@@ -79783,7 +79849,8 @@ if (mode && mode !== "select" && mode !== "add") patch.mode = "select";
 setState(patch);
 }
 function refresh(state) {
-host.hidden = !measureButtonShown(state);
+host.hidden = state.app === "view";
+button.disabled = !measureButtonShown(state) || state.screen === "routing" && document.querySelector(".routing-workspace")?.dataset.display === "volume";
 const on = state.measuring === true;
 button.classList.toggle("is-on", on);
 button.setAttribute("aria-pressed", on ? "true" : "false");
@@ -79793,6 +79860,7 @@ button.title = on ? strings.measure.titleOn : strings.measure.title;
 subscribe((state, changed) => {
 if ("project" in changed || "screen" in changed || "measuring" in changed || "schemeId" in changed) refresh(state);
 });
+document.addEventListener("routing-display-change", () => refresh(getState()));
 refresh(getState());
 }
 registerPanel(PANEL_IDS.headerMeasure, mountMeasureButton);
@@ -82527,7 +82595,8 @@ const tools = uiEl("div", { class: "sim-journal__tools" }, [scenarioSelect, mark
 const list = uiEl("ol", { class: "sim-journal__list" });
 const empty = uiEl("p", { class: "sim-journal__empty" });
 const body = uiEl("div", { class: "sim-journal__body" }, [tools, list, empty]);
-host.replaceChildren(head, body);
+if (options.headHost) { options.headHost.replaceChildren(head); host.replaceChildren(body); }
+else host.replaceChildren(head, body);
 function flip(value) {
 collapsed = value;
 Promise.resolve(setSetting(setting, collapsed)).catch(() => {});
@@ -82546,6 +82615,7 @@ function draw() {
 const state = api.getState();
 const visible = typeof options.visible === "function" ? options.visible(state) : true;
 host.hidden = !visible;
+if (options.headHost) options.headHost.hidden = !visible;
 if (!visible) return;
 const entries = entriesOf();
 host.classList.toggle("is-collapsed", collapsed);
@@ -82610,6 +82680,7 @@ function mountSimJournal(host, api) {
 let frame = 0;
 const journal = simJournalMount(host, api, {
 title: strings.sim.log.title,
+headHost: document.getElementById("workspace-sim-journal-control"),
 setting: SIM_JOURNAL_SETTING,
 collapsed: true,
 visible: (state) => Boolean(state.schemeId) && state.screen === "scheme",
@@ -82629,6 +82700,12 @@ if ("schemeId" in changed || "screen" in changed || "simRunning" in changed || "
 });
 simWatch((payload) => {
 if (payload.log.length > 0 || !journal.collapsed()) later();
+});
+document.addEventListener("keydown", event => {
+if (event.key === "Escape" && !host.hidden && !journal.collapsed() && !uiDialogDepth()) {
+journal.flip(true); document.querySelector("#workspace-sim-journal-control button")?.focus();
+event.preventDefault();
+}
 });
 draw();
 }
@@ -84387,9 +84464,9 @@ const result = importReviewNotes(project, packet(draft.notes));
 memo = { source: project, draft, project: result.project };
 return result.project;
 }
-function currentNotes() { return working()?.reviewNotes || []; }
+function currentNotes() { return (working()?.reviewNotes || []).filter(note => !note.deleted); }
 function noteByKey(key) { return currentNotes().find(note => note.key === key); }
-function statusText(note) { return note.status === "resolved" ? strings.reviewNotes.resolvedStatus : strings.reviewNotes.openStatus; }
+function statusText(note) { return note.deleted ? strings.reviewNotes.deleted : note.status === "resolved" ? strings.reviewNotes.resolvedStatus : strings.reviewNotes.openStatus; }
 function dateText(date) {
 return date && Number.isFinite(Date.parse(date)) ? new Date(date).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" }) : strings.reviewNotes.unknownDate;
 }
@@ -84491,15 +84568,16 @@ const edit = uiButton(strings.reviewNotes.edit, { on: { click: () => openForm("e
 const reply = uiButton(strings.reviewNotes.reply, { on: { click: () => openForm("reply", note.key) } });
 const status = uiButton(note.status === "resolved" ? strings.reviewNotes.reopen : strings.reviewNotes.resolve,
 { on: { click: () => changeStatus(note.key) } });
-for (const button of [edit, reply, status]) button.disabled = !canWrite() || loading;
+const remove = uiButton(strings.reviewNotes.remove, { class: "ui-btn ui-btn--danger", on: { click: () => deleteThread(note.key) } });
+for (const button of [edit, reply, status, remove]) button.disabled = !canWrite() || loading;
 const scheme = findScheme(source, note.schemeId);
 dialogBody.replaceChildren(uiEl("p", { class: "review-note-status", text: statusText(note) + " · " + note.author + " · " + dateText(note.createdAt) }),
 uiEl("p", { class: "review-note-text", text: note.text }),
 uiEl("p", { class: "review-help", text: scheme ? scheme.name : strings.reviewNotes.missingScheme + " · " + note.schemeName }),
 uiEl("p", { class: "review-help", text: text("reviewNotes.source", { date: dateText(note.source?.updatedAt) }) }),
 uiEl("p", { class: "review-help", text: strings.reviewNotes.sourceInfo }),
-uiEl("div", { class: "review-actions" }, [uiButton(strings.reviewNotes.goTo, { on: { click: () => jump(note) }, attrs: scheme ? {} : { disabled: "" } }), edit, status, reply]),
-...note.replies.map(item => uiEl("div", { class: "review-reply" }, [
+uiEl("div", { class: "review-actions" }, [uiButton(strings.reviewNotes.goTo, { on: { click: () => jump(note) }, attrs: scheme ? {} : { disabled: "" } }), edit, status, reply, remove]),
+...(note.replies || []).map(item => uiEl("div", { class: "review-reply" }, [
 uiEl("small", { text: item.author + " · " + dateText(item.createdAt) }), uiEl("p", { text: item.text }),
 ])),
 ...([...conflicts, ...draftConflicts()].filter(item => item.key === note.key).length ?
@@ -84550,6 +84628,24 @@ if (!note || !canWrite()) return;
 const result = updateReviewNote(project, note.id, { status: note.status === "resolved" ? "open" : "resolved" });
 apply(result, strings.reviewNotes.editHistory, result.note, { preserveProposal: true, statusChanged: true });
 renderThread();
+} catch (error) { sayFailure(error); }
+}
+async function deleteThread(key) {
+const captured = getState().project;
+const held = noteByKey(key);
+if (!held || !canWrite() || loading) return;
+if (!await uiConfirm({ title: strings.reviewNotes.removeTitle, message: viewer() ? strings.reviewNotes.removeViewerMessage : strings.reviewNotes.removeMessage,
+confirmLabel: strings.reviewNotes.remove })) return;
+if (getState().project !== captured || !canWrite() || noteByKey(key)?.revision !== held.revision) {
+notify(strings.reviewNotes.stale, "warning"); return;
+}
+try {
+const result = deleteReviewNote(working(), held.id);
+if (apply(result, strings.reviewNotes.removeHistory, result.note)) {
+if (focus?.key === key) focus = null;
+conflicts = conflicts.filter(item => item.key !== key);
+openList(); renderPins();
+}
 } catch (error) { sayFailure(error); }
 }
 function downloadNotes() {
@@ -84727,6 +84823,29 @@ if (typeof ResizeObserver === "function") new ResizeObserver(renderPins).observe
 loadFor(getState().project);
 }
 registerPanel("header-review", mountReviewNotes);
+
+// src/volume/navigation.js
+function volumeNavigationLook(camera, dx, dy) {
+const pixel = VOLUME_LOOK_DEG_PX * Math.PI / 180;
+const limit = VOLUME_PITCH_MAX_DEG * Math.PI / 180;
+return {...camera, yaw:camera.yaw + dx * pixel,
+pitch:Math.max(-limit,Math.min(limit,camera.pitch - dy * pixel))};
+}
+function volumeNavigationZoom(camera, factor, groundMm = 0) {
+const value = Number(factor) > 0 ? Number(factor) : 1;
+const step = volumeAroundReach(camera.eye, camera.pitch) * (1 - 1 / value);
+const {fwd} = volumeBasis(camera);
+return {...camera,eye:{x:camera.eye.x+fwd.x*step,y:camera.eye.y+fwd.y*step,
+z:volumeGroundMm(camera.eye.z+fwd.z*step,groundMm)}};
+}
+function volumeNavigationFly(camera, {forward, side, scale, speed, lift = 0}, groundMm = 0) {
+const {fwd,right} = volumeBasis(camera);
+return {...camera,eye:{
+x:camera.eye.x+(fwd.x*forward+right.x*side)*scale,
+y:camera.eye.y+(fwd.y*forward+right.y*side)*scale,
+z:volumeGroundMm(camera.eye.z+fwd.z*forward*scale+lift*speed,groundMm),
+}};
+}
 
 // src/panels/volumeAir.js
 const VOLUME_AIR_RANGES = Object.freeze({
@@ -86759,18 +86878,8 @@ function aroundTurn(yaw, pitch) {
 aroundSet(around.eye, yaw, pitch);
 }
 function aroundZoom(factor) {
-const value = Number(factor) > 0 ? Number(factor) : 1;
-const step = volumeAroundReach(around.eye, around.pitch) * (1 - 1 / value);
-const basis = volumeBasis({ yaw: around.yaw, pitch: around.pitch });
-aroundSet(
-{
-x: around.eye.x + basis.fwd.x * step,
-y: around.eye.y + basis.fwd.y * step,
-z: volumeGroundMm(around.eye.z + basis.fwd.z * step),
-},
-around.yaw,
-around.pitch,
-);
+const next = volumeNavigationZoom(around, factor);
+aroundSet(next.eye, next.yaw, next.pitch);
 }
 function aroundSlide(dx, dy) {
 aroundSet({ ...around.eye, x: around.eye.x + dx, y: around.eye.y + dy }, around.yaw, around.pitch);
@@ -87736,20 +87845,10 @@ function crouching() {
 return (crouchHeld || crouchLatched) && view === "person";
 }
 function aroundFly(forward, side, scale, basis, speed) {
-const lift = ((riseHeld ? 1 : 0) - (crouchHeld ? 1 : 0)) * speed;
-const dx = (basis.fwd.x * forward + basis.right.x * side) * scale;
-const dy = (basis.fwd.y * forward + basis.right.y * side) * scale;
-const dz = basis.fwd.z * forward * scale + lift;
-if (dx === 0 && dy === 0 && dz === 0) return;
-aroundSet(
-{
-x: around.eye.x + dx,
-y: around.eye.y + dy,
-z: volumeGroundMm(around.eye.z + dz, scene.stackMm ? scene.stackMm.bottomMm : scene.groundMm || 0),
-},
-around.yaw,
-around.pitch,
-);
+const next = volumeNavigationFly(around, { forward, side, scale, speed,
+lift: (riseHeld ? 1 : 0) - (crouchHeld ? 1 : 0) },
+scene.stackMm ? scene.stackMm.bottomMm : scene.groundMm || 0);
+aroundSet(next.eye, next.yaw, next.pitch);
 }
 function fallFloor() {
 if (savedViewApplying || savedViewHold) return null;
@@ -88046,8 +88145,9 @@ cancelFrame(walking);
 walking = 0;
 }
 function lookBy(dx, dy) {
-const perPixel = (VOLUME_LOOK_DEG_PX * Math.PI) / 180;
-lookTurn(dx * perPixel, -dy * perPixel);
+const aim = view === "person" ? person : around;
+const next = volumeNavigationLook(aim, dx, dy);
+lookTurn(next.yaw - aim.yaw, next.pitch - aim.pitch);
 redraw();
 }
 function lookTurn(yawBy, pitchBy) {
@@ -89161,14 +89261,21 @@ let group = "";
 let checkStatus = "";
 let floorFilter = "";
 let display="plan";
-let measuring=false;
+const measuring = () => getState().measuring === true;
 let volumeRenderer=null;
 let volumeAsked=false;
 let volumeSceneData=null;
 let volumeProject=null;
 let volumeScheme=null;
 let volumeDrag=null;
-const orbit={yaw:-2.2,pitch:-.65,distance:16000,center:{x:3000,y:2500,z:1000}};
+let freeCamera={eye:{x:3000,y:2500,z:7000},yaw:-2.2,pitch:VOLUME_AROUND_PITCH_DEG*Math.PI/180};
+let volumeWheelStreak=null;
+let volumePinch=null;
+let volumeStick=null;
+let volumePad=null;
+let volumeFrame=0;
+let volumeTime=0;
+const volumeKeys=new Set(),volumeTouches=new Map();
 root.dataset.display=display; root.dataset.pane="";
 let editSelection = null;
 let gesture = null;
@@ -89193,12 +89300,14 @@ paint();
 function showPlanner(ids = null, automatic = false) {
 const initial = getState();
 if (!appAllows("editRouting", initial) || display!=="plan") return;
+if (!data.cables.length) { cancelForm(false); showForm({ planAfterCreate: true }); return; }
 stopPlanning(); cancelForm(false); revealProperties();
 form = uiEl("form", { class: "routing-form", attrs: { "data-routing-planner": "" } });
 const editor = form;
 const chosen = new Set(ids || (initial.routingSelection?.id ? [initial.routingSelection.id] : filtered().map(c => c.id)));
 const choices = new Map();
-const source = data.cables.filter(c => chosen.has(c.id) || filtered().some(item => item.id === c.id));
+const visible = data.cables.filter(c => chosen.has(c.id) || filtered().some(item => item.id === c.id));
+const source = visible.length ? visible : data.cables;
 const controls = uiEl("div");
 const selectedLines = data.lines.filter(l => data.cables.some(c => chosen.has(c.id) && c.roles.some(r => r.lineId === l.id)));
 const profile = routingSelectControl(Object.entries(words.plannerProfiles), selectedLines.length && selectedLines.every(l => l.settings.mount) ? "existing" : "floor");
@@ -89354,7 +89463,7 @@ for(const section of data.ledSections) if(state.project.marks.find(m=>m.id===sec
 const origin=schemeAnchorOriginMm(state.project,state.schemeId);ctx.strokeStyle="#9333ea";ctx.lineWidth=4;ctx.beginPath();
 section.geometry.points.forEach((p,i)=>{const at=bridge.toScreen({x:p.x-origin.x,y:p.y-origin.y});if(i)ctx.lineTo(at.x,at.y);else ctx.moveTo(at.x,at.y);});ctx.stroke();
 }
-const measured=measuring && measureEnds("drawing",measureKeyOf(state));
+const measured=measuring() && measureEnds("drawing",measureKeyOf(state));
 if(measured?.from && measured.to)drawMeasure(ctx,bridge.toScreen(measured.from),bridge.toScreen(measured.to),measureDrawingLines(measured.from,measured.to));
 const shown = gesture?.previewData || data;
 planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, state.routingSelection?.id);
@@ -89752,16 +89861,108 @@ if (!appAllows("checkRouting",state)) return;
 routingWorkspaceChecks.run(state.project);
 render();
 }
+function volumeGround() { return volumeSceneData?.stackMm?.bottomMm ?? volumeSceneData?.groundMm ?? 0; }
+function volumeZoomBy(factor) { freeCamera = volumeNavigationZoom(freeCamera, factor, volumeGround()); }
+function volumeSlideBy(x, y) {
+const moved = volumeAroundPan({...freeCamera, distance:volumeAroundReach(freeCamera.eye,freeCamera.pitch)},
+{width:canvas.clientWidth,height:canvas.clientHeight},x,y);
+freeCamera = {...freeCamera,eye:{...freeCamera.eye,x:freeCamera.eye.x+moved.dx,y:freeCamera.eye.y+moved.dy}};
+}
+function stopVolumeNavigation() {
+volumeKeys.clear(); volumeTouches.clear(); volumeStick=null; volumePad=null; volumeDrag=null; volumePinch=null;
+if(volumeFrame)cancelAnimationFrame(volumeFrame);volumeFrame=0;
+}
+function volumeSchedule() {
+if(volumeFrame)return;
+volumeTime=performance.now(); volumeFrame=requestAnimationFrame(volumeStepFrame);
+}
+function volumeStepFrame(now) {
+volumeFrame=0;
+if(display!=="volume" || getState().screen!=="routing" || uiDialogDepth()) { stopVolumeNavigation(); return; }
+const seconds=Math.min(.1,Math.max(0,(now-volumeTime)/1000));volumeTime=now;
+let forward=volumePad?.forward||0,side=volumePad?.side||0,turn=0,run=volumePad?.run===true;
+for(const code of volumeKeys) {
+if(code==="ShiftLeft"||code==="ShiftRight"){run=true;continue;}
+const move=volumeKeyMove(code);if(move){forward+=move.forward;side+=move.side;turn+=move.turn;}
+}
+const lift=Number(volumeKeys.has("Space"))-Number(volumeKeys.has("ControlLeft")||volumeKeys.has("ControlRight"));
+const speed=volumeAroundSpeed(volumeAroundReach(freeCamera.eye,freeCamera.pitch),run)*seconds;
+freeCamera={...freeCamera,yaw:freeCamera.yaw+Math.max(-1,Math.min(1,turn))*seconds*2.2};
+const length=Math.hypot(forward,side),scale=length?Math.min(1,length)/length*speed:0;
+freeCamera=volumeNavigationFly(freeCamera,{forward,side,scale,speed,lift},volumeGround());
+if(forward||side||turn||lift)paint();
+if(volumeKeys.size||volumePad)volumeFrame=requestAnimationFrame(volumeStepFrame);
+}
+function volumePointerDown(event,point) {
+if(event.button!==0)return;
+if(event.pointerType==="touch"){
+event.preventDefault();
+if(volumeTouchZone(point.x,canvas.clientWidth)==="move"&&!volumeStick){
+volumeStick={id:event.pointerId,base:point,start:point};return;
+}
+if(volumeTouches.size>=2)return;
+volumeTouches.set(event.pointerId,{...point,start:point,moved:false});
+if(volumeTouches.size===2)volumePinch=gesturePinchOf(volumeTouches.values());
+}else volumeDrag={id:event.pointerId,point};
+}
+function volumePointerMove(event,point) {
+if(volumeStick?.id===event.pointerId){
+const next=volumeStickFollow(volumeStick.base,point,VOLUME_STICK_RADIUS);volumeStick.base=next.base;
+if(Math.hypot(point.x-volumeStick.start.x,point.y-volumeStick.start.y)<=VOLUME_TAP_SLOP_PX&&!volumePad)return;
+const move=volumePadVector(next.dx,next.dy,VOLUME_STICK_RADIUS);
+volumePad={...move,run:Math.hypot(move.forward,move.side)>=VOLUME_STICK_RUN};volumeSchedule();return;
+}
+const old=volumeTouches.get(event.pointerId);
+if(old){
+volumeTouches.set(event.pointerId,{...old,...point});
+if(volumeTouches.size===2){
+const step=gesturePinchStep(volumePinch,volumeTouches.values());volumePinch=step.pinch;
+volumeZoomBy(step.factor);volumeSlideBy(step.panX,step.panY);
+}else{
+if(!old.moved&&Math.hypot(point.x-old.start.x,point.y-old.start.y)<=VOLUME_TAP_SLOP_PX)return;
+const origin=old.moved?old:old.start;
+const chosen=volumeParamsRead(),turn=volumeTouchLook(point.x-origin.x,point.y-origin.y,chosen.lookSpeed,chosen.lookInvert);
+freeCamera={...freeCamera,yaw:freeCamera.yaw+turn.yaw,pitch:volumeClampPitch(freeCamera.pitch+turn.pitch)};
+volumeTouches.get(event.pointerId).moved=true;
+}
+paint();return;
+}
+if(volumeDrag?.id===event.pointerId){
+freeCamera=volumeNavigationLook(freeCamera,point.x-volumeDrag.point.x,point.y-volumeDrag.point.y);
+volumeDrag.point=point;paint();
+}
+}
+function volumePointerUp(event) {
+if(volumeStick?.id===event.pointerId){volumeStick=null;volumePad=null;}
+if(volumeDrag?.id===event.pointerId)volumeDrag=null;
+volumeTouches.delete(event.pointerId);volumePinch=null;
+for(const point of volumeTouches.values()){point.start={x:point.x,y:point.y};point.moved=true;}
+}
+function volumeKeyDown(event) {
+if(uiDialogDepth()||uiTypingTarget(event.target)||uiFieldTarget(event.target))return;
+if(event.code==="Space"&&uiSpaceTarget(event.target))return;
+const stance=volumeStanceKey(event);
+if(stance==="combo"){volumeKeys.delete("ControlLeft");volumeKeys.delete("ControlRight");return;}
+if(stance==="crouch"){volumeKeys.add(event.code);volumeSchedule();return;}
+if(stance==="jump"){volumeKeys.add("Space");volumeSchedule();event.preventDefault();return;}
+if(event.ctrlKey||event.metaKey||event.altKey)return;
+if(event.code==="KeyF"){fitVolume();event.preventDefault();return;}
+if(volumeKeyMove(event.code)||event.code==="ShiftLeft"||event.code==="ShiftRight"){
+volumeKeys.add(event.code);volumeSchedule();event.preventDefault();
+}
+}
 function switchDisplay(next) {
-cancelGesture(); volumeDrag=null; nav.dragEnd();
+cancelGesture(); stopVolumeNavigation(); fingers.clear(); nav.dragEnd(); nav.pinchEnd();
 display=next; root.dataset.display=display;
+if (next === "volume") { measureDrop("drawing"); setState({measuring: false}); }
+document.dispatchEvent(new window.Event("routing-display-change"));
 if (display === "volume") {
 if (!volumeRenderer && !volumeAsked) { volumeAsked=true; volumeGlLoad().then(library=>{ if (library) { try { volumeRenderer=volumeGlMake(library); } catch { volumeRenderer=null; } } paint(); }); }
 volumeProject=null;
 }
 render();
 }
-function changeZoom(factor) {if(display==="volume"){orbit.distance=Math.max(300,Math.min(200000,orbit.distance/factor));paint();}else nav.zoomBy(factor);}
+function changeZoom(factor) {if(display==="volume"){volumeZoomBy(factor);paint();}else nav.zoomBy(factor);}
 function fitVolume() {
 const points=[...(data?.geometry.segments || []).flatMap(s=>s.points),...(data?.geometry.nodes || []).map(n=>n.xyzMm).filter(Boolean)];
 const floor=data?.geometry.floors.find(f=>f.schemeId===getState().schemeId),origin=floor?.originMm || {x:0,y:0},base=floor?.datum?.baseMm ?? 0;
@@ -89770,8 +89971,10 @@ if(bounds) points.push({x:bounds.minX+origin.x,y:bounds.minY+origin.y,z:base},{x
 if(!points.length) points.push({x:origin.x,y:origin.y,z:base},{x:origin.x+6000,y:origin.y+5000,z:base+2500});
 const range=key=>[Math.min(...points.map(p=>p[key])),Math.max(...points.map(p=>p[key]))];
 const [x0,x1]=range("x"),[y0,y1]=range("y"),[z0,z1]=range("z");
-orbit.center={x:(x0+x1)/2-origin.x,y:(y0+y1)/2-origin.y,z:(z0+z1)/2-base};
-orbit.distance=Math.max(5000,Math.hypot(x1-x0,y1-y0,z1-z0)*.8); paint();
+const fitted=volumeAroundFit({boundsMm:{minX:x0-origin.x,maxX:x1-origin.x,minY:y0-origin.y,maxY:y1-origin.y,widthMm:x1-x0,heightMm:y1-y0},stackMm:{bottomMm:z0-base,topMm:z1-base}},
+{width:canvas.clientWidth,height:canvas.clientHeight});
+const pitch=Math.min(freeCamera.pitch,VOLUME_AROUND_PITCH_DEG*Math.PI/180);
+freeCamera={eye:volumeAroundEye(fitted.target,freeCamera.yaw,pitch,fitted.distance),yaw:freeCamera.yaw,pitch};paint();
 }
 function paintVolume(ctx,width,height,dpr) {
 const state=getState();
@@ -89786,13 +89989,12 @@ if(!volumeSceneData) return;
 const overlay=volumeRoutingOverlay(state.project,state.schemeId,{view:{...data,visibleCables:filtered()}});
 const scene=volumeSceneData;
 scene.routing=overlay;
-const cp=Math.cos(orbit.pitch),at={x:orbit.center.x-Math.cos(orbit.yaw)*cp*orbit.distance,y:orbit.center.y-Math.sin(orbit.yaw)*cp*orbit.distance,z:orbit.center.z-Math.sin(orbit.pitch)*orbit.distance};
 const clock=volumeClockStamp(volumeParamsClock(Date.now()),Date.now());
 const site=volumeSiteOf(state.project);
 const mood=volumeMood({minutes:clock.minutes,times:volumeDayTimes(site,volumeDayDateOf(clock.day)),topDeg:site.topDeg,kind:volumeParamsRead().kind});
 const live=volumeSimLive(state.project,simLive(state.project));
 const light=volumeLiveLight(scene,live,{physical:false});
-const image=volumeRenderer.draw({scene,eye:{at,yaw:orbit.yaw,pitch:orbit.pitch},box:{width,height},ratio:dpr,inside:false,mood,lamps:light?volumeMeshLamps(scene,light,live):[],glow:light?.glow || null,extra:null});
+const image=volumeRenderer.draw({scene,eye:{at:freeCamera.eye,yaw:freeCamera.yaw,pitch:freeCamera.pitch},box:{width,height},ratio:dpr,inside:false,mood,lamps:light?volumeMeshLamps(scene,light,live):[],glow:light?.glow || null,extra:null});
 if(image) ctx.drawImage(image,0,0,width,height);
 }
 function showNodeForm(kind,existing=null) {
@@ -89882,7 +90084,7 @@ if(result.changed)canvasCommit(initial,result.project,words.ledSaved,{patch:{rou
 });}else for(const input of editor.querySelectorAll("input,select,textarea"))input.disabled=true;
 editor.append(uiButton(words.close,{on:{click:()=>{cancelForm(false);setState({routingSelection:null});root.dataset.pane="";canvas.focus();}}}));right.replaceChildren(editor); syncPaneClose();
 }
-function showForm() {
+function showForm(options = {}) {
 const state = getState();
 if (!appAllows("editRouting", state) || display!=="plan" || form) return;
 const initialProject = state.project;
@@ -89907,6 +90109,9 @@ const found = routingEndpointFromMark(state.project, event.target.value, 0);
 if (!found) { error.textContent = words.problems.scale; return; }
 fields.x.value = found.position.xMm; fields.y.value = found.position.yMm;
 name.value = labelOf(state.project, event.target.value);
+const height = markSizes(state.project, state.project.marks.find(mark => mark.id === event.target.value)).heightAboveFloor;
+fields.height.value = Number.isFinite(height) ? height : "";
+ref.value = "floor";
 error.textContent = "";
 });
 const ref = routingSelectControl(Object.entries(words.zRefs), "floor");
@@ -89931,8 +90136,8 @@ endpoint(words.recipient);
 const junction = endpoint(words.junction); junction.box.hidden = true;
 const toggleJunction = () => { junction.box.hidden = topologyInput.value !== "tree"; for (const input of junction.box.querySelectorAll("input,select,button")) input.disabled = junction.box.hidden; };
 topologyInput.addEventListener("change", toggleJunction); toggleJunction();
-form.append(uiEl("h3", { text: words.newLine }), uiField(words.label, label), uiField(words.system, systemInput), uiField(words.status, statusInput), uiField(words.topology, topologyInput), uiEl("p", { text: words.localBase }), endpointsHost, uiButton(words.addRecipient, { on: { click: () => endpoint(words.recipient) } }), error);
-const submit = uiEl("button", { class: "ui-btn ui-btn--primary", type: "submit", text: words.save });
+form.append(uiEl("h3", { text: options.planAfterCreate ? words.plannerSetupTitle : words.newLine }), ...(options.planAfterCreate ? [uiEl("p", {text: words.plannerSetupHint})] : []), uiField(words.label, label), uiField(words.system, systemInput), uiField(words.status, statusInput), uiField(words.topology, topologyInput), uiEl("p", { text: words.localBase }), endpointsHost, uiButton(words.addRecipient, { on: { click: () => endpoint(words.recipient) } }), error);
+const submit = uiEl("button", { class: "ui-btn ui-btn--primary", type: "submit", text: options.planAfterCreate ? words.plannerSetupCreate : words.save });
 form.append(submit, uiButton(words.cancel, { on: { click: cancelForm } }));
 form.addEventListener("submit", event => {
 event.preventDefault();
@@ -89950,6 +90155,10 @@ if (!result.changed) { error.textContent = result.problems.map(issue => text(iss
 form = null; pickEndpoint = null; editSelection = null;
 canvasCommit(now.project, result.project, words.create, { patch: { routingSelection: { kind: "cable", id: result.project.routingCables.at(-1).id } } });
 fit();
+if (options.planAfterCreate) {
+const existingIds = new Set((now.project.routingCables || []).map(c => c.id));
+showPlanner(result.project.routingCables.filter(c => !existingIds.has(c.id)).map(c => c.id));
+}
 });
 right.replaceChildren(form); syncPaneClose();
 root.dataset.pane="properties";
@@ -89973,11 +90182,10 @@ data = refreshView(state.project);
 showList(); showProperties();
 right.inert=display==="volume";
 for(const button of left.querySelectorAll("[data-routing-create-node],[data-routing-create-led],[data-routing-create-zone],[data-routing-constraint]"))button.disabled=display!=="plan";
-dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("minus", { title: strings.routing.zoomOut, on: { click: () => changeZoom(1 / 1.2) } }), uiIconButton("plus", { title: strings.routing.zoomIn, on: { click: () => changeZoom(1.2) } }), uiButton(root.classList.contains("is-plan-only") ? words.panels : words.planOnly, { on: { click: () => { if (getState().layout === "desktop") document.querySelector("#workspace-focus button")?.click(); else root.classList.toggle("is-plan-only"); if(compact())root.dataset.pane=root.classList.contains("is-plan-only")?"":"lines"; render(); } } }));
+dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("minus", { title: strings.routing.zoomOut, on: { click: () => changeZoom(1 / 1.2) } }), uiIconButton("plus", { title: strings.routing.zoomIn, on: { click: () => changeZoom(1.2) } }), ...(state.layout !== "desktop" ? [uiButton(root.classList.contains("is-plan-only") ? words.panels : words.planOnly, { on: { click: () => { if (getState().layout === "desktop") document.querySelector("#workspace-focus button")?.click(); else root.classList.toggle("is-plan-only"); if(compact())root.dataset.pane=root.classList.contains("is-plan-only")?"":"lines"; render(); } } })] : []));
 if (appAllows("editRouting", state)) dock.append(uiButton(words.create, { class: "ui-btn ui-btn--primary", on: { click: showForm } }), uiButton(words.plannerTitle, { attrs: { "data-routing-plan": "" }, on: { click: () => showPlanner() } }));
 dock.prepend(uiButton(words.plan,{attrs:{"data-routing-display":"plan","aria-pressed":String(display==="plan")},on:{click:()=>{if(compact())root.dataset.pane="";switchDisplay("plan");}}}),uiButton("3D",{attrs:{"data-routing-display":"volume","aria-pressed":String(display==="volume")},on:{click:()=>{switchDisplay("volume");fitVolume();}}}));
 if (appAllows("checkRouting",state)) dock.append(uiButton(words.check,{attrs:{"data-routing-check":""},on:{click:runChecks}}));
-if(display==="plan")dock.append(uiButton(words.measure,{attrs:{"aria-pressed":String(measuring),"data-routing-measure":""},on:{click:()=>{measuring=!measuring;measureDrop("drawing");render();}}}));
 if(compact())dock.append(uiButton(words.linesAndSearch,{attrs:{"data-routing-search-open":""},on:{click:()=>{root.classList.remove("is-plan-only");root.dataset.pane="lines";left.querySelector("input[type=search]")?.focus();}}}),uiButton(words.properties,{attrs:{"data-routing-properties-open":""},on:{click:()=>togglePane("properties")}}));
 if(display==="volume")for(const button of dock.querySelectorAll("[data-routing-plan],.ui-btn--primary"))button.disabled=true;
 note.textContent = display==="volume" ? words.volumeHint : notice || (appAllows("editRouting", state) ? words.draft + " " + words.editHint : words.readonly);
@@ -90032,15 +90240,19 @@ notice = text("routing.affected", { labels: project.routingCables.filter(c => re
 current.moved = Math.hypot(point.x - current.screenStart.x, point.y - current.screenStart.y) > 3;
 note.textContent = notice; paint();
 }
-canvas.addEventListener("wheel", event => { if(display==="volume"){event.preventDefault();orbit.distance=Math.max(300,Math.min(200000,orbit.distance*Math.exp(event.deltaY*.001)));paint();return;} if (!gesture) nav.wheel(event, pointOf(event)); else event.preventDefault(); }, { passive: false });
+canvas.addEventListener("wheel", event => { if(display==="volume"){
+event.preventDefault();const step=gestureWheel(event,volumeWheelStreak);volumeWheelStreak=step.streak;
+if(step.kind==="pan")volumeSlideBy(step.panX,step.panY);else volumeZoomBy(step.factor);paint();return;
+} if (!gesture) nav.wheel(event, pointOf(event)); else event.preventDefault(); }, { passive: false });
 canvas.addEventListener("pointerdown", event => {
 canvas.focus(); canvas.setPointerCapture(event.pointerId);
-const point = pointOf(event); fingers.set(event.pointerId, point);
+const point = pointOf(event);
+if(display==="volume"){volumePointerDown(event,point);return;}
+fingers.set(event.pointerId, point);
 if (fingers.size === 2) { gesture = null; nav.dragEnd(); nav.pinchStart([...fingers.values()]); paint(); return; }
 const state = getState();
-if(display==="volume"){volumeDrag={point,yaw:orbit.yaw,pitch:orbit.pitch};return;}
 const hit = planItems && hitRoutingPlan(planItems, point, view, { handles: appAllows("editRouting", state) });
-if (!measuring && !form && !pointPicker && !pickEndpoint && !event.shiftKey && !panHeld && event.button === 0 && appAllows("editRouting", state) && hit && (hit.kind !== "segment" || hit.selected)) {
+if (!measuring() && !form && !pointPicker && !pickEndpoint && !event.shiftKey && !panHeld && event.button === 0 && appAllows("editRouting", state) && hit && (hit.kind !== "segment" || hit.selected)) {
 editSelection = hit.kind === "insert" ? { kind: "segment", id: hit.id } : { kind: hit.kind, id: hit.id };
 gesture = { project: state.project, hit, start: { x: (point.x - view.offsetX) / view.zoom, y: (point.y - view.offsetY) / view.zoom }, screenStart: point, moved: false, result: null };
 showProperties(); paint();
@@ -90050,8 +90262,8 @@ return;
 nav.dragStart(point, { touch: event.pointerType === "touch" });
 });
 canvas.addEventListener("pointermove", event => {
-if(display==="volume" && volumeDrag){const p=pointOf(event);orbit.yaw=volumeDrag.yaw-(p.x-volumeDrag.point.x)*.005;orbit.pitch=Math.max(-1.5,Math.min(-.05,volumeDrag.pitch+(p.y-volumeDrag.point.y)*.005));paint();return;}
-if(measuring && display==="plan"){const p=pointOf(event);measureAim("drawing",measureKeyOf(getState()),{x:(p.x-view.offsetX)/view.zoom,y:(p.y-view.offsetY)/view.zoom});paint();}
+if(display==="volume"){volumePointerMove(event,pointOf(event));return;}
+if(measuring() && display==="plan"){const p=pointOf(event);measureAim("drawing",measureKeyOf(getState()),{x:(p.x-view.offsetX)/view.zoom,y:(p.y-view.offsetY)/view.zoom});paint();}
 if (!fingers.has(event.pointerId)) return;
 const point = pointOf(event); fingers.set(event.pointerId, point);
 if (fingers.size > 1) nav.pinchMove([...fingers.values()]);
@@ -90059,7 +90271,7 @@ else if (gesture) previewGesture(point, event.ctrlKey || event.metaKey);
 else nav.dragMove(point);
 });
 canvas.addEventListener("pointerup", event => {
-if(display==="volume"){volumeDrag=null;fingers.delete(event.pointerId);return;}
+if(display==="volume"){volumePointerUp(event);return;}
 if (!fingers.has(event.pointerId)) return;
 const point = pointOf(event); const pinched = nav.pinching(); const moved = nav.dragEnd();
 fingers.delete(event.pointerId); nav.pinchEnd();
@@ -90075,7 +90287,7 @@ showProperties(); paint(); return;
 }
 if (moved || pinched) return;
 const mm = snappedPoint(getState().project, { kind: "pick" }, { x: (point.x - view.offsetX) / view.zoom, y: (point.y - view.offsetY) / view.zoom }, event.ctrlKey || event.metaKey);
-if(measuring){measureAdd("drawing",measureKeyOf(getState()),mm);paint();return;}
+if(measuring()){measureAdd("drawing",measureKeyOf(getState()),mm);paint();return;}
 if(!form && !pointPicker && !pickEndpoint){const node=data.nodes.find(n=>n.schemeId===getState().schemeId && ["powerSupply","controller","ledFeed"].includes(n.kind) && Math.hypot((n.position.xMm-mm.x)*view.zoom,(n.position.yMm-mm.y)*view.zoom)<13);if(node){setState({routingSelection:{kind:"node",id:node.id}});return;}}
 if (pointPicker) { pointPicker(mm); paint(); return; }
 if (pickEndpoint) {
@@ -90091,12 +90303,13 @@ if (!appAllows("editRouting", getState()) || form || display!=="plan") return;
 const hit = planItems && hitRoutingPlan(planItems, pointOf(event), view);
 if (hit?.kind === "node") { const error = errorNode(); right.append(error); applyEdit({ kind: "removeBend", nodeId: hit.id }, error); }
 });
-canvas.addEventListener("pointercancel", () => { cancelGesture(); fingers.clear(); nav.dragEnd(); nav.pinchEnd(); });
-canvas.addEventListener("lostpointercapture", event => { if (fingers.has(event.pointerId)) cancelGesture(); });
+canvas.addEventListener("pointercancel", () => { stopVolumeNavigation(); cancelGesture(); fingers.clear(); nav.dragEnd(); nav.pinchEnd(); });
+canvas.addEventListener("lostpointercapture", event => { if(display==="volume")volumePointerUp(event); else if (fingers.has(event.pointerId)) cancelGesture(); });
 right.addEventListener("submit",event=>{if(display!=="plan"){event.preventDefault();event.stopImmediatePropagation();}},true);
 host.addEventListener("keydown", event => {
-if (getState().screen !== "routing") return;
-if (event.key === "Escape") { measuring=false;measureDrop("drawing");volumeDrag=null; cancelGesture(); pointPicker = null; pickEndpoint = null; cancelForm(); root.dataset.pane="";canvas.focus(); notice = ""; note.textContent = words.editHint; event.preventDefault(); event.stopPropagation(); return; }
+if (getState().screen !== "routing" || uiDialogDepth()) return;
+if (event.key === "Escape") { setState({measuring:false});measureDrop("drawing");stopVolumeNavigation(); cancelGesture(); pointPicker = null; pickEndpoint = null; cancelForm(); root.dataset.pane="";canvas.focus(); notice = ""; note.textContent = words.editHint; event.preventDefault(); event.stopPropagation(); return; }
+if(display==="volume"){volumeKeyDown(event);return;}
 if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && gesture) { cancelGesture(); event.preventDefault(); event.stopPropagation(); return; }
 if (uiTypingTarget(event.target) || uiFieldTarget(event.target)) return;
 if (event.code === "Space" || event.key === "Shift") { panHeld = true; event.preventDefault(); }
@@ -90104,7 +90317,8 @@ if ((event.key === "Delete" || event.key === "Backspace") && editSelection?.kind
 if (nav.panKeyDown(event.code) || nav.zoomKey(event)) event.preventDefault();
 });
 host.addEventListener("keyup", event => { if (event.code === "Space" || event.key === "Shift") panHeld = false; nav.panKeyUp(event.code); });
-window.addEventListener("blur", () => { panHeld = false; nav.panKeyUp(null); cancelGesture(); });
+window.addEventListener("keyup",event=>{volumeKeys.delete(event.code);});
+window.addEventListener("blur", () => { stopVolumeNavigation(); panHeld = false; nav.panKeyUp(null); cancelGesture(); });
 compactMedia.addEventListener("change",()=>render());
 new ResizeObserver(() => { cancelGesture(); paint(); }).observe(middle);
 new ResizeObserver(() => { root.style.setProperty("--routing-dock-height",dock.getBoundingClientRect().height+"px"); }).observe(dock);
@@ -90112,7 +90326,7 @@ new MutationObserver(() => { if (getState().screen === "routing") render(); }).o
 simWatch(()=>{if(getState().screen==="routing" && display==="volume")paint();});
 volumeParamsWatch(()=>{volumeProject=null;if(getState().screen==="routing" && display==="volume")paint();});
 document.addEventListener("routing-issue",event=>{if(getState().screen==="routing")focusIssue(event.detail);});
-subscribe((state, changed) => { if (["project", "screen", "schemeId", "routingSelection", "layout"].some(key => key in changed)) render(); });
+subscribe((state, changed) => { if ("project" in changed || "screen" in changed || "schemeId" in changed) stopVolumeNavigation(); if (["project", "screen", "schemeId", "routingSelection", "layout", "measuring"].some(key => key in changed)) render(); });
 render();
 }
 registerPanel(PANEL_IDS.screenRouting, mountRouting);
@@ -97738,12 +97952,10 @@ const empty = host.querySelector(".workspace__empty");
 const rooms = document.getElementById("workspace-room-properties");
 const marks = document.getElementById("workspace-mark-properties");
 const tools = document.getElementById("workspace-dock-tools");
-const common = document.getElementById("workspace-dock-common");
 const toolbar = document.getElementById("workspace-tool-dock");
 const nav = document.getElementById("workspace-nav");
 const moves = [
 ["panel-tools", tools, "scheme"], ["panel-draw-tools", tools, "drawing"],
-["header-measure", common], ["header-links", common, null, nav],
 ["header-search", null, null, nav],
 ].map(([id, target, screen, mobileTarget]) => {
 const node = document.getElementById(id);
@@ -97766,7 +97978,8 @@ syncFocus();
 document.getElementById("workspace-focus")?.append(focus);
 function syncFocus() {
 const state = api.getState();
-focus.hidden = state.layout !== "desktop" || state.screen === "scenarios";
+focus.hidden = false;
+focus.disabled = state.layout !== "desktop" || state.screen === "scenarios" || !state.project;
 const active = PANEL_SIDES.every(panelHidden);
 focus.title = active ? strings.workspace.restorePanels : strings.workspace.focus;
 focus.setAttribute("aria-label", focus.title);
@@ -97781,9 +97994,9 @@ const header = document.getElementById("app-header");
 if (header) new ResizeObserver(() => {
 app.style.setProperty("--workspace-header-inset", `${header.offsetHeight + 6}px`);
 }).observe(header);
-const simulation = document.getElementById("sim-bar");
+const simulation = document.getElementById("workspace-status");
 if (simulation) new ResizeObserver(() => {
-app.style.setProperty("--workspace-sim-inset", simulation.hidden ? "8px" : `${simulation.offsetHeight + 24}px`);
+app.style.setProperty("--workspace-status-height", `${simulation.offsetHeight}px`);
 }).observe(simulation);
 const render = () => {
 const state = api.getState();

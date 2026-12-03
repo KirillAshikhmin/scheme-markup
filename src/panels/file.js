@@ -1,3 +1,4 @@
+import { mountProjectFileDrop } from "./projectFileDrop.js";
 // Файл проекта: «Экспорт», «Открыть файл», папка автосохранения и отметка
 // свежести выгрузки в шапке.
 //
@@ -16,7 +17,7 @@ import { exportDownload } from "../exporter.js";
 import { exportLinkAvailability, exportLinkDialog } from "./export.js";
 import { clearHistory } from "../history.js";
 import { strings, text } from "../strings.js";
-import { uiButton, uiButtonLabel, uiConfirm, uiDialogDepth, uiEl, uiIcon, uiIconLabelButton, uiModal } from "./ui.js";
+import { uiButton, uiButtonLabel, uiConfirm, uiDialogDepth, uiEl, uiIcon, uiIconButton, uiIconLabelButton, uiModal } from "./ui.js";
 import {
   adoptLoadedProject,
   autosaveAdoptFolder,
@@ -155,38 +156,29 @@ function mountFilePanel(host, api) {
   const fileStaleTold = new Set();
   let fileAdoptedKey = null;
 
-  // Файловые кнопки — значок и слово рядом: на планшете слово прячется стилями,
-  // и три кнопки перестают выдавливать шапку на вторую строку. Слово при этом
-  // остаётся в подсказке и в `aria-label`.
-  const saveButton = uiIconLabelButton("fileSave", strings.workflowUi.save, {
-    class: "ui-btn ui-btn--accent",
+  // Частые файловые команды — постоянная группа иконок с подсказками.
+  const saveButton = uiIconButton("fileSave", {
+    class: "ui-btn file__download", label: strings.workflowUi.save,
     title: strings.file.saveHint,
     on: { click: () => saveToFile() },
   });
-  saveButton.append(uiEl("span", { class: "file__zipShort", text: strings.workflowUi.saveShort, attrs: { "aria-hidden": "true" } }));
-  const saveLinkItem = uiIconLabelButton("link", strings.workflowUi.share, {
+  const saveLinkItem = uiIconButton("link", {
+    label: strings.workflowUi.share,
     title: strings.file.saveLinkHint,
     on: { click: () => { if (!saveLinkItem.disabled) exportLinkDialog(api); } },
   });
   const saveBox = uiEl("div", { class: "file__save" }, [saveButton]);
   const saveStatus = uiEl("span", { class: "file__status", attrs: { role: "status", "aria-live": "polite" } });
-  // Состояние выгрузки — не кнопка, и кричать громче кнопок ему нечего: раньше
-  // жёлтая строка занимала полшапки, теперь это точка на самой кнопке
-  // экспорта, а словами состояние названо в её подсказке.
-  const exportDot = uiEl("span", { class: "file__dot", attrs: { "aria-hidden": "true" } });
-  saveButton.prepend(exportDot);
+  // Состояние выгрузки доступно в подсказке и нижней строке состояния.
   const openButton = uiIconLabelButton("fileOpen", strings.file.open, {
     class: "ui-btn file__utility",
     title: strings.file.openHint,
     on: { click: () => picker.click() },
   });
-  const folderName = uiEl("span", { class: "file__folderName" });
-  const folderStatus = uiEl("span", { class: "file__folderStatus" });
-  const folderButton = uiButton("", {
-    class: "ui-btn file__folder",
+  const folderButton = uiIconButton("folder", {
+    class: "ui-btn file__folder", label: strings.autosave.shortTitle,
     on: { click: () => folderClick() },
   });
-  folderButton.append(uiIcon("folder"), uiEl("span", { class: "file__folderCopy" }, [folderName, folderStatus]));
   const folderSettings = uiIconLabelButton("folder", strings.autosave.settings, {
     class: "ui-btn file__utility file__folderSettings",
     on: { click: () => folderDialog() },
@@ -218,6 +210,9 @@ function mountFilePanel(host, api) {
   host.replaceChildren(row);
   // Тот же выбор файла, что по кнопке в шапке: стартовое окно нажимает её же.
   fileOpenDialog = () => picker.click();
+  mountProjectFileDrop({ target: document, canOpen: () => appAllows("openFile", getState()),
+    openFile: openFromFile, notify, isDialogOpen: () => uiDialogDepth() > 0,
+    onArchiveDrop: () => document.getElementById("canvas-area")?.classList.remove("is-dropping") });
 
   // ——— сохранение в файл ————————————————————————————————————————————
 
@@ -728,13 +723,9 @@ function mountFilePanel(host, api) {
       if (state.dirty) mark = "stale";
       else mark = Date.now() - stamp > FILE_OLD_MS ? "old" : "fresh";
     }
-    exportDot.className = "file__dot is-" + mark;
     const said = text(FILE_EXPORT_STATE[mark], { ago: autosaveAgoText(exported) });
-    uiButtonLabel(
-      saveButton,
-      strings.workflowUi.save,
-      strings.file.saveHint + " · " + said + (status.supported ? "" : " · " + strings.autosave.unsupported),
-    );
+    saveButton.title = strings.file.saveHint + " · " + said;
+    saveButton.setAttribute("aria-label", strings.workflowUi.save);
     row.classList.toggle("is-busy", Boolean(status.busy));
     row.classList.toggle("is-dirty", Boolean(state.dirty));
 
@@ -748,8 +739,6 @@ function mountFilePanel(host, api) {
     folderButton.setAttribute("aria-busy", String(fileFolderChoosing));
     folderButton.setAttribute("aria-label", folder.title + ". " + folder.label);
     folderButton.title = folder.title + " · " + folder.label + ". " + folder.hint;
-    folderName.textContent = folder.title;
-    folderStatus.textContent = folder.label;
   }
 
   // Список объектов держит своя панель и перечитывает его по своим поводам:
@@ -850,7 +839,7 @@ function mountFilePanel(host, api) {
 // Контейнер в шапке панель заводит сама: точки монтирования для неё в разметке
 // нет, а править разметку последним таском — лишний повод сломать сборку.
 function startFilePanel() {
-  const header = document.getElementById("header-end") || document.getElementById("app-header");
+  const header = document.getElementById("header-files") || document.getElementById("header-end") || document.getElementById("app-header");
   if (!header || document.getElementById("file-actions")) return;
   const host = uiEl("div", { class: "mount" });
   host.id = "file-actions";
