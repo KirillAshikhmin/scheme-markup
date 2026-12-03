@@ -90,22 +90,27 @@ export function routingIssue(code, field = "", refs = []) {
 export function routingPrepareLine(project, input, mint) {
   const problems = [];
   if (!input || (input.status !== undefined && !["connected", "reserve"].includes(input.status)) || !ROUTING_SYSTEMS.includes(input.system) || !Array.isArray(input.recipients) || !input.recipients.length || !input.source) return { problems: [routingIssue("input")] };
-  const nodes = [input.source, ...input.recipients].map((endpoint, index) => {
+  const topology=input.topology || "star";
+  if(!["star","chain","tree"].includes(topology) || topology==="tree"&&!input.junction) return {problems:[routingIssue("plannerConnections")]};
+  const endpoints=[input.source,...(topology==="tree"?[input.junction]:[]),...input.recipients];
+  const nodes = endpoints.map((endpoint, index) => {
     const position = endpoint?.position;
     endpoint = endpoint || {};
     if (!project.schemes?.some(scheme => scheme.id === endpoint.schemeId) || !position || ![position.xMm, position.yMm, position.offsetMm].every(Number.isFinite) || !["floor", "ceiling", "absolute"].includes(position.zRef) || (position.zRef !== "absolute" && position.offsetMm < 0)) problems.push(routingIssue("position", index === 0 ? "source" : "recipients." + (index - 1)));
-    return { id: mint.next("routingNodes"), label: String(endpoint.label || ""), kind: "port", schemeId: endpoint.schemeId, position: structuredClone(position), ...(endpoint.host ? { host: structuredClone(endpoint.host) } : {}), ports: [{ id: mint.next("routingPorts"), label: String(endpoint.label || ""), kind: input.system, signals: [] }] };
+    return { id: mint.next("routingNodes"), label: String(endpoint.label || ""), kind: topology==="tree"&&index===1?"junction":"port", schemeId: endpoint.schemeId, position: structuredClone(position), ...(endpoint.host ? { host: structuredClone(endpoint.host) } : {}), ports: [{ id: mint.next("routingPorts"), label: String(endpoint.label || ""), kind: input.system, signals: [] }] };
   });
   if (problems.length) return { problems };
-  const line = { id: mint.next("routingLines"), label: String(input.label || ""), system: input.system, topology: "star", source: { nodeId: nodes[0].id, portId: nodes[0].ports[0].id }, members: [], settings: {}, review: {} };
+  const line = { id: mint.next("routingLines"), label: String(input.label || ""), system: input.system, topology, source: { nodeId: nodes[0].id, portId: nodes[0].ports[0].id }, members: [], settings: {}, review: {} };
   const segments = [];
   const cables = [];
-  for (const node of nodes.slice(1)) {
+  for (const [index,node] of nodes.slice(1).entries()) {
     const member = { nodeId: node.id, portId: node.ports[0].id };
     if (input.status !== "reserve") line.members.push(member);
-    const segment = { id: mint.next("routingSegments"), fromNodeId: nodes[0].id, toNodeId: node.id, locked: false };
+    const previous=topology==="chain"?nodes[index]:topology==="tree"&&index>0?nodes[1]:nodes[0];
+    const from={nodeId:previous.id,portId:previous.ports[0].id};
+    const segment = { id: mint.next("routingSegments"), fromNodeId: from.nodeId, toNodeId: node.id, locked: false };
     segments.push(segment);
-    cables.push({ id: mint.next("routingCables"), label: String(input.cableLabel || input.label || ""), from: { ...line.source }, to: input.status === "reserve" ? { nodeId: node.id } : member, walk: [{ segmentId: segment.id, reverse: false }], roles: [{ lineId: line.id, coreMap: [] }], status: input.status === "reserve" ? "reserve" : "connected", allowance: {}, review: {} });
+    cables.push({ id: mint.next("routingCables"), label: String(input.cableLabel || input.label || ""), from, to: input.status === "reserve" ? { nodeId: node.id } : member, walk: [{ segmentId: segment.id, reverse: false }], roles: [{ lineId: line.id, coreMap: [] }], status: input.status === "reserve" ? "reserve" : "connected", allowance: {}, review: {} });
   }
   return { problems, patch: { routingNodes: [...(project.routingNodes || []), ...nodes], routingSegments: [...(project.routingSegments || []), ...segments], routingLines: [...(project.routingLines || []), line], routingCables: [...(project.routingCables || []), ...cables] }, line };
 }
@@ -265,4 +270,48 @@ export function routingReportReferences(report, move) {
   const mapRef = ref => ref && known.has(ref.collection) ? { ...ref, id: move(ref.collection, ref.id) } : ref;
   if (!report.results || !Array.isArray(report.results.issues)) return report;
   return { ...report, results: { ...report.results, issues: report.results.issues.map(issue => ({ ...issue, ...(Array.isArray(issue.refs) ? { refs: issue.refs.map(mapRef) } : {}) })) } };
+}
+
+// Compact, content-based route stamp; proposal acceptance still compares the exact
+// canonical source snapshot. Four independent 32-bit accumulators avoid retaining
+// a full copy of every floor and wall in every cable record.
+function routingStampDigest(value) {
+  const source=routingInputStamp(value), state=[2166136261,2246822519,3266489917,668265263];
+  for(let i=0;i<source.length;i++) for(let j=0;j<4;j++) state[j]=Math.imul(state[j]^source.charCodeAt(i),[16777619,1597334677,3812015801,958282687][j])>>>0;
+  return state.map(n=>n.toString(16).padStart(8,'0')).join('');
+}
+export function routingRouteContextStamp(project) {
+  return routingStampDigest({schemes:project.schemes,rooms:project.rooms,outlines:project.outlines,walls:project.walls,marks:project.marks,objects:project.schemeObjects,settings:project.routingSettings,profiles:project.routingProfiles});
+}
+export function routingRouteStamp(project,cable,contextStamp=routingRouteContextStamp(project)) {
+  const segmentIds=new Set(cable.walk.map(step=>step.segmentId));
+  const segments=(project.routingSegments||[]).filter(s=>segmentIds.has(s.id));
+  const nodeIds=new Set([cable.from.nodeId,cable.to.nodeId,...segments.flatMap(s=>[s.fromNodeId,s.toNodeId])]);
+  const passageIds=new Set(segments.map(s=>s.passageId).filter(Boolean));
+  return 'route:1:'+contextStamp+':'+routingStampDigest({nodes:project.routingNodes.filter(n=>nodeIds.has(n.id)),segments:segments.map(({locked,...s})=>s),walk:cable.walk,from:cable.from,to:cable.to,roles:cable.roles,mounts:(project.routingLines||[]).filter(l=>cable.roles.some(r=>r.lineId===l.id)).map(l=>l.settings.mount||null),constraints:(project.routingConstraints||[]).filter(c=>c.kind!=='passage'||passageIds.has(c.id))});
+}
+
+/** One model command: exact snapshot, sealed patch, explicit passage dimensions. */
+export function routingApplyProposal(project,proposal,applyPatch) {
+  const fail=code=>({project,changed:false,problems:[routingIssue(code)]});
+  if(!proposal || proposal.status!=='ready' || !proposal.patch || proposal.unrouted?.length || proposal.diagnostics?.length) return fail('plannerBlocked');
+  if(proposal.sourceStamp!==routingInputStamp(project)) return fail('stale');
+  const sealed=routingInputStamp({sourceStamp:proposal.sourceStamp,patch:proposal.patch,requiredConfirmations:proposal.requiredConfirmations,preview:proposal.preview});
+  if(proposal.proposalStamp!==sealed) return fail('plannerChanged');
+  const patch=structuredClone(proposal.patch);
+  for(const required of proposal.requiredConfirmations||[]) {
+    const confirmation=proposal.confirmations?.find(c=>c.constraintId===required.constraintId);
+    if(!confirmation?.confirmed || ![confirmation.widthMm,confirmation.heightMm].every(n=>Number.isFinite(n)&&n>0)) return fail('plannerConfirmation');
+    const passage=patch.put?.routingConstraints?.find(c=>c.id===required.constraintId);
+    if(!passage) return fail('plannerChanged');
+    passage.geometry={...passage.geometry,widthMm:confirmation.widthMm,heightMm:confirmation.heightMm};
+    const context=JSON.parse(required.geometryStamp.slice("routing:1:".length));
+    context.geometry=passage.geometry;
+    passage.confirmation={confirmed:true,geometryStamp:routingInputStamp(context)};
+  }
+  const result=applyPatch(project,patch,{expectedStamp:proposal.sourceStamp});
+  if(result.problems.length) return result;
+  const contextStamp=routingRouteContextStamp(result.project);
+  patch.put.routingCables=patch.put.routingCables.map(c=>({...c,review:{...c.review,routeStamp:routingRouteStamp(result.project,c,contextStamp)}}));
+  return applyPatch(project,patch,{expectedStamp:proposal.sourceStamp});
 }

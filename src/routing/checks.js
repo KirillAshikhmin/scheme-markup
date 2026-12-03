@@ -1,3 +1,4 @@
+import { routingRouteContextStamp, routingRouteStamp, routingIssue } from "./model.js";
 // Геометрические и протокольные проверки маршрутов.
 import { buildRoutingGeometry, routingCablePath } from "./geometry.js";
 import { classicCircuitProblems } from "./connections.js";
@@ -168,6 +169,8 @@ function routingDaliChecks(project, line, members, wired, issue) {
 export function validateRouting(project, context = {}) {
   const geometry = context.geometry || buildRoutingGeometry(project);
   const issues = [...(geometry.problems || [])];
+  const routeContext = routingRouteContextStamp(project);
+  for (const cable of project.routingCables || []) if (cable.review?.routeStamp && cable.review.routeStamp !== routingRouteStamp(project, cable, routeContext)) issues.push({ ...routingIssue("routeStale", "review.routeStamp", [{ collection: "routingCables", id: cable.id }]), key: "routing:routeStale:routingCables:" + cable.id, severity: "incomplete" });
   const nodes = new Map((project.routingNodes || []).map(node => [node.id, node]));
   const lines = project.routingLines || [];
   const owners = new Map();

@@ -1,4 +1,4 @@
-import { ROUTING_COLLECTIONS, ROUTING_FIELDS, ROUTING_ID_OWNERS, routingState, routingInputStamp, routingMovePath, routingMapReferences, routingReconcile, routingPrepareLine, routingPreparePatch, routingReportReferences, routingIssue, routingPresetRowValid } from "./routing/model.js";
+import { ROUTING_COLLECTIONS, ROUTING_FIELDS, ROUTING_ID_OWNERS, routingState, routingInputStamp, routingMovePath, routingMapReferences, routingReconcile, routingPrepareLine, routingPreparePatch, routingReportReferences, routingIssue, routingPresetRowValid, routingApplyProposal } from "./routing/model.js";
 export { routingState, routingInputStamp };
 import { savedViewData, savedViewsInOrder } from "./savedViews.js";
 import { REVIEW_NOTE_LIMIT, reviewNoteRead, reviewReplyRead, reviewNotesRead, reviewNotesMerge, reviewNotesError, reviewNotesSource, reviewProjectFingerprint } from "./reviewNotes.js";
@@ -15214,4 +15214,9 @@ export function applyRoutingPatch(project, patch, options = {}) {
   const prepared = routingPreparePatch(project, patch, options, mint);
   if (prepared.problems.length || !prepared.patch) return { project, changed: false, problems: prepared.problems };
   return { project: withProject(project, { ...prepared.patch, counters: mint.counters, routingVersion: 1, formatVersion: FORMAT_VERSION_ROUTING }), changed: true, problems: [] };
+}
+
+/** Accept one sealed physical routing proposal through the ordinary model writer. */
+export function applyRoutingProposal(project, proposal) {
+  return routingApplyProposal(project, proposal, applyRoutingPatch);
 }
