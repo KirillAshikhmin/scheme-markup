@@ -105,7 +105,7 @@ function routingDaliPaths(graph, issue, terminals, links, profile) {
   if (terminals.some(port => !walked.has(port)) || [...graph.keys()].some(port => !walked.has(port))) issue("disconnected", "error", "topology");
   const knownLength = links.length && links.every(edge => routingBusKnown(edge.lengthMm));
   const knownCable = links.every(edge => {
-    const cable = edge.cable.profileSnapshot?.data || edge.cable.busCable;
+    const cable = edge.cable.busCable || edge.cable.profileSnapshot?.data;
     return routingBusSource(cable?.passport) && cable.adjacentPair === true && routingBusKnown(cable.crossSectionMm2) && cable.crossSectionMm2 > 0;
   });
   if (!knownLength || !knownCable || !routingBusKnown(profile.maxPathMm) || !routingBusKnown(profile.maxTotalMm) || !routingBusSource(profile.passport)) {
@@ -117,7 +117,7 @@ function routingDaliPaths(graph, issue, terminals, links, profile) {
   if (knownCable && routingBusKnown(profile.maxPathMm) && distanceMm > profile.maxPathMm || knownCable && routingBusKnown(profile.maxTotalMm) && totalMm > profile.maxTotalMm) {
     issue("lengthLimit", "error", "settings.dali.limits", [], { distanceMm, totalMm }, "dali.product.cableLength", profile.passport);
   }
-  if (knownCable && links.every(edge => (edge.cable.profileSnapshot?.data || edge.cable.busCable).crossSectionMm2 === 1.5) && profile.maximumMa === 250 && distanceMm > 300000) {
+  if (knownCable && links.every(edge => (edge.cable.busCable || edge.cable.profileSnapshot?.data).crossSectionMm2 === 1.5) && profile.maximumMa === 250 && distanceMm > 300000) {
     issue("lengthGuide", "warning", "settings.dali.limits", [], { distanceMm }, "dali.alliance.cableLength", routingDaliLength);
   }
 }
@@ -160,7 +160,12 @@ function routingDaliChecks(project, line, members, wired, issue) {
     const currentMa = members.reduce((sum, member) => sum + (member.dali?.role === "supply" ? 0 : member.dali.currentMa), 0);
     if (currentMa > supply.guaranteedMa || supply.guaranteedMa > supply.maximumMa) issue("current", "error", "settings.dali.supply", routingBusRefs(supplyPort), { currentMa, limitMa: supply.guaranteedMa }, "dali.product.current", supply.source);
   }
-  if (supply?.maximumMa > 250) issue("supplyLimit", "error", "settings.dali.supply.maximumMa", [], { limitMa: 250 }, "dali.alliance.supplyMaximum");
+  const additionalSupplies = members.filter(member => member.dali?.role === "supply" && wired.graph.has(routingPortKey(member)) && routingPortKey(member) !== routingPortKey(supplyPort));
+  for (const member of additionalSupplies) issue("current", "incomplete", "members." + member.portId + ".dali.supply", routingBusRefs(member), {}, "dali.product.current");
+  // Additional-source coordination is unsupported. Even documented ratings do
+  // not grant complete, but a known maximum subtotal already exceeding 250 mA fails.
+  const maximumMa = [supply, ...additionalSupplies.map(member=>member.dali.supply)].reduce((sum, item)=>sum+(routingBusKnown(item?.maximumMa)?item.maximumMa:0),0);
+  if (maximumMa > 250) issue("supplyLimit", "error", "settings.dali.supply.maximumMa", additionalSupplies.flatMap(routingBusRefs), { maximumMa, limitMa: 250 }, "dali.alliance.supplyMaximum");
   if (!routingBusList(profile.topologies).length || !routingBusSource(profile.passport)) issue("productTopology", "incomplete", "topology");
   else if (!profile.topologies.includes(line.topology)) issue("topology", "error", "topology.product", [], {}, "dali.product.topology", profile.passport);
   routingDaliPaths(wired.graph, issue, [line.source, ...members, ...(supply?.kind === "external" && supplyPort ? [supplyPort] : [])].map(routingPortKey), wired.links, { ...profile, maximumMa: supply?.maximumMa });
@@ -174,6 +179,29 @@ export function validateRouting(project, context = {}) {
   for (const cable of project.routingCables || []) if (cable.review?.routeStamp && cable.review.routeStamp !== routingRouteStamp(project, cable, routeContext)) issues.push({ ...routingIssue("routeStale", "review.routeStamp", [{ collection: "routingCables", id: cable.id }]), key: "routing:routeStale:routingCables:" + cable.id, severity: "incomplete" });
   const nodes = new Map((project.routingNodes || []).map(node => [node.id, node]));
   const lines = project.routingLines || [];
+  // Lost references stay on their physical owner and remain addressable for repair.
+  const endpointCheck = (end, owner, field, requirePort) => {
+    const node = nodes.get(end?.nodeId);
+    const missing = !node ? "nodeId" : requirePort || end?.portId != null ? !routingBusPort(nodes, end) ? "portId" : null : null;
+    if (missing) issues.push({...routingIssue("reference", field + "." + missing, [owner]),
+      key: owner.collection + ":" + owner.id + ":reference:" + field + "." + missing, scope:"topology"});
+  };
+  for (const line of lines) {
+    endpointCheck(line.source, {collection:"routingLines",id:line.id}, "source", true);
+    for (const [index, member] of (line.members || []).entries()) endpointCheck(member, {collection:"routingLines",id:line.id}, "members." + index, true);
+  }
+  for (const cable of project.routingCables || []) {
+    const owner = {collection:"routingCables",id:cable.id};
+    endpointCheck(cable.from, owner, "from", cable.status === "connected");
+    endpointCheck(cable.to, owner, "to", cable.status === "connected");
+    for (const [roleIndex, role] of (cable.roles || []).entries()) {
+      const field = "roles." + roleIndex;
+      if (!lines.some(line => line.id === role.lineId)) issues.push({...routingIssue("reference", field + ".lineId", [owner]),key:"routingCables:" + cable.id + ":reference:" + field,scope:"topology"});
+      for (const [coreIndex, core] of (role.coreMap || []).entries()) for (const side of ["from","to"]) {
+        if (core[side]) endpointCheck(core[side], owner, field + ".coreMap." + coreIndex + "." + side, true);
+      }
+    }
+  }
   const owners = new Map();
   const busLines = lines.filter(line => ["dali", "modbusRtu"].includes(line.system));
   for (const line of busLines) {
@@ -200,10 +228,17 @@ export function validateRouting(project, context = {}) {
     if (!port || port.kind !== line.system && port.protocol !== line.system) issue("port", "error", "source", routingBusRefs(line.source));
     if (owners.get(key)?.length > 1) issue("duplicatePort", "error", "source", routingBusRefs(line.source));
     if (!port || port.kind !== line.system && port.protocol !== line.system) issue("sourcePort", "error", "source", routingBusRefs(line.source));
-    else if (owners.has(key)) issue("sourceConflict", "error", "source", [...routingBusRefs(line.source), { collection: "routingLines", id: owners.get(key).id }]);
-    else owners.set(key, line);
+    else if (owners.get(key)?.some(id => id !== line.id)) issue("sourceConflict", "error", "source", [...routingBusRefs(line.source), ...owners.get(key).filter(id=>id!==line.id).map(id=>({collection:"routingLines",id}))]);
     const cables = cablesByLine.get(line.id) || [];
-    const lengthOf = cable => context.cableLength ? context.cableLength(cable) : routingCablePath(project, cable.id, geometry).lengthMm;
+    const lengthOf = cable => {
+      const routeMm = context.cableLength ? context.cableLength(cable) : routingCablePath(project, cable.id, geometry).lengthMm;
+      const values = ["startAllowanceMm","endAllowanceMm","otherInstalledAllowanceMm"].map(field=>{
+        const value = Object.hasOwn(cable.allowance || {},field) ? cable.allowance[field] : project.routingSettings?.[field];
+        if (!routingBusKnown(value)) issue("length", "incomplete", "allowance." + field, [{collection:"routingCables",id:cable.id}]);
+        return value;
+      });
+      return routingBusKnown(routeMm) && values.every(routingBusKnown) ? routeMm + values.reduce((sum,value)=>sum+value,0) : null;
+    };
     const wired = routingBusEdges(line, cables, nodes, lengthOf, issue);
     if (line.system === "dali") {
       for (const cable of cables) {
@@ -269,7 +304,7 @@ function routingModbusChecks(project, line, members, wired, nodes, issue) {
     if (reachedCables.has(matches[0].cable.id)) issue("segmentOrder", "error", field);
     reachedCables.add(matches[0].cable.id);
     const cable = matches[0].cable;
-    const passport = cable.profileSnapshot?.data || cable.busCable;
+    const passport = cable.busCable || cable.profileSnapshot?.data;
     if (!routingBusSource(passport?.passport) || passport.rs485Compatible !== true) {
       issue("cablePassport", passport?.rs485Compatible === false ? "error" : "incomplete", field + "." + cable.id, [{ collection: "routingCables", id: cable.id }]);
     }
@@ -297,7 +332,7 @@ function routingModbusChecks(project, line, members, wired, nodes, issue) {
       if (assigned.has(key)) issue("segmentOrder", "error", pointField, refs);
       assigned.set(key, index);
       const end = trunk.length > 1 && (point === trunk[0] || point === trunk.at(-1));
-      if (point.terminated == null && end) issue("termination", "incomplete", pointField, refs, {}, "modbus.serial.3.4.5");
+      if (point.terminated == null) issue("termination", "incomplete", pointField, refs, {}, "modbus.serial.3.4.5");
       else if (point.terminated === true && !end || point.terminated === false && end) issue("termination", "error", pointField, refs, {}, "modbus.serial.3.4.5");
       if (point.terminated === true) {
         const valid = routingBusKnown(point.terminationOhm) && routingBusKnown(profile.minTerminationOhm) && routingBusKnown(profile.maxTerminationOhm) && routingBusSource(profile.passport);
@@ -379,7 +414,7 @@ function routingLedChecks(project, geometry) {
 }
 
 
-export const ROUTING_CHECK_METHOD = "routing-checks:1";
+export const ROUTING_CHECK_METHOD = "routing-checks:2";
 
 /** Exact inputs for the chosen area. House state, UI, names of other floors,
  * timestamps and unrelated devices cannot invalidate this report. */
@@ -442,7 +477,7 @@ export function buildRoutingReport(project, kind = "geometry", selection = {}, c
     ...(inputSnapshot.physical?.nodes || inputSnapshot.nodes || []).map(n => "routingNodes:" + n.id), ...(inputSnapshot.physical?.segments || []).map(s => "routingSegments:" + s.id),
     ...(inputSnapshot.sections || []).map(s => "routingLedSections:" + s.id), ...(inputSnapshot.physical?.constraints || []).map(s => "routingConstraints:" + s.id), ...(inputSnapshot.physical?.marks || []).map(s => "marks:" + s.id)]);
   const issues = (context.issues || validateRouting(project)).filter(issue => {
-    const topology = issue.messageKey.startsWith("routingBus.") || issue.messageKey.startsWith("routingConnections.");
+    const topology = issue.scope === "topology" || issue.messageKey.startsWith("routingBus.") || issue.messageKey.startsWith("routingConnections.");
     return (kind === "topology" ? topology : !topology) && (!Object.keys(selection).length || issue.refs.some(r => chosen.has(r.collection + ":" + r.id)));
   });
   const unique = [...new Map(issues.map(issue => [issue.key, issue])).values()];

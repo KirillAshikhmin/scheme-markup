@@ -746,24 +746,43 @@ function mountRouting(host, api) {
     const marks=initial.marks.filter(m=>m.kind==="line");
     const mark=routingSelectControl([["",words.chooseLed],...marks.map(m=>[m.id,labelOf(initial,m.id)])],existing?.markId || "");mark.name="markId";mark.required=true;
     const start=numberInput(existing?.start?.alongMm ?? 0,"start.alongMm"),end=numberInput(existing?.end?.alongMm,"end.alongMm");start.min="0";end.min=".001";
-    const feeds=uiEl("textarea",{class:"ui-input",attrs:{name:"feeds",rows:"3"}});feeds.value=(existing?.feedNodeIds || []).map(id=>initial.routingNodes.find(n=>n.id===id)?.data?.alongMm ?? "").join("\n");
+    const feeds=uiEl("div",{class:"routing-led-feeds"});
+    const feedRows=[];let feedNumber=0;
+    const feedList=uiEl("div",{class:"routing-led-feed-list"});
+    const renderFeeds=()=>{
+      for(const [index,row] of feedRows.entries()) {row.up.disabled=!editable||index===0;row.down.disabled=!editable||index===feedRows.length-1;}
+      feedList.replaceChildren(...feedRows.map(row=>row.element));
+    };
+    const addFeed=(node=null)=>{
+      const number=++feedNumber,along=numberInput(node?.data?.alongMm,"feeds."+number+".alongMm");along.min="0";along.disabled=!editable;
+      const row={id:node?.id,input:along,element:uiEl("fieldset",{class:"routing-led-feed",attrs:{"data-routing-feed":node?.id || "new"}})};
+      row.element.append(uiEl("legend",{text:text("routing.ledFeedNumber",{number})}),uiField(words.ledFeedPosition,along));
+      const move=delta=>{const index=feedRows.indexOf(row),next=index+delta;if(next<0||next>=feedRows.length)return;feedRows.splice(index,1);feedRows.splice(next,0,row);renderFeeds();along.focus();};
+      row.up=uiButton(words.ledFeedUp,{attrs:{"data-feed-up":""},on:{click:()=>move(-1)}});
+      row.down=uiButton(words.ledFeedDown,{attrs:{"data-feed-down":""},on:{click:()=>move(1)}});
+      const remove=uiButton(words.ledFeedRemove,{attrs:{"data-feed-remove":""},on:{click:()=>{feedRows.splice(feedRows.indexOf(row),1);renderFeeds();}}});remove.disabled=!editable;
+      row.element.append(uiEl("div",{class:"routing-led-feed-actions"},[row.up,row.down,remove]));feedRows.push(row);renderFeeds();return row;
+    };
+    for(const id of existing?.feedNodeIds || []) addFeed((initial.routingNodes || []).find(node=>node.id===id));
+    const addFeedButton=uiButton(words.ledFeedAdd,{attrs:{"data-feed-add":""},on:{click:()=>addFeed().input.focus()}});addFeedButton.disabled=!editable;
+    feeds.append(feedList,addFeedButton,uiEl("p",{class:"routing-note",text:words.ledFeedIdentity}));
     const mode=routingSelectControl(Object.entries(words.ledModes),existing?.profileSnapshot?.data?.mode || "mono");mode.name="mode";
     const voltage=numberInput(existing?.profileSnapshot?.data?.voltageV,"voltageV",false),cut=numberInput(existing?.profileSnapshot?.data?.cutStepMm,"cutStepMm",false),limit=numberInput(existing?.profileSnapshot?.data?.maxLengthMm,"maxLengthMm",false);
     for(const input of [voltage,cut,limit])input.min=".001";
-    const supply=routingSelectControl([["",words.unassigned],...initial.routingNodes.filter(n=>n.kind==="powerSupply").map(n=>[n.id,n.label])],existing?.powerSupplyNodeId || "");supply.name="powerSupplyNodeId";
-    const control=routingSelectControl([["",words.noController],...initial.routingNodes.filter(n=>n.kind==="controller").map(n=>[n.id,n.label])],existing?.controllerNodeId || "");control.name="controllerNodeId";
+    const supply=routingSelectControl([["",words.unassigned],...(initial.routingNodes || []).filter(n=>n.kind==="powerSupply").map(n=>[n.id,n.label])],existing?.powerSupplyNodeId || "");supply.name="powerSupplyNodeId";
+    const control=routingSelectControl([["",words.noController],...(initial.routingNodes || []).filter(n=>n.kind==="controller").map(n=>[n.id,n.label])],existing?.controllerNodeId || "");control.name="controllerNodeId";
     const length=uiEl("p"),error=errorNode();
     const hostLength=()=>{const path=mark.value && routingLedHostGeometry(initial,mark.value);length.textContent=path?.lengthMm!=null?text("routing.ledHostLength",{value:new Intl.NumberFormat("ru-RU").format(path.lengthMm)}):words.problems.scale;};mark.addEventListener("change",hostLength);hostLength();
-    editor.append(uiEl("h3",{text:words.ledSection}),uiEl("p",{text:words.ledManual}),uiField(words.mark,mark),length,uiField(words.ledStart,start),uiField(words.ledEnd,end),uiField(words.ledFeeds,feeds),uiField(words.ledMode,mode),uiField(words.voltage,voltage),uiField(words.cutStep,cut),uiField(words.maxLength,limit),uiField(words.nodeKinds.powerSupply,supply),uiField(words.nodeKinds.controller,control),error);
+    editor.append(uiEl("h3",{text:words.ledSection}),uiEl("p",{text:words.ledManual}),uiField(words.mark,mark),length,uiField(words.ledStart,start),uiField(words.ledEnd,end),uiEl("div",{class:"ui-field"},[uiEl("span",{class:"ui-field__label",text:words.ledFeeds}),feeds]),uiField(words.ledMode,mode),uiField(words.voltage,voltage),uiField(words.cutStep,cut),uiField(words.maxLength,limit),uiField(words.nodeKinds.powerSupply,supply),uiField(words.nodeKinds.controller,control),error);
     if(existing) for(const issue of data.problems.filter(i=>i.refs.some(r=>r.collection==="routingLedSections" && r.id===existing.id)))editor.append(uiEl("p",{class:"routing-error",text:issueText(issue)}));
     if(editable){editor.append(submitButton());editor.addEventListener("submit",event=>{
       event.preventDefault();if(!editor.reportValidity())return;
       if(!appAllows("editRouting",getState()) || display!=="plan" || getState().project!==initial){error.textContent=words.problems.stale;return;}
-      const positions=feeds.value.trim()?feeds.value.split(/[;\n]+/).map(value=>Number(value.trim().replace(",","."))):[];
-      if(positions.some(n=>!Number.isFinite(n)||n<0)){error.textContent=words.problems.led.feedPosition;feeds.focus();return;}
+      const positions=feedRows.map(row=>numberValue(row.input));
+      if(positions.some(n=>!Number.isFinite(n)||n<0)){error.textContent=words.problems.led.feedPosition;feedRows[positions.findIndex(n=>!Number.isFinite(n)||n<0)]?.input.focus();return;}
       const stamp=routingLedHostStamp(initial,mark.value);
-      const points=positions.map((alongMm,index)=>{const point=routingLedPoint(initial,mark.value,alongMm);return {id:existing?.feedNodeIds[index],alongMm,hostGeometryStamp:stamp,position:point.position};});
-      if(points.some(p=>!p.position)){error.textContent=words.problems.led.feedPosition;feeds.focus();return;}
+      const points=positions.map((alongMm,index)=>{const point=routingLedPoint(initial,mark.value,alongMm);return {id:feedRows[index].id,alongMm,hostGeometryStamp:stamp,position:point.position};});
+      if(points.some(p=>!p.position)){error.textContent=words.problems.led.feedPosition;feedRows[points.findIndex(p=>!p.position)]?.input.focus();return;}
       const input={sectionId:existing?.id,markId:mark.value,start:{alongMm:numberValue(start),hostGeometryStamp:stamp},end:{alongMm:numberValue(end),hostGeometryStamp:stamp},feeds:points.map(p=>p.id?p:(({id,...rest})=>rest)(p)),powerSupply:supply.value || null,controller:control.value || null,
         profileSnapshot:{...existing?.profileSnapshot,data:{...existing?.profileSnapshot?.data,mode:mode.value,voltageV:numberValue(voltage),cutStepMm:numberValue(cut),maxLengthMm:numberValue(limit)}},channelMap:existing?.channelMap || [],expectedStamp:routingInputStamp(initial)};
       const result=setRoutingLedFeeds(initial,input);
@@ -771,7 +790,7 @@ function mountRouting(host, api) {
       form=null;const id=existing?.id || result.project.routingLedSections.at(-1).id;
       if(result.changed)canvasCommit(initial,result.project,words.ledSaved,{patch:{routingSelection:{kind:"ledSection",id}}});else showProperties();
     });}else for(const input of editor.querySelectorAll("input,select,textarea"))input.disabled=true;
-    editor.append(uiButton(words.close,{on:{click:cancelForm}}));right.replaceChildren(editor);
+    editor.append(uiButton(words.close,{on:{click:()=>{cancelForm(false);setState({routingSelection:null});root.dataset.pane="";canvas.focus();}}}));right.replaceChildren(editor);
   }
 
   function showForm() {
@@ -1001,6 +1020,7 @@ function mountRouting(host, api) {
   host.addEventListener("keyup", event => { if (event.code === "Space" || event.key === "Shift") panHeld = false; nav.panKeyUp(event.code); });
   window.addEventListener("blur", () => { panHeld = false; nav.panKeyUp(null); cancelGesture(); });
   new ResizeObserver(() => { cancelGesture(); paint(); }).observe(middle);
+  new ResizeObserver(() => { root.style.setProperty("--routing-dock-height",dock.getBoundingClientRect().height+"px"); }).observe(dock);
   new MutationObserver(() => { if (getState().screen === "routing") render(); }).observe(document.getElementById("app"), { attributes: true, attributeFilter: ["class"] });
   simWatch(()=>{if(getState().screen==="routing" && display==="volume")paint();});
   volumeParamsWatch(()=>{volumeProject=null;if(getState().screen==="routing" && display==="volume")paint();});

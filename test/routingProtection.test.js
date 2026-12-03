@@ -92,3 +92,12 @@ test('T09: PE 54.2 и тепловая стойкость требуют явн�
   assert.ok(r.missing.some(key=>key.endsWith('.material')||key.endsWith('.peMaterial')));
  }
 });
+
+test('F1 P3: TN-C не получает полный допуск из модели отдельного PE',()=>{
+ const input=fullInput();
+ Object.assign(input.lines[0].settings.electrical,{earthing:'TN-C',purpose:'apartmentFeeder',includesSockets:false});
+ Object.assign(input.lines[0].settings.protectionSnapshot.data,{kind:'mcb',standard:'IEC60898-1'});
+ const result=calculations.calculateCircuit(input,rules);
+ assert.notEqual(result.status,'complete');
+ assert.ok(result.checks.some(c=>c.status==='incomplete'&&c.refs.some(r=>r.collection==='routingLines'&&r.id==='1')&&c.missing.includes('electrical.penModel')));
+});

@@ -191,3 +191,53 @@ test('совпадающие координаты разных портов со
   const accepted=model.applyRoutingProposal(project,proposal);assert.deepEqual(accepted.problems,[]);
   assert.equal(accepted.project.routingCables[0].walk.length,1);assert.notDeepEqual(accepted.project.routingCables[0].from,accepted.project.routingCables[0].to);
 });
+
+test('F1 G2: системный запрет исключает рёбра до поиска, чужая система не мешает',async()=>{
+ let project=fixture();
+ project=model.applyRoutingPatch(project,{put:{routingNodes:[{...project.routingNodes[0],position:{xMm:1000,yMm:5000,zRef:'floor',offsetMm:0}},{...project.routingNodes[1],position:{xMm:9000,yMm:5000,zRef:'floor',offsetMm:0}}],routingConstraints:[{id:'1',kind:'forbiddenZone',schemeId:'1',geometry:{pointsMm:[{x:4000,y:4000},{x:6000,y:4000},{x:6000,y:6000},{x:4000,y:6000}]},settings:{fullHeight:true,system:'power'},confirmation:{}}]}}).project;
+ const result=await planner.planRouting(planner.buildRoutingInput(project,{cableIds:['1']}).input,{});
+ assert.equal(result.status,'ready');assert.ok(result.preview.routes[0].lengthMm>8000);
+ const accepted=model.applyRoutingProposal(project,result);assert.equal(accepted.changed,true);
+ const geometry=await import('../src/routing/geometry.js');assert.deepEqual(geometry.buildRoutingGeometry(accepted.project).problems,[]);
+ const foreign=model.applyRoutingPatch(project,{put:{routingConstraints:[{...project.routingConstraints[0],settings:{fullHeight:true,system:'signal'}}]}}).project;
+ const direct=await planner.planRouting(planner.buildRoutingInput(foreign,{cableIds:['1']}).input,{});
+ assert.equal(direct.status,'ready');assert.equal(direct.preview.routes[0].lengthMm,8000);
+});
+
+function threeFloorFixture() {
+ let project=fixture();
+ for(let n=2;n<=3;n++) {
+  const made=model.addScheme(project,{name:'Этаж '+n,width:1000,height:1000});project=made.project;
+  project=model.setPlanScale(project,made.scheme.id,{a:{x:0,y:0},b:{x:1,y:0},meters:10}).project;
+  project=model.setPlanOrigin(project,made.scheme.id,{at:{x:0,y:0},turn:0}).project;
+  const room=model.addRoom(project,{name:'Помещение '+n});project=model.addOutline(room.project,{schemeId:made.scheme.id,roomId:room.room.id,points:[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}]}).project;
+ }
+ for(const scheme of project.schemes)project=model.setSchemeAnchor(project,scheme.id,{x:0,y:0}).project;
+ return project;
+}
+
+test('F1 G1: маршрут 1→3 требует каждый промежуточный уровень, проход и его ограничения',async()=>{
+ const geometry=await import('../src/routing/geometry.js');
+ let project=threeFloorFixture();
+ project=model.applyRoutingPatch(project,{put:{routingNodes:[{...project.routingNodes[1],schemeId:'3',position:{xMm:1000,yMm:1000,zRef:'floor',offsetMm:0}}]},settings:{floorDatums:project.schemes.map((s,i)=>({schemeId:s.id,baseMm:i*4000,slabMm:200,alignmentConfirmed:true,geometryStamp:geometry.routingFloorStamp(project,s.id)}))}}).project;
+ const run=p=>planner.planRouting(planner.buildRoutingInput(p,{cableIds:['1']}).input,{});
+ const proposal=await run(project);assert.equal(proposal.status,'ready');
+ assert.deepEqual(proposal.requiredConfirmations.map(c=>[c.schemeId,c.geometry.toSchemeId,c.geometry.entry.offsetMm,c.geometry.exit.offsetMm]),[['1','2',3800,4000],['2','3',7800,8000]]);
+ assert.equal(model.applyRoutingProposal(project,proposal).changed,false);
+ const confirmations=proposal.requiredConfirmations.map(c=>({constraintId:c.constraintId,confirmed:true,widthMm:100,heightMm:100}));
+ const accepted=model.applyRoutingProposal(project,{...proposal,confirmations});assert.equal(accepted.changed,true,JSON.stringify(accepted.problems));
+ assert.deepEqual(geometry.buildRoutingGeometry(accepted.project).problems,[]);
+ const missing=model.applyRoutingPatch(project,{settings:{floorDatums:project.routingSettings.floorDatums.filter(d=>d.schemeId!=='2')}}).project;
+ assert.equal((await run(missing)).status,'blocked');
+ const unaligned=model.applyRoutingPatch(project,{settings:{floorDatums:project.routingSettings.floorDatums.map(d=>d.schemeId==='2'?{...d,alignmentConfirmed:false}:d)}}).project;
+ assert.equal((await run(unaligned)).status,'blocked');
+ const noSlab=model.applyRoutingPatch(project,{settings:{floorDatums:project.routingSettings.floorDatums.map(d=>d.schemeId==='2'?{...d,slabMm:null}:d)}}).project;
+ assert.equal((await run(noSlab)).status,'blocked');
+ const invalid=model.applyRoutingPatch(accepted.project,{remove:{routingConstraints:[proposal.requiredConfirmations[0].constraintId]}}).project;
+ assert.ok(geometry.buildRoutingGeometry(invalid).problems.some(i=>i.code==='passage'));
+ const blocked=model.applyRoutingPatch(project,{put:{routingConstraints:[{id:'1',kind:'forbiddenZone',schemeId:'2',geometry:{pointsMm:[{x:0,y:0},{x:10000,y:0},{x:10000,y:10000},{x:0,y:10000}],minZMm:0,maxZMm:4000},settings:{system:'power',fullHeight:false},confirmation:{}}]}}).project;
+ assert.equal((await run(blocked)).status,'blocked');
+ // A single manually assigned top passage cannot excuse the missing middle crossing.
+ const last=accepted.project.routingConstraints.at(-1),manual=model.applyRoutingPatch(project,{put:{routingConstraints:[last],routingSegments:[{...project.routingSegments[0],passageId:last.id}]}}).project;
+ assert.ok(geometry.buildRoutingGeometry(manual).problems.some(i=>i.code==='passage'&&i.refs.some(r=>r.collection==='schemes'&&r.id==='2')));
+});

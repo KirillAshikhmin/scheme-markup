@@ -52,3 +52,18 @@ test('T10: известная общая мощность сохраняется
  r=calc.calculateLedSupply(input);assert.equal(r.checks.find(c=>c.reason==='ledControllerChannel'&&c.inputs.some(i=>i.value==='cw')).status,'fail');
  d.commonCurrentPerMeterA=.2;r=calc.calculateLedSupply(input);assert.equal(r.checks.find(c=>c.reason==='ledCommonRating').status,'fail');
 });
+
+test('F1 P4: неизвестный существующий канал остаётся null у совмещённого и отдельного контроллера',()=>{
+ for(const separate of [false,true]) {
+  const input=supplyFixture(),section=input.sections[0],led=section.profileSnapshot.data;
+  led.powerBasis='totalPower';led.powerPerMeterW=9.6;led.channels.forEach(c=>delete c.powerShare);
+  const supply=input.nodes[0];let component=supply;
+  if(separate){component=structuredClone(supply);component.id='4';component.kind='controller';component.ports=[{id:'5',kind:'dcOutput'},{id:'6',kind:'dcInput'}];input.nodes.push(component);section.controllerNodeId='4';Object.assign(component.data.powerSupplySnapshot.data,{inputVoltageV:24,efficiency:1,idlePowerW:0,controllerVoltageDropV:0});}
+  Object.assign(component.data.powerSupplySnapshot.data,{componentKind:separate?'controller':'combined',channels:[{label:'cw',ratedCurrentA:2},{label:'ww',ratedCurrentA:2}]});
+  const result=calc.calculateLedSupply(input),checks=result.checks.filter(c=>c.reason==='ledControllerChannel');
+  assert.equal(result.values.sections[0].powerW,48);
+  assert.equal(checks.length,2);
+  for(const check of checks){assert.equal(check.value,null);assert.equal(check.status,'incomplete');assert.ok(check.missing.length);}
+  if(separate)assert.deepEqual(result.values.controllers[0].channels.map(c=>c.currentA),[null,null]);
+ }
+});

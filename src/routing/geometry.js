@@ -46,6 +46,37 @@ export function routingFloorStamp(project, schemeId) {
   return routingInputStamp({ anchor: schemeAnchorOf(project, schemeId), origin: scheme?.origin || null, scale: scheme?.scale || null });
 }
 
+// Physical storeys are ordered by their measured levels, never by scheme ID.
+// Without a level for an intermediate scheme a cross-storey path is unresolved.
+export function routingFloorCrossings(project, fromSchemeId, toSchemeId, points) {
+  const datums = project.routingSettings?.floorDatums || [], problems = [], crossings = [];
+  const schemeIds = new Set([fromSchemeId,toSchemeId]);
+  if (!points?.length) return {schemeIds:[...schemeIds],crossings,problems};
+  const low = Math.min(...points.map(point=>point.z)), high = Math.max(...points.map(point=>point.z));
+  const interFloor = fromSchemeId !== toSchemeId;
+  if (interFloor) for (const scheme of project.schemes || []) if (!datums.some(d=>d.schemeId===scheme.id&&Number.isFinite(d.baseMm))) problems.push(routingGeomIssue("datum","schemes",scheme.id,"floorDatums.baseMm"));
+  const ordered = datums.filter(d=>Number.isFinite(d.baseMm)&&project.schemes?.some(s=>s.id===d.schemeId)).sort((a,b)=>a.baseMm-b.baseMm||Number(a.schemeId)-Number(b.schemeId));
+  for (const datum of ordered) if (datum.baseMm >= low && datum.baseMm <= high) schemeIds.add(datum.schemeId);
+  for (let index=1;index<ordered.length;index++) {
+    const lower=ordered[index-1],upper=ordered[index], slab=lower.slabMm;
+    if (!Number.isFinite(slab) || slab < 0) {
+      if (low < upper.baseMm && high >= upper.baseMm) problems.push(routingGeomIssue("slab","schemes",lower.schemeId,"floorDatums.slabMm"));
+      continue;
+    }
+    const lowMm=upper.baseMm-slab,highMm=upper.baseMm;
+    const intersects = slab > ROUTING_EPS_MM ? high > lowMm+ROUTING_EPS_MM && low < highMm-ROUTING_EPS_MM
+      : interFloor && low <= highMm && high >= highMm;
+    if (!intersects) continue;
+    schemeIds.add(lower.schemeId);schemeIds.add(upper.schemeId);
+    crossings.push({lower,upper,lowMm,highMm});
+  }
+  if (interFloor || crossings.length) for (const schemeId of schemeIds) {
+    const datum=datums.find(d=>d.schemeId===schemeId);
+    if (datum && (!schemeAnchorOf(project,schemeId)||datum.alignmentConfirmed!==true||datum.geometryStamp!==routingFloorStamp(project,schemeId))) problems.push(routingGeomIssue("alignment","schemes",schemeId,"floorDatums.alignmentConfirmed"));
+  }
+  return {schemeIds:[...schemeIds],crossings,problems};
+}
+
 export function routingPointWorld(project, node, context = {}) {
   const position = node?.position;
   const scheme = node && findScheme(project, node.schemeId);
@@ -307,8 +338,10 @@ function routingConstraintProblems(project, geometry) {
   for (const segment of geometry.segments) {
     if (!segment.points.length) continue;
     const passage = constraintById.get(segment.passageId);
+    const floors = routingFloorCrossings(project,segment.schemeId,segment.toSchemeId,segment.points);
+    issues.push(...floors.problems.map(issue=>routingGeomIssue(issue.code,"routingSegments",segment.id,issue.field,issue.refs)));
     const allowPassage = wallId => passage?.kind === "passage" && (wallId ? passage.geometry.wallId === wallId : !passage.geometry.wallId && [passage.schemeId, passage.geometry.toSchemeId].includes(segment.schemeId) && [passage.schemeId, passage.geometry.toSchemeId].includes(segment.toSchemeId)) && !passageProblems.get(passage.id) && routingPassageFits(segment.points, passage, routingPassageWorld(project, passage, geometry.surfaces));
-    for (const c of constraints.filter(c => c.kind === "forbiddenZone" && [segment.schemeId, segment.toSchemeId].includes(c.schemeId))) {
+    for (const c of constraints.filter(c => c.kind === "forbiddenZone" && floors.schemeIds.includes(c.schemeId))) {
       if (c.settings.system && !state.routingCables.some(cable => cable.walk.some(step => step.segmentId === segment.id) && cableSystems(cable).includes(c.settings.system))) continue;
       const zoneOrigin = schemeAnchorOriginMm(project, c.schemeId);
       const zonePoints = segment.points.map(p => ({ ...p, x: p.x - zoneOrigin.x, y: p.y - zoneOrigin.y }));
@@ -318,10 +351,12 @@ function routingConstraintProblems(project, geometry) {
       if (low === null || high === null) { issues.push(routingGeomIssue("datum", "routingConstraints", c.id)); continue; }
       if (zonePoints.slice(1).some((end, i) => routingInsideSpan(zonePoints[i], end, c.geometry.pointsMm, low, high))) issues.push(routingGeomIssue("forbidden", "routingSegments", segment.id, "constraint:" + c.id, [{ collection: "routingConstraints", id: c.id }]));
     }
-    if (segment.schemeId !== segment.toSchemeId) {
-      if (!allowPassage(null)) issues.push(routingGeomIssue("passage", "routingSegments", segment.id, "passageId"));
+    for (const crossing of floors.crossings) {
+      const endpoints = [passage?.schemeId,passage?.geometry.toSchemeId];
+      if (!allowPassage(null) || !endpoints.includes(crossing.lower.schemeId) || !endpoints.includes(crossing.upper.schemeId)) issues.push({...routingGeomIssue("passage", "routingSegments", segment.id, "passageId", [{collection:"schemes",id:crossing.upper.schemeId}]),key:"routing:passage:routingSegments:"+segment.id+":passageId:"+crossing.upper.schemeId});
     }
-    for (const wall of (project.walls || []).filter(w => [segment.schemeId, segment.toSchemeId].includes(w.schemeId) && w.heightMm !== 0)) {
+    if (segment.schemeId !== segment.toSchemeId && !floors.crossings.length && !allowPassage(null)) issues.push(routingGeomIssue("passage", "routingSegments", segment.id, "passageId"));
+    for (const wall of (project.walls || []).filter(w => floors.schemeIds.includes(w.schemeId) && w.heightMm !== 0)) {
       const wallOrigin = schemeAnchorOriginMm(project, wall.schemeId);
       const wallPoints = segment.points.map(p => ({ ...p, x: p.x - wallOrigin.x, y: p.y - wallOrigin.y }));
       const measured = wall.heightMm ?? wallHeightOf(project, wall); const zBase = base(wall.schemeId);

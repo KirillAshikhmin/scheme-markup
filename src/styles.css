@@ -1538,3 +1538,13 @@ body {
 
 .routing-journal-table :is(th,td):nth-child(2) { min-width:6.8rem; }
 .routing-journal-table th:first-child { min-width:17rem; }
+
+/* Manual LED feed rows keep their physical identity while being reordered. */
+[data-routing-led] select.ui-select { width:100%; max-width:none; min-width:0; box-sizing:border-box; }
+.routing-led-feed-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.routing-led-feed-actions .ui-btn { min-height:36px; }
+.routing-led-feeds legend { color:var(--panel-text); }
+.routing-led-feeds .routing-note { color:var(--panel-muted); font-size:12px; line-height:1.5; }
+@media (max-width:700px) { .routing-led-feed-actions .ui-btn, .routing-led-feeds > .ui-btn { min-height:44px; } }
+
+#app.is-mobile .routing-properties:has([data-routing-led]) { bottom:calc(var(--routing-dock-height, 180px) + 14px); max-height:min(58%, calc(100% - var(--routing-dock-height, 180px) - 30px)); }

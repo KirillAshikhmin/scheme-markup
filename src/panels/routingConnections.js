@@ -678,7 +678,7 @@ export function routingBusCableDialog(api, cableId, line) {
   const fields = uiEl("fieldset", { attrs: editable ? {} : { disabled: "" }, class: "routing-form" });
   body.append(fields);
   const passport = routingBusFields(fields, [["passport", "text", null, "cablePassport"], ...(dali ?
-    [["crossSectionMm2", "number"], ["adjacentPair", "boolean"]] : [["rs485Compatible", "boolean"]])], cable.profileSnapshot?.data || cable.busCable);
+    [["crossSectionMm2", "number"], ["adjacentPair", "boolean"]] : [["rs485Compatible", "boolean"]])], cable.busCable || cable.profileSnapshot?.data);
   let sharing;
   if (dali) {
     const power = cable.roles.find(role => project.routingLines.some(item => item.id === role.lineId && item.settings.daliShared));

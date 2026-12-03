@@ -19,7 +19,7 @@ export const ROUTING_ID_OWNERS = [
   { key: "routingConstraints", refs: { schemeId: "schemes" }, paths: { "geometry.wallId": "walls", "geometry.schemeId": "schemes", "geometry.toSchemeId": "schemes", "geometry.nodeId": "routingNodes" } },
   { key: "routingProfiles", refs: { equipmentId: "equipment" }, paths: { "data.equipmentId": "equipment" } },
   { key: "routingLedSections", refs: { markId: "marks", powerSupplyNodeId: "routingNodes", controllerNodeId: "routingNodes" }, lists: { feedNodeIds: "routingNodes" }, paths: { "profileSnapshot.id": "routingProfiles", "profileSnapshot.equipmentId": "equipment", "calculation.feedShares.*.nodeId": "routingNodes", "channelMap.*.nodeId": "routingNodes", "channelMap.*.portId": "routingPorts" } },
-  { key: "routingReports", paths: { "results.lineStates.*.lineId": "routingLines", "results.tables.*.cableId": "routingCables", "results.tables.*.lineId": "routingLines" } },
+  { key: "routingReports", paths: { "results.lineStates.*.lineId": "routingLines", "results.cableStates.*.cableId": "routingCables", "results.tables.*.cableId": "routingCables", "results.tables.*.lineId": "routingLines" } },
 ];
 
 // Явно зарегистрированные назначения стандартной формы RoutingProfile.

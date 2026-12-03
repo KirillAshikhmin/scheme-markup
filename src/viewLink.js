@@ -493,9 +493,18 @@ function routingPublicIssue(issue) {
   const reason = typeof issue.code==="string" && /^[A-Za-z]+$/.test(issue.code) ? "routingCalculation.electricalReasons."+issue.code : "";
   const key = typeof issue.messageKey === "string" && /^routing(?:Bus|Connections)?\.[A-Za-z.]+$/.test(issue.messageKey)
     ? issue.messageKey : reason;
-  return {severity:["error","warning","incomplete"].includes(issue.severity) ? issue.severity : "incomplete",
+  // Field paths contain schema identifiers only, never a free-form passport/input.
+  const fieldWords = new Set([...Object.keys(strings.routingCalculation.fields),...Object.keys(strings.routingCalculation.electricalInputs),...Object.keys(strings.routingCalculation.ruleNames),...Object.keys(strings.routingCalculation.ledChannelNames),
+    "source","members","roles","coreMap","from","to","nodeId","portId","lineId","settings","dali","modbus","supply","units","limits","segments","points","tap","repeaters","serial","terminals","cable","trunk","stub","topology","product","powerSupply","led","load","channels","feedShares","internalModel","electrical",
+    "nodes","loadSnapshot","temperatureGround","temperatureAir","groupingAir","groupingGround","voltageDropLimit","protectiveSection","protection","N","PE","installation","installationProfileSnapshot","position","offsetMm","path","walk","entries","data","lengthMm","inputPath","controller","powerSupplySnapshot","inrushWithstand","ledConditions","currentDistribution","overrideDistribution","networkCompatibility","neutralEarthPaths","workingPaths","penModel","threePhaseConductors","disconnectionScope" ]);
+  const field = typeof issue.field === "string" && issue.field.split(".").every(part=>fieldWords.has(part)||/^\d+$/.test(part)) ? issue.field : "";
+  const projected = {severity:["error","warning","incomplete"].includes(issue.severity) ? issue.severity : "incomplete",
     messageKey:key && text(key)!==key && !/\{[^}]+\}/.test(text(key)) ? key : "routingOutput.publicIssue",
+    ...(Object.hasOwn(strings.routingCalculation.ruleNames,issue.ruleId) ? {ruleId:issue.ruleId} : {}),
+    ...(field ? {field} : {}),
+    ...(["geometry","topology","routing","electrical","ledSupply"].includes(issue.scope) ? {scope:issue.scope} : {}),
     ...(Array.isArray(issue.refs) ? {refs:issue.refs.filter(ref=>["routingCables","routingLines","routingNodes","routingSegments","routingLedSections","routingConstraints","routingPorts","schemes","marks"].includes(ref.collection)).map(ref=>({collection:ref.collection,id:ref.id}))} : {})};
+  return {...projected,key:"public:"+routingStampDigest(projected)};
 }
 
 export function routingShareProjection(project, options = {}) {
@@ -557,6 +566,10 @@ export function routingShareProjection(project, options = {}) {
   const outputTables=routingPublicOutputTables(snapshot.tables);
   const electricalState=snapshot.view.checks.electrical.outputState;
   const checkStates=Object.fromEntries(["geometry","topology"].map(kind=>[kind,routingOutputCheckState(snapshot.view.checks[kind])]));
+  const publicChecks = checks => Object.fromEntries(Object.entries(checks).map(([kind, check]) => [kind,
+    routingPublicFields(check, ["state","outputState","applicable","ready"])]));
+  const checks = publicChecks(snapshot.view.checks);
+  const cableStates = snapshot.view.cables.map(cable => ({cableId:cable.id,checks:publicChecks(cable.checks)}));
   const reports = activeReports.length ? activeReports : [{createdAt:"",issuedState:"draft"}];
   projection.routingReports = reports.map((report,index)=>{
     const localCheck = ["geometry","topology"].includes(report.kind);
@@ -564,7 +577,7 @@ export function routingShareProjection(project, options = {}) {
     const issuedState = outputState==="actual" ? "checked" : "draft";
     const checkKind = localCheck && !Object.keys(report.inputSnapshot?.selection || {}).length ? report.kind : ["geometry","topology"].includes(report.results?.checkKind) ? report.results.checkKind : null;
     const results = {checkKind,outputState,
-      ...(index===0 ? {electricalState,outputTables,outputCreatedAt:snapshot.createdAt} : {}),
+      ...(index===0 ? {electricalState,checkStates,checks,cableStates,outputTables,outputCreatedAt:snapshot.createdAt} : {}),
       issues:(report.results?.issues || []).map(routingPublicIssue),
       tables:(report.results?.tables || []).map(row=>routingPublicFields(row, ["cableId","lineId","label","lengthMm","status"]))};
     // This serialization only covers allowed fields and never embeds the

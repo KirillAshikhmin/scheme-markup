@@ -51,6 +51,8 @@ export function routingReportOutputState(project, report) {
 function routingElectricalOverview(project, reports, cable, reportState = report=>routingReportOutputState(project,report)) {
   const released = reports.filter(r => r.kind === "publicSummary" && r.results?.electricalState);
   if (released.length && reports.every(r=>r.kind==="publicSummary")) {
+    const captured = cable ? released.flatMap(report=>report.results.cableStates || []).find(row=>row.cableId===cable.id)?.checks.electrical : released.find(report=>report.results.checks)?.results.checks.electrical;
+    if (captured) return {...captured};
     const outputState=released[0].results.electricalState;
     return {state:outputState==="stale"?"stale":outputState==="notRun"?"idle":"current",outputState,ready:outputState==="actual"||outputState==="notApplicable"};
   }
@@ -81,6 +83,10 @@ export function buildRoutingView(project, selection = null, context = {}) {
   const issued = reports.every(report=>report.kind==="publicSummary") ? reports : [];
   function check(kind, cable) {
     if (!issued.length) return routingViewCheck(project,reports,kind,cable);
+    const precise = cable ? issued.flatMap(report=>report.results?.cableStates || []).find(row=>row.cableId===cable.id)?.checks[kind]
+      : issued.find(report=>report.results?.checks)?.results.checks[kind];
+    if (precise) return {...precise,issues:[]};
+    if (cable && issued.some(report=>Array.isArray(report.results?.cableStates))) return {state:"idle",issues:[],applicable:false,ready:false};
     const captured = !cable && issued.find(report=>report.results?.checkStates)?.results.checkStates[kind];
     if (captured) return {state:captured==="notRun"?"idle":captured==="stale"?"stale":"current",outputState:captured,issues:[],applicable:captured!=="notRun",ready:captured==="actual"};
     const summaries = issued.filter(report=>report.results?.checkKind===kind);
@@ -94,7 +100,7 @@ export function buildRoutingView(project, selection = null, context = {}) {
   }
   const checks = {geometry:check("geometry"),topology:check("topology"),electrical:routingElectricalOverview(project,reports,null,reportState)};
   const findings = issued.length ? issued.flatMap(report=>report.results?.issues || []) : context.readonly ? reports.flatMap(report=>report.results?.issues || []) : [...validateRouting(project,{geometry}),...reports.filter(report=>["electrical","ledSupply"].includes(report.kind)&&reportState(report)!=="stale").flatMap(report=>report.results?.issues || [])];
-  const problems = [...new Map(findings.map(issue => [issue.key || issue.messageKey,issue])).values()].map(issue => {
+  const problems = [...new Map(findings.map(issue => [JSON.stringify([issue.code || issue.messageKey,issue.ruleId,issue.scope,issue.field,(issue.refs || []).map(ref=>[ref.collection,ref.id]).sort()]),issue])).values()].map(issue => {
     const knownReason = Object.hasOwn(strings.routingCalculation.electricalReasons,issue.code);
     const messageKey = issue.messageKey || (knownReason?"routingCalculation.electricalReasons."+issue.code:"routingOutput.publicIssue");
     return {...issue,messageKey,target:routingIssueTarget(project,issue)};

@@ -1,7 +1,7 @@
 import { markPlace, planFractionToMm, schemeAnchorOriginMm, pointInOutline, wallHeightOf, schemeAnchorOf, applyRoutingPatch } from '../model.js';
 import { routingInputStamp, routingIssue, routingConstraintValid, routingApplyProposal } from './model.js';
 import { calculatePowerSupplyPlacement } from './calculations.js';
-import { buildRoutingGeometry, routingPointWorld, routingPassageStamp, routingCablePath, routingFloorStamp } from './geometry.js';
+import { buildRoutingGeometry, routingFloorCrossings, routingPointWorld, routingPassageStamp, routingCablePath, routingFloorStamp } from './geometry.js';
 
 const routeEpsilon = .001;
 const routeIdOrder = (a, b) => Number(a.id) - Number(b.id);
@@ -291,6 +291,8 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
         const n = nodes.get(end.nodeId), point = routingPointWorld(project,n,{surfaces});
         if (!point.xyzMm) proposal.diagnostics.push(...point.problems);
       }
+      const ends=[sourceNode,targetNode].map(node=>routingPointWorld(project,node,{surfaces}).xyzMm);
+      if(ends.every(Boolean)) proposal.diagnostics.push(...routingFloorCrossings(project,sourceNode.schemeId,targetNode.schemeId,ends).problems);
     }
     if (proposal.diagnostics.length) { proposal.status='blocked'; return proposal; }
     const counters = new Map();
@@ -323,14 +325,16 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
       }
       const first=routingPointWorld(project,a,{surfaces}).xyzMm,last=routingPointWorld(project,b,{surfaces}).xyzMm;
       if(!first||!last){edgeCache.set(key,null);return null;}
+      const crossed = routingFloorCrossings(project,a.schemeId,b.schemeId,[first,last]);
+      if (crossed.problems.length) {edgeCache.set(key,null);return null;}
       const nearby=[];
-      for(const schemeId of new Set([a.schemeId,b.schemeId])) {
+      for(const schemeId of crossed.schemeIds) {
         const origin=schemeAnchorOriginMm(project,schemeId);
         nearby.push(...geometryIndex.get(schemeId).query([first,last].map(p=>({x:p.x-origin.x,y:p.y-origin.y}))));
       }
       const limits=nearby.filter(r=>r.kind==='constraint'&&(!r.value.settings.system||systems.includes(r.value.settings.system))).map(r=>r.value);
       const outlineIds=new Set(nearby.filter(r=>r.kind==='surface').map(r=>r.value.outlineId));
-      const testProject={...shell,walls:nearby.filter(r=>r.kind==='wall').map(r=>r.value),outlines:project.outlines.filter(o=>outlineIds.has(o.id)),routingConstraints:limits,routingNodes:[{...a,id:'1',host:undefined},{...b,id:'2',host:undefined}],routingSegments:[{id:'1',fromNodeId:'1',toNodeId:'2',locked:false}]};
+      const testProject={...shell,walls:nearby.filter(r=>r.kind==='wall').map(r=>r.value),outlines:project.outlines.filter(o=>outlineIds.has(o.id)),routingConstraints:limits,routingNodes:[{...a,id:'1',host:undefined},{...b,id:'2',host:undefined}],routingSegments:[{id:'1',fromNodeId:'1',toNodeId:'2',locked:false}],routingLines:systems.map((system,index)=>({id:String(index+1),system})),routingCables:[{id:'1',from:{nodeId:'1'},to:{nodeId:'2'},walk:[{segmentId:'1',reverse:false}],roles:systems.map((system,index)=>({lineId:String(index+1),coreMap:[]})),status:'reserve'}]};
       const geometry=buildRoutingGeometry(testProject), segment=geometry.segments[0];
       const faults=geometry.problems.filter(p=>!['hostStale'].includes(p.code));
       const passageFaults=faults.filter(p=>p.code==='passage');
@@ -352,16 +356,14 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
         }
         if(!found) result=null;
       }
-      if(result && a.schemeId!==b.schemeId) {
-        const datums=project.routingSettings?.floorDatums||[],first=datums.find(d=>d.schemeId===a.schemeId),last=datums.find(d=>d.schemeId===b.schemeId);
-        const lower=first.baseMm<last.baseMm?first:last,upper=lower===first?last:first;
+      if(result && crossed.crossings.length) {
         const start=segment.points[0],end=segment.points.at(-1),dz=end.z-start.z;
-        if(!Number.isFinite(lower.slabMm)||lower.slabMm<0||!dz) result=null;
-        else {
-          const at=z=>{const t=(z-start.z)/dz;return t>=0&&t<=1?{x:start.x+(end.x-start.x)*t,y:start.y+(end.y-start.y)*t,z}:null;};
-          const low=at(upper.baseMm-lower.slabMm),high=at(upper.baseMm);
-          if(!low||!high) result=null;
-          else {const entry=lower===first?low:high,exit=lower===first?high:low;crossings.push({schemeId:a.schemeId,toSchemeId:b.schemeId,entry,exit,geometry:{toSchemeId:b.schemeId,entry:localPosition(entry,a.schemeId),exit:localPosition(exit,b.schemeId),widthMm:null,heightMm:null}});}
+        const at=z=>{const t=(z-start.z)/dz;return t>=0&&t<=1?{x:start.x+(end.x-start.x)*t,y:start.y+(end.y-start.y)*t,z}:null;};
+        for(const {lower,upper,lowMm,highMm} of crossed.crossings) {
+          const low=at(lowMm),high=at(highMm);
+          if(!dz||!low||!high){result=null;break;}
+          const upward=dz>0,entry=upward?low:high,exit=upward?high:low,schemeId=upward?lower.schemeId:upper.schemeId,toSchemeId=upward?upper.schemeId:lower.schemeId;
+          crossings.push({schemeId,toSchemeId,entry,exit,geometry:{toSchemeId,entry:localPosition(entry,schemeId),exit:localPosition(exit,toSchemeId),widthMm:null,heightMm:null}});
         }
       }
       if(result) for(const crossing of crossings) {
