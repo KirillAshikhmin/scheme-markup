@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as model from '../src/model.js';
-import { buildRoutingReport, validateRouting } from '../src/routing/checks.js';
+import { buildRoutingReport, routingIssueState, validateRouting } from '../src/routing/checks.js';
 import { buildRoutingView } from '../src/routing/presentation.js';
 import { buildElectricalReport } from '../src/routing/calculations.js';
 import { createRoutingCheckSession } from '../src/projectChecks.js';
@@ -180,4 +180,118 @@ test('F1: отчёты прежних методик требуют повтор
  assert.equal(calc.routingLedReportState(project,led),'current');
  assert.equal(calc.routingElectricalReportState(project,{...electrical,methodVersion:'electrical-1.0.0'}),'stale');
  assert.equal(calc.routingLedReportState(project,{...led,methodVersion:'led-supply-1.0.0'}),'stale');
+});
+
+
+function protocolLengthProject(system, count=1) {
+  const initial=fixture(system,count),serial={baud:9600,parity:'none',dataBits:8,stopBits:2},terminals={d0:'A',d1:'B',common:'GND'};
+  const bus=busFixture(system);
+  const lines=initial.routingLines.map(line=>({...line,topology:system==='dali'?'star':'chain',
+    members:line.members.map(member=>({...member,...(system==='dali'?{dali:{role:'participant',currentMa:2,passport:'Синтетический участник',units:[{kind:'gear',address:0}]}}:{modbus:{address:1,serial,terminals}})})),
+    settings:system==='dali'?structuredClone(bus.routingLines[0].settings):{modbus:{serial,terminals,limits:{...bus.routingLines[0].settings.modbus.limits},segments:[{points:[line.source,...line.members].map(endpoint=>({...endpoint,terminated:true,terminationOhm:120,unitLoad:1,passport:'Синтетический порт'}))}]}}}));
+  const targetNodes=new Set(initial.routingCables.map(cable=>cable.to.nodeId));
+  const result=model.applyRoutingPatch(initial,{put:{routingLines:lines,
+    routingNodes:initial.routingNodes.map(node=>({...node,position:{...node.position,xMm:targetNodes.has(node.id)?299000:0},ports:node.ports.map(port=>({...port,kind:system}))})),
+    routingCables:initial.routingCables.map(cable=>({...cable,allowance:{},busCable:{...bus.routingCables[0].busCable}}))},settings:{...zeroAllowance}});
+  assert.deepEqual(result.problems,[]);assert.deepEqual(validateRouting(result.project),[]);
+  return result.project;
+}
+function patchProtocolLength(project, patch) {
+  const result=model.applyRoutingPatch(project,patch);assert.deepEqual(result.problems,[]);return result.project;
+}
+function assertProtocolOutput(project,reports,statuses,topologyStates) {
+  const issued=viewLinkStrip(project,{includeRouting:true,reports});
+  assert.equal(JSON.stringify(issued).includes('installedAllowanceResolved'),false);
+  for(const view of [buildRoutingView(project,null,{reports}),buildRoutingView(issued,null,{readonly:true})]) {
+    assert.deepEqual(view.cables.map(cable=>cable.checkStatus),statuses);
+    assert.deepEqual(view.cables.map(cable=>cable.checks.topology.state),topologyStates);
+    assert.equal(view.status,statuses.every(status=>status==='checked')?'checked':'draft');
+  }
+}
+
+test('F1 P7 repair: наследуемые запасы устаревают адресный topology, после 299+1+1 м выдаётся draft локально и в ссылке',()=>{
+  for(const system of ['dali','modbusRtu']) {
+    let project=protocolLengthProject(system,2);
+    project=patchProtocolLength(project,{put:{routingCables:[{...project.routingCables[1],allowance:{...zeroAllowance}}]}});
+    const reports=createRoutingCheckSession().run(project),first=reports.find(report=>report.kind==='topology'&&report.inputSnapshot.selection.cableIds[0]==='1');
+    assertProtocolOutput(project,reports,['checked','checked'],['current','current']);
+    const changed=patchProtocolLength(project,{settings:{...project.routingSettings,startAllowanceMm:1000,endAllowanceMm:1000}});
+    assert.equal(routingIssueState(changed,first),'stale');
+    assert.ok(reports.filter(report=>report.kind==='geometry').every(report=>routingIssueState(changed,report)==='current'));
+    assertProtocolOutput(changed,reports,['stale','checked'],['stale','current']);
+    const fresh=createRoutingCheckSession().run(changed),code=system==='dali'?'dali.lengthLimit':'modbus.segmentLength';
+    assert.ok(fresh.some(report=>report.results.issues.some(issue=>issue.code===code&&issue.severity==='error')));
+    assertProtocolOutput(changed,fresh,['draft','checked'],['current','current']);
+    const scoped=reports.filter(report=>report.inputSnapshot.selection.cableIds[0]==='1');
+    assertProtocolOutput(changed,scoped,['stale','draft'],['stale','idle']);
+    const moved=patchProtocolLength(project,{put:{routingNodes:[{...project.routingNodes[1],position:{...project.routingNodes[1].position,xMm:300001}}]}});
+    assert.equal(routingIssueState(moved,first),'stale');
+    assert.ok(buildRoutingReport(moved,'topology',{cableIds:['1']}).results.issues.some(issue=>issue.code===code&&issue.severity==='error'));
+    const purchasing=patchProtocolLength(project,{settings:{...project.routingSettings,purchasePercent:100}});
+    assertProtocolOutput(purchasing,reports,['checked','checked'],['current','current']);
+    const localPurchasing=patchProtocolLength(project,{put:{routingCables:[{...project.routingCables[0],allowance:{purchasePercent:100}}]}});
+    assertProtocolOutput(localPurchasing,createRoutingCheckSession().run(localPurchasing),['checked','checked'],['current','current']);
+  }
+});
+
+test('F1 P7 repair: каждый установленный запас хранит источник, null и 0; удаление override возобновляет наследование',()=>{
+  for(const system of ['dali','modbusRtu']) for(const field of ['startAllowanceMm','endAllowanceMm','otherInstalledAllowanceMm']) {
+    const project=protocolLengthProject(system),baseReports=createRoutingCheckSession().run(project);
+    const common=patchProtocolLength(project,{settings:{...project.routingSettings,[field]:1000}});
+    assertProtocolOutput(common,baseReports,['stale'],['stale']);
+    const unknown=patchProtocolLength(project,{settings:{...project.routingSettings,[field]:null}});
+    assertProtocolOutput(unknown,baseReports,['stale'],['stale']);
+    const unknownReports=createRoutingCheckSession().run(unknown);
+    assert.ok(unknownReports.some(report=>report.results.issues.some(issue=>issue.field==='allowance.'+field&&issue.severity==='incomplete')));
+    assertProtocolOutput(unknown,unknownReports,['draft'],['current']);
+    assertProtocolOutput(project,unknownReports,['stale'],['stale']);
+    for(const own of [0,null,1000]) {
+      const overridden=patchProtocolLength(project,{put:{routingCables:[{...project.routingCables[0],allowance:{[field]:own}}]}});
+      const reports=createRoutingCheckSession().run(overridden),expected=own===null?'draft':'checked';
+      const changedDefault=patchProtocolLength(overridden,{settings:{...overridden.routingSettings,[field]:2000}});
+      assertProtocolOutput(changedDefault,reports,[expected],['current']);
+      assertProtocolOutput(changedDefault,createRoutingCheckSession().run(changedDefault),[expected],['current']);
+      const longer=patchProtocolLength(overridden,{put:{routingCables:[{...overridden.routingCables[0],allowance:{[field]:2000}}]}});
+      assertProtocolOutput(longer,reports,['stale'],['stale']);
+      assertProtocolOutput(longer,createRoutingCheckSession().run(longer),['draft'],['current']);
+      const ownChanged=patchProtocolLength(overridden,{put:{routingCables:[{...overridden.routingCables[0],allowance:{[field]:own===null?0:null}}]}});
+      assertProtocolOutput(ownChanged,reports,['stale'],['stale']);
+      const inherited=patchProtocolLength(overridden,{put:{routingCables:[{...overridden.routingCables[0],allowance:{}}]}});
+      assertProtocolOutput(inherited,reports,['stale'],['stale']);
+      assertProtocolOutput(inherited,createRoutingCheckSession().run(inherited),['checked'],['current']);
+      const inheritedLong=patchProtocolLength(changedDefault,{put:{routingCables:[{...changedDefault.routingCables[0],allowance:{}}]}});
+      assertProtocolOutput(inheritedLong,reports,['stale'],['stale']);
+      assertProtocolOutput(inheritedLong,createRoutingCheckSession().run(inheritedLong),['draft'],['current']);
+    }
+  }
+});
+
+
+test('F1 P7 repair: scoped topology учитывает фактическую длину остальных кабелей той же шины без расширения охвата',()=>{
+  for(const system of ['dali','modbusRtu']) {
+    let project=protocolLengthProject(system,2);
+    const [first,second]=project.routingLines, member={...second.members[0]};
+    if(system==='dali')member.dali={...member.dali,units:[{kind:'gear',address:1}]};
+    else member.modbus={...member.modbus,address:2};
+    const line={...first,topology:'chain',members:[...first.members,member],settings:structuredClone(first.settings)};
+    if(system==='dali')line.settings.dali.limits.topologies=['chain'];
+    else line.settings.modbus.segments[0].points=[line.source,...line.members].map((endpoint,index)=>({...endpoint,terminated:index!==1,terminationOhm:index===1?null:120,unitLoad:1,passport:'Синтетический порт'}));
+    project=patchProtocolLength(project,{put:{routingLines:[line],
+      routingNodes:[{...project.routingNodes[1],position:{...project.routingNodes[1].position,xMm:1000}},{...project.routingNodes[3],position:{...project.routingNodes[3].position,yMm:0}}],
+      routingSegments:[{...project.routingSegments[1],fromNodeId:line.members[0].nodeId}],
+      routingCables:[{...project.routingCables[0],allowance:{...zeroAllowance}},{...project.routingCables[1],from:line.members[0],roles:[{lineId:line.id,coreMap:[]}]}]},remove:{routingLines:[second.id]}});
+    assert.deepEqual(validateRouting(project),[]);
+    const reports=['geometry','topology'].map(kind=>buildRoutingReport(project,kind,{cableIds:['1']}));
+    assertProtocolOutput(project,reports,['checked','draft'],['current','idle']);
+    const inherited=patchProtocolLength(project,{settings:{...project.routingSettings,startAllowanceMm:1000,endAllowanceMm:1000}});
+    assert.equal(routingIssueState(inherited,reports[1]),'stale');
+    assertProtocolOutput(inherited,reports,['stale','draft'],['stale','idle']);
+    const local=patchProtocolLength(project,{put:{routingCables:[{...project.routingCables[1],allowance:{startAllowanceMm:2000,endAllowanceMm:0,otherInstalledAllowanceMm:0}}]}});
+    assertProtocolOutput(local,reports,['stale','draft'],['stale','idle']);
+    for(const changed of [inherited,local]) {
+      const fresh=['geometry','topology'].map(kind=>buildRoutingReport(changed,kind,{cableIds:['1']}));
+      assert.ok(fresh[1].results.issues.some(issue=>issue.code===(system==='dali'?'dali.lengthLimit':'modbus.segmentLength')&&issue.severity==='error'));
+      assertProtocolOutput(changed,fresh,['draft','draft'],['current','idle']);
+    }
+  }
 });

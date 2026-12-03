@@ -442,8 +442,23 @@ export function routingCheckInput(project, kind, selection = {}) {
     datums: (project.routingSettings?.floorDatums || []).filter(d => schemeIds.has(d.schemeId)),
     constraints: (project.routingConstraints || []).filter(c => schemeIds.has(c.schemeId) || schemeIds.has(c.geometry?.toSchemeId)),
   };
+  const busLineIds = new Set(lines.filter(line => ["dali","modbusRtu"].includes(line.system)).map(line => line.id));
+  const busGeometry = kind === "topology" && busLineIds.size ? buildRoutingGeometry(project) : null;
   const cableData = cables.map(({ review, ...cable }) => cable);
-  const lineData = lines.map(({ review, ...line }) => line);
+  const lineData = lines.map(({ review, ...line }) => ({...line,
+    ...(busGeometry && busLineIds.has(line.id) ? {
+      // A scoped cable report checks its whole bus. Capture every used length
+      // without changing report coverage or introducing additional ID references.
+      protocolLengths:(project.routingCables || []).filter(cable => cable.status === "connected" && cable.roles.some(role => role.lineId === line.id)).map(cable => ({
+        routeMm:routingCablePath(project,cable.id,busGeometry).lengthMm,
+        installedAllowanceResolved:Object.fromEntries(["startAllowanceMm","endAllowanceMm","otherInstalledAllowanceMm"].map(field => {
+          const own = Object.hasOwn(cable.allowance || {},field);
+          const value = own ? cable.allowance[field] : project.routingSettings?.[field];
+          return [field,{value:value ?? null,source:own ? "cable" : "project"}];
+        })),
+      })),
+    } : {}),
+  }));
   const profileIds = new Set([...cables.map(c => c.profileId), ...lines.map(l => l.profileId), ...segments.map(s => s.installationProfileId)]);
   const common = { projectId: project.id, selection, kind, cables: cableData, lines: lineData,
     profiles: (project.routingProfiles || []).filter(p => profileIds.has(p.id)) };

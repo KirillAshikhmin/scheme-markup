@@ -7457,7 +7457,7 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 4215424;
+    var PAGE_BYTES = 4216272;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -50924,8 +50924,21 @@ objects: (project.schemeObjects || []).filter(o => nodes.some(n => n.host?.objec
 datums: (project.routingSettings?.floorDatums || []).filter(d => schemeIds.has(d.schemeId)),
 constraints: (project.routingConstraints || []).filter(c => schemeIds.has(c.schemeId) || schemeIds.has(c.geometry?.toSchemeId)),
 };
+const busLineIds = new Set(lines.filter(line => ["dali","modbusRtu"].includes(line.system)).map(line => line.id));
+const busGeometry = kind === "topology" && busLineIds.size ? buildRoutingGeometry(project) : null;
 const cableData = cables.map(({ review, ...cable }) => cable);
-const lineData = lines.map(({ review, ...line }) => line);
+const lineData = lines.map(({ review, ...line }) => ({...line,
+...(busGeometry && busLineIds.has(line.id) ? {
+protocolLengths:(project.routingCables || []).filter(cable => cable.status === "connected" && cable.roles.some(role => role.lineId === line.id)).map(cable => ({
+routeMm:routingCablePath(project,cable.id,busGeometry).lengthMm,
+installedAllowanceResolved:Object.fromEntries(["startAllowanceMm","endAllowanceMm","otherInstalledAllowanceMm"].map(field => {
+const own = Object.hasOwn(cable.allowance || {},field);
+const value = own ? cable.allowance[field] : project.routingSettings?.[field];
+return [field,{value:value ?? null,source:own ? "cable" : "project"}];
+})),
+})),
+} : {}),
+}));
 const profileIds = new Set([...cables.map(c => c.profileId), ...lines.map(l => l.profileId), ...segments.map(s => s.installationProfileId)]);
 const common = { projectId: project.id, selection, kind, cables: cableData, lines: lineData,
 profiles: (project.routingProfiles || []).filter(p => profileIds.has(p.id)) };
