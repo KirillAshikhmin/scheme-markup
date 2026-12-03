@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as model from '../src/model.js';
+import * as geometry from '../src/routing/geometry.js';
+import { routingEditPatch } from '../src/routing/editing.js';
+
+function fixture() {
+  const made = model.addScheme(model.createProject(), { name: 'Этаж', width: 1000, height: 500 });
+  const endpoint = { label: 'Порт', schemeId: made.scheme.id, position: { xMm: 0, yMm: 1000, zRef: 'floor', offsetMm: 1000 } };
+  const project = model.createRoutingLine(made.project, { label: 'Сила', system: 'power', source: endpoint, recipients: [{ ...endpoint, position: { ...endpoint.position, xMm: 6000 } }] }).project;
+  return { project, schemeId: made.scheme.id };
+}
+const pos = (xMm, yMm, offsetMm = 1000) => ({ xMm, yMm, zRef: 'floor', offsetMm });
+
+test('ограничения: запрет, обязательная точка, реальные проходы и введённое расстояние дают адресные ошибки', () => {
+  let { project, schemeId } = fixture();
+  const zone = { id: '1', kind: 'forbiddenZone', schemeId, geometry: { pointsMm: [{ x: 2000, y: 500 }, { x: 4000, y: 500 }, { x: 4000, y: 1500 }, { x: 2000, y: 1500 }] }, settings: { fullHeight: true }, confirmation: {} };
+  project = model.applyRoutingPatch(project, { put: { routingConstraints: [zone] } }).project;
+  const forbidden = geometry.buildRoutingGeometry(project).problems.find(p => p.code === 'forbidden');
+  assert.ok(forbidden, 'пересечение запрещённой зоны должно быть найдено');
+  assert.ok(forbidden.refs.some(ref => ref.collection === 'routingConstraints' && ref.id === '1'));
+  assert.ok(forbidden.refs.some(ref => ref.collection === 'routingSegments' && ref.id === '1'));
+  const outside = model.applyRoutingPatch(project, routingEditPatch(project, { kind: 'moveSegment', segmentId: '1', dxMm: 0, dyMm: 1500 }).patch).project;
+  assert.equal(geometry.buildRoutingGeometry(outside).problems.some(p => p.code === 'forbidden'), false);
+  assert.equal(routingEditPatch(outside, { kind: 'moveSegment', segmentId: '1', dxMm: 0, dyMm: -1500 }).patch, null);
+  const crossed = { ...zone, geometry: { pointsMm: [{ x: 0, y: 0 }, { x: 1000, y: 1000 }, { x: 0, y: 1000 }, { x: 1000, y: 0 }] } };
+  assert.equal(model.applyRoutingPatch(project, { put: { routingConstraints: [crossed] } }).changed, false);
+  const required = { id: '2', kind: 'requiredPoint', schemeId, geometry: { position: pos(3000, 1500) }, settings: { system: 'power', toleranceMm: 10 }, confirmation: {} };
+  const requiredProject = model.applyRoutingPatch(fixture().project, { put: { routingConstraints: [required] } }).project;
+  assert.ok(geometry.buildRoutingGeometry(requiredProject).problems.some(p => p.code === 'requiredPoint'));
+  const via = model.applyRoutingPatch(requiredProject, routingEditPatch(requiredProject, { kind: 'insertBend', segmentId: '1', position: pos(3000, 1500) }).patch).project;
+  assert.equal(geometry.buildRoutingGeometry(via).problems.some(p => p.code === 'requiredPoint'), false);
+  let walled = model.addWall(fixture().project, { schemeId, aMm: { x: 3000, y: 0 }, bMm: { x: 3000, y: 3000 }, thicknessMm: 200 }).project;
+  walled = model.setSchemeWallHeight(walled, schemeId, 3000).project;
+  // Даже нарисованный дверной проём не разрешает монтажный проход.
+  walled = { ...walled, openings: [{ id: '1', wallId: '1', kind: 'door', atMm: 1000, widthMm: 900, heightMm: 2100, heightAboveFloorMm: 0 }] };
+  assert.ok(geometry.buildRoutingGeometry(walled).problems.some(p => p.code === 'passage'));
+  const passage = { id: '1', kind: 'passage', schemeId, geometry: { wallId: '1', entry: pos(2890, 1000), exit: pos(3110, 1000), widthMm: 100, heightMm: 100 }, settings: {}, confirmation: { confirmed: true } };
+  passage.confirmation.geometryStamp = geometry.routingPassageStamp(walled, passage);
+  const confirmed = model.applyRoutingPatch(walled, { put: { routingConstraints: [passage], routingSegments: [{ ...walled.routingSegments[0], passageId: '1' }] } }).project;
+  assert.equal(geometry.buildRoutingGeometry(confirmed).problems.some(p => ['passage', 'passageStale', 'passageHost'].includes(p.code)), false);
+  const changed = model.updateWall(confirmed, '1', { thicknessMm: 240 }).project;
+  assert.ok(geometry.buildRoutingGeometry(changed).problems.some(p => p.code === 'passageStale'));
+  const misplaced = { ...passage, geometry: { ...passage.geometry, entry: pos(2890, 2500), exit: pos(3110, 2500) } };
+  misplaced.confirmation = { confirmed: true, geometryStamp: geometry.routingPassageStamp(walled, misplaced) };
+  const missed = model.applyRoutingPatch(confirmed, { put: { routingConstraints: [misplaced] } }).project;
+  assert.ok(geometry.buildRoutingGeometry(missed).problems.some(p => p.code === 'passage'));
+  const base = fixture(); const endpoint = { label: 'Связь', schemeId, position: pos(0, 1200) };
+  let mixed = model.createRoutingLine(base.project, { label: 'Сигнал', system: 'signal', source: endpoint, recipients: [{ ...endpoint, position: pos(6000, 1200) }] }).project;
+  assert.ok(geometry.buildRoutingGeometry(mixed).problems.some(p => p.code === 'distanceMissing'));
+  mixed = model.applyRoutingPatch(mixed, { settings: { systemDistanceMm: 300 } }).project;
+  const distance = geometry.buildRoutingGeometry(mixed).problems.find(p => p.code === 'systemDistance');
+  assert.equal(distance.evidence.distanceMm, 200);
+  assert.equal(distance.evidence.limitMm, 300);
+  const enough = model.applyRoutingPatch(mixed, { settings: { systemDistanceMm: 200 } }).project;
+  assert.equal(geometry.buildRoutingGeometry(enough).problems.some(p => p.code === 'systemDistance'), false);
+  assert.equal(model.applyRoutingPatch(mixed, { settings: { systemDistanceMm: -1 } }).changed, false);
+});
+
+test('межэтажный сегмент не скрывает пересечение стены до перекрытия', () => {
+  let { project, schemeId } = fixture();
+  project = model.addWall(project, { schemeId, aMm: { x: 1500, y: 0 }, bMm: { x: 1500, y: 3000 }, thicknessMm: 200 }).project;
+  project = model.setSchemeWallHeight(project, schemeId, 3000).project;
+  project = model.addScheme(project, { name: 'Верх', width: 1000, height: 500 }).project;
+  for (const id of ['1', '2']) project = model.setSchemeAnchor(project, id, { x: 0, y: 0 }).project;
+  project = model.applyRoutingPatch(project, { put: { routingNodes: [{ ...project.routingNodes[1], schemeId: '2' }] }, settings: { floorDatums: ['1', '2'].map((id, i) => ({ schemeId: id, baseMm: i * 4000, slabMm: 200, alignmentConfirmed: true, geometryStamp: geometry.routingFloorStamp(project, id) })) } }).project;
+  const issues = geometry.buildRoutingGeometry(project).problems;
+  assert.ok(issues.some(p => p.code === 'passage' && p.refs.some(r => r.collection === 'walls' && r.id === '1')));
+  assert.ok(issues.some(p => p.code === 'passage' && p.field === 'passageId'));
+});

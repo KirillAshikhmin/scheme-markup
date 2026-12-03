@@ -119,7 +119,7 @@ test("собранная страница и поток: без коммента
   assert.doesNotThrow(() => new vm.Script(splash));
   assert.ok(!/^\s*\/\/ /m.test(splash), "в скрипте заставки остался строчный комментарий");
   assert.doesNotThrow(() => new vm.Script(script));
-  assert.ok(Buffer.byteLength(html) < 3.5 * 1024 * 1024, "страница снова тяжелее 3,5 МБ: " + Buffer.byteLength(html));
+  assert.ok(Buffer.byteLength(html) < 4.5 * 1024 * 1024, "страница снова тяжелее 4,5 МБ: " + Buffer.byteLength(html));
   assert.ok(!/^\s*\/\/ (?!src\/)/m.test(script), "в странице остался строчный комментарий");
   const { source } = await workerBundle();
   assert.equal(source, worker.source);

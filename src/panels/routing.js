@@ -1,10 +1,12 @@
-import { PANEL_IDS, registerPanel, appAllows, panelHidden, setPanelHidden } from "../app.js";
-import { createRoutingLine, applyRoutingPatch, routingInputStamp, findScheme, schemesInOrder, labelOf, markPlace, planFractionToMm, drawingBoundsMm, schemeAnchorOriginMm } from "../model.js";
+import { PANEL_IDS, registerPanel, appAllows, panelHidden, setPanelHidden, setScreen } from "../app.js";
+import { createRoutingLine, applyRoutingPatch, routingInputStamp, findScheme, schemesInOrder, labelOf, markPlace, planFractionToMm, drawingBoundsMm, schemeAnchorOriginMm, setSchemeAnchor, setSchemeWallHeight, schemeAnchorOf, wallHeightOf, nextIds, wallCornerTargets } from "../model.js";
 import { ROUTING_SYSTEMS } from "../routing/model.js";
-import { routingEndpointFromMark } from "../routing/geometry.js";
+import { routingEditPatch, routingAffectedCables } from "../routing/editing.js";
+import { routingPlanItems, drawRoutingPlan, hitRoutingPlan } from "../routing/render.js";
+import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry } from "../routing/geometry.js";
 import { buildRoutingView } from "../routing/presentation.js";
 import { canvasCommit } from "../canvas.js";
-import { drawDrawing, drawingUnitBridge, drawFont } from "../render.js";
+import { drawDrawing, drawingUnitBridge, drawFont, draftSnap } from "../render.js";
 import { createPlanNav } from "../planNav.js";
 import { getImage } from "../store.js";
 import { strings, text } from "../strings.js";
@@ -39,16 +41,22 @@ function mountRouting(host, api) {
   let query = "";
   let system = "";
   let status = "";
+  let editSelection = null;
+  let gesture = null;
+  let planItems = null;
+  let panHeld = false;
+  let pointPicker = null;
+  let notice = "";
   const fingers = new Map();
   const views = new Map();
   const nav = createPlanNav({ getView: () => view, setView: next => { view = next; views.set(viewKey, view); paint(); }, clampZoom: zoom => Math.max(.002, Math.min(5, zoom)), box: () => ({ width: canvas.clientWidth, height: canvas.clientHeight }) });
   const pointOf = event => { const box = canvas.getBoundingClientRect(); return { x: event.clientX - box.left, y: event.clientY - box.top }; };
-  const filtered = () => (data?.cables || []).filter(cable => (!system || cable.system === system) && (!status || cable.status === status) && [cable.label, cable.fromLabel, cable.toLabel].join(" ").toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+  const filtered = (source = data) => (source?.cables || []).filter(cable => (!system || cable.system === system) && (!status || cable.status === status) && [cable.label, cable.fromLabel, cable.toLabel].join(" ").toLocaleLowerCase().includes(query.toLocaleLowerCase()));
 
   function fit() {
     const state = getState();
     if (!state.project || !state.schemeId) return;
-    const bounds = drawingBoundsMm(state.project, state.schemeId);
+    const bounds = drawingBoundsMm(state.project, state.schemeId) || {};
     const points = (data?.nodes || []).filter(node => node.schemeId === state.schemeId).map(node => ({ x: node.position.xMm, y: node.position.yMm }));
     points.push({ x: bounds.minX || 0, y: bounds.minY || 0 }, { x: bounds.maxX || 6000, y: bounds.maxY || 5000 });
     const xs = points.map(point => point.x);
@@ -101,21 +109,9 @@ function mountRouting(host, api) {
       ctx.beginPath(); ctx.arc(point.x, point.y, 3, 0, Math.PI * 2); ctx.fill();
       ctx.fillText(labelOf(state.project, mark.id), point.x + 6, point.y - 6);
     }
-    const origin = schemeAnchorOriginMm(state.project, state.schemeId);
-    for (const cable of filtered()) {
-      if (cable.schemeId !== state.schemeId) continue;
-      const vertices = cable.path.points.map(point => bridge.toScreen({ x: point.x - origin.x, y: point.y - origin.y }));
-      ctx.strokeStyle = cable.selected ? "#d97706" : cable.status === "reserve" ? "#64748b" : "#1565c0";
-      ctx.lineWidth = cable.selected ? 4 : 2;
-      ctx.setLineDash(cable.status === "reserve" ? [7, 5] : []);
-      ctx.beginPath();
-      vertices.forEach((point, index) => index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
-      ctx.stroke(); ctx.setLineDash([]);
-      for (const point of [vertices[0], vertices.at(-1)].filter(Boolean)) {
-        ctx.beginPath(); ctx.arc(point.x, point.y, 5, 0, Math.PI * 2); ctx.fillStyle = ctx.strokeStyle; ctx.fill();
-      }
-      if (vertices[0]) ctx.fillText(cable.label, vertices[0].x + 8, vertices[0].y + 16);
-    }
+    const shown = gesture?.previewData || data;
+    planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, state.routingSelection?.id);
+    drawRoutingPlan(ctx, planItems, view, { editSelection, editing: appAllows("editRouting", state) });
   }
 
   function showProperties() {
@@ -126,6 +122,7 @@ function mountRouting(host, api) {
     right.append(uiEl("h3", { text: cable.label }), uiEl("p", { text: (cable.fromLabel || words.missing) + " → " + (cable.toLabel || words.missing) }), uiEl("p", { text: cable.path.lengthMm === null ? words.missing : text("routing.length", { value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(cable.path.lengthMm / 1000) }) }), uiEl("p", { text: words[cable.status] }));
     for (const issue of cable.path.problems) right.append(uiEl("p", { class: "routing-error", text: text(issue.messageKey, issue.args) }));
     if (appAllows("editRouting", getState())) {
+      showRouteEditor(cable);
       right.append(uiButton(words.delete, { class: "ui-btn ui-btn--danger", on: { click: () => {
         const state = getState();
         const result = applyRoutingPatch(state.project, { remove: { routingCables: [cable.id] } });
@@ -150,6 +147,267 @@ function mountRouting(host, api) {
       for (const cable of filtered()) rows.append(uiButton(cable.label + " · " + words[cable.status], { class: "ui-btn routing-cable" + (cable.selected ? " is-on" : ""), attrs: { "data-routing-cable": cable.id, "aria-pressed": String(cable.selected) }, on: { click: () => setState({ routingSelection: { kind: "cable", id: cable.id }, ...(cable.schemeId && cable.schemeId !== "0" ? { schemeId: cable.schemeId } : {}) }) } }));
     }
     showRows();
+    showEnvironment(left);
+  }
+
+  const numberValue = input => input.value.trim() === "" ? null : Number(input.value);
+  const numberInput = (value, name, required = true) => uiEl("input", { class: "ui-input", type: "number", value: value ?? "", attrs: { name, step: "any", ...(required ? { required: "" } : {}) } });
+  const errorNode = () => uiEl("p", { class: "routing-error", attrs: { role: "alert" } });
+  const submitButton = () => uiEl("button", { class: "ui-btn ui-btn--primary", type: "submit", text: words.apply });
+  const issueText = issue => text(issue.messageKey, issue.args) + (issue.evidence?.distanceMm != null ? " " + text("routing.distanceConflict", { value: Math.round(issue.evidence.distanceMm), limit: issue.evidence.limitMm }) : "");
+  const detailBox = (label, open = false) => uiEl("details", { attrs: open ? { open: "" } : {} }, [uiEl("summary", { text: label })]);
+
+  function revealProperties() {
+    root.classList.remove("is-plan-only");
+    if (getState().layout === "desktop") { setPanelHidden("left", false); setPanelHidden("right", false); }
+  }
+
+  function commitPatch(patch, label, error, selection = null) {
+    const state = getState();
+    if (!appAllows("editRouting", state)) { if (error) error.textContent = words.readonly; return false; }
+    const result = applyRoutingPatch(state.project, patch);
+    if (result.problems.length) { if (error) error.textContent = result.problems.map(issueText).join(" "); return false; }
+    if (!result.changed) return true;
+    editSelection = selection || editSelection;
+    form = null; pointPicker = null; pickEndpoint = null;
+    canvasCommit(state.project, result.project, label);
+    return true;
+  }
+
+  function applyEdit(command, error) {
+    const state = getState();
+    if (!appAllows("editRouting", state)) { if (error) error.textContent = words.readonly; return false; }
+    const result = routingEditPatch(state.project, command);
+    if (!result.patch) { if (error) error.textContent = result.problems.map(issueText).join(" "); return false; }
+    return commitPatch(result.patch, words.moved, error, result.selection);
+  }
+
+  function heightFields(target, initial, title, command) {
+    const box = detailBox(title);
+    const editor = uiEl("form", { class: "routing-form" });
+    const ref = routingSelectControl(Object.entries(words.zRefs), initial?.zRef || "floor");
+    const offset = numberInput(initial?.offsetMm, "offsetMm");
+    const limitOffset = () => { if (ref.value === "absolute") offset.removeAttribute("min"); else offset.min = "0"; }; limitOffset(); ref.addEventListener("change", limitOffset);
+    const error = errorNode();
+    editor.append(uiField(words.zRef, ref), uiField(words.offset, offset));
+    if (command.lineId) editor.append(uiEl("p", { text: words.groupHeightHint }));
+    editor.append(error, submitButton());
+    editor.addEventListener("submit", event => {
+      event.preventDefault();
+      if (editor.reportValidity() && !applyEdit({ kind: "height", ...command, zRef: ref.value, offsetMm: numberValue(offset) }, error)) offset.focus();
+    });
+    box.append(editor); target.append(box);
+  }
+
+  function showRouteEditor(cable) {
+    const project = getState().project;
+    const ownedSegments = new Set(cable.walk.map(step => step.segmentId));
+    const ownedNodes = new Set(project.routingSegments.filter(s => ownedSegments.has(s.id)).flatMap(s => [s.fromNodeId, s.toNodeId]));
+    if (editSelection && !(editSelection.kind === "node" ? ownedNodes : ownedSegments).has(editSelection.id)) editSelection = null;
+    const segment = editSelection?.kind === "segment" ? project.routingSegments?.find(s => s.id === editSelection.id) : null;
+    const node = editSelection?.kind === "node" ? project.routingNodes?.find(n => n.id === editSelection.id) : null;
+    const segments = project.routingSegments.filter(s => cable.walk.some(step => step.segmentId === s.id));
+    const affected = routingAffectedCables(project, node ? { nodeIds: [node.id] } : { segmentIds: segment ? [segment.id] : segments.map(s => s.id) });
+    right.append(uiEl("p", { text: text("routing.affected", { labels: project.routingCables.filter(c => affected.includes(c.id)).map(c => c.label).join(", ") }), attrs: { "data-routing-affected": "" } }));
+    const error = errorNode();
+    if (affected.length > 1) right.append(uiButton(words.detach, { attrs: { "data-routing-detach": "" }, on: { click: () => applyEdit({ kind: "detach", cableId: cable.id }, error) } }));
+    const line = project.routingLines?.find(line => line.id === cable.roles[0]?.lineId);
+    if (line) heightFields(right, line.settings.mount, words.groupHeight, { lineId: line.id });
+    const choose = routingSelectControl([["", words.noSelection], ...segments.map((s, i) => [s.id, words.segment + " " + (i + 1)])], segment?.id || "", event => { editSelection = event.target.value ? { kind: "segment", id: event.target.value } : null; showProperties(); paint(); });
+    right.append(uiField(words.segment, choose));
+    if (node) {
+      const editor = uiEl("form", { class: "routing-form", attrs: { "data-routing-node": node.id } });
+      const x = numberInput(node.position.xMm, "xMm"); const y = numberInput(node.position.yMm, "yMm");
+      const height = numberInput(node.position.offsetMm, "offsetMm");
+      const ref = routingSelectControl(Object.entries(words.zRefs), node.position.zRef);
+      const limitHeight = () => { if (ref.value === "absolute") height.removeAttribute("min"); else height.min = "0"; }; limitHeight(); ref.addEventListener("change", limitHeight);
+      const scheme = routingSelectControl(schemesInOrder(project).map(s => [s.id, s.name]), node.schemeId);
+      editor.append(uiEl("h3", { text: node.label || words.node }), uiField(words.floor, scheme), uiField(words.x, x), uiField(words.y, y), uiField(words.zRef, ref), uiField(words.offset, height), error, submitButton());
+      editor.addEventListener("submit", event => { event.preventDefault(); if (editor.reportValidity()) applyEdit({ kind: "movePoint", nodeId: node.id, schemeId: scheme.value, xMm: numberValue(x), yMm: numberValue(y), zRef: ref.value, offsetMm: numberValue(height) }, error); });
+      editor.append(uiButton(words.pick, { on: { click: () => { pointPicker = p => { x.value = p.x; y.value = p.y; pointPicker = null; height.focus(); }; note.textContent = words.picking; canvas.focus(); } } }));
+      if (node.kind === "waypoint") editor.append(uiButton(words.removeBend, { attrs: { "data-routing-remove-bend": "" }, on: { click: () => applyEdit({ kind: "removeBend", nodeId: node.id }, error) } }));
+      right.append(editor);
+    } else if (segment) {
+      const editor = uiEl("form", { class: "routing-form", attrs: { "data-routing-segment": segment.id } });
+      const dx = numberInput(0, "dxMm"); const dy = numberInput(0, "dyMm");
+      editor.append(uiField(words.deltaX, dx), uiField(words.deltaY, dy), error, submitButton());
+      editor.addEventListener("submit", event => { event.preventDefault(); if (editor.reportValidity()) applyEdit({ kind: "moveSegment", segmentId: segment.id, dxMm: numberValue(dx), dyMm: numberValue(dy) }, error); });
+      editor.append(uiButton(segment.locked ? words.unlock : words.lock, { attrs: { "data-routing-lock": "" }, on: { click: () => applyEdit({ kind: "lock", segmentIds: [segment.id], locked: !segment.locked }, error) } }));
+      const from = project.routingNodes.find(n => n.id === segment.fromNodeId); const to = project.routingNodes.find(n => n.id === segment.toNodeId);
+      if (from && to) editor.append(uiButton(words.insertBend, { attrs: { "data-routing-insert": "" }, on: { click: () => applyEdit({ kind: "insertBend", segmentId: segment.id, schemeId: getState().schemeId, position: midpointPosition(project, segment) }, error) } }));
+      heightFields(right, from?.position, words.nodeHeight, { segmentIds: [segment.id] });
+      const passages = (project.routingConstraints || []).filter(c => c.kind === "passage");
+      const passage = routingSelectControl([["", words.noPassage], ...passages.map((c, i) => [c.id, (c.label || words.constraintKinds.passage + " " + (i + 1)) + " · " + (c.confirmation.confirmed && c.confirmation.geometryStamp === routingPassageStamp(project, c) ? words.confirmed : words.unconfirmed)])], segment.passageId === "0" ? "" : segment.passageId || "", event => {
+        const copy = { ...segment }; if (event.target.value) copy.passageId = event.target.value; else delete copy.passageId;
+        commitPatch({ put: { routingSegments: [copy] } }, words.assignPassage, error);
+      });
+      editor.append(uiField(words.assignPassage, passage), uiButton(words.constraintKinds.passage, { on: { click: () => showConstraintForm("passage") } }));
+      right.append(editor);
+    } else right.append(uiEl("p", { text: words.editHint }), error);
+  }
+
+  function midpointPosition(project, segment) {
+    const a = project.routingNodes.find(n => n.id === segment.fromNodeId); const b = project.routingNodes.find(n => n.id === segment.toNodeId);
+    const same = a.schemeId === b.schemeId && a.position.zRef === b.position.zRef;
+    const geom = same ? null : buildRoutingGeometry(project);
+    const world = id => geom.nodes.find(n => n.id === id)?.xyzMm?.z;
+    const origin = schemeAnchorOriginMm(project, getState().schemeId);
+    const first = geom?.nodes.find(n => n.id === a.id)?.xyzMm;
+    const last = geom?.nodes.find(n => n.id === b.id)?.xyzMm;
+    return { xMm: !same && first && last ? (first.x + last.x) / 2 - origin.x : (a.position.xMm + b.position.xMm) / 2, yMm: !same && first && last ? (first.y + last.y) / 2 - origin.y : (a.position.yMm + b.position.yMm) / 2, zRef: same ? a.position.zRef : "absolute", offsetMm: same ? (a.position.offsetMm + b.position.offsetMm) / 2 : Number.isFinite(world(a.id)) && Number.isFinite(world(b.id)) ? (world(a.id) + world(b.id)) / 2 : null };
+  }
+
+  function showEnvironment(target) {
+    const state = getState(); const project = state.project;
+    const issues = detailBox(words.missingData + " (" + data.problems.length + ")", data.problems.length > 0);
+    for (const issue of data.problems) issues.append(uiButton(issueText(issue), { class: "ui-btn routing-cable routing-error", on: { click: () => focusIssue(issue) } }));
+    target.append(issues);
+    const editable = appAllows("editRouting", state);
+    const constraints = detailBox(words.constraints);
+    for (const c of project.routingConstraints || []) if (!c.schemeId || c.schemeId === state.schemeId) constraints.append(uiButton(c.label || words.constraintKinds[c.kind], { class: "ui-btn routing-cable", on: { click: () => { if (editable) showConstraintForm(c.kind, c); } } }));
+    if (editable) constraints.append(uiButton(words.newConstraint, { attrs: { "data-routing-constraint": "" }, on: { click: () => showConstraintForm("forbiddenZone") } }));
+    target.append(constraints);
+    if (!editable) return;
+    const floor = detailBox(words.floorSettings); const editor = uiEl("form", { class: "routing-form", attrs: { "data-routing-floor": "" } });
+    const datum = project.routingSettings?.floorDatums?.find(d => d.schemeId === state.schemeId);
+    const anchor = schemeAnchorOf(project, state.schemeId);
+    const base = numberInput(datum ? datum.baseMm : project.schemes.length === 1 ? 0 : null, "baseMm", false);
+    const slab = numberInput(datum?.slabMm, "slabMm", false); slab.min = "0";
+    const height = numberInput(wallHeightOf(project, { schemeId: state.schemeId }), "ceilingMm", false); height.min = "0";
+    const x = numberInput(anchor?.x, "anchorX", false); const y = numberInput(anchor?.y, "anchorY", false);
+    const check = uiEl("input", { type: "checkbox", attrs: { name: "alignmentConfirmed" } }); check.checked = !!(datum?.alignmentConfirmed && datum.geometryStamp === routingFloorStamp(project, state.schemeId));
+    const error = errorNode();
+    editor.append(uiEl("p", { text: words.localBase }), uiEl("p", { text: words.localHeight }), uiField(words.floorBase, base), uiField(words.slab, slab), uiField(words.measuredHeight, height), uiField(words.anchorX, x), uiField(words.anchorY, y), uiField(words.alignment, check), error, submitButton());
+    for (const input of [x, y]) input.addEventListener("input", () => { check.checked = false; });
+    editor.addEventListener("submit", event => {
+      event.preventDefault(); if (!editor.reportValidity()) return;
+      try {
+        const before = getState().project;
+        if (before !== project) { error.textContent = words.problems.stale; return; }
+        let after = setSchemeWallHeight(before, state.schemeId, numberValue(height)).project;
+        after = setSchemeAnchor(after, state.schemeId, { x: numberValue(x), y: numberValue(y) }).project;
+        if (check.checked && !schemeAnchorOf(after, state.schemeId)) { error.textContent = words.problems.alignment; x.focus(); return; }
+        const newDatum = { schemeId: state.schemeId, baseMm: numberValue(base), slabMm: numberValue(slab), alignmentConfirmed: check.checked, geometryStamp: routingFloorStamp(after, state.schemeId) };
+        const result = applyRoutingPatch(after, { settings: { ...after.routingSettings, floorDatums: [...(after.routingSettings?.floorDatums || []).filter(d => d.schemeId !== state.schemeId), newDatum] } });
+        if (result.problems.length) { error.textContent = result.problems.map(issueText).join(" "); return; }
+        canvasCommit(before, result.project, words.floorSaved);
+      } catch (failure) { error.textContent = failure.message; }
+    });
+    editor.append(uiButton(words.scaleAction, { on: { click: () => setScreen("scheme") } }));
+    floor.append(editor); target.append(floor);
+    const distance = detailBox(words.systemDistance); const distanceForm = uiEl("form", { class: "routing-form" });
+    const value = numberInput(project.routingSettings?.systemDistanceMm, "systemDistanceMm", false); value.min = "0";
+    const distanceError = errorNode(); distanceForm.append(uiEl("p", { text: words.distanceHint }), uiField(words.systemDistance, value), distanceError, submitButton());
+    distanceForm.addEventListener("submit", event => { event.preventDefault(); if (distanceForm.reportValidity()) commitPatch({ settings: { ...getState().project.routingSettings, systemDistanceMm: numberValue(value) } }, words.distanceSaved, distanceError); });
+    distance.append(distanceForm); target.append(distance);
+  }
+
+  function focusIssue(issue) {
+    const project = getState().project;
+    const constraintRef = issue.refs.find(ref => ref.collection === "routingConstraints");
+    const constraint = constraintRef && project.routingConstraints?.find(c => c.id === constraintRef.id);
+    if (constraint && appAllows("editRouting", getState())) { showConstraintForm(constraint.kind, constraint); revealProperties(); return; }
+    const node = issue.refs.find(ref => ref.collection === "routingNodes");
+    const segment = issue.refs.find(ref => ref.collection === "routingSegments");
+    const cableRef = issue.refs.find(ref => ref.collection === "routingCables");
+    const affected = routingAffectedCables(project, { nodeIds: node ? [node.id] : [], segmentIds: segment ? [segment.id] : [] });
+    const cable = project.routingCables?.find(c => c.id === cableRef?.id || affected.includes(c.id));
+    editSelection = node ? { kind: "node", id: node.id } : segment ? { kind: "segment", id: segment.id } : null;
+    const schemeId = node ? project.routingNodes.find(n => n.id === node.id)?.schemeId : segment ? project.routingNodes.find(n => n.id === project.routingSegments.find(s => s.id === segment.id)?.fromNodeId)?.schemeId : null;
+    if (cable) setState({ routingSelection: { kind: "cable", id: cable.id }, ...(schemeId ? { schemeId } : {}) });
+    revealProperties();
+  }
+
+  function showConstraintForm(kind, existing = null) {
+    const state = getState(); if (!appAllows("editRouting", state)) return;
+    cancelGesture();
+    const initial = state.project; const schemeId = existing?.schemeId || state.schemeId;
+    const id = existing?.id || nextIds(initial, "routingConstraints", 1).ids[0];
+    const editor = uiEl("form", { class: "routing-form", attrs: { "data-routing-constraint-form": kind } });
+    form = editor; pickEndpoint = null; pointPicker = null;
+    const kindSelect = routingSelectControl(Object.entries(words.constraintKinds).filter(([k]) => k !== "equipmentZone" || kind === k), kind, event => showConstraintForm(event.target.value));
+    const label = uiEl("input", { class: "ui-input", value: existing?.label || "", attrs: { name: "constraintLabel" } });
+    const systemInput = routingSelectControl([["", words.all], ...ROUTING_SYSTEMS.map(k => [k, words.systems[k]])], existing?.settings.system || "");
+    const error = errorNode();
+    const confirm = uiEl("input", { type: "checkbox", attrs: { name: "confirmed" } });
+    confirm.checked = !!(existing?.confirmation.confirmed && existing.confirmation.geometryStamp === routingPassageStamp(initial, existing));
+    const g = existing?.geometry || {};
+    editor.append(uiEl("h3", { text: words.constraints }), uiField(words.constraintKind, kindSelect), uiField(words.label, label));
+    if (kind !== "passage") editor.append(uiField(words.system, systemInput));
+    function positionFields(title, value, targetScheme = () => schemeId) {
+      const box = uiEl("fieldset", {}, [uiEl("legend", { text: title })]);
+      const x = numberInput(value?.xMm, title + "X"); const y = numberInput(value?.yMm, title + "Y");
+      const z = numberInput(value?.offsetMm, title + "Z"); const ref = routingSelectControl(Object.entries(words.zRefs), value?.zRef || "floor");
+      box.append(uiField(words.x, x), uiField(words.y, y), uiField(words.zRef, ref), uiField(words.offset, z));
+      box.append(uiButton(words.pick, { on: { click: () => {
+        pointPicker = p => { x.value = p.x; y.value = p.y; pointPicker = null; confirm.checked = false; z.focus(); note.textContent = words.editHint; };
+        if (getState().schemeId !== targetScheme()) setState({ schemeId: targetScheme() });
+        note.textContent = words.picking; canvas.focus();
+      } } }));
+      editor.append(box);
+      return () => ({ xMm: numberValue(x), yMm: numberValue(y), zRef: ref.value, offsetMm: numberValue(z) });
+    }
+    let readGeometry; let readSettings = () => ({ system: systemInput.value });
+    let assign = null;
+    if (["forbiddenZone", "equipmentZone"].includes(kind)) {
+      const pointRows = uiEl("div"); const vertices = [];
+      const addVertex = value => {
+        const x = numberInput(value?.x, "vertexX"); const y = numberInput(value?.y, "vertexY");
+        const row = uiEl("fieldset", {}, [uiField(words.x, x), uiField(words.y, y)]);
+        const item = { x, y, row }; vertices.push(item);
+        row.append(uiButton(words.removeVertex, { on: { click: () => { vertices.splice(vertices.indexOf(item), 1); row.remove(); } } })); pointRows.append(row);
+      };
+      for (const p of g.pointsMm || []) addVertex(p);
+      const full = uiEl("input", { type: "checkbox", attrs: { name: "fullHeight" } }); full.checked = existing ? existing.settings.fullHeight === true : true;
+      const min = numberInput(g.minZMm, "minZMm"); const max = numberInput(g.maxZMm, "maxZMm");
+      const toggle = () => { min.disabled = full.checked; max.disabled = full.checked; }; toggle(); full.addEventListener("change", toggle);
+      editor.append(uiEl("p", { text: words.pickZone }), pointRows, uiButton(words.addVertex, { attrs: { "data-routing-pick-zone": "" }, on: { click: () => { pointPicker = p => addVertex(p); note.textContent = words.pickZone; canvas.focus(); } } }), uiButton(words.pickCancel, { on: { click: () => { pointPicker = null; note.textContent = words.editHint; } } }), uiField(words.fullHeight, full), uiField(words.minZ, min), uiField(words.maxZ, max));
+      readGeometry = () => ({ pointsMm: vertices.map(p => ({ x: numberValue(p.x), y: numberValue(p.y) })), ...(!full.checked ? { minZMm: numberValue(min), maxZMm: numberValue(max) } : {}) });
+      readSettings = () => ({ system: systemInput.value, fullHeight: full.checked });
+    } else if (kind === "requiredPoint") {
+      const position = positionFields(words.constraintKinds.requiredPoint, g.position || initial.routingNodes?.find(n => n.id === g.nodeId)?.position);
+      const tolerance = numberInput(existing?.settings.toleranceMm ?? 0, "toleranceMm"); tolerance.min = "0";
+      editor.append(uiField(words.tolerance, tolerance));
+      readGeometry = () => ({ position: position() }); readSettings = () => ({ system: systemInput.value, toleranceMm: numberValue(tolerance) });
+    } else {
+      const walls = (initial.walls || []).filter(w => w.schemeId === schemeId);
+      const wall = routingSelectControl([["", words.slabPassage], ...walls.map(w => [w.id, text("routing.wallAt", { x1: w.aMm.x, y1: w.aMm.y, x2: w.bMm.x, y2: w.bMm.y })])], g.wallId || "");
+      const next = routingSelectControl(schemesInOrder(initial).filter(s => s.id !== schemeId).map(s => [s.id, s.name]), g.toSchemeId || initial.schemes.find(s => s.id !== schemeId)?.id || "");
+      next.disabled = !!wall.value; wall.addEventListener("change", () => { next.disabled = !!wall.value; confirm.checked = false; });
+      editor.append(uiEl("p", { text: words.passageNote }), uiField(words.wall, wall), uiField(words.nextFloor, next));
+      const entry = positionFields(words.passageEntry, g.entry);
+      const exit = positionFields(words.passageExit, g.exit, () => wall.value ? schemeId : next.value);
+      const width = numberInput(g.widthMm, "widthMm"); const height = numberInput(g.heightMm, "heightMm"); width.min = "0.001"; height.min = "0.001";
+      const allSegments = initial.routingSegments || [];
+      assign = routingSelectControl([["", words.noPassage], ...allSegments.map((s, i) => [s.id, (initial.routingCables || []).filter(c => c.walk.some(step => step.segmentId === s.id)).map(c => c.label).join(" / ") + " · " + words.segment + " " + (i + 1)])], editSelection?.kind === "segment" ? editSelection.id : allSegments.find(s => s.passageId === id)?.id || "");
+      editor.append(uiField(words.passageWidth, width), uiField(words.passageHeight, height), uiField(words.segment, assign), uiField(words.confirmPassage, confirm));
+      readGeometry = () => ({ ...(wall.value ? { wallId: wall.value } : { toSchemeId: next.value }), entry: entry(), exit: exit(), widthMm: numberValue(width), heightMm: numberValue(height) });
+      readSettings = () => ({});
+      editor.addEventListener("input", event => { if (event.target !== confirm && event.target !== label) confirm.checked = false; });
+    }
+    editor.append(error, submitButton(), uiButton(words.cancel, { on: { click: cancelForm } }));
+    if (existing) editor.append(uiButton(words.deleteConstraint, { class: "ui-btn ui-btn--danger", on: { click: () => commitPatch({ remove: { routingConstraints: [existing.id] } }, words.deleteConstraint, error) } }));
+    editor.addEventListener("submit", event => {
+      event.preventDefault(); if (!editor.reportValidity()) return;
+      if (getState().project !== initial) { error.textContent = words.problems.stale; return; }
+      const record = { id, label: label.value, kind, schemeId, geometry: readGeometry(), settings: readSettings(), confirmation: { confirmed: kind === "passage" && confirm.checked } };
+      if (record.confirmation.confirmed) record.confirmation.geometryStamp = routingPassageStamp(initial, record);
+      const put = { routingConstraints: [record] };
+      if (assign?.value) put.routingSegments = [{ ...initial.routingSegments.find(s => s.id === assign.value), passageId: id }];
+      const result = applyRoutingPatch(initial, { put });
+      if (result.problems.length) { error.textContent = result.problems.map(issueText).join(" "); (editor.querySelector("[name=vertexX]") || editor.querySelector("input[type=number]") || label).focus(); return; }
+      if (record.confirmation.confirmed) {
+        const issue = buildRoutingGeometry(result.project).problems.find(p => p.refs.some(r => r.collection === "routingConstraints" && r.id === id) && ["position", "passageHost", "slab"].includes(p.code));
+        if (issue) { error.textContent = issueText(issue); confirm.focus(); return; }
+      }
+      commitPatch({ put }, words.constraintSaved, error);
+    });
+    right.replaceChildren(editor); revealProperties(); label.focus();
+  }
+
+  function cancelGesture() {
+    if (!gesture) return;
+    gesture = null; notice = ""; fingers.clear(); nav.dragEnd(); nav.pinchEnd(); paint();
   }
 
   function showForm() {
@@ -178,11 +436,18 @@ function mountRouting(host, api) {
         name.value = labelOf(state.project, event.target.value);
         error.textContent = "";
       });
-      const entry = { name, fields, select, schemeId: state.schemeId };
+      const ref = routingSelectControl(Object.entries(words.zRefs), "floor");
+      const schemeInput = routingSelectControl(schemesInOrder(state.project).map(s => [s.id, s.name]), state.schemeId, event => {
+        entry.schemeId = event.target.value; select.replaceChildren(uiEl("option", { value: "", text: words.manual }));
+        for (const mark of state.project.marks || []) if (mark.schemeId === entry.schemeId) select.append(uiEl("option", { value: mark.id, text: labelOf(state.project, mark.id) }));
+        select.value = "";
+      });
+      const entry = { name, fields, select, ref, schemeId: state.schemeId };
       endpoints.push(entry);
-      box.append(uiField(words.mark, select), uiField(words.label, name));
-      for (const key of ["x", "y", "height"]) box.append(uiField(words[key], fields[key]));
-      box.append(uiButton(words.pick, { on: { click: () => { pickEndpoint = entry; error.textContent = words.picking; canvas.focus(); } } }));
+      box.append(uiField(words.floor, schemeInput), uiField(words.mark, select), uiField(words.label, name), uiField(words.zRef, ref));
+      for (const key of ["x", "y", "height"]) box.append(uiField(key === "height" ? words.offset : words[key], fields[key]));
+      ref.addEventListener("change", () => { if (ref.value === "absolute") fields.height.removeAttribute("min"); else fields.height.min = "0"; });
+      box.append(uiButton(words.pick, { on: { click: () => { pickEndpoint = entry; if (getState().schemeId !== entry.schemeId) setState({ schemeId: entry.schemeId }); error.textContent = words.picking; canvas.focus(); } } }));
       endpointsHost.append(box);
     }
     endpoint(words.source);
@@ -196,13 +461,13 @@ function mountRouting(host, api) {
       if (!appAllows("editRouting", now) || now.project !== initialProject && routingInputStamp(now.project) !== stamp) { error.textContent = words.problems.stale; return; }
       if (!form.reportValidity()) return;
       const entries = endpoints.map(entry => {
-        const position = { xMm: Number(entry.fields.x.value), yMm: Number(entry.fields.y.value), zRef: "floor", offsetMm: Number(entry.fields.height.value) };
+        const position = { xMm: Number(entry.fields.x.value), yMm: Number(entry.fields.y.value), zRef: entry.ref.value, offsetMm: Number(entry.fields.height.value) };
         const bound = entry.select.value ? routingEndpointFromMark(now.project, entry.select.value, position.offsetMm) : null;
         return { label: entry.name.value, schemeId: entry.schemeId, position, ...(bound ? { host: bound.host } : {}) };
       });
       const result = createRoutingLine(now.project, { label: label.value, system: systemInput.value, status: statusInput.value, source: entries[0], recipients: entries.slice(1) });
       if (!result.changed) { error.textContent = result.problems.map(issue => text(issue.messageKey, issue.args)).join(" "); return; }
-      form = null; pickEndpoint = null;
+      form = null; pickEndpoint = null; editSelection = null;
       canvasCommit(now.project, result.project, words.create, { patch: { routingSelection: { kind: "cable", id: result.project.routingCables.at(-1).id } } });
       fit();
     });
@@ -212,21 +477,22 @@ function mountRouting(host, api) {
     label.focus();
   }
 
-  function cancelForm() { form = null; pickEndpoint = null; showProperties(); }
+  function cancelForm() { form = null; pickEndpoint = null; pointPicker = null; showProperties(); }
 
   function render() {
     const state = getState();
     if (!state.project || !state.schemeId) return;
+    if (gesture && gesture.project !== state.project) cancelGesture();
     const nextKey = state.project.id + ":" + state.schemeId;
-    if (nextKey !== viewKey) { cancelForm(); viewKey = nextKey; view = views.get(viewKey) || view; }
-    if (state.screen !== "routing") { nav.panKeyUp(null); cancelForm(); return; }
-    if (!appAllows("editRouting", state)) cancelForm();
+    if (nextKey !== viewKey) { cancelGesture(); if (!pickEndpoint && !pointPicker) cancelForm(); viewKey = nextKey; view = views.get(viewKey) || view; }
+    if (state.screen !== "routing") { nav.panKeyUp(null); cancelGesture(); cancelForm(); return; }
+    if (!appAllows("editRouting", state)) { cancelGesture(); cancelForm(); }
     if (state.layout === "desktop") root.classList.toggle("is-plan-only", panelHidden("left") && panelHidden("right"));
     data = buildRoutingView(state.project, state.routingSelection);
     showList(); showProperties();
     dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("minus", { title: strings.routing.zoomOut, on: { click: () => nav.zoomBy(1 / 1.2) } }), uiIconButton("plus", { title: strings.routing.zoomIn, on: { click: () => nav.zoomBy(1.2) } }), uiButton(root.classList.contains("is-plan-only") ? words.panels : words.planOnly, { on: { click: () => { if (getState().layout === "desktop") document.querySelector("#workspace-focus button")?.click(); else root.classList.toggle("is-plan-only"); render(); } } }));
     if (appAllows("editRouting", state)) dock.append(uiButton(words.create, { class: "ui-btn ui-btn--primary", on: { click: showForm } }));
-    note.textContent = appAllows("editRouting", state) ? words.draft : words.readonly;
+    note.textContent = notice || (appAllows("editRouting", state) ? words.draft + " " + words.editHint : words.readonly);
     if (!views.has(viewKey)) requestAnimationFrame(fit);
     const scheme = findScheme(state.project, state.schemeId);
     if (imageKey !== scheme?.imageId) {
@@ -238,52 +504,112 @@ function mountRouting(host, api) {
     paint();
   }
 
-  canvas.addEventListener("wheel", event => nav.wheel(event, pointOf(event)), { passive: false });
+  function snappedPoint(project, hit, point, free) {
+    const segment = project.routingSegments?.find(s => s.id === hit.id);
+    const skip = hit.kind === "node" ? [hit.id] : segment ? [segment.fromNodeId, segment.toNodeId] : [];
+    const corners = [...wallCornerTargets(project, getState().schemeId), ...(project.routingNodes || []).filter(n => n.schemeId === getState().schemeId && !skip.includes(n.id)).map(n => ({ x: n.position.xMm, y: n.position.yMm }))];
+    const pointOut = draftSnap([], point, { width: 1, height: 1 }, view, { corners, free }).point;
+    return { x: Math.round(pointOut.x), y: Math.round(pointOut.y) };
+  }
+
+  function previewGesture(point, free = false) {
+    const current = gesture; if (!current) return;
+    const project = current.project; const hit = current.hit;
+    const raw = { x: (point.x - view.offsetX) / view.zoom, y: (point.y - view.offsetY) / view.zoom };
+    const delta = { x: raw.x - current.start.x, y: raw.y - current.start.y };
+    let command;
+    if (hit.kind === "node") {
+      const node = project.routingNodes.find(n => n.id === hit.id);
+      const at = snappedPoint(project, hit, { x: node.position.xMm + delta.x, y: node.position.yMm + delta.y }, free);
+      command = { kind: "movePoint", nodeId: node.id, xMm: at.x, yMm: at.y };
+    } else if (hit.kind === "insert") {
+      const segment = project.routingSegments.find(s => s.id === hit.id);
+      const position = midpointPosition(project, segment);
+      const at = snappedPoint(project, hit, raw, free);
+      command = { kind: "insertBend", segmentId: segment.id, schemeId: getState().schemeId, position: { ...position, xMm: at.x, yMm: at.y } };
+    } else {
+      const segment = project.routingSegments.find(s => s.id === hit.id); const node = project.routingNodes.find(n => n.id === segment.fromNodeId);
+      const at = snappedPoint(project, hit, { x: node.position.xMm + delta.x, y: node.position.yMm + delta.y }, free);
+      command = { kind: "moveSegment", segmentId: hit.id, dxMm: at.x - node.position.xMm, dyMm: at.y - node.position.yMm };
+    }
+    const result = routingEditPatch(project, command);
+    current.result = result;
+    if (result.patch) {
+      const preview = applyRoutingPatch(project, result.patch, { expectedStamp: result.sourceStamp });
+      current.previewData = buildRoutingView(preview.project, getState().routingSelection);
+      notice = text("routing.affected", { labels: project.routingCables.filter(c => result.affectedCableIds.includes(c.id)).map(c => c.label).join(", ") });
+    } else { current.previewData = null; notice = result.problems.map(issueText).join(" "); }
+    current.moved = Math.hypot(point.x - current.screenStart.x, point.y - current.screenStart.y) > 3;
+    note.textContent = notice; paint();
+  }
+
+  canvas.addEventListener("wheel", event => { if (!gesture) nav.wheel(event, pointOf(event)); else event.preventDefault(); }, { passive: false });
   canvas.addEventListener("pointerdown", event => {
     canvas.focus(); canvas.setPointerCapture(event.pointerId);
     const point = pointOf(event); fingers.set(event.pointerId, point);
-    if (fingers.size === 2) nav.pinchStart([...fingers.values()]);
-    else nav.dragStart(point, { touch: event.pointerType === "touch" });
+    if (fingers.size === 2) { gesture = null; nav.dragEnd(); nav.pinchStart([...fingers.values()]); paint(); return; }
+    const state = getState();
+    const hit = planItems && hitRoutingPlan(planItems, point, view, { handles: appAllows("editRouting", state) });
+    if (!form && !pointPicker && !pickEndpoint && !event.shiftKey && !panHeld && event.button === 0 && appAllows("editRouting", state) && hit && (hit.kind !== "segment" || hit.selected)) {
+      editSelection = hit.kind === "insert" ? { kind: "segment", id: hit.id } : { kind: hit.kind, id: hit.id };
+      gesture = { project: state.project, hit, start: { x: (point.x - view.offsetX) / view.zoom, y: (point.y - view.offsetY) / view.zoom }, screenStart: point, moved: false, result: null };
+      showProperties(); paint();
+      if (hit.kind === "insert") previewGesture(point, event.ctrlKey || event.metaKey);
+      return;
+    }
+    nav.dragStart(point, { touch: event.pointerType === "touch" });
   });
   canvas.addEventListener("pointermove", event => {
     if (!fingers.has(event.pointerId)) return;
     const point = pointOf(event); fingers.set(event.pointerId, point);
-    if (fingers.size > 1) nav.pinchMove([...fingers.values()]); else nav.dragMove(point);
+    if (fingers.size > 1) nav.pinchMove([...fingers.values()]);
+    else if (gesture) previewGesture(point, event.ctrlKey || event.metaKey);
+    else nav.dragMove(point);
   });
   canvas.addEventListener("pointerup", event => {
-    const pinched = nav.pinching();
-    const moved = nav.dragEnd();
+    if (!fingers.has(event.pointerId)) return;
+    const point = pointOf(event); const pinched = nav.pinching(); const moved = nav.dragEnd();
     fingers.delete(event.pointerId); nav.pinchEnd();
-    if (moved || pinched) return;
-    const point = pointOf(event);
-    if (pickEndpoint) {
-      pickEndpoint.fields.x.value = Math.round((point.x - view.offsetX) / view.zoom);
-      pickEndpoint.fields.y.value = Math.round((point.y - view.offsetY) / view.zoom);
-      pickEndpoint.select.value = "";
-      pickEndpoint.fields.height.focus();
-      pickEndpoint = null;
-      return;
+    if (gesture) {
+      const finished = gesture; gesture = null;
+      if (finished.project !== getState().project) { notice = words.problems.stale; paint(); return; }
+      if (finished.result?.patch && (finished.moved || finished.hit.kind === "insert")) {
+        notice = "";
+        const result = applyRoutingPatch(finished.project, finished.result.patch, { expectedStamp: finished.result.sourceStamp });
+        if (result.changed && !result.problems.length) { editSelection = finished.result.selection || editSelection; canvasCommit(finished.project, result.project, words.moved); }
+      }
+      showProperties(); paint(); return;
     }
-    const state = getState();
-    const origin = schemeAnchorOriginMm(state.project, state.schemeId);
-    const hit = filtered().filter(cable => cable.schemeId === state.schemeId).find(cable => cable.path.spans.some(span => {
-      const points = span.points.map(p => ({ x: view.offsetX + (p.x - origin.x) * view.zoom, y: view.offsetY + (p.y - origin.y) * view.zoom }));
-      const [a, b] = points;
-      const dx = b.x - a.x; const dy = b.y - a.y;
-      const t = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
-      return Math.hypot(point.x - a.x - t * dx, point.y - a.y - t * dy) < 9;
-    }));
-    setState({ routingSelection: hit ? { kind: "cable", id: hit.id } : null });
+    if (moved || pinched) return;
+    const mm = snappedPoint(getState().project, { kind: "pick" }, { x: (point.x - view.offsetX) / view.zoom, y: (point.y - view.offsetY) / view.zoom }, event.ctrlKey || event.metaKey);
+    if (pointPicker) { pointPicker(mm); paint(); return; }
+    if (pickEndpoint) {
+      pickEndpoint.fields.x.value = mm.x; pickEndpoint.fields.y.value = mm.y;
+      pickEndpoint.select.value = ""; pickEndpoint.fields.height.focus(); pickEndpoint = null; return;
+    }
+    const hit = planItems && hitRoutingPlan(planItems, point, view, { handles: appAllows("editRouting", getState()) });
+    if (hit?.kind === "segment") { editSelection = { kind: "segment", id: hit.id }; setState({ routingSelection: { kind: "cable", id: hit.cableIds.includes(getState().routingSelection?.id) ? getState().routingSelection.id : hit.cableIds[0] } }); }
+    else if (!hit) { editSelection = null; setState({ routingSelection: null }); }
   });
-  canvas.addEventListener("pointercancel", () => { fingers.clear(); nav.dragEnd(); nav.pinchEnd(); });
+  canvas.addEventListener("dblclick", event => {
+    if (!appAllows("editRouting", getState()) || form) return;
+    const hit = planItems && hitRoutingPlan(planItems, pointOf(event), view);
+    if (hit?.kind === "node") { const error = errorNode(); right.append(error); applyEdit({ kind: "removeBend", nodeId: hit.id }, error); }
+  });
+  canvas.addEventListener("pointercancel", () => { cancelGesture(); fingers.clear(); nav.dragEnd(); nav.pinchEnd(); });
+  canvas.addEventListener("lostpointercapture", event => { if (fingers.has(event.pointerId)) cancelGesture(); });
   host.addEventListener("keydown", event => {
     if (getState().screen !== "routing") return;
-    if (event.key === "Escape") { cancelForm(); return; }
+    if (event.key === "Escape") { cancelGesture(); pointPicker = null; pickEndpoint = null; cancelForm(); notice = ""; note.textContent = words.editHint; event.preventDefault(); event.stopPropagation(); return; }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && gesture) { cancelGesture(); event.preventDefault(); event.stopPropagation(); return; }
     if (uiTypingTarget(event.target) || uiFieldTarget(event.target)) return;
+    if (event.code === "Space" || event.key === "Shift") { panHeld = true; event.preventDefault(); }
+    if ((event.key === "Delete" || event.key === "Backspace") && editSelection?.kind === "node" && appAllows("editRouting", getState())) { const error = errorNode(); right.append(error); applyEdit({ kind: "removeBend", nodeId: editSelection.id }, error); event.preventDefault(); }
     if (nav.panKeyDown(event.code) || nav.zoomKey(event)) event.preventDefault();
   });
-  host.addEventListener("keyup", event => nav.panKeyUp(event.code));
-  new ResizeObserver(paint).observe(middle);
+  host.addEventListener("keyup", event => { if (event.code === "Space" || event.key === "Shift") panHeld = false; nav.panKeyUp(event.code); });
+  window.addEventListener("blur", () => { panHeld = false; nav.panKeyUp(null); cancelGesture(); });
+  new ResizeObserver(() => { cancelGesture(); paint(); }).observe(middle);
   new MutationObserver(() => { if (getState().screen === "routing") render(); }).observe(document.getElementById("app"), { attributes: true, attributeFilter: ["class"] });
   subscribe((state, changed) => { if (["project", "screen", "schemeId", "routingSelection", "layout"].some(key => key in changed)) render(); });
   render();
