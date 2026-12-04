@@ -553,7 +553,19 @@ export function volumeObjectOpens(project, object) {
  */
 export function volumeCupboardModel(model, frame) {
   const parts = [];
+  // Ручки створок (правка 2026-12-05): тело, названное `handleOf`, едет вместе
+  // со своей створкой. Прежде ручка оставалась висеть перед открытым шкафом —
+  // слова заказчика: «при открытии двери она остаётся на месте, а не
+  // открывается с дверью».
+  const handles = new Map();
   for (const part of (model && model.parts) || []) {
+    if (!part.handleOf) continue;
+    if (!handles.has(part.handleOf)) handles.set(part.handleOf, []);
+    handles.get(part.handleOf).push(part);
+  }
+  const moved = new Set();
+  for (const part of (model && model.parts) || []) {
+    if (part.handleOf) continue;
     if (!part.leaf || part.kind !== "box" || !(frame.widthMm > 0) || !(frame.depthMm > 0)) {
       parts.push(part);
       continue;
@@ -570,15 +582,34 @@ export function volumeCupboardModel(model, frame) {
         name: part.name + (count > 1 ? index + 1 : "") + "Open",
         x: left ? x : x + width - board,
         width: board,
-        // Открытая створка стоит **от лица модели**, а не от той доли, где
-        // лежала закрытая (правка 2026-12-05): у шкафа и кухонного шкафа лицо
-        // теперь на −0.48 — на нём ручки, — и створка, отсчитанная от двери,
-        // осталась бы внутри габарита. Распахнутая доска выходит наружу.
-        y: -0.5 - reach,
+        // Открытая створка стоит от **лица створки**: у шкафа и кухонного шкафа
+        // оно на −0.48 (на нём ручки), и доска, отсчитанная от двери, выходит из
+        // габарита наружу. Так же поворачивается и ручка, привязанная к створке.
+        y: part.y - reach,
         depth: reach,
       });
+      // Ручка на этой створке (правка 2026-12-05). Встаёт **у свободного края
+      // распахнутой доски и на её внешнюю сторону**: петля у стены, свободный
+      // край — в комнате, и ручка видна там, где её и берут. Точный поворот
+      // вокруг петли у широкой створки, разделённой на доски, ставил ручку у
+      // петли или за доской — а она должна ехать с дверью, а не висеть.
+      for (const handle of handles.get(part.name) || []) {
+        if (moved.has(handle)) continue;
+        const center = handle.x + handle.width / 2;
+        if (center < x - 1e-9 || center > x + width + 1e-9) continue;
+        moved.add(handle);
+        parts.push({
+          ...handle,
+          x: left ? x - handle.depth : x + width,
+          width: handle.depth,
+          y: part.y - reach + 0.01,
+          depth: handle.width,
+        });
+      }
     }
   }
+  // Ручка, чья створка не распахнулась (нет створки-коробки), остаётся на месте.
+  for (const list of handles.values()) for (const handle of list) if (!moved.has(handle)) parts.push(handle);
   return parts;
 }
 

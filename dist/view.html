@@ -7731,7 +7731,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5025939;
+    var PAGE_BYTES = 5027475;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -15688,6 +15688,7 @@ vanitySmall: "Рукомойник (малая раковина)",
 toiletWall: "Унитаз подвесной",
 kitchenSink: "Кухонный шкаф с мойкой",
 shower: "Душ",
+showerCabin: "Душевая кабина",
 towelDryer: "Полотенцесушитель",
 hood: "Вытяжка",
 pool: "Бассейн",
@@ -18119,6 +18120,17 @@ heightAboveFloorMm: 0,
 words: ["душ"],
 },
 {
+key: "showerCabin",
+category: "sanitary",
+mount: "floor",
+shape: "rect",
+widthMm: 900,
+depthMm: 900,
+heightMm: 2200,
+heightAboveFloorMm: 0,
+words: ["душевая кабин"],
+},
+{
 key: "towelDryer",
 category: "sanitary",
 mount: "wall",
@@ -19683,6 +19695,17 @@ viewCircle(0, 0.08, 0.22),
 shower: {
 shapes: [],
 parts: viewParts(
+viewCircle(0, 0, 0.3),
+viewCircle(0, 0, 0.1),
+viewLine(-0.44, -0.44, -0.3, -0.3),
+viewLine(0.44, -0.44, 0.3, -0.3),
+viewLine(-0.44, 0.44, -0.3, 0.3),
+viewLine(0.44, 0.44, 0.3, 0.3),
+),
+},
+showerCabin: {
+shapes: [],
+parts: viewParts(
 viewRect(-0.44, -0.44, 0.88, 0.88, 0.02),
 viewArc(-0.44, -0.44, 0.6, 0, Math.PI / 2, false),
 viewCircle(-0.28, -0.28, 0.08),
@@ -20647,6 +20670,7 @@ lit: part.lit === true,
 bulb: Number.isInteger(part.bulb) ? part.bulb : null,
 material,
 leaf: part.leaf === true,
+handleOf: typeof part.handleOf === "string" ? part.handleOf : null,
 toFloor: part.toFloor === true,
 clear: MODEL_CLEARS.includes(part.clear) ? part.clear : null,
 art: MODEL_ARTS.includes(part.art) ? part.art : null,
@@ -21277,7 +21301,7 @@ modelBox("screen", { x: -0.46, width: 0.66, y: 0.42, depth: 0.03, z: 0.3, height
 ),
 cabinet: modelParts(
 modelBox("door", { x: -0.46, width: 0.92, y: -0.48, depth: 0.13, z: 0.03, height: 0.94, material: "light", leaf: true }),
-modelBox("handle", { x: 0.34, width: 0.03, y: -0.5, depth: 0.15, z: 0.42, height: 0.16, material: "metal" }),
+modelBox("handle", { x: 0.34, width: 0.03, y: -0.5, depth: 0.15, z: 0.42, height: 0.16, material: "metal", handleOf: "door" }),
 modelBox("plinth", { x: -0.46, width: 0.92, y: -0.46, depth: 0.12, z: 0, height: 0.03, material: "dark" }),
 modelBox("case", { y: -0.35, depth: 0.85 }),
 ),
@@ -21375,6 +21399,10 @@ modelBox("tap", { x: -0.05, width: 0.1, y: 0.34, depth: 0.1, z: 0.88, height: 0.
 modelBox("spout", { x: -0.035, width: 0.07, y: 0.1, depth: 0.26, z: 0.97, height: 0.03, material: "metal" }),
 ),
 shower: modelParts(
+modelBox("riser", { x: -0.07, width: 0.14, y: 0.3, depth: 0.14, z: 0, height: 0.92, material: "metal" }),
+modelBox("head", { x: -0.18, width: 0.36, y: 0.05, depth: 0.35, z: 0.92, height: 0.08, material: "light" }),
+),
+showerCabin: modelParts(
 modelBox("back", { x: -0.5, width: 1, y: 0.44, depth: 0.06, z: 0, height: 0.93, material: "light" }),
 modelBox("side", { x: 0.44, width: 0.06, y: -0.5, depth: 0.94, z: 0, height: 0.93, material: "light" }),
 modelBox("glassLeft", { x: -0.5, width: 0.04, y: -0.5, depth: 0.88, z: 0.01, height: 0.92, material: "glass", clear: "glass" }),
@@ -21656,8 +21684,8 @@ kitchenCabinet: modelParts(
 modelBox("case", { y: -0.3, depth: 0.8 }),
 modelBox("doorLeft", { x: -0.46, width: 0.45, y: -0.48, depth: 0.2, z: 0.06, height: 0.88, material: "light", leaf: true }),
 modelBox("doorRight", { x: 0.01, width: 0.45, y: -0.48, depth: 0.2, z: 0.06, height: 0.88, material: "light", leaf: true }),
-modelBox("handleLeft", { x: -0.1, width: 0.03, y: -0.5, depth: 0.24, z: 0.5, height: 0.12, material: "metal" }),
-modelBox("handleRight", { x: 0.07, width: 0.03, y: -0.5, depth: 0.24, z: 0.5, height: 0.12, material: "metal" }),
+modelBox("handleLeft", { x: -0.1, width: 0.03, y: -0.5, depth: 0.24, z: 0.5, height: 0.12, material: "metal", handleOf: "doorLeft" }),
+modelBox("handleRight", { x: 0.07, width: 0.03, y: -0.5, depth: 0.24, z: 0.5, height: 0.12, material: "metal", handleOf: "doorRight" }),
 ),
 shelving: modelParts(
 modelBox("sideLeft", { x: -0.5, width: 0.06, z: 0, height: 1 }),
@@ -52565,7 +52593,15 @@ return volumeModelOpens(volumeObjectModel(project, object));
 }
 function volumeCupboardModel(model, frame) {
 const parts = [];
+const handles = new Map();
 for (const part of (model && model.parts) || []) {
+if (!part.handleOf) continue;
+if (!handles.has(part.handleOf)) handles.set(part.handleOf, []);
+handles.get(part.handleOf).push(part);
+}
+const moved = new Set();
+for (const part of (model && model.parts) || []) {
+if (part.handleOf) continue;
 if (!part.leaf || part.kind !== "box" || !(frame.widthMm > 0) || !(frame.depthMm > 0)) {
 parts.push(part);
 continue;
@@ -52582,11 +52618,25 @@ parts.push({
 name: part.name + (count > 1 ? index + 1 : "") + "Open",
 x: left ? x : x + width - board,
 width: board,
-y: -0.5 - reach,
+y: part.y - reach,
 depth: reach,
+});
+for (const handle of handles.get(part.name) || []) {
+if (moved.has(handle)) continue;
+const center = handle.x + handle.width / 2;
+if (center < x - 1e-9 || center > x + width + 1e-9) continue;
+moved.add(handle);
+parts.push({
+...handle,
+x: left ? x - handle.depth : x + width,
+width: handle.depth,
+y: part.y - reach + 0.01,
+depth: handle.width,
 });
 }
 }
+}
+for (const list of handles.values()) for (const handle of list) if (!moved.has(handle)) parts.push(handle);
 return parts;
 }
 function volumeCupboardMarks(project, schemeId, object, fallbackHeightMm) {

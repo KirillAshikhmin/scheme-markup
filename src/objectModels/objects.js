@@ -288,7 +288,7 @@ export const MODELS_OBJECTS = {
   // одно и то же.
   cabinet: modelParts(
     modelBox("door", { x: -0.46, width: 0.92, y: -0.48, depth: 0.13, z: 0.03, height: 0.94, material: "light", leaf: true }),
-    modelBox("handle", { x: 0.34, width: 0.03, y: -0.5, depth: 0.15, z: 0.42, height: 0.16, material: "metal" }),
+    modelBox("handle", { x: 0.34, width: 0.03, y: -0.5, depth: 0.15, z: 0.42, height: 0.16, material: "metal", handleOf: "door" }),
     modelBox("plinth", { x: -0.46, width: 0.92, y: -0.46, depth: 0.12, z: 0, height: 0.03, material: "dark" }),
     modelBox("case", { y: -0.35, depth: 0.85 }),
   ),
@@ -439,18 +439,22 @@ export const MODELS_OBJECTS = {
   ),
   // Полотенцесушитель уехал к меткам (таск 186, G279): тело то же, лежит оно
   // теперь в `objectModels/things.js`.
-  // Душ: **кабина без поддона** — стеклянная, со стойкой и лейкой. Поддон
-  // убран словом заказчика (таск 177): «У Душа убери поддон» — плита во весь
-  // габарит читалась ступенью посреди санузла, а ставят сегодня трап в полу.
-  // Поэтому у кабины нет ни ступени, ни борта: стекло стоит прямо от пола.
-  //
-  // Правка 2026-12-05 (слово заказчика: «улучшим все модели»): прежде это была
-  // одна стойка с лейкой на габарите 900 × 900 × 2200, и душ не читался вовсе.
-  // Теперь угловая кабина: задняя и правая стенки плотные (к ним примыкают
-  // стены санузла), левая и передняя — стекло, сверху штанга, на задней стенке
-  // смеситель, на переднем стекле ручка. Доли от габарита: стекло до 0.93
-  // (2046 мм), смеситель на 0.45 (990 мм) — под руку.
+  // Душ — **душевая стойка**, а не кабина (правка 2026-12-05, слова
+  // заказчика: «Душ — должна быть просто душевая стойка, а у тебя прям целая
+  // душевая кабина… А тут оставь просто стойку душевую»). Труба от пола и
+  // лейка сверху; поддона нет — его убрали ещё в таске 177. Кабина с тем же
+  // габаритом — отдельная вещь `showerCabin`.
   shower: modelParts(
+    modelBox("riser", { x: -0.07, width: 0.14, y: 0.3, depth: 0.14, z: 0, height: 0.92, material: "metal" }),
+    modelBox("head", { x: -0.18, width: 0.36, y: 0.05, depth: 0.35, z: 0.92, height: 0.08, material: "light" }),
+  ),
+  // Душевая кабина — **та же стеклянная модель**, что была у «Душа»: задняя и
+  // правая стенки плотные (к ним примыкают стены санузла), левая и передняя —
+  // стекло, сверху штанга, на задней стенке смеситель, на переднем стекле
+  // ручка. Поддона нет — слово заказчика таска 177 остаётся в силе. Слова
+  // заказчика правки 2026-12-05: «Ну оставь эту модель только и назови её
+  // душевой кабиной».
+  showerCabin: modelParts(
     modelBox("back", { x: -0.5, width: 1, y: 0.44, depth: 0.06, z: 0, height: 0.93, material: "light" }),
     modelBox("side", { x: 0.44, width: 0.06, y: -0.5, depth: 0.94, z: 0, height: 0.93, material: "light" }),
     modelBox("glassLeft", { x: -0.5, width: 0.04, y: -0.5, depth: 0.88, z: 0.01, height: 0.92, material: "glass", clear: "glass" }),
@@ -962,8 +966,8 @@ export const MODELS_OBJECTS = {
     modelBox("case", { y: -0.3, depth: 0.8 }),
     modelBox("doorLeft", { x: -0.46, width: 0.45, y: -0.48, depth: 0.2, z: 0.06, height: 0.88, material: "light", leaf: true }),
     modelBox("doorRight", { x: 0.01, width: 0.45, y: -0.48, depth: 0.2, z: 0.06, height: 0.88, material: "light", leaf: true }),
-    modelBox("handleLeft", { x: -0.1, width: 0.03, y: -0.5, depth: 0.24, z: 0.5, height: 0.12, material: "metal" }),
-    modelBox("handleRight", { x: 0.07, width: 0.03, y: -0.5, depth: 0.24, z: 0.5, height: 0.12, material: "metal" }),
+    modelBox("handleLeft", { x: -0.1, width: 0.03, y: -0.5, depth: 0.24, z: 0.5, height: 0.12, material: "metal", handleOf: "doorLeft" }),
+    modelBox("handleRight", { x: 0.07, width: 0.03, y: -0.5, depth: 0.24, z: 0.5, height: 0.12, material: "metal", handleOf: "doorRight" }),
   ),
   // Стеллаж: боковины и две полки между ними. Полки видны насквозь — у шкафа
   // на их месте сплошной фасад, и в кадре это две разные вещи.

@@ -131,7 +131,7 @@ objectModelFaceCount(model)       // коробка 6, cyl/tube 10, cone 9, plat
 
 Ещё два сторожа в `test/volumeModels.test.js`:
 
-- **Средняя цена модели по каталогу `< 32`** (2026-12-05; было 26 — поднято словом заказчика «Потолок давай до 32 поднимем»). Считаются все 137 ключей, общие тела — столько раз, сколько ключей (`washer` и `dryerMachine` считаются дважды). Если добавляешь тела, пересчитай:
+- **Средняя цена модели по каталогу `< 32`** (2026-12-05; было 26 — поднято словом заказчика «Потолок давай до 32 поднимем»). Считаются все 138 ключей, общие тела — столько раз, сколько ключей (`washer` и `dryerMachine` считаются дважды). Если добавляешь тела, пересчитай:
   ```bash
   node -e 'import("./src/objectModels/registry.js").then(async m=>{const {objectCatalogEntry}=await import("./src/objectCatalog.js");const {OBJECT_STAIR_KEYS}=await import("./src/objectModels/stairs.js");let s=0,n=0;for(const k of m.objectModelKeys().filter(k=>!OBJECT_STAIR_KEYS.includes(k))){s+=m.objectModelFaceCount(m.objectModelByKey(k));n++}console.log(s,n,s/n)})'
   ```

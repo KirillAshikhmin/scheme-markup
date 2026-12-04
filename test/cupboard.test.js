@@ -53,12 +53,21 @@ test("открытая створка стоит перед лицом доск�
   const frame = { widthMm: 2400, depthMm: 600, heightMm: 2500 };
   const parts = volumeCupboardModel(model, frame);
   const leaves = parts.filter((part) => part.leaf);
+  const door = model.parts.find((part) => part.leaf);
   assert.equal(leaves.length, Math.round((0.92 * 2400) / VOLUME_CUPBOARD_LEAF_MM));
   for (const leaf of leaves) {
-    assert.ok(leaf.y + leaf.depth <= -0.5 + 1e-9, "створка осталась внутри габарита");
+    // Доска выходит **от лица створки**: у шкафа оно на −0.48, потому что на
+    // нём ручка (правка 2026-12-05). Раньше здесь стояло −0.5 — лицо габарита.
+    assert.ok(leaf.y + leaf.depth <= door.y + 1e-9, "створка осталась внутри габарита");
     assert.ok(Math.abs(leaf.width * frame.widthMm - 20) < 1e-6, "створка не доска");
     assert.ok(Math.abs(leaf.depth * frame.depthMm - (0.92 * 2400) / leaves.length) < 1e-6, "створка другой ширины");
   }
+  // Ручка едет со створкой (слова заказчика: «при открытии двери она остаётся
+  // на месте, а не открывается с дверью»): у распахнутой доски она у свободного
+  // края, в комнате, а не у лица шкафа.
+  const handle = parts.find((part) => part.name === "handle");
+  assert.ok(handle, "ручка пропала из открытого шкафа");
+  assert.ok(handle.y + handle.depth < door.y - 0.5, "ручка осталась у лица, а не уехала с дверью");
   // Первая висит на левом краю своего места, вторая — на правом.
   assert.ok(Math.abs(leaves[0].x - -0.46) < 1e-9);
   assert.ok(Math.abs(leaves[1].x + leaves[1].width - (-0.46 + (2 * 0.92) / leaves.length)) < 1e-9);
