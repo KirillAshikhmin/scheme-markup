@@ -280,14 +280,24 @@
               const { volumeGlMake } = await import("/src/volumeGl.js");
               const painter = volumeGlMake(three);
               const glLight = live ? volume.volumeLiveLight(scene, live, { physical: false }) : null;
+              // `--flat-light` — та же отметка «Физический свет», что в окне:
+              // снята — ровная заливка помещения вместо подробных источников.
+              const physical = job.flatLight !== true;
+              // Свет неба сквозь окна (`skyDecals`) приходит и без ламп — тем же
+              // вызовом, что в окне объёма (`homeLights`).
+              const skyLight = physical ? volume.volumeLiveLight(scene, null, { physical: true, tint: mood.tint }) : null;
               const picture = painter.draw({
                 scene,
                 eye: camera,
                 box,
                 ratio: 1,
                 mood,
-                lamps: glLight ? volume.volumeMeshLamps(scene, glLight, live) : [],
+                lamps: physical && glLight ? volume.volumeMeshLamps(scene, glLight, live) : [],
                 glow: glLight ? glLight.glow : null,
+                roomLight: !physical && glLight ? { shares: glLight.rooms, rgb: glLight.roomRgb || null } : null,
+                physical,
+                skyDecals: skyLight ? skyLight.skyDecals : null,
+                skyWindows: skyLight ? skyLight.windows : null,
                 extra: signs,
                 inside: Boolean(volume.volumeRoomAt(scene, camera.at)),
               });
