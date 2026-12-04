@@ -61,6 +61,25 @@ test("грань становится треугольниками лицом к
   assert.equal(volumeMeshBuild([line]).lines.pos.length, 4 * 6);
 });
 
+test("признак «снаружи дома» доезжает до вершин сплошной сетки для тумана погоды", () => {
+  // Правило то же, что у запасного рисовальщика (`volume/frame.js`): грань без
+  // комнаты и без второй стороны — улица. Признак стоит на каждой вершине
+  // сплошной сетки, иначе шейдер не знает, какую грань топить.
+  const face = (room) => ({
+    p: [{ x: 0, y: 0, z: 0 }, { x: 1000, y: 0, z: 0 }, { x: 1000, y: 2000, z: 0 }, { x: 0, y: 2000, z: 0 }],
+    n: { x: 0, y: 0, z: 1 },
+    rgb: [200, 200, 200],
+    ...(room ? { room } : {}),
+  });
+  const mesh = volumeMeshBuild([face(), face("a")], { outside: (item) => !item.room });
+  assert.equal(mesh.solid.outside.length, mesh.solid.pos.length / 3);
+  assert.deepEqual([...mesh.solid.outside], [1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]);
+  // Прозрачная грань уходит в `clear`: своего признака у неё нет — туман в
+  // кадре видеокарты к тюлю и стеклу не применяется.
+  const clear = volumeMeshBuild([{ ...face(), clear: true }], { outside: () => true });
+  assert.equal(clear.solid.outside.length, 0);
+});
+
 test("круглые тела — довод сборки: по умолчанию всё прежнее, с ним — 24 грани и пометка для сглаживания", () => {
   const plain = volumeModelFaces(frame, stool, [200, 200, 200]);
   // Восемь боков и крышки (днище на полу призма не рисует).

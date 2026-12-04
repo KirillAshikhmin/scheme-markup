@@ -7711,7 +7711,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 4926176;
+    var PAGE_BYTES = 4930475;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -60112,8 +60112,10 @@ const shiftOf = options.shift || null;
 const sinkOf = options.sink || null;
 const tagOf = options.tag || null;
 const tagOtherOf = options.tagOther || null;
+const outsideOf = options.outside || null;
 const tags = [];
 const otherTags = [];
+const outside = [];
 const solid = { pos: [], nor: [], col: [] };
 const clear = { pos: [], nor: [], col: [] };
 const lines = { pos: [], col: [] };
@@ -60221,6 +60223,7 @@ vz = sum[2] / len;
 into.nor.push(vx * sign, vz * sign, vy * sign);
 if (tagOf && into === solid) tags.push(sign < 0 ? backTag : tag);
 if (tagOtherOf && into === solid) otherTags.push(otherTag);
+if (outsideOf && into === solid) outside.push(outsideOf(face) ? 1 : 0);
 const tone = sign < 0 ? back : c;
 if (into === clear) into.col.push(tone[0], tone[1], tone[2], alpha);
 else into.col.push(tone[0], tone[1], tone[2]);
@@ -60243,7 +60246,7 @@ if (face.both && into === solid) for (const p of [front[0], front[2], front[1]])
 }
 }
 return {
-solid: { pos: new Float32Array(solid.pos), nor: new Float32Array(solid.nor), col: new Float32Array(solid.col), ...(tagOf ? { tag: new Float32Array(tags) } : {}), ...(tagOtherOf ? { tagOther: new Float32Array(otherTags) } : {}) },
+solid: { pos: new Float32Array(solid.pos), nor: new Float32Array(solid.nor), col: new Float32Array(solid.col), ...(tagOf ? { tag: new Float32Array(tags) } : {}), ...(tagOtherOf ? { tagOther: new Float32Array(otherTags) } : {}), ...(outsideOf ? { outside: new Float32Array(outside) } : {}) },
 clear: { pos: new Float32Array(clear.pos), nor: new Float32Array(clear.nor), col: new Float32Array(clear.col) },
 lines: { pos: new Float32Array(lines.pos), col: new Float32Array(lines.col) },
 triangles: (solid.pos.length + clear.pos.length) / 9,
@@ -93282,6 +93285,7 @@ const VOLUME_GL_RIBBON_GAIN = 2.2;
 const VOLUME_GL_SPOT_ANGLE = 1.25;
 const VOLUME_GL_NARROW_ANGLE = 0.42;
 const VOLUME_GL_NARROW_GAIN = 2.2;
+const VOLUME_GL_WEDGE_SHARE = 0.36;
 function volumeGlLampShape(item) {
 const S = VOLUME_MESH_SCALE;
 const z = item.down ? item.aim ? item.z : item.z - 60 : item.hang ? item.z - 250 : item.z;
@@ -93293,16 +93297,59 @@ angle: item.narrow ? VOLUME_GL_NARROW_ANGLE : VOLUME_GL_SPOT_ANGLE,
 penumbra: item.narrow ? 0.55 : 0.9,
 };
 }
-function volumeGlLightTable(pick, ribbons, roomIndex, bases = new Map()) {
+function volumeGlLightTable(pick, ribbons, roomIndex, bases = new Map(), ways = []) {
 const S = VOLUME_MESH_SCALE;
 const groups = Array.from({ length: roomIndex.size + 1 }, () => []);
 const add = (room, a, b, rgb, gain, d = [0, 0, 0, 0]) => {
 groups[roomIndex.get(room) || 0].push([...a, ...b, ...rgb.map((value) => volumeMeshLinear(value / 255) * gain), 0, ...d]);
 };
-for (const seg of ribbons) add(seg.room, [seg.a.x * S, (seg.a.z - 80) * S, seg.a.y * S, 0], [seg.b.x * S, (seg.b.z - 80) * S, seg.b.y * S, 0], seg.rgb, VOLUME_GL_RIBBON_GAIN * seg.power);
+const wedge = (room, origin, rgb, gain) => {
+if (!room) return;
+for (const way of ways) {
+if (way.shut || !way.plus || !way.minus) continue;
+const into = way.left === room ? way.right : way.right === room ? way.left : null;
+if (!into || !roomIndex.has(into)) continue;
+const far = way.left === room ? way.minus : way.plus;
+if (!far.length) continue;
+let cx = 0;
+let cy = 0;
+let cz = 0;
+for (const point of far) {
+cx += point.x;
+cy += point.y;
+cz += point.z;
+}
+cx /= far.length;
+cy /= far.length;
+cz /= far.length;
+const target = [cx * S, cz * S, cy * S];
+const dx = target[0] - origin[0];
+const dy = target[1] - origin[1];
+const dz = target[2] - origin[2];
+const length = Math.hypot(dx, dy, dz) || 1;
+const axis = [dx / length, dy / length, dz / length];
+let angle = 0.12;
+for (const point of far) {
+const px = point.x * S - origin[0];
+const py = point.z * S - origin[1];
+const pz = point.y * S - origin[2];
+const size = Math.hypot(px, py, pz) || 1;
+const dot = (px * axis[0] + py * axis[1] + pz * axis[2]) / size;
+angle = Math.max(angle, Math.acos(Math.max(-1, Math.min(1, dot))));
+}
+angle = Math.min(0.9, angle * 1.05);
+add(into, [...origin, 2], [...target, 0], rgb, gain * VOLUME_GL_WEDGE_SHARE, [Math.cos(angle), Math.cos(angle * 0.15), 0, 0]);
+}
+};
+for (const seg of ribbons) {
+add(seg.room, [seg.a.x * S, (seg.a.z - 80) * S, seg.a.y * S, 0], [seg.b.x * S, (seg.b.z - 80) * S, seg.b.y * S, 0], seg.rgb, VOLUME_GL_RIBBON_GAIN * seg.power);
+const middle = [(seg.a.x + seg.b.x) / 2, (seg.a.z + seg.b.z) / 2 - 80, (seg.a.y + seg.b.y) / 2];
+wedge(seg.room, [middle[0] * S, middle[1] * S, middle[2] * S], seg.rgb, VOLUME_GL_RIBBON_GAIN * seg.power);
+}
 for (const item of pick.rest) {
 const shape = volumeGlLampShape(item);
 add(item.room, [...shape.position, item.down ? 2 : 1], [...shape.target, 0], item.rgb, shape.gain * item.power, [Math.cos(shape.angle), Math.cos(shape.angle * (1 - shape.penumbra)), 0, 0]);
+wedge(item.room, shape.position, item.rgb, shape.gain * item.power);
 }
 for (const item of pick.fills) {
 const z = bases.has(item.room) ? bases.get(item.room) + 1100 : item.z;
@@ -93322,10 +93369,16 @@ data[1] = count;
 return { data, rows };
 }
 function volumeGlLightingMake(THREE, material) {
-const uniforms = { roomLights: { value: null }, roomLightRows: { value: 1 } };
+const uniforms = {
+roomLights: { value: null },
+roomLightRows: { value: 1 },
+fogColor: { value: new THREE.Color(0, 0, 0) },
+fogShare: { value: 0 },
+fogMm: { value: 1 },
+};
 let previous = null;
-function update(pick, ribbons, roomIndex, bases) {
-const table = volumeGlLightTable(pick, ribbons, roomIndex, bases);
+function update(pick, ribbons, roomIndex, bases, ways) {
+const table = volumeGlLightTable(pick, ribbons, roomIndex, bases, ways);
 if (previous && previous.length === table.data.length && previous.every((value, at) => value === table.data[at])) return;
 previous = table.data;
 if (!uniforms.roomLights.value || uniforms.roomLightRows.value !== table.rows) {
@@ -93343,10 +93396,10 @@ update({ rest: [], fills: [] }, [], new Map());
 material.onBeforeCompile = (shader) => {
 Object.assign(shader.uniforms, uniforms);
 shader.vertexShader = shader.vertexShader
-.replace("#include <common>", "#include <common>\nattribute float aRoom;\nattribute float aRoomOther;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;")
-.replace("#include <begin_vertex>", "#include <begin_vertex>\nvRooms = vec2(aRoom, aRoomOther);\nvLightPoint = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+.replace("#include <common>", "#include <common>\nattribute float aRoom;\nattribute float aRoomOther;\nattribute float aOutside;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;")
+.replace("#include <begin_vertex>", "#include <begin_vertex>\nvRooms = vec2(aRoom, aRoomOther);\nvLightPoint = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvOutside = aOutside;");
 shader.fragmentShader = shader.fragmentShader
-.replace("#include <common>", "#include <common>\nuniform sampler2D roomLights;\nuniform float roomLightRows;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;")
+.replace("#include <common>", "#include <common>\nuniform sampler2D roomLights;\nuniform float roomLightRows;\nuniform vec3 fogColor;\nuniform float fogShare;\nuniform float fogMm;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;")
 .replace("#include <lights_fragment_end>", [
 "#include <lights_fragment_end>",
 "for (int side = 0; side < 2; side++) {",
@@ -93383,9 +93436,28 @@ shader.fragmentShader = shader.fragmentShader
 "    }",
 "  }",
 "}",
-].join("\n"));
+].join("\n"))
+.replace(
+"#include <dithering_fragment>",
+[
+"// Туман погоды (грань снаружи дома): доля — по дальности от глаза,",
+"// как в запасном рисовальщике (`volume/frame.js`).",
+"if (vOutside > 0.5 && fogShare > 0.0001) {",
+"  float fogDistance = length(cameraPosition - vLightPoint) * 1000.0;",
+"  float fogAmount = fogShare * (1.0 - exp(-fogDistance / max(fogMm, 1.0)));",
+"  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, clamp(fogAmount, 0.0, 1.0));",
+"}",
+"#include <dithering_fragment>",
+].join("\n"),
+);
 };
-return { update, drop: () => { if (uniforms.roomLights.value) uniforms.roomLights.value.dispose(); } };
+return {
+update,
+uniforms,
+drop: () => {
+if (uniforms.roomLights.value) uniforms.roomLights.value.dispose();
+},
+};
 }
 
 // src/volumeGl.js
@@ -93408,6 +93480,7 @@ const volumeGlMix = (a, b, share) => a.map((value, at) => value + (b[at] - value
 const VOLUME_GL_SKY = { day: [223, 233, 245], evening: [242, 201, 168], night: [143, 160, 216] };
 const VOLUME_GL_LAND = { day: [139, 133, 119], evening: [107, 90, 80], night: [42, 47, 69] };
 const VOLUME_GL_SUN = { high: [255, 244, 214], low: [255, 154, 90] };
+const VOLUME_GL_MOON_GAIN = 0.9;
 function volumeGlDayRgb(table, day) {
 return day > 0.5 ? volumeGlMix(table.evening, table.day, (day - 0.5) * 2) : volumeGlMix(table.night, table.evening, day * 2);
 }
@@ -93437,6 +93510,7 @@ line: new THREE.LineBasicMaterial({ vertexColors: true }),
 glow: new THREE.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false }),
 over: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, toneMapped: false }),
 overClear: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, depthWrite: false, toneMapped: false }),
+shadowOnly: new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
 overLine: new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false }),
 land: new THREE.ShadowMaterial({ opacity: 0.32 }),
 };
@@ -93450,6 +93524,7 @@ out.setAttribute("position", new THREE.BufferAttribute(data.pos, 3));
 if (data.nor) out.setAttribute("normal", new THREE.BufferAttribute(data.nor, 3));
 if (data.tag) out.setAttribute("aRoom", new THREE.BufferAttribute(data.tag, 1));
 if (data.tagOther) out.setAttribute("aRoomOther", new THREE.BufferAttribute(data.tagOther, 1));
+if (data.outside) out.setAttribute("aOutside", new THREE.BufferAttribute(data.outside, 1));
 out.setAttribute("color", new THREE.BufferAttribute(data.col, size));
 return out;
 };
@@ -93463,6 +93538,8 @@ solid.castShadow = true;
 solid.receiveShadow = true;
 const glass = new THREE.Mesh(empty(), mats.clear);
 glass.renderOrder = 2;
+const clearShadow = new THREE.Mesh(empty(), mats.shadowOnly);
+clearShadow.castShadow = true;
 const fixtures = new THREE.Mesh(empty(), mats.solid);
 fixtures.receiveShadow = true;
 const land = new THREE.Mesh(empty(), mats.land);
@@ -93481,7 +93558,7 @@ overLines.renderOrder = 5;
 const routingMaterial = new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false, depthTest: false, transparent: true, opacity: .9 });
 const routingLines = new THREE.LineSegments(empty(), routingMaterial);
 routingLines.renderOrder = 6;
-world.add(solid, fixtures, land, glass, lines, led, glow, overSolid, overClear, overLines, routingLines);
+world.add(solid, fixtures, land, glass, clearShadow, lines, led, glow, overSolid, overClear, overLines, routingLines);
 let routingWas = null;
 function routingMesh(overlay) {
 if (routingWas === overlay) return;
@@ -93534,6 +93611,7 @@ points.push(lamp);
 let shadowKey = "";
 let sceneWas = null;
 let sceneStamp = 0;
+let lampWays = [];
 let litFaces = [];
 let glowKey = "";
 let overWas = null;
@@ -93583,14 +93661,21 @@ return 0;
 },
 shift: volumeMeshThingShift,
 sink: (face) => (!face.markId && !face.thing && face.n && Math.abs(face.n.z) < 0.5 && !String(face.doorId || "").startsWith("thing:") ? 120 : 0),
+outside: (face) => !face.room && !face.sides && !face.led && face.decal === undefined && !face.lit,
 });
 swap(solid, geometry(mesh.solid, 3));
 swap(glass, geometry(mesh.clear, 4));
+swap(clearShadow, geometry(volumeMeshBuild(scene.faces, {
+keep: (face) => Boolean(face.thing) && face.clear === true,
+alpha: () => 1,
+shift: volumeMeshThingShift,
+}).solid, 3));
 swap(lines, geometry(mesh.lines, 3));
 swap(led, geometry(volumeMeshBuild(scene.faces, { keep: isLed, alpha: () => 1 }).solid, 3));
 swap(fixtures, geometry(volumeMeshBuild(scene.faces, { keep: (face) => isFixture(face) && !isLed(face) && !isScreen(face), tag: roomOf, tagOther: roomOther, shift: volumeMeshThingShift }).solid, 3));
 swap(land, geometry(volumeMeshBuild(scene.faces, { keep: isLand, alpha: () => 1, lift: () => -4 }).solid, 3));
 litFaces = scene.faces.filter((face) => !face.line && (face.lit || isScreen(face)) && face.markId);
+lampWays = volumeLampOpenings(scene);
 triangles = mesh.triangles;
 glowKey = "";
 const b = scene.boundsMm;
@@ -93662,6 +93747,9 @@ linearRgb(hemi.groundColor, volumeGlDayRgb(VOLUME_GL_LAND, day));
 const shadow = mood && mood.shadow;
 const fade = shadow ? Math.max(0, Math.min(1, Number(shadow.fade) || 0)) : 0;
 const rise = shadow ? Number(shadow.rise) || 0 : 0;
+const moon = mood && mood.moonLight;
+const moonFade = moon ? Math.max(0, Math.min(1, Number(moon.fade) || 0)) : 0;
+const moonRise = moon ? Number(moon.rise) || 0 : 0;
 if (fade > 0 && rise > 0) {
 const high = Math.max(0, Math.min(1, (rise - 4) / 16));
 sun.intensity = (1.6 + (3.6 - 1.6) * high) * fade;
@@ -93674,14 +93762,33 @@ const up = (Math.max(rise, 3) * Math.PI) / 180;
 const far = 60;
 sun.target.position.set(cx, 0, cz);
 sun.position.set(cx + Math.cos(az) * Math.cos(up) * far, Math.sin(up) * far, cz + Math.sin(az) * Math.cos(up) * far);
+} else if (moonFade > 0.01 && moonRise > 0) {
+sun.intensity = VOLUME_GL_MOON_GAIN * moonFade;
+linearRgb(sun.color, VOLUME_MOON_LIGHT_RGB);
+const b = scene.boundsMm || { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+const cx = ((b.minX + b.maxX) / 2) * S;
+const cz = ((b.minY + b.maxY) / 2) * S;
+const az = ((Number(moon.az) || 0) * Math.PI) / 180;
+const up = (Math.max(moonRise, 3) * Math.PI) / 180;
+const far = 60;
+sun.target.position.set(cx, 0, cz);
+sun.position.set(cx + Math.cos(az) * Math.cos(up) * far, Math.sin(up) * far, cz + Math.sin(az) * Math.cos(up) * far);
 } else {
 sun.intensity = 0;
+}
+const fog = mood && mood.tint && mood.tint.fog;
+if (fog) {
+linearRgb(roomLighting.uniforms.fogColor.value, fog.rgb);
+roomLighting.uniforms.fogShare.value = Math.max(0, Math.min(1, Number(fog.share) || 0));
+roomLighting.uniforms.fogMm.value = Math.max(1, Number(fog.mm) || 1);
+} else {
+roomLighting.uniforms.fogShare.value = 0;
 }
 }
 function lampsPlace(list, eye) {
 const lamps = list || [];
 const pick = volumeMeshLampPick(lamps, eye, { spots: VOLUME_GL_SPOTS, points: VOLUME_GL_POINTS });
-roomLighting.update(pick, volumeMeshRibbonSegments(lamps), roomIndex, roomBases);
+roomLighting.update(pick, volumeMeshRibbonSegments(lamps), roomIndex, roomBases, lampWays);
 for (const [nodes, items] of [[spots, pick.spots], [points, pick.points]]) {
 for (let at = 0; at < nodes.length; at += 1) {
 const node = nodes[at];
@@ -93751,7 +93858,7 @@ renderer.render(world, camera);
 return canvas;
 }
 function drop() {
-for (const node of [solid, fixtures, land, glass, lines, led, glow, overSolid, overClear, overLines]) node.geometry.dispose();
+for (const node of [solid, fixtures, land, glass, clearShadow, lines, led, glow, overSolid, overClear, overLines]) node.geometry.dispose();
 for (const name of Object.keys(mats)) mats[name].dispose();
 routingLines.geometry.dispose();
 routingMaterial.dispose();

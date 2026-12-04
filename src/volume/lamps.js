@@ -456,7 +456,7 @@ function volumeRoomAreas(scene) {
  * Дыра двусвета в этом списке не нужна: в стопке она уже носит ключ помещения
  * под собой (`volumeStackRoomAlias`), то есть для света это одно помещение.
  */
-function volumeLampOpenings(scene) {
+export function volumeLampOpenings(scene) {
   if (!scene) return [];
   const held = volumeOpeningMemo.get(scene);
   if (held) return held;

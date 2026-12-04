@@ -136,6 +136,10 @@ export function volumeMeshColor(color, fallback = [60, 60, 60]) {
  * `options.shift(face)` — сдвиг грани целиком `{x, y, z}` в мм: вещь едет вся
  * разом, и щелей на её рёбрах не открывается (вынос по нормали их открывал —
  * дефект заказчика «рябь на гранях»).
+ * `options.outside(face)` — грань **снаружи дома** (для тумана погоды): её
+ * вершины получают `aOutside` = 1, и шейдер видеокарты топит её в тумане по
+ * дальности. Признак стоит на вершинах сплошной сетки; у прозрачных граней
+ * его нет — тюль и стекло туману не подлежат.
  *
  * Сглаживание: у грани круглого тела (`face.smooth`, `volumeRoundWith`)
  * нормаль вершины — среднее нормалей боков, сходящихся в ней. Днище (точек
@@ -151,8 +155,10 @@ export function volumeMeshBuild(faces, options = {}) {
   const sinkOf = options.sink || null;
   const tagOf = options.tag || null;
   const tagOtherOf = options.tagOther || null;
+  const outsideOf = options.outside || null;
   const tags = [];
   const otherTags = [];
+  const outside = [];
   const solid = { pos: [], nor: [], col: [] };
   const clear = { pos: [], nor: [], col: [] };
   const lines = { pos: [], col: [] };
@@ -265,6 +271,7 @@ export function volumeMeshBuild(faces, options = {}) {
       into.nor.push(vx * sign, vz * sign, vy * sign);
       if (tagOf && into === solid) tags.push(sign < 0 ? backTag : tag);
       if (tagOtherOf && into === solid) otherTags.push(otherTag);
+      if (outsideOf && into === solid) outside.push(outsideOf(face) ? 1 : 0);
       const tone = sign < 0 ? back : c;
       if (into === clear) into.col.push(tone[0], tone[1], tone[2], alpha);
       else into.col.push(tone[0], tone[1], tone[2]);
@@ -294,7 +301,7 @@ export function volumeMeshBuild(faces, options = {}) {
   }
   return {
     // `tag(face, sign)` различает лица двери; `tagOther(face)` — второе помещение откоса.
-    solid: { pos: new Float32Array(solid.pos), nor: new Float32Array(solid.nor), col: new Float32Array(solid.col), ...(tagOf ? { tag: new Float32Array(tags) } : {}), ...(tagOtherOf ? { tagOther: new Float32Array(otherTags) } : {}) },
+    solid: { pos: new Float32Array(solid.pos), nor: new Float32Array(solid.nor), col: new Float32Array(solid.col), ...(tagOf ? { tag: new Float32Array(tags) } : {}), ...(tagOtherOf ? { tagOther: new Float32Array(otherTags) } : {}), ...(outsideOf ? { outside: new Float32Array(outside) } : {}) },
     clear: { pos: new Float32Array(clear.pos), nor: new Float32Array(clear.nor), col: new Float32Array(clear.col) },
     lines: { pos: new Float32Array(lines.pos), col: new Float32Array(lines.col) },
     triangles: (solid.pos.length + clear.pos.length) / 9,

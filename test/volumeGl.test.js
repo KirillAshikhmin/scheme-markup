@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "../web/vendor/three/three.module.min.js";
 import { volumeGlMake } from "../src/volumeGl.js";
+import { volumeGlLightTable } from "../src/volumeGlLighting.js";
 import { VOLUME_CEILING_RGB } from "../src/volume.js";
 import { VOLUME_FLOOR_RGB } from "../src/volume.js";
 
@@ -134,4 +135,105 @@ test("откос получает два помещения проёма, а н�
     assert.ok(outside.getAttribute("aRoomOther").getX(0) > 0, "наружная рама не получила диапазон уличного света");
     assert.notEqual(outside.getAttribute("aRoom").getX(0), outside.getAttribute("aRoomOther").getX(0));
   } finally { harness.painter.drop(); }
+});
+
+// ——— тени прозрачных вещей, туман, луна и клин через проём (правка 2026-12-05) ———
+
+const glQuad = (patch = {}) => ({
+  p: [
+    { x: 0, y: 0, z: 0 },
+    { x: 1000, y: 0, z: 0 },
+    { x: 1000, y: 1000, z: 0 },
+    { x: 0, y: 1000, z: 0 },
+  ],
+  n: { x: 0, y: 0, z: 1 },
+  rgb: [180, 180, 180],
+  ...patch,
+});
+
+test("прозрачная вещь бросает тень, а тюль и стекло — нет", () => {
+  const harness = volumeGlTestRenderer();
+  const thing = glQuad({ thing: "t1", clear: true, alpha: 0.4 });
+  const sheer = glQuad({ clear: true, alpha: 0.4 });
+  const glass = glQuad({ clear: true, alpha: 0.25, material: "glass" });
+  try {
+    harness.painter.draw({ scene: { faces: [thing, sheer, glass], boundsMm: { minX: 0, maxX: 1000, minY: 0, maxY: 1000 } }, eye: { at: { x: 500, y: 500, z: 1600 } }, box: { width: 400, height: 400 }, ratio: 1, lamps: [] });
+    const shadow = harness.world().children.filter((node) => node.isMesh && node.castShadow && node.material.colorWrite === false);
+    assert.equal(shadow.length, 1, "нет отдельной сетки тени прозрачных вещей");
+    // Одна грань вещи — два треугольника, шесть вершин. Тюль и стекло в неё
+    // не попали: у них нет вещи (`face.thing`), и тени они не бросают.
+    assert.equal(shadow[0].geometry.getAttribute("position").count, 6);
+    assert.equal(shadow[0].material.depthWrite, false);
+    assert.equal(shadow[0].visible, true);
+  } finally {
+    harness.painter.drop();
+  }
+});
+
+test("туман погоды: улица получает признак и долю, дом — нет", () => {
+  const harness = volumeGlTestRenderer();
+  const outside = glQuad();
+  const inside = glQuad({ room: "a" });
+  const mood = { tint: { share: 0.8, rgb: [20, 20, 30], fog: { rgb: [220, 226, 236], share: 0.7, mm: 9000 } } };
+  try {
+    harness.painter.draw({ scene: { faces: [outside, inside], boundsMm: { minX: 0, maxX: 1000, minY: 0, maxY: 1000 } }, eye: { at: { x: 500, y: 500, z: 1600 } }, box: { width: 400, height: 400 }, ratio: 1, lamps: [], mood });
+    const solid = harness.world().children.find((node) => node.isMesh && node.material.type === "MeshStandardMaterial" && node.castShadow);
+    assert.deepEqual([...solid.geometry.getAttribute("aOutside").array], [1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]);
+    const shader = { ...THREE.ShaderLib.standard, uniforms: {} };
+    solid.material.onBeforeCompile(shader);
+    assert.equal(shader.uniforms.fogShare.value, 0.7);
+    assert.equal(shader.uniforms.fogMm.value, 9000);
+    assert.ok(shader.uniforms.fogColor.value.b > shader.uniforms.fogColor.value.r, "цвет тумана не переведён в линейный");
+    assert.match(shader.fragmentShader, /fogAmount/);
+    assert.match(shader.vertexShader, /aOutside/);
+    // Без тумана шейдер молчит, даже если признак улицы есть.
+    harness.painter.draw({ scene: { faces: [outside], boundsMm: { minX: 0, maxX: 1000, minY: 0, maxY: 1000 } }, eye: { at: { x: 500, y: 500, z: 1600 } }, box: { width: 400, height: 400 }, ratio: 1, lamps: [], mood: { tint: { share: 0.8, rgb: [20, 20, 30] } } });
+    assert.equal(shader.uniforms.fogShare.value, 0);
+  } finally {
+    harness.painter.drop();
+  }
+});
+
+test("ночью направленный свет — луна, днём — солнце", () => {
+  const harness = volumeGlTestRenderer();
+  const scene = { faces: [glQuad({ room: "a" })], boundsMm: { minX: -1000, maxX: 1000, minY: -1000, maxY: 1000 } };
+  const frame = (mood) => ({ scene, eye: { at: { x: 0, y: 0, z: 1600 } }, box: { width: 400, height: 400 }, ratio: 1, lamps: [], mood });
+  try {
+    harness.painter.draw(frame({ shadow: { fade: 0, rise: 0 }, moonLight: { fade: 1, az: 0, rise: 40 }, tint: { share: 0.85, rgb: [20, 22, 30] } }));
+    const light = harness.world().children.find((node) => node.isDirectionalLight);
+    assert.ok(light.intensity > 0, "луна не зажгла направленный свет");
+    assert.ok(light.color.b > light.color.r, "лунный свет не холодный");
+    assert.ok(light.position.x > 0, "луна не встала на свой азимут");
+    const moon = { intensity: light.intensity, color: light.color.getHexString(), x: light.position.x };
+    harness.painter.draw(frame({ shadow: { fade: 1, rise: 30, az: 0 }, moonLight: { fade: 0, az: 0, rise: 0 }, tint: { share: 0.2, rgb: [120, 130, 150] } }));
+    assert.ok(light.intensity > 0, "солнце не зажгло направленный свет");
+    assert.ok(light.color.r > light.color.b, "солнечный свет не тёплый");
+    assert.notEqual(light.intensity, moon.intensity);
+    assert.notEqual(light.color.getHexString(), moon.color);
+    // Оба светила погашены — источник молчит.
+    harness.painter.draw(frame({ shadow: { fade: 0, rise: 0 }, moonLight: { fade: 0, az: 0, rise: 0 }, tint: { share: 0.9, rgb: [20, 22, 30] } }));
+    assert.equal(light.intensity, 0);
+  } finally {
+    harness.painter.drop();
+  }
+});
+
+test("свет без подробной тени кладёт клин в соседнюю комнату через открытый проём", () => {
+  const ways = [{
+    left: "a",
+    right: "b",
+    shut: false,
+    plus: [{ x: 1000, y: 0, z: 0 }, { x: 1000, y: 0, z: 2100 }],
+    minus: [{ x: 1100, y: 0, z: 0 }, { x: 1100, y: 0, z: 2100 }],
+  }];
+  const roomIndex = new Map([["a", 1], ["b", 2]]);
+  const pick = { rest: [{ room: "a", x: 0, y: 0, z: 2400, power: 1, rgb: [255, 255, 255], down: false }], fills: [] };
+  const table = volumeGlLightTable(pick, [], roomIndex, new Map(), ways);
+  assert.equal(table.data[16 + 1], 1, "своё помещение потеряло источник");
+  const intoStart = table.data[32];
+  assert.equal(table.data[33], 1, "соседняя комната не получила клин");
+  assert.equal(table.data[intoStart * 16 + 3], 2, "клин передан не конусом");
+  // Закрытый проём клина не даёт.
+  const shut = volumeGlLightTable(pick, [], roomIndex, new Map(), [{ ...ways[0], shut: true }]);
+  assert.equal(shut.data[33], 0, "закрытая граница пропустила клин");
 });

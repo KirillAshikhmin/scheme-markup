@@ -33,9 +33,11 @@ import {
   VOLUME_FOV_DEG,
   VOLUME_LAYER_BASE,
   VOLUME_MESH_SCALE,
+  VOLUME_MOON_LIGHT_RGB,
   VOLUME_NIGHT_SHARE,
   volumeIsCeiling,
   volumeIsFloor,
+  volumeLampOpenings,
   volumeMeshArtLift,
   volumeMeshBuild,
   volumeMeshLampPick,
@@ -74,6 +76,8 @@ const volumeGlMix = (a, b, share) => a.map((value, at) => value + (b[at] - value
 const VOLUME_GL_SKY = { day: [223, 233, 245], evening: [242, 201, 168], night: [143, 160, 216] };
 const VOLUME_GL_LAND = { day: [139, 133, 119], evening: [107, 90, 80], night: [42, 47, 69] };
 const VOLUME_GL_SUN = { high: [255, 244, 214], low: [255, 154, 90] };
+/** Сила лунного света: пятна луны в запасном рисовальщике — 0,6 от солнца. */
+const VOLUME_GL_MOON_GAIN = 0.9;
 
 /** Три ступени суток одним числом `day` (1 — день, 0 — ночь), как у неба кадра. */
 function volumeGlDayRgb(table, day) {
@@ -123,6 +127,11 @@ export function volumeGlMake(THREE) {
     glow: new THREE.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false }),
     over: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, toneMapped: false }),
     overClear: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, depthWrite: false, toneMapped: false }),
+    // Прозрачная вещь тени не рисует (её нет в сплошной сетке), но тень
+    // **отбрасывать должна**: в запасном рисовальщике габарит вещи остаётся
+    // преграждением свету независимо от прозрачности. Эта сетка в цветовой
+    // проход не пишет ничего, а в карту теней попадает.
+    shadowOnly: new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
     overLine: new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false }),
     // Земля плиты — только тень: сама земля нарисована фоном, и свой цвет у
     // плиты дал бы светлый прямоугольник вокруг дома.
@@ -140,6 +149,7 @@ export function volumeGlMake(THREE) {
     if (data.nor) out.setAttribute("normal", new THREE.BufferAttribute(data.nor, 3));
     if (data.tag) out.setAttribute("aRoom", new THREE.BufferAttribute(data.tag, 1));
     if (data.tagOther) out.setAttribute("aRoomOther", new THREE.BufferAttribute(data.tagOther, 1));
+    if (data.outside) out.setAttribute("aOutside", new THREE.BufferAttribute(data.outside, 1));
     out.setAttribute("color", new THREE.BufferAttribute(data.col, size));
     return out;
   };
@@ -154,6 +164,9 @@ export function volumeGlMake(THREE) {
   solid.receiveShadow = true;
   const glass = new THREE.Mesh(empty(), mats.clear);
   glass.renderOrder = 2;
+  // Тень прозрачных вещей — отдельной невидимой сеткой (см. mats.shadowOnly).
+  const clearShadow = new THREE.Mesh(empty(), mats.shadowOnly);
+  clearShadow.castShadow = true;
   // Тела светильников тени не бросают (дефект заказчика: «свет от люстры
   // неверно рассчитывается, откуда там такая тень?»): источник стоит внутри
   // самого светильника, и его плафоны закрывали бы от него полкомнаты.
@@ -175,7 +188,7 @@ export function volumeGlMake(THREE) {
   const routingMaterial = new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false, depthTest: false, transparent: true, opacity: .9 });
   const routingLines = new THREE.LineSegments(empty(), routingMaterial);
   routingLines.renderOrder = 6;
-  world.add(solid, fixtures, land, glass, lines, led, glow, overSolid, overClear, overLines, routingLines);
+  world.add(solid, fixtures, land, glass, clearShadow, lines, led, glow, overSolid, overClear, overLines, routingLines);
   let routingWas = null;
   function routingMesh(overlay) {
     if (routingWas === overlay) return;
@@ -234,6 +247,8 @@ export function volumeGlMake(THREE) {
 
   let sceneWas = null;
   let sceneStamp = 0;
+  // Открытые границы помещений этой сцены — для клина света в соседнюю комнату.
+  let lampWays = [];
   let litFaces = [];
   let glowKey = "";
   let overWas = null;
@@ -304,14 +319,27 @@ export function volumeGlMake(THREE) {
       // Стены, полотна дверей и ворот уходят в пол на 12 см: у их подножия
       // карта теней пропускала полоску света из соседней комнаты.
       sink: (face) => (!face.markId && !face.thing && face.n && Math.abs(face.n.z) < 0.5 && !String(face.doorId || "").startsWith("thing:") ? 120 : 0),
+      // Туман погоды — только снаружи дома: правило то же, что у запасного
+      // рисовальщика (`volume/frame.js`). Внутри дома тумана нет.
+      outside: (face) => !face.room && !face.sides && !face.led && face.decal === undefined && !face.lit,
     });
     swap(solid, geometry(mesh.solid, 3));
     swap(glass, geometry(mesh.clear, 4));
+    // Прозрачные вещи — в карту теней, но не в цвет: тюль и стекло тени не
+    // бросают, и эта сетка берёт только тела вещей.
+    swap(clearShadow, geometry(volumeMeshBuild(scene.faces, {
+      keep: (face) => Boolean(face.thing) && face.clear === true,
+      alpha: () => 1,
+      shift: volumeMeshThingShift,
+    }).solid, 3));
     swap(lines, geometry(mesh.lines, 3));
     swap(led, geometry(volumeMeshBuild(scene.faces, { keep: isLed, alpha: () => 1 }).solid, 3));
     swap(fixtures, geometry(volumeMeshBuild(scene.faces, { keep: (face) => isFixture(face) && !isLed(face) && !isScreen(face), tag: roomOf, tagOther: roomOther, shift: volumeMeshThingShift }).solid, 3));
     swap(land, geometry(volumeMeshBuild(scene.faces, { keep: isLand, alpha: () => 1, lift: () => -4 }).solid, 3));
     litFaces = scene.faces.filter((face) => !face.line && (face.lit || isScreen(face)) && face.markId);
+    // Проёмы и границы без стены — раз на сцену: по ним дополнительный свет
+    // кладёт клин в соседнюю комнату (`volumeGlLightTable`).
+    lampWays = volumeLampOpenings(scene);
     triangles = mesh.triangles;
     glowKey = "";
     // Тень солнца — на весь габарит сцены.
@@ -390,6 +418,14 @@ export function volumeGlMake(THREE) {
     const shadow = mood && mood.shadow;
     const fade = shadow ? Math.max(0, Math.min(1, Number(shadow.fade) || 0)) : 0;
     const rise = shadow ? Number(shadow.rise) || 0 : 0;
+    // **Пятна луны** (правка 2026-12-05): днём направленный источник — солнце,
+    // ночью — луна. Настоящий направленный свет проходит в комнату сквозь
+    // проём и ложится на пол пятном — то же, что запасной рисовальщик рисует
+    // `volumeMoonSpotFaces`; второго источника с собственной картой теней не
+    // заводится, иначе кадр стоил бы вдвое.
+    const moon = mood && mood.moonLight;
+    const moonFade = moon ? Math.max(0, Math.min(1, Number(moon.fade) || 0)) : 0;
+    const moonRise = moon ? Number(moon.rise) || 0 : 0;
     if (fade > 0 && rise > 0) {
       const high = Math.max(0, Math.min(1, (rise - 4) / 16));
       sun.intensity = (1.6 + (3.6 - 1.6) * high) * fade;
@@ -402,15 +438,35 @@ export function volumeGlMake(THREE) {
       const far = 60;
       sun.target.position.set(cx, 0, cz);
       sun.position.set(cx + Math.cos(az) * Math.cos(up) * far, Math.sin(up) * far, cz + Math.sin(az) * Math.cos(up) * far);
+    } else if (moonFade > 0.01 && moonRise > 0) {
+      sun.intensity = VOLUME_GL_MOON_GAIN * moonFade;
+      linearRgb(sun.color, VOLUME_MOON_LIGHT_RGB);
+      const b = scene.boundsMm || { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+      const cx = ((b.minX + b.maxX) / 2) * S;
+      const cz = ((b.minY + b.maxY) / 2) * S;
+      const az = ((Number(moon.az) || 0) * Math.PI) / 180;
+      const up = (Math.max(moonRise, 3) * Math.PI) / 180;
+      const far = 60;
+      sun.target.position.set(cx, 0, cz);
+      sun.position.set(cx + Math.cos(az) * Math.cos(up) * far, Math.sin(up) * far, cz + Math.sin(az) * Math.cos(up) * far);
     } else {
       sun.intensity = 0;
+    }
+    // Туман погоды: грань снаружи дома топит шейдер по дальности от глаза.
+    const fog = mood && mood.tint && mood.tint.fog;
+    if (fog) {
+      linearRgb(roomLighting.uniforms.fogColor.value, fog.rgb);
+      roomLighting.uniforms.fogShare.value = Math.max(0, Math.min(1, Number(fog.share) || 0));
+      roomLighting.uniforms.fogMm.value = Math.max(1, Number(fog.mm) || 1);
+    } else {
+      roomLighting.uniforms.fogShare.value = 0;
     }
   }
 
   function lampsPlace(list, eye) {
     const lamps = list || [];
     const pick = volumeMeshLampPick(lamps, eye, { spots: VOLUME_GL_SPOTS, points: VOLUME_GL_POINTS });
-    roomLighting.update(pick, volumeMeshRibbonSegments(lamps), roomIndex, roomBases);
+    roomLighting.update(pick, volumeMeshRibbonSegments(lamps), roomIndex, roomBases, lampWays);
     for (const [nodes, items] of [[spots, pick.spots], [points, pick.points]]) {
       for (let at = 0; at < nodes.length; at += 1) {
         const node = nodes[at];
@@ -494,7 +550,7 @@ export function volumeGlMake(THREE) {
   }
 
   function drop() {
-    for (const node of [solid, fixtures, land, glass, lines, led, glow, overSolid, overClear, overLines]) node.geometry.dispose();
+    for (const node of [solid, fixtures, land, glass, clearShadow, lines, led, glow, overSolid, overClear, overLines]) node.geometry.dispose();
     for (const name of Object.keys(mats)) mats[name].dispose();
     routingLines.geometry.dispose();
     routingMaterial.dispose();

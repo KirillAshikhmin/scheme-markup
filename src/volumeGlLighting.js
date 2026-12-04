@@ -7,6 +7,8 @@ export const VOLUME_GL_RIBBON_GAIN = 2.2;
 export const VOLUME_GL_SPOT_ANGLE = 1.25;
 export const VOLUME_GL_NARROW_ANGLE = 0.42;
 export const VOLUME_GL_NARROW_GAIN = 2.2;
+/** Доля света, уходящего клином в соседнюю комнату через открытую границу. */
+export const VOLUME_GL_WEDGE_SHARE = 0.36;
 
 /** Одна форма источника для Three.js и дополняющего шейдера. */
 export function volumeGlLampShape(item) {
@@ -27,16 +29,66 @@ export function volumeGlLampShape(item) {
  * цвет × сила, D = параметры конуса. Координаты — мировые метры Three.js.
  * От камеры таблица зависит только долей света, отданной подробным теням.
  */
-export function volumeGlLightTable(pick, ribbons, roomIndex, bases = new Map()) {
+export function volumeGlLightTable(pick, ribbons, roomIndex, bases = new Map(), ways = []) {
   const S = VOLUME_MESH_SCALE;
   const groups = Array.from({ length: roomIndex.size + 1 }, () => []);
   const add = (room, a, b, rgb, gain, d = [0, 0, 0, 0]) => {
     groups[roomIndex.get(room) || 0].push([...a, ...b, ...rgb.map((value) => volumeMeshLinear(value / 255) * gain), 0, ...d]);
   };
-  for (const seg of ribbons) add(seg.room, [seg.a.x * S, (seg.a.z - 80) * S, seg.a.y * S, 0], [seg.b.x * S, (seg.b.z - 80) * S, seg.b.y * S, 0], seg.rgb, VOLUME_GL_RIBBON_GAIN * seg.power);
+  /**
+   * **Клин через открытую границу** (правка 2026-12-05): источник, оставшийся
+   * без подробной тени, всё равно светит соседней комнате через открытый проём.
+   * Точка входа — дальняя кромка проёма (`volumeLampOpenings`), угол конуса —
+   * по её размаху из источника. Так же клин считает запасной рисовальщик
+   * (`volumeSourcePools`), только там он полигон, а здесь конус.
+   */
+  const wedge = (room, origin, rgb, gain) => {
+    if (!room) return;
+    for (const way of ways) {
+      if (way.shut || !way.plus || !way.minus) continue;
+      const into = way.left === room ? way.right : way.right === room ? way.left : null;
+      if (!into || !roomIndex.has(into)) continue;
+      const far = way.left === room ? way.minus : way.plus;
+      if (!far.length) continue;
+      let cx = 0;
+      let cy = 0;
+      let cz = 0;
+      for (const point of far) {
+        cx += point.x;
+        cy += point.y;
+        cz += point.z;
+      }
+      cx /= far.length;
+      cy /= far.length;
+      cz /= far.length;
+      const target = [cx * S, cz * S, cy * S];
+      const dx = target[0] - origin[0];
+      const dy = target[1] - origin[1];
+      const dz = target[2] - origin[2];
+      const length = Math.hypot(dx, dy, dz) || 1;
+      const axis = [dx / length, dy / length, dz / length];
+      let angle = 0.12;
+      for (const point of far) {
+        const px = point.x * S - origin[0];
+        const py = point.z * S - origin[1];
+        const pz = point.y * S - origin[2];
+        const size = Math.hypot(px, py, pz) || 1;
+        const dot = (px * axis[0] + py * axis[1] + pz * axis[2]) / size;
+        angle = Math.max(angle, Math.acos(Math.max(-1, Math.min(1, dot))));
+      }
+      angle = Math.min(0.9, angle * 1.05);
+      add(into, [...origin, 2], [...target, 0], rgb, gain * VOLUME_GL_WEDGE_SHARE, [Math.cos(angle), Math.cos(angle * 0.15), 0, 0]);
+    }
+  };
+  for (const seg of ribbons) {
+    add(seg.room, [seg.a.x * S, (seg.a.z - 80) * S, seg.a.y * S, 0], [seg.b.x * S, (seg.b.z - 80) * S, seg.b.y * S, 0], seg.rgb, VOLUME_GL_RIBBON_GAIN * seg.power);
+    const middle = [(seg.a.x + seg.b.x) / 2, (seg.a.z + seg.b.z) / 2 - 80, (seg.a.y + seg.b.y) / 2];
+    wedge(seg.room, [middle[0] * S, middle[1] * S, middle[2] * S], seg.rgb, VOLUME_GL_RIBBON_GAIN * seg.power);
+  }
   for (const item of pick.rest) {
     const shape = volumeGlLampShape(item);
     add(item.room, [...shape.position, item.down ? 2 : 1], [...shape.target, 0], item.rgb, shape.gain * item.power, [Math.cos(shape.angle), Math.cos(shape.angle * (1 - shape.penumbra)), 0, 0]);
+    wedge(item.room, shape.position, item.rgb, shape.gain * item.power);
   }
   for (const item of pick.fills) {
     const z = bases.has(item.room) ? bases.get(item.room) + 1100 : item.z;
@@ -56,12 +108,27 @@ export function volumeGlLightTable(pick, ribbons, roomIndex, bases = new Map()) 
   return { data, rows };
 }
 
-/** Устанавливает свет таблицы в стандартный материал; ресурс принадлежит рисовальщику. */
+/**
+ * Устанавливает свет таблицы в стандартный материал; ресурс принадлежит
+ * рисовальщику.
+ *
+ * Здесь же — **туман погоды для видеокарты** (правка 2026-12-05): грани
+ * снаружи дома несут `aOutside` (признак ставит `volumeMeshBuild` по тому же
+ * правилу, которым туманил запасной рисовальщик — `volume/frame.js`), а шейдер
+ * топит их по дальности от глаза. Внутри дома туман не нужен и не включается:
+ * у граней комнат `aOutside` ноль.
+ */
 export function volumeGlLightingMake(THREE, material) {
-  const uniforms = { roomLights: { value: null }, roomLightRows: { value: 1 } };
+  const uniforms = {
+    roomLights: { value: null },
+    roomLightRows: { value: 1 },
+    fogColor: { value: new THREE.Color(0, 0, 0) },
+    fogShare: { value: 0 },
+    fogMm: { value: 1 },
+  };
   let previous = null;
-  function update(pick, ribbons, roomIndex, bases) {
-    const table = volumeGlLightTable(pick, ribbons, roomIndex, bases);
+  function update(pick, ribbons, roomIndex, bases, ways) {
+    const table = volumeGlLightTable(pick, ribbons, roomIndex, bases, ways);
     if (previous && previous.length === table.data.length && previous.every((value, at) => value === table.data[at])) return;
     previous = table.data;
     if (!uniforms.roomLights.value || uniforms.roomLightRows.value !== table.rows) {
@@ -79,10 +146,10 @@ export function volumeGlLightingMake(THREE, material) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute float aRoom;\nattribute float aRoomOther;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRooms = vec2(aRoom, aRoomOther);\nvLightPoint = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+      .replace("#include <common>", "#include <common>\nattribute float aRoom;\nattribute float aRoomOther;\nattribute float aOutside;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRooms = vec2(aRoom, aRoomOther);\nvLightPoint = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvOutside = aOutside;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D roomLights;\nuniform float roomLightRows;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;")
+      .replace("#include <common>", "#include <common>\nuniform sampler2D roomLights;\nuniform float roomLightRows;\nuniform vec3 fogColor;\nuniform float fogShare;\nuniform float fogMm;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;")
       .replace("#include <lights_fragment_end>", [
         "#include <lights_fragment_end>",
         "for (int side = 0; side < 2; side++) {",
@@ -119,7 +186,26 @@ export function volumeGlLightingMake(THREE, material) {
         "    }",
         "  }",
         "}",
-      ].join("\n"));
+      ].join("\n"))
+      .replace(
+        "#include <dithering_fragment>",
+        [
+          "// Туман погоды (грань снаружи дома): доля — по дальности от глаза,",
+          "// как в запасном рисовальщике (`volume/frame.js`).",
+          "if (vOutside > 0.5 && fogShare > 0.0001) {",
+          "  float fogDistance = length(cameraPosition - vLightPoint) * 1000.0;",
+          "  float fogAmount = fogShare * (1.0 - exp(-fogDistance / max(fogMm, 1.0)));",
+          "  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, clamp(fogAmount, 0.0, 1.0));",
+          "}",
+          "#include <dithering_fragment>",
+        ].join("\n"),
+      );
   };
-  return { update, drop: () => { if (uniforms.roomLights.value) uniforms.roomLights.value.dispose(); } };
+  return {
+    update,
+    uniforms,
+    drop: () => {
+      if (uniforms.roomLights.value) uniforms.roomLights.value.dispose();
+    },
+  };
 }

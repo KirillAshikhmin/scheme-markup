@@ -165,6 +165,8 @@ export function jobOf(command, project, keys) {
       minutes: minutesOf(keys.get("time")),
       date: typeof keys.get("date") === "string" ? keys.get("date") : "",
       backdrop: typeof keys.get("backdrop") === "string" ? keys.get("backdrop") : null,
+      // `--weather`: небо и туман кадра (проверка погоды без окна параметров).
+      weather: typeof keys.get("weather") === "string" ? keys.get("weather") : null,
       // Какие лампы горят (`--lamps`): «all» — все, иначе перечень обозначений
       // через запятую. Без ключа дом не запущен вовсе, и кадр тот же, что был.
       lamps: keys.has("lamps") ? (typeof keys.get("lamps") === "string" ? keys.get("lamps") : "all") : null,

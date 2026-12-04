@@ -37,6 +37,7 @@
       const exporter = await import("/src/exporter.js");
       const volume = await import("/src/volume.js");
       const clock = await import("/src/clockMath.js");
+      const weather = await import("/src/weather.js");
       const { strings } = await import("/src/strings.js");
 
       const say = (line) => {
@@ -235,6 +236,11 @@
               times,
               topDeg: site.topDeg,
               kind: job.backdrop || undefined,
+              // `--weather`: кадр с погодой нужен, чтобы проверить туман и
+              // осадки видеокарты без ручного выбора в окне.
+              weather: job.weather
+                ? weather.weatherAt({ ...weather.WEATHER_DEFAULT, sky: job.weather }, Date.now(), site.latDeg)
+                : null,
             });
             const box = { width: job.size.width, height: job.size.height };
             const canvas = document.createElement("canvas");
