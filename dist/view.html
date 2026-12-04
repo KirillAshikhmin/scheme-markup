@@ -7446,6 +7446,9 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
 .routing-issue-title { flex:1; min-width:0; overflow-wrap:anywhere; }
 .routing-issue-count { flex:none; font-weight:650; color:#475569; }
 .routing-issue-pairs { display:grid; gap:4px; padding:0 8px 8px 12px; }
+.routing-issue-card { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:2px 10px; margin:6px 0; font-size:12px; }
+.routing-issue-card dt { color:#64748b; }
+.routing-issue-card dd { margin:0; overflow-wrap:anywhere; }
 .routing-issue-pair { text-align:left; }
 .routing-pane-head, .compact-panel-name, .compact-pane-close { display:none; }
 #app .routing-workspace.is-compact { display:block; position:relative; }
@@ -7728,7 +7731,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 4974858;
+    var PAGE_BYTES = 4990188;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -8746,8 +8749,17 @@ return value==null||equipmentWireDataObject(value)&&(value.inputBasis==null||['p
 &&(value.sharedConductor==null||typeof value.sharedConductor==='boolean')
 &&equipmentWireSnapshotValid(value.inputSnapshot,['load'])&&equipmentWireSnapshotValid(value.driverSnapshot,['powerSupply']);
 }
+const EQUIPMENT_SWITCHING_CONTACTS=Object.freeze(['NO','NC','conditional']);
+function equipmentFunctionSwitchingValid(value) {
+if(value==null)return true;
+if(!equipmentWireDataObject(value)||!EQUIPMENT_SWITCHING_CONTACTS.includes(value.contactType)||
+value.condition!=null&&typeof value.condition!=='string'||
+value.contactType==='conditional'&&!equipmentWireDataText(value.condition))return false;
+for(const key of ['inputFunctionId','outputFunctionId'])if(value[key]!=null&&!equipmentWireDataId(value[key],false))return false;
+return true;
+}
 function equipmentFunctionElectricalValid(value) {
-return value==null||equipmentWireDataObject(value)&&equipmentWireSnapshotValid(value.snapshot,['load','driverChannel']);
+return value==null||equipmentWireDataObject(value)&&equipmentWireSnapshotValid(value.snapshot,['load','driverChannel'])&&equipmentFunctionSwitchingValid(value.switching);
 }
 function equipmentDriverBindingValid(record) {
 if(!equipmentWireDataObject(record)||!equipmentWireDataId(record.id,false)||record.key!=null&&!equipmentWireDataText(record.key)||!equipmentWireDataId(record.outputFunctionId)||record.lineId!=null&&!equipmentWireDataId(record.lineId)||!equipmentWireEvidenceValid(record.evidence)||!equipmentWireDataObject(record.target))return false;
@@ -8764,7 +8776,7 @@ const EQUIPMENT_FUNCTION_KINDS = Object.freeze(['input', 'output', 'control', 's
 const EQUIPMENT_EVIDENCE_STATUSES = Object.freeze(['draft', 'owner', 'proposed', 'selected', 'verified']);
 const EQUIPMENT_ID_OWNERS = Object.freeze([
 { key: 'equipmentUnits', refs: { equipmentId: 'equipment' }, paths: { 'trackMount.railUnitId':'equipmentUnits', 'location.markId': 'marks', 'location.objectId': 'schemeObjects', 'location.routingNodeId': 'routingNodes', 'measurement.lengthSource.sectionIds.*': 'routingLedSections', 'measurement.lengthSource.markId': 'marks' } },
-{ key: 'equipmentFunctions', refs: { unitId: 'equipmentUnits' }, lists: { markIds: 'marks', sourcePlacementIds: 'placements' }, paths: { 'endpoints.*.nodeId': 'routingNodes', 'endpoints.*.portId': 'routingPorts' } },
+{ key: 'equipmentFunctions', refs: { unitId: 'equipmentUnits' }, lists: { markIds: 'marks', sourcePlacementIds: 'placements' }, paths: { 'endpoints.*.nodeId': 'routingNodes', 'endpoints.*.portId': 'routingPorts', 'electrical.switching.inputFunctionId': 'equipmentFunctions', 'electrical.switching.outputFunctionId': 'equipmentFunctions' } },
 { key: 'equipmentKits', refs: { equipmentId: 'equipment' }, paths: { 'members.*.unitId': 'equipmentUnits' } },
 { key: 'equipmentSelections', refs: { selectedEquipmentId: 'equipment' }, lists: { candidateEquipmentIds: 'equipment', fulfilledUnitIds: 'equipmentUnits', sourcePlacementIds: 'placements' } },
 ]);
@@ -11641,6 +11653,10 @@ defaultJunction: "РК", clearMark: "Очистить электрические
 "consumerPortMissing": "У потребителя нет назначенного силового порта и нет данных о связи через устройство. Укажите ввод или функцию оборудования.",
 "consumerContactsMissing": "У порта потребителя не объявлены проводники. Задайте контакты L, N и PE, иначе непрерывность не проверить.",
 "sourceContactsMissing": "У источника группы не объявлены проводники, которые требуются потребителю. Проверка непрерывности не выполнена.",
+"switchingUnknown": "Путь идёт через устройство, но переключающий контакт не описан. Укажите вход, выход и тип контакта NO/NC/условие.",
+"switchingLinksMissing": "У переключающего контакта не указаны управляющий вход и коммутируемый выход. Связность через устройство не подтверждена.",
+"switchingReferenceMissing": "Ссылка на управляющий вход или коммутируемый выход потеряна.",
+"switchingKindMismatch": "Управляющий вход должен быть входом или управлением, а коммутируемый выход — выходом.",
 "consumerUnassigned": "Физический потребитель линии не включён в состав QF.",
 "consumerMultipleGroups": "Потребитель включён в несколько QF. Проверьте отдельные вводы питания.",
 "accessBlocked": "К узлу нет доступа для обслуживания.",
@@ -13272,6 +13288,15 @@ issues: "Замечания", issueSeverities: { error: "Ошибка", warning:
 issueCounts: "Ошибки: {error} · Не хватает данных: {incomplete} · Предупреждения: {warning}",
 issuePairs: "{count} пар", issuePairsHidden: "Ещё {count} пар — в выгрузке замечаний.", issueGroupsHidden: "Ещё {count} мест не показано. Уточните фильтр серьёзности или откройте выгрузку.",
 issueShowPlace: "Показать место на плане", noIssues: "По этим условиям замечаний нет.",
+issueRoomsAll: "Все помещения", issueRoomNone: "Без помещения", issueRoom: "Помещение",
+issueReason: "Причина", issuePlace: "Место", issueActual: "Фактически", issueLimit: "Предел",
+issueRule: "Правило", issueSource: "Источник", issueRuleStatus: "Статус правила", issueMissing: "Чего не хватает",
+issueNothingMissing: "Данных достаточно", issueCables: "Кабели", issueSegments: "Участки",
+issueShowPlan: "Показать на плане", issueShowVolume: "Показать в объёме", issueRuleLegacy: "Проектное условие объекта без подтверждённого источника",
+roomFallback: "Помещение {id}", sourceHidden: "Источник скрыт владельцем",
+issuePointValue: "x {x} · y {y} мм", issueAngleValue: "угол {value}°", issueParallelValue: "параллельно {value} мм", issueDistanceValue: "{value} мм",
+distanceKinds: { parallel: "параллельно", crossing: "пересечение", oblique: "косое сближение" },
+issueMissingCodes: { inputSnapshot: "паспорт входа", targetLoadMissing: "нагрузка приёмника", consumerLoadMissing: "входная мощность", consumerUnverified: "источник данных нагрузки", sourceContactsMissing: "контакты источника", consumerContactsMissing: "контакты потребителя", switchingUnknown: "тип контакта реле", switchingLinksMissing: "вход и выход реле", switchingReferenceMissing: "ссылка контакта", switchingKindMismatch: "вид входа или выхода", groupProtectionMissing: "паспорт защиты", consumerPortMissing: "ввод потребителя" },
 localHeight: "Высоты у помещений и скатов берутся из чертежа. Пустое поле не заменяется визуальной высотой.", scaleAction: "Открыть масштаб в «Схеме»",
 constraints: "Ограничения и проходы", newConstraint: "Добавить ограничение", constraintKinds: { forbiddenZone: "Запретная зона", requiredPoint: "Обязательная точка", passage: "Проход", equipmentZone: "Зона оборудования" }, constraintKind: "Вид ограничения", constraintSaved: "Изменить ограничение", deleteConstraint: "Удалить ограничение", points: "Вершины зоны", addVertex: "Добавить вершину на плане", removeVertex: "Убрать вершину", fullHeight: "Запрет на всю высоту", minZ: "Низ от пола, мм", maxZ: "Верх от пола, мм", tolerance: "Допуск точки, мм", passageEntry: "Вход прохода", passageExit: "Выход прохода", wall: "Стена", slabPassage: "Между этажами", nextFloor: "Этаж выхода", passageWidth: "Ширина прохода, мм", passageHeight: "Высота прохода, мм", confirmPassage: "Подтверждаю место и размеры прохода в этой редакции хозяина", passageNote: "Дверь не разрешает проход. Изменение хозяина или размеров требует повторного подтверждения.", confirmed: "подтверждён", unconfirmed: "нужна проверка", assignPassage: "Проход участка", noPassage: "Проход не назначен", wallAt: "Стена ({x1}; {y1}) — ({x2}; {y2})",
 systemDistance: "Расстояние разных систем, мм", distanceHint: "Значение задаёт инженер. Пусто — требование не задано; 0 — явно без разнесения.", distanceSaved: "Расстояние между системами", distanceConflict: "Фактически {value} мм, задано {limit} мм", pickZone: "Указывайте вершины зоны по порядку. Завершите ввод кнопкой «Применить».", pickCancel: "Прекратить указание", errorAddress: "{label}: {message}",
@@ -15251,6 +15276,17 @@ placementsTotal: "Всего размещений",
 "sense": "Измерение",
 "bus": "Шина"
 },
+"switching": "Переключающий контакт",
+"switchingHint": "Тип контакта и его вход/выход описывают управляемое замыкание. Связность через устройство и состояние «включено/выключено» проверяются отдельно.",
+"switchingContacts": {
+"": "Постоянное соединение",
+"NO": "Нормально разомкнут (NO)",
+"NC": "Нормально замкнут (NC)",
+"conditional": "Замыкается по условию"
+},
+"switchingCondition": "Условие включения",
+"switchingInput": "Управляющий вход",
+"switchingOutput": "Коммутируемый выход",
 "status": {
 "complete": "Данные заполнены",
 "incomplete": "Нужны данные",
@@ -35423,9 +35459,13 @@ const kind = angleDeg <= 25 ? "parallel" : angleDeg >= 60 ? "crossing" : "obliqu
 const parallelLengthMm = kind === "parallel" ? routingParallelLength(spans, otherSpans, limit) : 0;
 const endNodes = new Set([cable.from?.nodeId, cable.to?.nodeId].filter(Boolean));
 const sharedEquipment = [other.from?.nodeId, other.to?.nodeId].some(id => id && endNodes.has(id));
+const explicit = separation.pairs.find(pair => pair.origin === "explicit");
 const evidence = { distanceMm: distance, limitMm: limit, angleDeg, parallelLengthMm, kind,
 segments: [nearest?.segmentId || null, nearest?.otherSegmentId || null], pointMm: nearest?.pointMm || null,
-rule: "routingSettings.systemDistanceMm", source: "Проектное условие объекта",
+rule: explicit ? "separationRules:" + explicit.systems.join("/") : "routingSettings.systemDistanceMm",
+source: explicit?.source || "Проектное условие объекта",
+ruleStatus: explicit?.status || "owner",
+...(explicit?.sourceHidden ? { sourceHidden: true } : {}),
 ...(sharedEquipment ? { equipmentEntry: true } : {}) };
 if (kind === "parallel") {
 issues.push({ ...routingGeomIssue("systemDistance", "routingCables", cable.id, "cable:" + other.id, [{ collection: "routingCables", id: other.id }]), evidence });
@@ -54325,6 +54365,31 @@ seen.add(edge.to); queue.push(edge.to);
 }
 return seen;
 }
+function electricalSwitchAt(context, node) {
+const project = context.project;
+const unitIds = new Set();
+if (node.data?.equipmentUnitId != null) unitIds.add(node.data.equipmentUnitId);
+for (const unit of project.equipmentUnits || []) {
+if (unit.location?.routingNodeId === node.id) unitIds.add(unit.id);
+else if (node.host?.markId != null && unit.location?.markId === node.host.markId) unitIds.add(unit.id);
+}
+const functions = (project.equipmentFunctions || []).filter(fn => unitIds.has(fn.unitId) && fn.electrical?.switching != null);
+const byId = new Map((project.equipmentFunctions || []).map(fn => [fn.id, fn]));
+const switches = functions.map(fn => {
+const switching = fn.electrical.switching;
+const input = switching.inputFunctionId != null ? byId.get(switching.inputFunctionId) : null;
+const output = switching.outputFunctionId != null ? byId.get(switching.outputFunctionId) : null;
+const problems = [];
+if (switching.inputFunctionId == null && switching.outputFunctionId == null) problems.push("switchingLinksMissing");
+if (switching.inputFunctionId != null && !input || switching.outputFunctionId != null && !output) problems.push("switchingReferenceMissing");
+if (input && !["input", "control"].includes(input.kind) || output && !["output", "control"].includes(output.kind)) problems.push("switchingKindMismatch");
+return { functionId: fn.id, contactType: switching.contactType, condition: switching.condition || null,
+inputFunctionId: switching.inputFunctionId ?? null, outputFunctionId: switching.outputFunctionId ?? null,
+inputOk: !!input, outputOk: !!output, problems };
+});
+const problems = [...new Set(switches.flatMap(row => row.problems))];
+return { found: true, proven: switches.length > 0 && problems.length === 0, switches, problems };
+}
 function electricalSwitchedAt(context, sourceReach, consumerReach) {
 const nodes = new Map();
 for (const [key, contact] of context.graph.contacts) {
@@ -54337,9 +54402,9 @@ nodes.set(contact.nodeId, entry);
 for (const [nodeId, entry] of nodes) {
 if (!entry.source || !entry.consumer) continue;
 const node = context.project.routingNodes?.find(row => row.id === nodeId);
-if (node && node.kind !== "junction") return true;
+if (node && node.kind !== "junction") return electricalSwitchAt(context, node);
 }
-return false;
+return { found: false, proven: false, switches: [], problems: [] };
 }
 function electricalContactSupply(context, endpoint) {
 const consumerConductors = routingPortConductors(context, endpoint);
@@ -54368,13 +54433,20 @@ if (routingContactPath(context.graph, from, to, context.line.id).status === "com
 if (complete) { results.push({class: klass, status: "complete"}); continue; }
 const sourceReach = electricalContactReach(context.graph, starts, context.line.id);
 const consumerReach = electricalContactReach(context.graph, ends, context.line.id);
-if (klass === "phase" && electricalSwitchedAt(context, sourceReach, consumerReach)) { results.push({class: klass, status: "switched"}); continue; }
+if (klass === "phase") {
+const switching = electricalSwitchedAt(context, sourceReach, consumerReach);
+if (switching.proven) { results.push({class: klass, status: "switched", switching}); continue; }
+if (switching.found) { results.push({class: klass, status: "switchingUnknown", switching}); continue; }
+}
 results.push({class: klass, status: "broken"});
 }
-if (results.every(row => row.status === "complete")) return {status: "complete", results};
-if (results.every(row => row.status === "complete" || row.status === "switched")) return {status: "switched", results};
-if (results.some(row => row.status === "sourceDataMissing")) return {status: "sourceDataMissing", results};
-return {status: "broken", results};
+const switching = results.find(row => row.switching)?.switching;
+const answer = status => ({status, results, ...(switching ? {switching} : {})});
+if (results.every(row => row.status === "complete")) return answer("complete");
+if (results.some(row => row.status === "broken")) return answer("broken");
+if (results.some(row => row.status === "sourceDataMissing")) return answer("sourceDataMissing");
+if (results.every(row => row.status === "complete" || row.status === "switched")) return answer("switched");
+return answer("switchingUnknown");
 }
 function electricalConsumerDevice(project, markId) {
 return (project.equipmentFunctions || []).some(fn => ["output", "bus"].includes(fn.kind) && Array.isArray(fn.markIds) && fn.markIds.includes(markId));
@@ -54548,6 +54620,11 @@ const endpoint=assigned.find(end=>key(end)===endpoints[0]) || assigned[0];
 const supply=electricalContactSupply(context,endpoint);
 if(supply.status==="contactsUnknown")add("consumerContactsMissing",cr,"connection","incomplete");
 else if(supply.status==="sourceUnknown"||supply.status==="sourceDataMissing")add("sourceContactsMissing",refs,"connection","incomplete");
+else if(supply.status==="switchingUnknown") {
+const problems=(supply.switching?.switches||[]).flatMap(sw=>(sw.problems||[]).map(problem=>({problem,functionId:sw.functionId})));
+for(const row of problems)add(row.problem,[...cr,projectElectricalRef("equipmentFunctions",row.functionId)],"switching","incomplete");
+if(!problems.length)add("switchingUnknown",cr,"connection","incomplete");
+}
 else if(supply.status==="broken")add("groupDisconnected",cr,"connection","error");
 }else if(!reached.has(endpoints[0]))add("groupDisconnected",cr,"connection","error");
 const previous=assignments.get(consumer.markId)||[];previous.push(row.lineId);assignments.set(consumer.markId,previous);
@@ -57777,7 +57854,7 @@ const lookup = index || routingIssueIndex(project);
 const section = lookup.sections.get(ref("routingLedSections"));
 const terminal = lookup.terminals.get(ref("routingTerminals"));
 const node = lookup.nodes.get(terminal?.nodeId || ref("routingNodes")) || lookup.portNode.get(ref("routingPorts"));
-const cable = lookup.cables.find(c => c.id === ref("routingCables")) || lookup.cables.find(c => c.roles.some(r => r.lineId === ref("routingLines")) || c.walk.some(s => s.segmentId === ref("routingSegments")) || node && (c.from.nodeId === node.id || c.to.nodeId === node.id));
+const cable = lookup.cables.find(c => c.id === ref("routingCables")) || lookup.cables.find(c => (c.roles || []).some(r => r.lineId === ref("routingLines")) || (c.walk || []).some(s => s.segmentId === ref("routingSegments")) || node && (c.from.nodeId === node.id || c.to.nodeId === node.id));
 const segment = lookup.segments.get(ref("routingSegments"));
 const firstNode = node || lookup.nodes.get(segment?.fromNodeId || cable?.from?.nodeId);
 const mark = lookup.marks.get(section?.markId || ref("marks"));
@@ -57785,8 +57862,66 @@ return { selection: section ? {kind:"ledSection",id:section.id} : node && ["junc
 cableId:cable?.id, lineId:ref("routingLines"), segmentId:segment?.id, nodeId:node?.id,
 schemeId:firstNode?.schemeId || mark?.schemeId || ref("schemes"), field:issue.field || "", terminalId:terminal?.id, issueKey:issue.key };
 }
-const ROUTING_ISSUE_RANK = Object.freeze({ error: 0, incomplete: 1, warning: 2 });
-const ROUTING_PLACE_CODES = new Set(["systemDistance", "distanceCrossing", "sharedPathForbidden", "sharedPathUnknown", "passage", "passageStale", "forbidden", "selfIntersection"]);
+function routingRoomIndex(project) {
+const marks = new Map((project.marks || []).map(mark => [mark.id, mark]));
+const nodes = new Map((project.routingNodes || []).map(node => [node.id, node]));
+const segments = new Map((project.routingSegments || []).map(segment => [segment.id, segment]));
+const outlines = new Map();
+for (const outline of project.outlines || []) {
+if (!outline?.roomId || !outline.schemeId) continue;
+if (!outlines.has(outline.schemeId)) outlines.set(outline.schemeId, []);
+outlines.get(outline.schemeId).push(outline);
+}
+const nodeRoom = nodeId => {
+const node = nodes.get(nodeId);
+const mark = node?.host?.markId != null ? marks.get(node.host.markId) : null;
+return mark?.roomId ?? null;
+};
+const cableRooms = new Map();
+for (const cable of project.routingCables || []) {
+const rooms = new Set();
+const add = nodeId => { const room = nodeId != null ? nodeRoom(nodeId) : null; if (room) rooms.add(room); };
+add(cable.from?.nodeId); add(cable.to?.nodeId);
+for (const step of cable.walk || []) { const segment = segments.get(step.segmentId); if (segment) { add(segment.fromNodeId); add(segment.toNodeId); } }
+cableRooms.set(cable.id, rooms);
+}
+return { project, marks, nodes, outlines, cableRooms, nodeRoom };
+}
+function routingPointInOutline(project, schemeId, pointMm, outline) {
+const scheme = findScheme(project, schemeId);
+const ppm = planPixelsPerMeter(project, schemeId);
+if (!scheme || !(ppm > 0) || !Array.isArray(outline.points) || outline.points.length < 3) return false;
+const origin = schemeAnchorOriginMm(project, schemeId);
+const x = ((pointMm.x - origin.x) / 1000 * ppm) / schemeWidthPx(scheme);
+const y = ((pointMm.y - origin.y) / 1000 * ppm) / schemeHeightPx(scheme);
+let inside = false;
+for (let i = 0, j = outline.points.length - 1; i < outline.points.length; j = i, i += 1) {
+const a = outline.points[i], b = outline.points[j];
+if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+}
+return inside;
+}
+function routingIssueRooms(index, issue, target = null) {
+const direct = (issue.refs || []).find(ref => ref.collection === "rooms")?.id ?? issue.evidence?.roomId;
+if (direct) return new Set([direct]);
+const found = target || routingIssueTarget(index.project, issue);
+if (!found) {
+for (const ref of issue.refs || []) {
+if (ref.collection === "marks") { const room = index.marks.get(ref.id)?.roomId; if (room) return new Set([room]); }
+if (ref.collection === "routingNodes") { const room = index.nodeRoom(ref.id); if (room) return new Set([room]); }
+}
+return new Set();
+}
+const point = issue.evidence?.pointMm;
+if (point && Number.isFinite(point.x) && found.schemeId) {
+const room = (index.outlines.get(found.schemeId) || []).find(outline => routingPointInOutline(index.project, found.schemeId, point, outline));
+if (room) return new Set([room.roomId]);
+}
+if (found.cableId && index.cableRooms.has(found.cableId)) return new Set(index.cableRooms.get(found.cableId));
+if (found.nodeId) { const room = index.nodeRoom(found.nodeId); if (room) return new Set([room]); }
+return new Set();
+}
+const ROUTING_ISSUE_RANK = Object.freeze({ error: 0, incomplete: 1, warning: 2 });const ROUTING_PLACE_CODES = new Set(["systemDistance", "distanceCrossing", "sharedPathForbidden", "sharedPathUnknown", "passage", "passageStale", "forbidden", "selfIntersection"]);
 function routingIssueGroups(issues) {
 const groups = new Map();
 for (const issue of issues || []) {
@@ -78614,6 +78749,17 @@ const chosen=await openMarkPicker(project,{title:w.functionMarks,multiple:true,c
 if(chosen){markIds=chosen;marks.textContent=markText();}
 }}});
 form.append(uiField(w.label,label),uiField(w.unit,unit),uiField(w.kind,kind),uiField(w.channel,channel),uiField(w.functionMarks,marks));
+const switching=equipmentUiSelect(equipmentUiChoices(w.switchingContacts),current?.electrical?.switching?.contactType||"","electrical.switching.contactType");
+const condition=equipmentUiInput(current?.electrical?.switching?.condition||"","electrical.switching.condition");
+const conditionField=uiField(w.switchingCondition,condition);
+const peerLabel=row=>(project.equipmentUnits?.find(item=>item.id===row.unitId)?.label||row.unitId)+" · "+(row.label||row.id);
+const inputChoices=[["",w.none],...(project.equipmentFunctions||[]).filter(row=>row.id!==id&&["input","control"].includes(row.kind)).map(row=>[row.id,peerLabel(row)])];
+const outputChoices=[["",w.none],...(project.equipmentFunctions||[]).filter(row=>row.id!==id&&["output","control"].includes(row.kind)).map(row=>[row.id,peerLabel(row)])];
+const switchInput=equipmentUiSelect(inputChoices,current?.electrical?.switching?.inputFunctionId||"","electrical.switching.inputFunctionId");
+const switchOutput=equipmentUiSelect(outputChoices,current?.electrical?.switching?.outputFunctionId||"","electrical.switching.outputFunctionId");
+const showCondition=()=>{conditionField.hidden=switching.value!=="conditional";};
+switching.addEventListener("change",showCondition);showCondition();
+form.append(uiEl("h4",{text:w.switching}),uiEl("p",{class:"equipment-project__hint",text:w.switchingHint}),uiField(w.switching,switching),conditionField,uiField(w.switchingInput,switchInput),uiField(w.switchingOutput,switchOutput));
 const ports=uiEl("div",{class:"equipment-project__endpoints"});
 const rows=[];
 function appendEndpoint(old={}) {
@@ -78632,6 +78778,17 @@ for(const endpoint of current?.endpoints||[])appendEndpoint(endpoint);
 form.append(uiEl("h4",{text:w.endpoints}),ports,uiButton(w.addEndpoint,{on:{click:()=>appendEndpoint()}}));
 return equipmentUiMount(api,{project,title:current?w.edit+" · "+current.label:w.addFunction,form,read:()=>{
 const input={label:label.value.trim(),kind:kind.value,unitId:unit.value||null,channelKey:channel.value.trim()||null,markIds,endpoints:rows.filter(row=>!row.removed).map(row=>({...row.old,nodeId:row.node.value,portId:row.port().value,signal:row.signal.value.trim()||null}))};
+let electrical=current?.electrical?{...current.electrical}:undefined;
+if(switching.value){
+const nextSwitching={contactType:switching.value,...(switching.value==="conditional"?{condition:condition.value.trim()}:{})};
+if(switchInput.value)nextSwitching.inputFunctionId=switchInput.value;
+if(switchOutput.value)nextSwitching.outputFunctionId=switchOutput.value;
+electrical={...(electrical||{}),switching:nextSwitching};
+}else if(electrical?.switching){
+electrical={...electrical};delete electrical.switching;
+if(!Object.keys(electrical).length)electrical=undefined;
+}
+if(electrical)input.electrical=electrical;
 return id?updateEquipmentFunction(project,id,input):addEquipmentFunction(project,input);
 }});
 }
@@ -98135,6 +98292,7 @@ let panHeld = false;
 let pointPicker = null;
 let notice = "";
 let issueSeverity = "";
+let issueRoom = "";
 let issuePoint = null;
 let issueScheme = null;
 let planJob = null;
@@ -98596,7 +98754,43 @@ const issuesBox = detailBox(words.issues + " (" + data.problems.length + ")", tr
 const counts = uiEl("p", { class: "routing-issue-counts" });
 const severityChoice = routingSelectControl([["", words.issueAll], ...Object.entries(words.issueSeverities)], issueSeverity, event => { issueSeverity = event.target.value; drawIssues(); });
 severityChoice.name = "issueSeverity";
+const roomIndex = routingRoomIndex(project);
+const roomIds = new Set();
+for (const issue of data.problems) for (const id of routingIssueRooms(roomIndex, issue, issue.target || routingIssueTarget(project, issue))) roomIds.add(id);
+const roomName = id => project.rooms?.find(room => room.id === id)?.name || text("routing.roomFallback", { id });
+const roomChoice = routingSelectControl([["", words.issueRoomsAll], ...[...roomIds].sort((a, b) => roomName(a).localeCompare(roomName(b), "ru")).map(id => [id, roomName(id)]), ["__none", words.issueRoomNone]], issueRoom, event => { issueRoom = event.target.value; drawIssues(); });
+roomChoice.name = "issueRoom";
+roomChoice.setAttribute("aria-label", words.issueRoom);
 const groupList = uiEl("div", { class: "routing-issue-groups" });
+const issueCard = (issue, target) => {
+const evidence = issue.evidence || {};
+const rows = [];
+const push = (label, value) => { if (value != null && String(value).trim() !== "") rows.push([label, String(value)]); };
+push(words.issueReason, issueText(issue));
+const scheme = target?.schemeId ? findScheme(project, target.schemeId) : null;
+const point = evidence.pointMm;
+const segments = (evidence.segments || []).filter(Boolean);
+push(words.issuePlace, [
+scheme?.name || target?.schemeId,
+point && Number.isFinite(point.x) ? text("routing.issuePointValue", { x: Math.round(point.x), y: Math.round(point.y) }) : null,
+segments.length ? words.issueSegments + ": " + segments.join(", ") : null,
+].filter(Boolean).join(" · "));
+if (evidence.distanceMm != null) {
+const kind = evidence.kind ? " · " + (words.distanceKinds[evidence.kind] || evidence.kind) : "";
+const angle = Number.isFinite(evidence.angleDeg) ? " · " + text("routing.issueAngleValue", { value: Math.round(evidence.angleDeg) }) : "";
+const parallel = Number.isFinite(evidence.parallelLengthMm) && evidence.parallelLengthMm > 0 ? " · " + text("routing.issueParallelValue", { value: Math.round(evidence.parallelLengthMm) }) : "";
+push(words.issueActual, text("routing.issueDistanceValue", { value: Math.round(evidence.distanceMm) }) + kind + angle + parallel);
+}
+if (evidence.limitMm != null) push(words.issueLimit, text("routing.issueDistanceValue", { value: Math.round(evidence.limitMm) }));
+push(words.issueRule, evidence.rule || null);
+push(words.issueSource, evidence.sourceHidden ? words.sourceHidden : evidence.source || words.issueRuleLegacy);
+push(words.issueRuleStatus, strings.equipmentProject?.evidenceKinds?.[evidence.ruleStatus] || evidence.ruleStatus || null);
+const missing = [...(issue.missing || []), ...(evidence.missing || [])].map(code => words.issueMissingCodes[code] || code);
+push(words.issueMissing, missing.length ? [...new Set(missing)].join(", ") : words.issueNothingMissing);
+const cableIds = [...new Set([...(issue.refs || []).filter(ref => ref.collection === "routingCables").map(ref => ref.id), target?.cableId].filter(Boolean))];
+push(words.issueCables, cableIds.map(id => data.cables.find(cable => cable.id === id)?.label || "К-" + id).join(", "));
+return uiEl("dl", { class: "routing-issue-card" }, rows.flatMap(([label, value]) => [uiEl("dt", { text: label }), uiEl("dd", { text: value })]));
+};
 const drawIssues = () => {
 const count = severity => data.problems.filter(issue => issue.severity === severity).length;
 counts.textContent = text("routing.issueCounts", { error: count("error"), incomplete: count("incomplete"), warning: count("warning") });
@@ -98605,12 +98799,17 @@ const visible = data.problems.filter(issue => {
 if (issueSeverity && issue.severity !== issueSeverity) return false;
 const target = issue.target || routingIssueTarget(project, issue);
 if (target?.cableId && !cableIds.has(target.cableId)) return false;
+if (issueRoom) {
+const rooms = routingIssueRooms(roomIndex, issue, target);
+if (issueRoom === "__none" ? rooms.size > 0 : !rooms.has(issueRoom)) return false;
+}
 return true;
 });
 const groups = routingIssueGroups(visible);
 const shown = groups.slice(0, 200);
 groupList.replaceChildren(...shown.map(group => {
 const first = group.issues[0];
+const target = first.target || routingIssueTarget(project, first);
 const box = uiEl("details", { class: "routing-issue-group routing-issue-group--" + group.severity });
 box.append(uiEl("summary", {}, [
 uiEl("span", { class: "routing-issue-state", text: words.issueSeverities[group.severity] || group.severity }),
@@ -98618,6 +98817,10 @@ uiEl("span", { class: "routing-issue-title", text: first.messageKey && text(firs
 group.issues.length > 1 ? uiEl("span", { class: "routing-issue-count", text: text("routing.issuePairs", { count: group.issues.length }) }) : null,
 ].filter(Boolean)));
 const inner = uiEl("div", { class: "routing-issue-pairs" });
+const actions = uiEl("div", { class: "routing-panel-actions" });
+actions.append(uiButton(words.issueShowPlan, { class: "ui-btn", attrs: { "data-routing-issue-plan": group.key }, on: { click: () => focusIssue(first, "plan") } }));
+if (typeof volumeRoutingOverlay === "function") actions.append(uiButton(words.issueShowVolume, { class: "ui-btn", attrs: { "data-routing-issue-volume": group.key }, on: { click: () => focusIssue(first, "volume") } }));
+inner.append(actions, issueCard(first, target));
 if (group.kind === "place") inner.append(uiButton(words.issueShowPlace, { attrs: { "data-routing-issue-place": group.key }, on: { click: () => focusIssue(first) } }));
 const pairRows = group.issues.slice(0, 40);
 for (const issue of pairRows) inner.append(uiButton(issueText(issue), { class: "ui-btn routing-issue-pair", on: { click: () => focusIssue(issue) } }));
@@ -98629,7 +98832,7 @@ if (groups.length > shown.length) groupList.append(uiEl("p", { class: "routing-n
 if (!visible.length) groupList.append(uiEl("p", { text: words.noIssues }));
 };
 drawIssues();
-issuesBox.append(counts, severityChoice, groupList);
+issuesBox.append(counts, severityChoice, roomChoice, groupList);
 target.append(issuesBox);
 const editable = appAllows("editRouting", state);
 const constraints = detailBox(words.constraints);
@@ -98672,7 +98875,11 @@ const distanceError = errorNode(); distanceForm.append(uiEl("p", { text: words.d
 distanceForm.addEventListener("submit", event => { event.preventDefault(); if (distanceForm.reportValidity()) commitPatch({ settings: { ...getState().project.routingSettings, systemDistanceMm: numberValue(value) } }, words.distanceSaved, distanceError); });
 distance.append(distanceForm,uiButton(strings.routingNetwork.separation,{attrs:{"data-network-separation-open":""},on:{click:()=>routingSeparationDialog(api)}})); target.append(distance);
 }
-function focusIssue(issue) {
+function focusIssue(issue, mode = "plan") {
+focusIssueTarget(issue);
+if (mode === "volume") { switchDisplay("volume"); fitVolume(); }
+}
+function focusIssueTarget(issue) {
 const project = getState().project;
 const target=issue.target || routingIssueTarget(project,issue);
 const evidencePoint=issue.evidence?.pointMm;

@@ -35,7 +35,36 @@ function electricalContactReach(graph, keys, lineId) {
 
 /** Управляемый контакт: достижимые от источника и от потребителя проводники
  * встречаются на одном устройстве (не коробке). Это не постоянная перемычка
- * и не разрыв — состояние «включено/выключено» проверяется отдельно. */
+ * и не разрыв. Состояние «включено/выключено» проверяется отдельно по
+ * объявленному контакту NO/NC/условие, а не по одному лишь узлу. */
+function electricalSwitchAt(context, node) {
+  const project = context.project;
+  const unitIds = new Set();
+  if (node.data?.equipmentUnitId != null) unitIds.add(node.data.equipmentUnitId);
+  for (const unit of project.equipmentUnits || []) {
+    if (unit.location?.routingNodeId === node.id) unitIds.add(unit.id);
+    else if (node.host?.markId != null && unit.location?.markId === node.host.markId) unitIds.add(unit.id);
+  }
+  const functions = (project.equipmentFunctions || []).filter(fn => unitIds.has(fn.unitId) && fn.electrical?.switching != null);
+  const byId = new Map((project.equipmentFunctions || []).map(fn => [fn.id, fn]));
+  const switches = functions.map(fn => {
+    const switching = fn.electrical.switching;
+    const input = switching.inputFunctionId != null ? byId.get(switching.inputFunctionId) : null;
+    const output = switching.outputFunctionId != null ? byId.get(switching.outputFunctionId) : null;
+    const problems = [];
+    if (switching.inputFunctionId == null && switching.outputFunctionId == null) problems.push("switchingLinksMissing");
+    if (switching.inputFunctionId != null && !input || switching.outputFunctionId != null && !output) problems.push("switchingReferenceMissing");
+    if (input && !["input", "control"].includes(input.kind) || output && !["output", "control"].includes(output.kind)) problems.push("switchingKindMismatch");
+    return { functionId: fn.id, contactType: switching.contactType, condition: switching.condition || null,
+      inputFunctionId: switching.inputFunctionId ?? null, outputFunctionId: switching.outputFunctionId ?? null,
+      inputOk: !!input, outputOk: !!output, problems };
+  });
+  const problems = [...new Set(switches.flatMap(row => row.problems))];
+  // Устройство на пути найдено, но контакт не описан — это незавершённость,
+  // а не доказанное управляемое соединение и не разрыв.
+  return { found: true, proven: switches.length > 0 && problems.length === 0, switches, problems };
+}
+
 function electricalSwitchedAt(context, sourceReach, consumerReach) {
   const nodes = new Map();
   for (const [key, contact] of context.graph.contacts) {
@@ -48,9 +77,9 @@ function electricalSwitchedAt(context, sourceReach, consumerReach) {
   for (const [nodeId, entry] of nodes) {
     if (!entry.source || !entry.consumer) continue;
     const node = context.project.routingNodes?.find(row => row.id === nodeId);
-    if (node && node.kind !== "junction") return true;
+    if (node && node.kind !== "junction") return electricalSwitchAt(context, node);
   }
-  return false;
+  return { found: false, proven: false, switches: [], problems: [] };
 }
 
 /** Питание потребителя по контактной модели: все проводники порта должны
@@ -85,13 +114,20 @@ function electricalContactSupply(context, endpoint) {
     if (complete) { results.push({class: klass, status: "complete"}); continue; }
     const sourceReach = electricalContactReach(context.graph, starts, context.line.id);
     const consumerReach = electricalContactReach(context.graph, ends, context.line.id);
-    if (klass === "phase" && electricalSwitchedAt(context, sourceReach, consumerReach)) { results.push({class: klass, status: "switched"}); continue; }
+    if (klass === "phase") {
+      const switching = electricalSwitchedAt(context, sourceReach, consumerReach);
+      if (switching.proven) { results.push({class: klass, status: "switched", switching}); continue; }
+      if (switching.found) { results.push({class: klass, status: "switchingUnknown", switching}); continue; }
+    }
     results.push({class: klass, status: "broken"});
   }
-  if (results.every(row => row.status === "complete")) return {status: "complete", results};
-  if (results.every(row => row.status === "complete" || row.status === "switched")) return {status: "switched", results};
-  if (results.some(row => row.status === "sourceDataMissing")) return {status: "sourceDataMissing", results};
-  return {status: "broken", results};
+  const switching = results.find(row => row.switching)?.switching;
+  const answer = status => ({status, results, ...(switching ? {switching} : {})});
+  if (results.every(row => row.status === "complete")) return answer("complete");
+  if (results.some(row => row.status === "broken")) return answer("broken");
+  if (results.some(row => row.status === "sourceDataMissing")) return answer("sourceDataMissing");
+  if (results.every(row => row.status === "complete" || row.status === "switched")) return answer("switched");
+  return answer("switchingUnknown");
 }
 
 /** Вторичный потребитель: у него есть типизированный выход устройства. Прямой
@@ -282,6 +318,11 @@ export function electricalProjectIssues(project) {
         const supply=electricalContactSupply(context,endpoint);
         if(supply.status==="contactsUnknown")add("consumerContactsMissing",cr,"connection","incomplete");
         else if(supply.status==="sourceUnknown"||supply.status==="sourceDataMissing")add("sourceContactsMissing",refs,"connection","incomplete");
+        else if(supply.status==="switchingUnknown") {
+          const problems=(supply.switching?.switches||[]).flatMap(sw=>(sw.problems||[]).map(problem=>({problem,functionId:sw.functionId})));
+          for(const row of problems)add(row.problem,[...cr,projectElectricalRef("equipmentFunctions",row.functionId)],"switching","incomplete");
+          if(!problems.length)add("switchingUnknown",cr,"connection","incomplete");
+        }
         else if(supply.status==="broken")add("groupDisconnected",cr,"connection","error");
       }else if(!reached.has(endpoints[0]))add("groupDisconnected",cr,"connection","error");
       const previous=assignments.get(consumer.markId)||[];previous.push(row.lineId);assignments.set(consumer.markId,previous);

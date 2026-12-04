@@ -1574,6 +1574,9 @@ body {
 .routing-issue-title { flex:1; min-width:0; overflow-wrap:anywhere; }
 .routing-issue-count { flex:none; font-weight:650; color:#475569; }
 .routing-issue-pairs { display:grid; gap:4px; padding:0 8px 8px 12px; }
+.routing-issue-card { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:2px 10px; margin:6px 0; font-size:12px; }
+.routing-issue-card dt { color:#64748b; }
+.routing-issue-card dd { margin:0; overflow-wrap:anywhere; }
 .routing-issue-pair { text-align:left; }
 .routing-pane-head, .compact-panel-name, .compact-pane-close { display:none; }
 #app .routing-workspace.is-compact { display:block; position:relative; }

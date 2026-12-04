@@ -525,9 +525,13 @@ function routingConstraintProblems(project, geometry) {
       const parallelLengthMm = kind === "parallel" ? routingParallelLength(spans, otherSpans, limit) : 0;
       const endNodes = new Set([cable.from?.nodeId, cable.to?.nodeId].filter(Boolean));
       const sharedEquipment = [other.from?.nodeId, other.to?.nodeId].some(id => id && endNodes.has(id));
+      const explicit = separation.pairs.find(pair => pair.origin === "explicit");
       const evidence = { distanceMm: distance, limitMm: limit, angleDeg, parallelLengthMm, kind,
         segments: [nearest?.segmentId || null, nearest?.otherSegmentId || null], pointMm: nearest?.pointMm || null,
-        rule: "routingSettings.systemDistanceMm", source: "Проектное условие объекта",
+        rule: explicit ? "separationRules:" + explicit.systems.join("/") : "routingSettings.systemDistanceMm",
+        source: explicit?.source || "Проектное условие объекта",
+        ruleStatus: explicit?.status || "owner",
+        ...(explicit?.sourceHidden ? { sourceHidden: true } : {}),
         ...(sharedEquipment ? { equipmentEntry: true } : {}) };
       if (kind === "parallel") {
         issues.push({ ...routingGeomIssue("systemDistance", "routingCables", cable.id, "cable:" + other.id, [{ collection: "routingCables", id: other.id }]), evidence });

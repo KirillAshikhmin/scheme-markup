@@ -8,7 +8,7 @@ export const EQUIPMENT_FUNCTION_KINDS = Object.freeze(['input', 'output', 'contr
 export const EQUIPMENT_EVIDENCE_STATUSES = Object.freeze(['draft', 'owner', 'proposed', 'selected', 'verified']);
 export const EQUIPMENT_ID_OWNERS = Object.freeze([
   { key: 'equipmentUnits', refs: { equipmentId: 'equipment' }, paths: { 'trackMount.railUnitId':'equipmentUnits', 'location.markId': 'marks', 'location.objectId': 'schemeObjects', 'location.routingNodeId': 'routingNodes', 'measurement.lengthSource.sectionIds.*': 'routingLedSections', 'measurement.lengthSource.markId': 'marks' } },
-  { key: 'equipmentFunctions', refs: { unitId: 'equipmentUnits' }, lists: { markIds: 'marks', sourcePlacementIds: 'placements' }, paths: { 'endpoints.*.nodeId': 'routingNodes', 'endpoints.*.portId': 'routingPorts' } },
+  { key: 'equipmentFunctions', refs: { unitId: 'equipmentUnits' }, lists: { markIds: 'marks', sourcePlacementIds: 'placements' }, paths: { 'endpoints.*.nodeId': 'routingNodes', 'endpoints.*.portId': 'routingPorts', 'electrical.switching.inputFunctionId': 'equipmentFunctions', 'electrical.switching.outputFunctionId': 'equipmentFunctions' } },
   { key: 'equipmentKits', refs: { equipmentId: 'equipment' }, paths: { 'members.*.unitId': 'equipmentUnits' } },
   { key: 'equipmentSelections', refs: { selectedEquipmentId: 'equipment' }, lists: { candidateEquipmentIds: 'equipment', fulfilledUnitIds: 'equipmentUnits', sourcePlacementIds: 'placements' } },
 ]);
