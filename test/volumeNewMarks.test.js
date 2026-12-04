@@ -200,6 +200,39 @@ test("штора: сторона открывания — своя или та, 
   void updateMark;
 });
 
+test("штора без запущенного дома открывается своей памятью, а с домом — его позицией", async () => {
+  // Правка 2026-12-04 по вопросу владельца: «почему шторы сейчас просто
+  // коричневый лист и не открываются?». Щелчок и `E` без запущенного дома
+  // меняли `openCurtainIds` (по нему уже ходило пятно солнца), а полотно
+  // собиралось только по `curtainShares` дома — и потому стояло листом.
+  // Правило стало одно: дом, когда идёт, старше памяти показа; дом стоит —
+  // решает память.
+  const box = stand();
+  let project = box.project;
+  const type = project.markTypes.find((item) => item.code === "КШ");
+  const fr = (point) => planMmToFraction(project, box.schemeId, point);
+  const added = addMark(project, { schemeId: box.schemeId, typeId: type.id, kind: "point", points: [fr({ x: 0, y: -1950 })] });
+  project = applyMarkWalls(added.project, box.schemeId).project;
+  const id = added.marks[0].id;
+  const spanOf = (options) => {
+    const scene = volumeScene(project, box.schemeId, { roofOff: true, ...options });
+    const place = volumeMarkPlace(scene, id);
+    const cloth = scene.faces.filter((face) => face.markId === id && !face.line && face.clear);
+    const along = (point) => (point.x - place.frame.at.x) * place.frame.u.x + (point.y - place.frame.at.y) * place.frame.u.y;
+    const values = cloth.flatMap((face) => face.p.map(along));
+    return { min: Math.min(...values), max: Math.max(...values), count: cloth.length };
+  };
+  const width = (span) => span.max - span.min;
+  const closed = spanOf({});
+  assert.ok(closed.count > 0, "у шторы нет ткани");
+  const manual = spanOf({ openCurtainIds: new Set([id]) });
+  assert.ok(width(manual) < width(closed) * 0.8, "без дома ткань не собралась по памяти показа");
+  const home = spanOf({ curtainShares: new Map([[id, 1]]) });
+  assert.ok(Math.abs(width(home) - width(manual)) < 1, "дом и память дают разную ширину ткани");
+  const homeClosed = spanOf({ openCurtainIds: new Set([id]), curtainShares: new Map([[id, 0]]) });
+  assert.ok(Math.abs(width(homeClosed) - width(closed)) < 1, "дом не старше памяти показа");
+});
+
 test("бризер — тот же «Бризер», у которого в составе «Подогрев»", async () => {
   const { typeDeviceOf } = await import("../src/model.js");
   const { deviceWindowModel } = await import("../src/panels/deviceSettings.js");

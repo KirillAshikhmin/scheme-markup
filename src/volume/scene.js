@@ -59,7 +59,7 @@ import {
   volumeWallSolids,
   volumeDoorOpen,
 } from "./walls.js";
-import { volumeCurtainShare, volumeSheerPlaces, volumeShiftRoomLight, volumeSunOpenings } from "./sun.js";
+import { volumeCurtainOpen, volumeCurtainShare, volumeSheerPlaces, volumeShiftRoomLight, volumeSunOpenings } from "./sun.js";
 import { volumeMarkFaces, volumeMarkProbe, volumeMarkViewLines, volumeMarks, volumeRoundWith } from "./marks.js";
 import {
   VOLUME_SLAB_MM,
@@ -1337,9 +1337,18 @@ function volumeSceneBuild(project, schemeId, options = {}) {
     // тело оставляет: иначе прибор пропал бы вовсе.
     const thingBody = place.objectId !== null && modelled.has(place.objectId);
     if (!thingBody) {
-      // Позиция шторы (таск 09 сценариев) — только когда её дали: без имитации
-      // доводов позиции нет, и штора та же, что до таска.
-      volumeMarkFaces(place, faces, options.curtainShares ? volumeCurtainShare(options.curtainShares, place.markId) : 0);
+      // **Позиция шторы: дом старше памяти показа, память — старше ничего.**
+      // Дом, когда идёт, отдаёт долю (`curtainShares`) — она и решает. Дом
+      // стоит — доводов позиции у него нет, и штора открывается **своей
+      // памятью** (`openCurtainIds`, G332): до правки 2026-12-04 без дома
+      // полотно не собиралось вовсе, хотя щелчок и `E` меняли именно эту
+      // память и пятно солнца уже ходило за ней.
+      const opened = options.curtainShares
+        ? volumeCurtainShare(options.curtainShares, place.markId)
+        : volumeCurtainOpen(options.openCurtainIds, place.markId)
+          ? 1
+          : 0;
+      volumeMarkFaces(place, faces, opened);
     }
     // Метка в комнате — её (таск 09 сценариев). Щуп — от лица вещи внутрь: у
     // метки на стене лицо лежит на кромке контура.
