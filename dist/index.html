@@ -7438,6 +7438,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
 .electrical-project-form fieldset { min-width:0; margin:0; padding:12px; border:1px solid var(--panel-line); border-radius:8px; }
 .electrical-project-form legend { padding:0 5px; color:var(--panel-text); }
 .electrical-project-form details > summary { cursor:pointer; padding:8px 0; color:var(--panel-text); }
+.electrical-controlled-load:not([hidden]) { display:flex; flex-direction:column; gap:12px; }
 .electrical-choice-list { max-height:260px; overflow:auto; margin-top:10px; }
 .electrical-choice { display:flex; align-items:center; gap:10px; padding:7px 4px; cursor:pointer; min-width:0; }
 .electrical-choice[hidden] { display:none; }
@@ -7559,7 +7560,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 4327444;
+    var PAGE_BYTES = 4359073;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -8723,17 +8724,17 @@ const coreMap=cores.map(c=>({core:c.core,function:c.function||c.fromSignal,from:
 return {patch:{put:{routingCables:[{...cable,roles:cable.roles.map(r=>r.lineId===lineId?{...r,coreMap}:r),dcProtectionEnd:dcProtectionEnd??null,dcFaultCurrentA:dcFaultCurrentA??null}]}},problems:[]};
 }
 
-// src/routing/electricalProject.js
+// src/routing/electricalData.js
 const ELECTRICAL_PROTOCOLS = Object.freeze(["power","signal","dali","modbusRtu","knx","ethernet","other"]);
 const ELECTRICAL_LOAD_FIELDS = Object.freeze(["inputKind","network","powerW","currentA","voltageV","cosPhi","efficiency","simultaneity","phase","balanced","thirdHarmonicPercent","inrushA","inrushMs","leakageMa","requiredRcdType","voltageDropPercent"]);
-const ELECTRICAL_NUMBERS = new Set(["powerW","currentA","voltageV","cosPhi","efficiency","simultaneity"]);
-const electricalMarkFields = new Set([...ELECTRICAL_NUMBERS,"inputKind","network","connection","ip","protocols","source","status","balanced"]);
+const ELECTRICAL_NUMBERS = new Set(["powerW","designPowerW","controlledPowerW","currentA","voltageV","cosPhi","efficiency","simultaneity"]);
+const electricalMarkFields = new Set([...ELECTRICAL_NUMBERS,"inputKind","network","connection","ip","protocols","source","sourceUrl","status","balanced","nature","role","purpose","currentKind","powerBasis","modelName","modelEquipmentId","modelStatus","controlledLoadState","controlledMarkIds"]);
 const electricalText = value => typeof value === "string" && !!value.trim();
 const projectElectricalRef = (collection,id) => ({collection,id});
 function electricalIssue(code, refs=[], field="", severity="incomplete") {
 return {...routingIssue(code,field,refs),key:"electricalProject:"+code+":"+refs.map(r=>r.collection+"."+r.id).join(":")+":"+field,severity,messageKey:"electricalProject.problems."+code};
 }
-function electricalMarkData(input) {
+function electricalMarkData(input,project=null,markId=null) {
 const fail = field => ({value:null,problems:[electricalIssue("invalidData",[],field,"error")]});
 if(!input || typeof input !== "object" || Array.isArray(input)) return fail("electrical");
 const value={};
@@ -8743,6 +8744,9 @@ if(item === null || item === undefined || item === "") continue;
 if(ELECTRICAL_NUMBERS.has(key)) {
 if(!Number.isFinite(item) || item < 0 || ["voltageV","cosPhi","efficiency"].includes(key)&&item===0 || ["cosPhi","efficiency","simultaneity"].includes(key)&&item>1) return fail(key);
 value[key]=item;
+} else if(key==="controlledMarkIds") {
+if(!Array.isArray(item)||new Set(item).size!==item.length||item.some(id=>typeof id!=="string"||!/^[1-9][0-9]*$/.test(id)||id===markId||project&&!project.marks.some(mark=>mark.id===id&&mark.kind!=="comment")))return fail(key);
+if(item.length)value[key]=[...item];
 } else if(key==="balanced") {
 if(typeof item!=="boolean")return fail(key);
 value[key]=item;
@@ -8752,163 +8756,17 @@ if(item.length)value[key]=[...new Set(item)];
 } else {
 if(typeof item!=="string") return fail(key);
 const s=item.trim();if(!s)continue;
-if(key==="status"&&!["draft","verified"].includes(s) || key==="inputKind"&&!["activeInput","activeOutput","current"].includes(s) || key==="network"&&!["singlePhaseAC","balancedThreePhaseAC","dc"].includes(s)) return fail(key);
+if(["status","modelStatus"].includes(key)&&!["draft","owner","proposed","selected","verified"].includes(s) || key==="inputKind"&&!["activeInput","activeOutput","current"].includes(s) || key==="network"&&!["singlePhaseAC","balancedThreePhaseAC","dc"].includes(s)) return fail(key);
 if(key==="ip"&&!/^IP[0-6X][0-9X]$/i.test(s)) return fail(key);
+const choices={nature:["physical","virtual"],role:["source","consumer","control","junction"],currentKind:["ac","dc"],powerBasis:["passport","design"],controlledLoadState:["none","unknown","linked"]};
+if(choices[key]&&!choices[key].includes(s))return fail(key);
+if(key==="modelEquipmentId"&&(!/^[1-9][0-9]*$/.test(s)||project&&!project.equipment?.some(item=>item.id===s)))return fail(key);
+if(key==="sourceUrl"){try{const url=new globalThis.URL(s);if(!["http:","https:"].includes(url.protocol)||!url.hostname)return fail(key);}catch{return fail(key);}}
 value[key]=key==="ip"?s.toUpperCase():s;
 }
 }
-if(value.status==="verified"&&!value.source) return fail("source");
+if(value.status==="verified"&&!value.source&&!value.sourceUrl) return fail("source");
 return {value:Object.keys(value).length?value:null,problems:[]};
-}
-function electricalNodeLoad(project,node) {
-if(node?.data?.loadSnapshot?.family==="load") return {snapshot:node.data.loadSnapshot,origin:"passport"};
-const mark=project.marks?.find(m=>m.id===node?.host?.markId),data=mark?.electrical;
-if(!data)return {snapshot:null,origin:null};
-return {snapshot:{family:"load",data:Object.fromEntries(ELECTRICAL_LOAD_FIELDS.filter(k=>data[k]!=null).map(k=>[k,data[k]])),source:{document:data.source||"",status:data.status||"draft",kind:"mark"}},origin:"mark"};
-}
-function electricalGroupPatch(project,input={}) {
-const fail=field=>({patch:null,problems:[electricalIssue("invalidGroup",[],field,"error")]});
-const line=input.lineId?(project.routingLines||[]).find(l=>l.id===input.lineId):null;
-if(input.lineId&&(!line||line.system!=="power"))return fail("lineId");
-if(input.remove) {
-if(!line)return fail("lineId");
-const settings={...line.settings};delete settings.powerGroup;
-return {patch:{put:{routingLines:[{...line,settings}]}},problems:[]};
-}
-const markIds=new Set((project.marks||[]).filter(m=>m.kind!=="comment").map(m=>m.id));
-if(!electricalText(input.designation)||!markIds.has(input.sourceMarkId)||!Array.isArray(input.consumerMarkIds)||!input.consumerMarkIds.length
-||input.consumerMarkIds.some(id=>!markIds.has(id)||id===input.sourceMarkId)||new Set(input.consumerMarkIds).size!==input.consumerMarkIds.length)return fail("members");
-const designation=input.designation.trim();
-if((project.routingLines||[]).some(l=>l.id!==line?.id&&l.settings?.powerGroup?.sourceMarkId===input.sourceMarkId&&String(l.settings.powerGroup.designation||"").toUpperCase()===designation.toUpperCase()))return fail("designation");
-const group={designation,sourceMarkId:input.sourceMarkId,consumerMarkIds:[...input.consumerMarkIds]};
-const settings={...line?.settings,powerGroup:group};
-if(Object.hasOwn(input,"protectionProfileId")) {
-if(input.protectionProfileId) {
-const profile=(project.routingProfiles||[]).find(p=>p.id===input.protectionProfileId&&p.family==="protection");
-if(!profile)return fail("protectionProfileId");
-settings.protectionSnapshot=structuredClone(profile);
-} else delete settings.protectionSnapshot;
-}
-const next=line?{...line,settings}:{label:designation,system:"power",topology:"star",source:{nodeId:"0",portId:"0"},members:[],settings,review:{}};
-return {patch:{put:{routingLines:[next]}},problems:[]};
-}
-function electricalConsumerLoad(project,markId,line) {
-const memberIds=new Set((line?.members||[]).map(m=>m.nodeId));
-const nodes=(project.routingNodes||[]).filter(n=>n.host?.markId===markId&&(!line||memberIds.has(n.id)));
-const passports=nodes.filter(n=>n.data?.loadSnapshot?.family==="load");
-const distinct=new Set(passports.map(n=>routingInputStamp({snapshot:n.data.loadSnapshot,quantity:n.data.loadQuantity??1})));
-if(distinct.size>1)return {markId,powerW:null,ambiguous:true,origin:"passport",verified:false};
-const node=passports[0]||nodes[0]||{host:{markId}};
-const load=electricalNodeLoad(project,node),d=load.snapshot?.data||{};const quantity=node.data?.loadQuantity??1;
-let powerW=null;
-if(Number.isFinite(quantity)&&quantity>=0&&d.inputKind==="activeInput"&&Number.isFinite(d.powerW)&&d.powerW>=0)powerW=d.powerW*quantity;
-if(Number.isFinite(quantity)&&quantity>=0&&d.inputKind==="activeOutput"&&Number.isFinite(d.powerW)&&d.powerW>=0&&Number.isFinite(d.efficiency)&&d.efficiency>0&&d.efficiency<=1)powerW=d.powerW/d.efficiency*quantity;
-const verified=load.origin==="passport"?electricalText(load.snapshot?.source?.document):load.snapshot?.source?.status==="verified"&&electricalText(load.snapshot.source.document);
-return {markId,powerW,origin:load.origin,verified,snapshot:load.snapshot,ambiguous:false};
-}
-function electricalGroupRows(project) {
-return (project.routingLines||[]).filter(l=>l.system==="power"&&routingPowerGroupValid(l.settings?.powerGroup)).map(line=>{
-const group=line.settings.powerGroup,consumers=[...new Set(group.consumerMarkIds||[])].map(id=>electricalConsumerLoad(project,id,line));
-const unknownCount=consumers.filter(c=>c.powerW===null).length;
-return {lineId:line.id,...group,consumerCount:consumers.length,consumers,knownPowerW:consumers.reduce((sum,c)=>sum+(c.powerW??0),0),unknownCount,unverifiedCount:consumers.filter(c=>!c.verified).length,complete:!unknownCount&&consumers.length>0&&consumers.every(c=>c.verified),protection:line.settings.protectionSnapshot||null};
-});
-}
-function electricalAccessOf(node) {
-const own=node?.data?.serviceAccess;
-if(routingServiceAccessValid(own))return own;
-const legacy=node?.data?.ledConditions?.accessible;
-return {status:legacy===true?"accessible":legacy===false?"inaccessible":"unknown",location:"",note:""};
-}
-function electricalNodeAccessPatch(project,{nodeId,access}={}) {
-const node=project.routingNodes?.find(n=>n.id===nodeId),fail=()=>({patch:null,problems:[electricalIssue("invalidAccess",node?[projectElectricalRef("routingNodes",nodeId)]:[],"access","error")]});
-if(!node||!["junction","powerSupply","controller"].includes(node.kind)||!access||!["unknown","accessible","restricted","inaccessible"].includes(access.status)||["location","note"].some(k=>access[k]!=null&&typeof access[k]!=="string"))return fail();
-const serviceAccess={status:access.status,location:(access.location||"").trim(),note:(access.note||"").trim()};
-const data={...node.data,serviceAccess};
-if(["powerSupply","controller"].includes(node.kind)) {
-const conditions={...data.ledConditions};
-if(serviceAccess.status==="accessible")conditions.accessible=true;
-else if(serviceAccess.status==="inaccessible")conditions.accessible=false;
-else delete conditions.accessible;
-data.ledConditions=conditions;
-}
-return {patch:{put:{routingNodes:[{...node,data}]}},problems:[]};
-}
-function electricalPortBindingPatch(project,{nodeId,portId,binding}={}) {
-const node=project.routingNodes?.find(n=>n.id===nodeId),port=node?.ports?.find(p=>p.id===portId);
-const fail=()=>({patch:null,problems:[electricalIssue("invalidBinding",[projectElectricalRef("routingNodes",nodeId)],"ioBinding","error")]});
-if(!port)return fail();
-const next={...port};
-if(binding===null)delete next.ioBinding;
-else {
-if(!binding||!project.marks?.some(m=>m.id===binding.moduleMarkId&&m.kind!=="comment")||!["input","output","bus"].includes(binding.direction)||!electricalText(binding.channel)||!["draft","verified"].includes(binding.status)||binding.status==="verified"&&!electricalText(binding.source))return fail();
-if(["terminal","source"].some(k=>binding[k]!=null&&typeof binding[k]!=="string"))return fail();
-next.ioBinding={moduleMarkId:binding.moduleMarkId,direction:binding.direction,channel:binding.channel.trim(),terminal:(binding.terminal||"").trim(),source:(binding.source||"").trim(),status:binding.status};
-}
-return {patch:{put:{routingNodes:[{...node,ports:node.ports.map(p=>p.id===portId?next:p)}]}},problems:[]};
-}
-function electricalProjectIssues(project) {
-const out=[],marks=new Map((project.marks||[]).map(m=>[m.id,m])),nodes=new Map((project.routingNodes||[]).map(n=>[n.id,n]));
-const add=(code,refs,field="",severity="incomplete")=>out.push(electricalIssue(code,refs,field,severity));
-const assignments=new Map();
-for(const line of project.routingLines||[])if(line.settings?.powerGroup&&!routingPowerGroupValid(line.settings.powerGroup))add("invalidGroup",[projectElectricalRef("routingLines",line.id)],"powerGroup","error");
-for(const row of electricalGroupRows(project)) {
-const refs=[projectElectricalRef("routingLines",row.lineId)],line=project.routingLines.find(l=>l.id===row.lineId);
-if(!marks.has(row.sourceMarkId))add("groupSourceMissing",refs,"source","error");
-if(!row.protection)add("groupProtectionMissing",refs,"protection");
-const sourceNode=nodes.get(line.source.nodeId);const sourcePort=sourceNode?.ports?.find(p=>p.id===line.source.portId);
-const sourceValid=sourcePort&&sourceNode.host?.markId===row.sourceMarkId;
-if(!sourceValid)add("groupUnrouted",refs,"source");
-const key=end=>end?.portId&&end.portId!=="0"&&nodes.get(end.nodeId)?.ports?.some(p=>p.id===end.portId)?end.nodeId+"/"+end.portId:null;
-const graph=new Map(),attach=(a,b)=>{if(a&&b){if(!graph.has(a))graph.set(a,new Set());graph.get(a).add(b);}};
-for(const cable of project.routingCables||[]) {
-if(cable.status!=="connected")continue;
-const role=cable.roles.find(r=>r.lineId===line.id);if(!role)continue;
-const maps=role.coreMap||[];
-const pairs=maps.length?maps.filter(m=>!["earth","PE","neutral","N"].includes(m.function)).map(m=>[key(m.from),key(m.to)]):[[key(cable.from),key(cable.to)]];
-for(const [a,b] of pairs){attach(a,b);attach(b,a);}
-}
-const reached=new Set(),queue=sourceValid?[key(line.source)]:[];
-while(queue.length){const current=queue.pop();if(!current||reached.has(current))continue;reached.add(current);for(const next of graph.get(current)||[])queue.push(next);}
-for(const consumer of row.consumers) {
-const cr=[...refs,projectElectricalRef("marks",consumer.markId)];
-if(!marks.has(consumer.markId)){add("consumerMissing",cr,"consumer","error");continue;}
-if(consumer.powerW===null)add("consumerLoadMissing",cr,"powerW");
-if(!consumer.verified)add("consumerUnverified",cr,"source");
-if(consumer.ambiguous)add("consumerAmbiguous",cr,"load","error");
-const assigned=(line.members||[]).filter(m=>nodes.get(m.nodeId)?.host?.markId===consumer.markId);
-const endpoints=[...new Set(assigned.map(key).filter(Boolean))];
-if(endpoints.length>1)add("consumerPortAmbiguous",cr,"port");
-if(endpoints.length!==1||!reached.has(endpoints[0]))add("groupDisconnected",cr,"connection");
-const previous=assignments.get(consumer.markId)||[];previous.push(row.lineId);assignments.set(consumer.markId,previous);
-}
-const expected=new Set(row.consumerMarkIds);
-for(const member of line.members||[]) {
-const node=nodes.get(member.nodeId),markId=node?.host?.markId;
-if(node?.kind==="junction"||!markId||markId===row.sourceMarkId)continue;
-if(!expected.has(markId))add("consumerUnassigned",[...refs,projectElectricalRef("marks",markId)],"members");
-}
-}
-for(const [id,lineIds] of assignments)if(lineIds.length>1)add("consumerMultipleGroups",[projectElectricalRef("marks",id),...lineIds.map(l=>projectElectricalRef("routingLines",l))],"groups","warning");
-const io=new Map();
-for(const node of nodes.values()) {
-const refs=[projectElectricalRef("routingNodes",node.id)];
-if(["junction","powerSupply","controller"].includes(node.kind)) {
-const access=electricalAccessOf(node);
-if(access.status!=="accessible")add(access.status==="inaccessible"?"accessBlocked":"accessUnknown",refs,"serviceAccess",access.status==="inaccessible"?"error":"incomplete");
-if(!(project.routingCables||[]).some(c=>c.status==="connected"&&[c.from.nodeId,c.to.nodeId].includes(node.id)))add("nodeDisconnected",refs,"cables");
-}
-for(const port of node.ports||[]) {
-const binding=port.ioBinding;if(!binding)continue;
-const pr=[...refs,projectElectricalRef("routingPorts",port.id)];
-if(!marks.has(binding.moduleMarkId))add("moduleMissing",pr,"module","error");
-if(binding.status!=="verified"||!electricalText(binding.source))add("bindingUnverified",pr,"source");
-if(binding.direction==="bus")continue;
-const key=binding.moduleMarkId+"/"+binding.direction+"/"+String(binding.channel).trim().toUpperCase(),list=io.get(key)||[];
-list.push(...pr);io.set(key,list);
-}
-}
-for(const [key,refs] of io)if(refs.length>2)add("ioConflict",refs,key,"error");
-return out;
 }
 
 // src/volume/palette.js
@@ -9061,6 +8919,34 @@ return JSON.stringify(savedViewCamera(before)) !== JSON.stringify(savedViewCamer
 // src/strings.js
 const strings = {
 electricalProject: {
+"nature": "Физическая или виртуальная точка",
+"legacyNature": "По профилю: {value}",
+"natures": {"physical": "Физическая точка", "virtual": "Виртуальная точка"},
+"pointRole": "Роль в электропроекте",
+"roles": {"source": "Источник питания", "consumer": "Потребитель", "control": "Управляющее устройство", "junction": "Распределение"},
+"purpose": "Назначение",
+"currentKind": "Род тока",
+"currentKinds": {"ac": "Переменный ток AC", "dc": "Постоянный ток DC"},
+"powerBasis": "Использовать для расчёта",
+"powerBases": {"passport": "Заданную мощность устройства", "design": "Проектную оценку"},
+"designPowerW": "Проектная оценка собственной мощности, W",
+"ownLoadHint": "Здесь задаётся собственное потребление устройства. Паспортный предел управляемой нагрузки вводится отдельно и к мощности устройства не прибавляется.",
+"effectivePower": "Входная мощность, используемая в сводке: {value} W",
+"passportPriority": "Узел имеет назначенный паспорт нагрузки. Он определяет собственное потребление в расчёте и имеет приоритет над значениями карточки.",
+"findConsumer": "Найти потребителя",
+"controlledLoad": "Управляемая нагрузка",
+"controlledLoadState": "Подключённые потребители",
+"controlledStates": {"unknown": "Пока неизвестны", "none": "Подключённых потребителей нет", "linked": "Назначены отдельными точками"},
+"controlledPowerW": "Паспортный предел управляемой нагрузки, W",
+"controlledHint": "Выберите реальные потребители. Например, тёплый пол — отдельная точка со своей мощностью. Добавьте её обычной командой на плане, затем назначьте здесь и в нужной группе QF. Связь управления не создаёт кабели и не добавляет мощность повторно.",
+"controlledIssues": "Управляемая нагрузка требует уточнения у {count} точек",
+"missingPoint": "Точка {id} не найдена — снимите назначение или восстановите её",
+"modelSelection": "Модель и подбор",
+"modelEquipment": "Модель из справочника",
+"modelName": "Название модели",
+"modelStatus": "Статус выбора модели",
+"modelHint": "Выбор модели и проверка её электрических данных учитываются отдельно. Предложенная модель может иметь проверенный паспорт.",
+"sourceUrl": "Ссылка на источник данных",
 balanced: "Симметрия фаз подтверждена", yes: "Да", no: "Нет",
 busSettings: "Настройки шины", ipExample: "IP44", consumerPower: "{value} W · {status}",
 defaultJunction: "РК", clearMark: "Очистить электрические параметры", deleteNode: "Удалить узел",
@@ -9095,7 +8981,7 @@ defaultJunction: "РК", clearMark: "Очистить электрические
 "routeGroup": "Создать кабели группы",
 "routeHint": "Состав группы не прокладывает кабели автоматически. Подтвердите высоты и способ подключения в следующем шаге.",
 "groupHint": "Нагрузка — известная установленная входная мощность. Неизвестные потребители показаны отдельно; оценка защиты доступна в электрическом расчёте.",
-"powerW": "Мощность, W",
+"powerW": "Собственная мощность, W",
 "currentA": "Ток, A",
 "voltageV": "Напряжение, V",
 "network": "Питание",
@@ -9193,6 +9079,9 @@ defaultJunction: "РК", clearMark: "Очистить электрические
 ],
 "statuses": {
 "draft": "Черновик",
+"owner": "Задано владельцем",
+"proposed": "Предложено",
+"selected": "Подобрано",
 "verified": "Подтверждено"
 },
 "networks": {
@@ -9231,6 +9120,14 @@ defaultJunction: "РК", clearMark: "Очистить электрические
 "warning": "Проверить"
 },
 "problems": {
+"currentKindConflict": "Род тока противоречит сети питания. Уточните данные перед расчётом.",
+"powerBasisMissing": "Выберите, какую мощность использовать: заданную или проектную оценку.",
+"controlledLoadUnknown": "Не указан состав управляемой нагрузки. Предел мощности не заменяет подключённых потребителей.",
+"controlledStateConflict": "Назначены потребители, хотя указано, что управляемой нагрузки нет.",
+"controlledLoadMissing": "Управляемый потребитель удалён или является виртуальной точкой.",
+"controlledGroupMissing": "Управляемый потребитель не входит в эту группу QF. Проверьте его отдельное питание.",
+"modelMissing": "Выбранная модель удалена из справочника.",
+"virtualPhysicalAssignment": "Виртуальная точка остаётся в физическом назначении. Уточните подключение или уберите назначение.",
 "invalidData": "Проверьте значения электрических параметров. Для подтверждённых данных нужен источник.",
 "invalidGroup": "Проверьте обозначение, источник и потребителей группы. В одном щите обозначения QF не должны повторяться.",
 "invalidAccess": "Проверьте сведения о доступе к узлу.",
@@ -11025,6 +10922,7 @@ removeLogicBinding: "снятие привязки логики",
 scenarioScriptAdd: "загрузка сценария JS",
 scenarioScriptEdit: "правка текста сценария JS",
 logicBindingOptions: "опции привязки логики",
+logicBindingService: "сервис привязки логики",
 logicBindingActive: "активность привязки логики",
 },
 errors: {
@@ -11178,6 +11076,7 @@ scenarioKindUnknown: "Вид сценария — блочный, логичес
 logicBindingNotFound: "Привязка логики не найдена",
 logicBindingNotLogic: "Привязать к аксессуару можно только логический сценарий",
 logicBindingService: "Сервис аксессуара — номер с нуля",
+serviceRefMapping: "Проверьте сопоставление: для каждой потерянной функции выберите существующий сервис или оставьте её непривязанной.",
 },
 subjects: {
 mark: "Метка",
@@ -11226,6 +11125,7 @@ closeColors: "Цвета категорий «{first}» и «{second}» похо
 typeViewOffer: "{code} — {name}: общая база предлагает другое изображение",
 scenarioDeviceMissing: "Сценарий «{name}» ссылается на удалённый аксессуар",
 scenarioServiceMissing: "Сценарий «{name}» ссылается на сервис, которого у аксессуара больше нет",
+bindingServiceMissing: "Привязка логики «{name}» у {label} ссылается на отсутствующий сервис. Выберите сервис заново.",
 },
 links: {
 show: "Показать все связи",
@@ -11296,6 +11196,7 @@ closeColors: "Пар категорий с похожим цветом: {count}"
 typeViewOffer: "Типов, которым общая база предлагает изображение: {count}",
 scenarioDeviceMissing: "Сценариев со ссылкой на удалённый аксессуар: {count}",
 scenarioServiceMissing: "Сценариев со ссылкой на пропавший сервис: {count}",
+bindingServiceMissing: "Привязок логики с отсутствующим сервисом: {count}",
 },
 viewHint:
 "Справочник копируется в объект при создании и дальше живёт сам, поэтому у этих типов " +
@@ -13044,6 +12945,20 @@ confirm: "Да, удалить",
 cancel: "Отмена",
 save: "Сохранить",
 close: "Закрыть",
+},
+deviceServiceMapping: {
+title: "Сопоставление функций",
+hint: "Используемых функций больше нет в новом профиле. Для каждой выберите новый сервис или явно оставьте её непривязанной. Отмена сохраняет прежний профиль.",
+choose: "Выберите действие",
+unbound: "Оставить непривязанным",
+apply: "Применить сопоставление",
+service: "{name}{channel} · сервис {number}",
+channel: " · канал {channel}",
+missing: "Сервис {number} отсутствует",
+stale: "Объект изменён. Откройте настройку аксессуара или привязки заново.",
+bindingTitle: "Сервис привязки «{name}»",
+bindingOff: "Привязка выключена. Выбор сервиса сохранит её выключенной; опции и сценарий останутся прежними.",
+bindingOn: "Привязка включена. Выбор сервиса сохраняет её активность, опции и сценарий.",
 },
 deviceWindow: {
 open: "Аксессуар",
@@ -19578,7 +19493,8 @@ const FORMAT_VERSION_IDS = 8;
 const FORMAT_VERSION_KIND_IDS = 9;
 const FORMAT_VERSION_WORKSPACE = 10;
 const FORMAT_VERSION_ROUTING = 11;
-const FORMAT_VERSION_MAX = FORMAT_VERSION_ROUTING;
+const FORMAT_VERSION_ELECTRICAL = 12;
+const FORMAT_VERSION_MAX = FORMAT_VERSION_ELECTRICAL;
 const SHAPE_PALETTE = [
 "circle",
 "circle-cross",
@@ -20076,6 +19992,7 @@ roomId: "rooms",
 wallId: "walls",
 objectId: "schemeObjects",
 },
+paths: { "electrical.controlledMarkIds.*": "marks", "electrical.modelEquipmentId": "equipment" },
 },
 { key: "groups", refs: { schemeId: "schemes" }, lists: { markIds: "marks" } },
 { key: "outlines", refs: { schemeId: "schemes", roomId: "rooms" } },
@@ -25911,6 +25828,7 @@ smallGroup: ["groups"],
 groupAcrossSchemes: ["groups"],
 scenarioDeviceMissing: ["scenarios"],
 scenarioServiceMissing: ["scenarios"],
+bindingServiceMissing: ["logicBindings"],
 });
 const ID_KEY_PROBLEM_CODES = Object.freeze(Object.keys(ID_KEY_SUBJECTS));
 function idsMovedKey(key, moveBy) {
@@ -26754,6 +26672,7 @@ if (!Array.isArray(project.logicBindings) || removed.size === 0) return {};
 return { logicBindings: project.logicBindings.filter((binding) => !removed.has(binding.markId)) };
 }
 function projectFormatVersion(project) {
+if ((project.marks || []).some(mark => mark.electrical != null)) return FORMAT_VERSION_ELECTRICAL;
 if (project.routingVersion === 1) return FORMAT_VERSION_ROUTING;
 if ((project.reviewNotes || []).length || (project.savedViews || []).length) return FORMAT_VERSION_WORKSPACE;
 if (idsNumberedByKind(project)) return FORMAT_VERSION_KIND_IDS;
@@ -26826,10 +26745,9 @@ return base + "|" + nth;
 }
 function serviceMoves(before, after, markId) {
 const was = markDeviceOf(before, markId);
-const now = was ? markDeviceOf(after, markId) : null;
-if (!was || !now) return null;
-const from = serviceIdentities(was.services);
-const to = serviceIdentities(now.services);
+const now = markDeviceOf(after, markId);
+const from = serviceIdentities(was ? was.services : []);
+const to = serviceIdentities(now ? now.services : []);
 if (from.length === to.length && from.every((key, at) => key === to[at])) return null;
 const places = new Map(to.map((key, at) => [key, at]));
 return (index) => (index < from.length && places.has(from[index]) ? places.get(from[index]) : to.length);
@@ -26892,6 +26810,102 @@ return service === binding.service ? binding : { ...binding, service };
 });
 if (movedBindings.some((binding, at) => binding !== bindings[at])) patch.logicBindings = movedBindings;
 return Object.keys(patch).length > 0 ? { ...after, ...patch } : after;
+}
+function serviceRefChanges(before, after) {
+const used = new Map();
+const remember = (markId, from, kind, id) => {
+if (!Number.isInteger(from) || from < 0) return;
+const key = markId + ":" + from;
+if (!used.has(key)) used.set(key, { markId, from, bindingIds: new Set(), scenarioIds: new Set() });
+used.get(key)[kind].add(id);
+};
+const bindings = new Map(logicBindingsList(after).map(binding => [binding.id, binding]));
+for (const binding of logicBindingsList(before)) {
+if (bindings.get(binding.id)?.markId === binding.markId) remember(binding.markId, binding.service, "bindingIds", binding.id);
+}
+const scenarios = new Map(scenariosList(after).map(scenario => [scenario.id, scenario]));
+for (const scenario of scenariosList(before)) {
+if (scenario.kind !== "block" || scenarios.get(scenario.id)?.kind !== "block") continue;
+for (const ref of scenarioServiceRefs(scenario.targets, [])) remember(ref.markId, ref.service, "scenarioIds", scenario.id);
+}
+const profiles = new Map();
+const changes = [];
+for (const row of used.values()) {
+if (!profiles.has(row.markId)) {
+const was = markDeviceOf(before, row.markId)?.services || [];
+const now = markDeviceOf(after, row.markId)?.services || [];
+profiles.set(row.markId, { was, now, from: serviceIdentities(was), to: new Set(serviceIdentities(now)) });
+}
+const profile = profiles.get(row.markId);
+if (!profile.was[row.from] || profile.to.has(profile.from[row.from])) continue;
+changes.push({ ...row, service: profile.was[row.from], choices: profile.now.map((service, index) => ({ ...service, index })), bindingIds: [...row.bindingIds], scenarioIds: [...row.scenarioIds] });
+}
+return changes;
+}
+function serviceRefTreeMapped(before, after, moves) {
+if (Array.isArray(after)) {
+if (!Array.isArray(before)) return after;
+const keyed = new Map(before.filter(item => item && typeof item.id === "string").map(item => [item.id, item]));
+let out = after;
+after.forEach((item, at) => {
+const previous = item && typeof item.id === "string" ? keyed.get(item.id) : before[at];
+const next = serviceRefTreeMapped(previous, item, moves);
+if (next === item) return;
+if (out === after) out = [...after];
+out[at] = next;
+});
+return out;
+}
+if (!before || !after || typeof before !== "object" || typeof after !== "object") return after;
+let out = after;
+for (const key of Object.keys(after)) {
+const next = serviceRefTreeMapped(before[key], after[key], moves);
+if (next === after[key]) continue;
+if (out === after) out = { ...after };
+out[key] = next;
+}
+const key = before.markId + ":" + before.service;
+if (typeof before.markId === "string" && after.markId === before.markId && Number.isInteger(before.service) && moves.has(key)) {
+const service = moves.get(key);
+if (service !== after.service) out = { ...out, service };
+}
+return out;
+}
+function applyServiceRefMapping(before, after, mapping = []) {
+if (!before || !after || before.id !== after.id) throw modelError("serviceRefMapping");
+if (mapping === null) return { project: before, changed: false };
+const changes = serviceRefChanges(before, after);
+if (!Array.isArray(mapping) || mapping.length !== changes.length) throw modelError("serviceRefMapping");
+const expected = new Map(changes.map(row => [row.markId + ":" + row.from, row]));
+const moves = new Map();
+for (const row of mapping) {
+const key = row?.markId + ":" + row?.from;
+const change = expected.get(key);
+if (!change || typeof row.markId !== "string" || moves.has(key) || !Number.isInteger(row.from) || row.to !== null && (!Number.isInteger(row.to) || !change.choices.some(choice => choice.index === row.to))) throw modelError("serviceRefMapping");
+moves.set(key, row.to === null ? change.choices.length : row.to);
+}
+if (moves.size === 0) return { project: after, changed: after !== before };
+const patch = {};
+const beforeBindings = new Map(logicBindingsList(before).map(binding => [binding.id, binding]));
+const bindings = logicBindingsList(after);
+const mappedBindings = bindings.map(binding => {
+const previous = beforeBindings.get(binding.id);
+const key = previous?.markId + ":" + previous?.service;
+if (!previous || previous.markId !== binding.markId || !moves.has(key) || moves.get(key) === binding.service) return binding;
+return { ...binding, service: moves.get(key) };
+});
+if (mappedBindings.some((binding, at) => binding !== bindings[at])) patch.logicBindings = mappedBindings;
+const beforeScenarios = new Map(scenariosList(before).map(scenario => [scenario.id, scenario]));
+const scenarios = scenariosList(after);
+const mappedScenarios = scenarios.map(scenario => {
+const previous = beforeScenarios.get(scenario.id);
+if (scenario.kind !== "block" || previous?.kind !== "block") return scenario;
+const targets = serviceRefTreeMapped(previous.targets, scenario.targets, moves);
+return targets === scenario.targets ? scenario : { ...scenario, targets };
+});
+if (mappedScenarios.some((scenario, at) => scenario !== scenarios[at])) patch.scenarios = mappedScenarios;
+const project = Object.keys(patch).length ? { ...after, ...patch } : after;
+return { project, changed: project !== before };
 }
 function scenarioServiceRefs(value, out) {
 if (Array.isArray(value)) {
@@ -27011,6 +27025,8 @@ for (const mark of project.marks) {
 const opening = markOpeningHit(project, mark);
 if (!opening) continue;
 if (markInReveal(project, mark)) continue;
+if (Object.hasOwn(mark.device || {}, "doorId") && mark.device.doorId === opening.id
+&& markDeviceOf(project, mark.id)?.services.some(service => service.type === "ContactSensor")) continue;
 problems.push(
 problem(
 "markInOpening",
@@ -27136,10 +27152,20 @@ continue;
 }
 const gone = scenarioServiceRefs(scenario.targets, []).some((ref) => {
 const count = serviceCount(ref.markId);
-return count !== null && ref.service >= count;
+return count === null || ref.service >= count;
 });
 if (gone) problems.push(problem("scenarioServiceMissing", { name: scenario.name || "" }, scenario.id, "warning"));
 }
+}
+const bindingProfiles = new Map();
+for (const binding of logicBindingsList(project)) {
+if (!binding) continue;
+if (!bindingProfiles.has(binding.markId)) bindingProfiles.set(binding.markId, markDeviceOf(project, binding.markId));
+const profile = bindingProfiles.get(binding.markId);
+if (profile && Number.isInteger(binding.service) && binding.service >= 0 && binding.service < profile.services.length) continue;
+const mark = findMark(project, binding.markId);
+const scenario = findScenario(project, binding.scenarioId);
+problems.push(problem("bindingServiceMissing", { name: scenario?.name || "", label: mark ? markLabel(project, mark) : problemSubject("mark") }, binding.id, "warning"));
 }
 return problems;
 }
@@ -27547,35 +27573,48 @@ replies: (note.replies || []).map(reply => replies.get(reply.key) || { ...reply,
 });
 return { ...result, project: withProject(project, { reviewNotes: notes, counters: mint.counters }) };
 }
+function electricalMarkIsPhysical(project,markOrId) {
+const mark=typeof markOrId==="string"?project.marks?.find(item=>item.id===markOrId):markOrId;
+if(!mark||mark.kind==="comment")return false;
+if(mark.electrical?.nature)return mark.electrical.nature==="physical";
+return markDeviceOf(project,mark.id)?.kind!=="virtualSwitch";
+}
 function createRoutingLine(project, input) {
+for(const end of [input?.source,input?.junction,...(Array.isArray(input?.recipients)?input.recipients:[])].filter(Boolean)) {
+const markId=end.nodeId?project.routingNodes?.find(node=>node.id===end.nodeId)?.host?.markId:end.host?.markId;
+if(markId&&markId!=="0"&&!electricalMarkIsPhysical(project,markId))return {project,changed:false,problems:[{...routingIssue("virtualPhysicalAssignment","host",[{collection:"marks",id:markId}]),messageKey:"electricalProject.problems.virtualPhysicalAssignment"}]};
+}
 const mint = idMint(project);
 const prepared = routingPrepareLine(project, input, mint);
 if (prepared.problems.length) return { project, changed: false, problems: prepared.problems };
 const checked = routingPreparePatch(project, { put: prepared.patch }, {}, mint);
 if (checked.problems.length) return { project, changed: false, problems: checked.problems };
 const after = withProject(project, { ...prepared.patch, counters: mint.counters, routingVersion: 1, formatVersion: FORMAT_VERSION_ROUTING });
-return { project: after, changed: true, problems: [], line: prepared.line };
+return { project: { ...after, formatVersion: projectFormatVersion(after) }, changed: true, problems: [], line: prepared.line };
 }
 function applyRoutingPatch(project, patch, options = {}) {
 const mint = idMint(project);
 const prepared = routingPreparePatch(project, patch, options, mint);
 if (prepared.problems.length || !prepared.patch) return { project, changed: false, problems: prepared.problems };
-return { project: withProject(project, { ...prepared.patch, counters: mint.counters, routingVersion: 1, formatVersion: FORMAT_VERSION_ROUTING }), changed: true, problems: [] };
+const after = withProject(project, { ...prepared.patch, counters: mint.counters, routingVersion: 1, formatVersion: FORMAT_VERSION_ROUTING });
+return { project: { ...after, formatVersion: projectFormatVersion(after) }, changed: true, problems: [] };
 }
 function applyRoutingProposal(project, proposal) {
 return routingApplyProposal(project, proposal, applyRoutingPatch);
 }
 function setRoutingLedFeeds(project, input) {
+if(input?.markId&&!electricalMarkIsPhysical(project,input.markId))return {project,changed:false,problems:[{...routingIssue("virtualPhysicalAssignment","markId",[{collection:"marks",id:input.markId}]),messageKey:"electricalProject.problems.virtualPhysicalAssignment"}]};
 return routingSetLedFeeds(project, input, applyRoutingPatch);
 }
 function setMarkElectrical(project, markId, input, options = {}) {
 const mark = project.marks.find(item => item.id === markId && item.kind !== "comment");
-const prepared = electricalMarkData(input);
+const prepared = electricalMarkData(input,project,markId);
 if (!mark || prepared.problems.length || options.expectedStamp && options.expectedStamp !== routingInputStamp(project)) return { project, changed: false, problems: prepared.problems.length ? prepared.problems : [routingIssue("stale")] };
 if (routingInputStamp(mark.electrical || null) === routingInputStamp(prepared.value)) return { project, changed: false, problems: [] };
 const next = { ...mark };
 if (prepared.value) next.electrical = prepared.value; else delete next.electrical;
-return { project: withProject(project, { marks: project.marks.map(item => item.id === markId ? next : item) }), changed: true, problems: [] };
+const after = withProject(project, { marks: project.marks.map(item => item.id === markId ? next : item) });
+return { project: { ...after, formatVersion: projectFormatVersion(after) }, changed: true, problems: [] };
 }
 
 // src/store.js
@@ -47813,6 +47852,206 @@ if (!faces[index].line) faces[index].thing = thing;
 }
 }
 
+// src/routing/electricalProject.js
+function electricalControlProblems(project,mark,line=null) {
+const data=mark?.electrical||{},ids=Array.isArray(data.controlledMarkIds)?data.controlledMarkIds:[];
+const state=data.controlledLoadState||(ids.length?"linked":data.role==="control"?"unknown":"none"),problems=[];
+if(state==="unknown"||state==="linked"&&!ids.length)problems.push("controlledLoadUnknown");
+if(state==="none"&&ids.length)problems.push("controlledStateConflict");
+for(const id of ids) {
+if(!electricalMarkIsPhysical(project,id))problems.push("controlledLoadMissing");
+else if(line?.settings?.powerGroup&&!line.settings.powerGroup.consumerMarkIds.includes(id))problems.push("controlledGroupMissing");
+}
+return [...new Set(problems)];
+}
+function electricalCurrentConflict(data,network=data?.network) {
+return data?.currentKind==="dc"&&["singlePhaseAC","balancedThreePhaseAC"].includes(network)||data?.currentKind==="ac"&&network==="dc";
+}
+function electricalNodeLoad(project,node,line=null) {
+const mark=project.marks?.find(m=>m.id===node?.host?.markId),data=mark?.electrical;
+const missing=electricalControlProblems(project,mark,line).map(code=>"electrical."+code);
+if(mark&&!electricalMarkIsPhysical(project,mark))return {snapshot:null,origin:"virtual",missing:["electrical.nature"]};
+const hosts=mark?(project.routingNodes||[]).filter(item=>item.host?.markId===mark.id):[];
+if(node&&!hosts.some(item=>item===node||item.id&&item.id===node.id))hosts.push(node);
+const passports=hosts.filter(item=>item.data?.loadSnapshot?.family==="load");
+const distinct=new Set(passports.map(item=>routingInputStamp({snapshot:item.data.loadSnapshot,quantity:item.data.loadQuantity??1})));
+if(distinct.size>1)return {snapshot:null,origin:"passport",ambiguous:true,quantity:null,missing:[...missing,"electrical.loadAmbiguous"]};
+const assigned=passports[0];
+if(assigned) {
+if(electricalCurrentConflict(data,assigned.data.loadSnapshot.data?.network))missing.push("electrical.currentKind");
+return {snapshot:assigned.data.loadSnapshot,origin:"passport",quantity:assigned.data.loadQuantity??1,equipmentId:assigned.data.equipmentId||null,missing};
+}
+const quantities=new Set(hosts.filter(item=>item.data?.loadQuantity!=null).map(item=>item.data.loadQuantity));
+if(quantities.size>1)return {snapshot:null,origin:"mark",ambiguous:true,quantity:null,missing:[...missing,"electrical.loadAmbiguous"]};
+const quantity=quantities.size?[...quantities][0]:1;
+if(!data)return {snapshot:null,origin:null,quantity,missing};
+const own={...data};
+if(data.powerBasis==="design")own.powerW=data.designPowerW;
+else if(!data.powerBasis&&data.designPowerW!=null){delete own.powerW;missing.push("electrical.powerBasis");}
+if(electricalCurrentConflict(data))missing.push("electrical.currentKind");
+const snapshot={family:"load",data:Object.fromEntries(ELECTRICAL_LOAD_FIELDS.filter(k=>own[k]!=null).map(k=>[k,own[k]])),source:{document:data.source||data.sourceUrl||"",url:data.sourceUrl||"",status:data.status||"draft",kind:"mark"}};
+return {snapshot,origin:"mark",quantity,missing};
+}
+function electricalGroupPatch(project,input={}) {
+const fail=field=>({patch:null,problems:[electricalIssue("invalidGroup",[],field,"error")]});
+const line=input.lineId?(project.routingLines||[]).find(l=>l.id===input.lineId):null;
+if(input.lineId&&(!line||line.system!=="power"))return fail("lineId");
+if(input.remove) {
+if(!line)return fail("lineId");
+const settings={...line.settings};delete settings.powerGroup;
+return {patch:{put:{routingLines:[{...line,settings}]}},problems:[]};
+}
+const markIds=new Set((project.marks||[]).filter(m=>electricalMarkIsPhysical(project,m)).map(m=>m.id));
+if(!electricalText(input.designation)||!markIds.has(input.sourceMarkId)||!Array.isArray(input.consumerMarkIds)||!input.consumerMarkIds.length
+||input.consumerMarkIds.some(id=>!markIds.has(id)||id===input.sourceMarkId)||new Set(input.consumerMarkIds).size!==input.consumerMarkIds.length)return fail("members");
+const designation=input.designation.trim();
+if((project.routingLines||[]).some(l=>l.id!==line?.id&&l.settings?.powerGroup?.sourceMarkId===input.sourceMarkId&&String(l.settings.powerGroup.designation||"").toUpperCase()===designation.toUpperCase()))return fail("designation");
+const group={designation,sourceMarkId:input.sourceMarkId,consumerMarkIds:[...input.consumerMarkIds]};
+const settings={...line?.settings,powerGroup:group};
+if(Object.hasOwn(input,"protectionProfileId")) {
+if(input.protectionProfileId) {
+const profile=(project.routingProfiles||[]).find(p=>p.id===input.protectionProfileId&&p.family==="protection");
+if(!profile)return fail("protectionProfileId");
+settings.protectionSnapshot=structuredClone(profile);
+} else delete settings.protectionSnapshot;
+}
+const next=line?{...line,settings}:{label:designation,system:"power",topology:"star",source:{nodeId:"0",portId:"0"},members:[],settings,review:{}};
+return {patch:{put:{routingLines:[next]}},problems:[]};
+}
+function electricalConsumerLoad(project,markId,line) {
+const node=project.routingNodes?.find(item=>item.host?.markId===markId)||{host:{markId}};
+const load=electricalNodeLoad(project,node,line),d=load.snapshot?.data||{};const quantity=load.quantity??1;
+let powerW=null;
+if(Number.isFinite(quantity)&&quantity>=0&&d.inputKind==="activeInput"&&Number.isFinite(d.powerW)&&d.powerW>=0)powerW=d.powerW*quantity;
+if(Number.isFinite(quantity)&&quantity>=0&&d.inputKind==="activeOutput"&&Number.isFinite(d.powerW)&&d.powerW>=0&&Number.isFinite(d.efficiency)&&d.efficiency>0&&d.efficiency<=1)powerW=d.powerW/d.efficiency*quantity;
+if(load.missing?.some(field=>field.endsWith("currentKind")||field.endsWith("powerBasis")))powerW=null;
+const verified=load.origin==="passport"?electricalText(load.snapshot?.source?.document):load.snapshot?.source?.status==="verified"&&electricalText(load.snapshot.source.document);
+return {markId,powerW,origin:load.origin,verified,snapshot:load.snapshot,ambiguous:load.ambiguous===true,missing:load.missing||[]};
+}
+function electricalPointRow(project,markId) {
+const mark=project.marks?.find(m=>m.id===markId);if(!mark)return null;
+const data=mark.electrical||{},load=electricalConsumerLoad(project,markId,null);
+return {...data,markId,nature:electricalMarkIsPhysical(project,mark)?"physical":"virtual",inputPowerW:load.powerW,loadVoltageV:load.snapshot?.data?.voltageV??null,loadNetwork:load.snapshot?.data?.network??null,loadStatus:load.origin==="passport"?(load.verified?"verified":null):data.status||null,loadOrigin:load.origin,dataVerified:load.verified,loadMissing:load.missing||[],modelName:data.modelName||project.equipment?.find(item=>item.id===data.modelEquipmentId)?.name||null};
+}
+function electricalGroupRows(project) {
+return (project.routingLines||[]).filter(l=>l.system==="power"&&routingPowerGroupValid(l.settings?.powerGroup)).map(line=>{
+const group=line.settings.powerGroup,consumers=[...new Set(group.consumerMarkIds||[])].map(id=>electricalConsumerLoad(project,id,line));
+const unknownCount=consumers.filter(c=>c.powerW===null).length;
+const controlledIssueCount=consumers.filter(c=>electricalControlProblems(project,project.marks?.find(m=>m.id===c.markId),line).length).length;
+return {lineId:line.id,...group,consumerCount:consumers.length,consumers,knownPowerW:consumers.reduce((sum,c)=>sum+(c.powerW??0),0),unknownCount,controlledIssueCount,unverifiedCount:consumers.filter(c=>!c.verified).length,complete:!unknownCount&&!controlledIssueCount&&consumers.length>0&&consumers.every(c=>c.verified&&!c.missing?.length),protection:line.settings.protectionSnapshot||null};
+});
+}
+function electricalAccessOf(node) {
+const own=node?.data?.serviceAccess;
+if(routingServiceAccessValid(own))return own;
+const legacy=node?.data?.ledConditions?.accessible;
+return {status:legacy===true?"accessible":legacy===false?"inaccessible":"unknown",location:"",note:""};
+}
+function electricalNodeAccessPatch(project,{nodeId,access}={}) {
+const node=project.routingNodes?.find(n=>n.id===nodeId),fail=()=>({patch:null,problems:[electricalIssue("invalidAccess",node?[projectElectricalRef("routingNodes",nodeId)]:[],"access","error")]});
+if(!node||!["junction","powerSupply","controller"].includes(node.kind)||!access||!["unknown","accessible","restricted","inaccessible"].includes(access.status)||["location","note"].some(k=>access[k]!=null&&typeof access[k]!=="string"))return fail();
+const serviceAccess={status:access.status,location:(access.location||"").trim(),note:(access.note||"").trim()};
+const data={...node.data,serviceAccess};
+if(["powerSupply","controller"].includes(node.kind)) {
+const conditions={...data.ledConditions};
+if(serviceAccess.status==="accessible")conditions.accessible=true;
+else if(serviceAccess.status==="inaccessible")conditions.accessible=false;
+else delete conditions.accessible;
+data.ledConditions=conditions;
+}
+return {patch:{put:{routingNodes:[{...node,data}]}},problems:[]};
+}
+function electricalPortBindingPatch(project,{nodeId,portId,binding}={}) {
+const node=project.routingNodes?.find(n=>n.id===nodeId),port=node?.ports?.find(p=>p.id===portId);
+const fail=()=>({patch:null,problems:[electricalIssue("invalidBinding",[projectElectricalRef("routingNodes",nodeId)],"ioBinding","error")]});
+if(!port)return fail();
+const next={...port};
+if(binding===null)delete next.ioBinding;
+else {
+if(!binding||!electricalMarkIsPhysical(project,binding.moduleMarkId)||!["input","output","bus"].includes(binding.direction)||!electricalText(binding.channel)||!["draft","verified"].includes(binding.status)||binding.status==="verified"&&!electricalText(binding.source))return fail();
+if(["terminal","source"].some(k=>binding[k]!=null&&typeof binding[k]!=="string"))return fail();
+next.ioBinding={moduleMarkId:binding.moduleMarkId,direction:binding.direction,channel:binding.channel.trim(),terminal:(binding.terminal||"").trim(),source:(binding.source||"").trim(),status:binding.status};
+}
+return {patch:{put:{routingNodes:[{...node,ports:node.ports.map(p=>p.id===portId?next:p)}]}},problems:[]};
+}
+function electricalProjectIssues(project) {
+const out=[],marks=new Map((project.marks||[]).map(m=>[m.id,m])),nodes=new Map((project.routingNodes||[]).map(n=>[n.id,n]));
+const add=(code,refs,field="",severity="incomplete")=>out.push(electricalIssue(code,refs,field,severity));
+for(const mark of marks.values()) {
+if(!mark.electrical)continue;
+const refs=[projectElectricalRef("marks",mark.id)];
+if(electricalCurrentConflict(mark.electrical))add("currentKindConflict",refs,"currentKind","error");
+if(mark.electrical.designPowerW!=null&&!mark.electrical.powerBasis)add("powerBasisMissing",refs,"powerBasis");
+for(const code of electricalControlProblems(project,mark))add(code,refs,"controlledLoad");
+if(mark.electrical.modelEquipmentId&&!project.equipment?.some(item=>item.id===mark.electrical.modelEquipmentId))add("modelMissing",refs,"modelEquipmentId");
+}
+const assignments=new Map();
+for(const line of project.routingLines||[])if(line.settings?.powerGroup&&!routingPowerGroupValid(line.settings.powerGroup))add("invalidGroup",[projectElectricalRef("routingLines",line.id)],"powerGroup","error");
+for(const row of electricalGroupRows(project)) {
+const refs=[projectElectricalRef("routingLines",row.lineId)],line=project.routingLines.find(l=>l.id===row.lineId);
+if(!marks.has(row.sourceMarkId))add("groupSourceMissing",refs,"source","error");
+else if(!electricalMarkIsPhysical(project,row.sourceMarkId))add("virtualPhysicalAssignment",[...refs,projectElectricalRef("marks",row.sourceMarkId)],"source","error");
+if(!row.protection)add("groupProtectionMissing",refs,"protection");
+const sourceNode=nodes.get(line.source.nodeId);const sourcePort=sourceNode?.ports?.find(p=>p.id===line.source.portId);
+const sourceValid=sourcePort&&sourceNode.host?.markId===row.sourceMarkId;
+if(!sourceValid)add("groupUnrouted",refs,"source");
+const key=end=>end?.portId&&end.portId!=="0"&&nodes.get(end.nodeId)?.ports?.some(p=>p.id===end.portId)?end.nodeId+"/"+end.portId:null;
+const graph=new Map(),attach=(a,b)=>{if(a&&b){if(!graph.has(a))graph.set(a,new Set());graph.get(a).add(b);}};
+for(const cable of project.routingCables||[]) {
+if(cable.status!=="connected")continue;
+const role=cable.roles.find(r=>r.lineId===line.id);if(!role)continue;
+const maps=role.coreMap||[];
+const pairs=maps.length?maps.filter(m=>!["earth","PE","neutral","N"].includes(m.function)).map(m=>[key(m.from),key(m.to)]):[[key(cable.from),key(cable.to)]];
+for(const [a,b] of pairs){attach(a,b);attach(b,a);}
+}
+const reached=new Set(),queue=sourceValid?[key(line.source)]:[];
+while(queue.length){const current=queue.pop();if(!current||reached.has(current))continue;reached.add(current);for(const next of graph.get(current)||[])queue.push(next);}
+for(const consumer of row.consumers) {
+const cr=[...refs,projectElectricalRef("marks",consumer.markId)];
+if(!marks.has(consumer.markId)){add("consumerMissing",cr,"consumer","error");continue;}
+if(!electricalMarkIsPhysical(project,consumer.markId))add("virtualPhysicalAssignment",cr,"nature","error");
+for(const code of electricalControlProblems(project,marks.get(consumer.markId),line))if(code==="controlledGroupMissing")add(code,cr,"controlledLoad");
+if(consumer.powerW===null)add("consumerLoadMissing",cr,"powerW");
+if(!consumer.verified)add("consumerUnverified",cr,"source");
+if(consumer.ambiguous)add("consumerAmbiguous",cr,"load","error");
+const assigned=(line.members||[]).filter(m=>nodes.get(m.nodeId)?.host?.markId===consumer.markId);
+const endpoints=[...new Set(assigned.map(key).filter(Boolean))];
+if(endpoints.length>1)add("consumerPortAmbiguous",cr,"port");
+if(endpoints.length!==1||!reached.has(endpoints[0]))add("groupDisconnected",cr,"connection");
+const previous=assignments.get(consumer.markId)||[];previous.push(row.lineId);assignments.set(consumer.markId,previous);
+}
+const expected=new Set(row.consumerMarkIds);
+for(const member of line.members||[]) {
+const node=nodes.get(member.nodeId),markId=node?.host?.markId;
+if(node?.kind==="junction"||!markId||markId===row.sourceMarkId)continue;
+if(!expected.has(markId))add("consumerUnassigned",[...refs,projectElectricalRef("marks",markId)],"members");
+}
+}
+for(const [id,lineIds] of assignments)if(lineIds.length>1)add("consumerMultipleGroups",[projectElectricalRef("marks",id),...lineIds.map(l=>projectElectricalRef("routingLines",l))],"groups","warning");
+const io=new Map();
+for(const node of nodes.values()) {
+const refs=[projectElectricalRef("routingNodes",node.id)];
+if(node.host?.markId&&marks.has(node.host.markId)&&!electricalMarkIsPhysical(project,node.host.markId))add("virtualPhysicalAssignment",[...refs,projectElectricalRef("marks",node.host.markId)],"host","error");
+if(["junction","powerSupply","controller"].includes(node.kind)) {
+const access=electricalAccessOf(node);
+if(access.status!=="accessible")add(access.status==="inaccessible"?"accessBlocked":"accessUnknown",refs,"serviceAccess",access.status==="inaccessible"?"error":"incomplete");
+if(!(project.routingCables||[]).some(c=>c.status==="connected"&&[c.from.nodeId,c.to.nodeId].includes(node.id)))add("nodeDisconnected",refs,"cables");
+}
+for(const port of node.ports||[]) {
+const binding=port.ioBinding;if(!binding)continue;
+const pr=[...refs,projectElectricalRef("routingPorts",port.id)];
+if(!marks.has(binding.moduleMarkId))add("moduleMissing",pr,"module","error");
+else if(!electricalMarkIsPhysical(project,binding.moduleMarkId))add("virtualPhysicalAssignment",[...pr,projectElectricalRef("marks",binding.moduleMarkId)],"ioBinding","error");
+if(binding.status!=="verified"||!electricalText(binding.source))add("bindingUnverified",pr,"source");
+if(binding.direction==="bus")continue;
+const key=binding.moduleMarkId+"/"+binding.direction+"/"+String(binding.channel).trim().toUpperCase(),list=io.get(key)||[];
+list.push(...pr);io.set(key,list);
+}
+}
+for(const [key,refs] of io)if(refs.length>2)add("ioConflict",refs,key,"error");
+return out;
+}
+
 // src/routing/geometry.js
 const ROUTING_EPS_MM = 0.001;
 const routingXYZDistance = (a, b) => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
@@ -49481,9 +49720,10 @@ if(line.topology==='classic'&&project.routingNodes?.find(n=>n.id===member.nodeId
 const node=project.routingNodes?.find(n=>n.id===member.nodeId),key=node?.host?.markId&&node.host.markId!=="0"?"mark:"+node.host.markId:"node:"+member.nodeId;
 if(seen.has(key))continue;seen.add(key);
 if(node?.kind === "junction")continue;
-const resolved=electricalNodeLoad(project,node),snapshot=resolved.snapshot;
-if(resolved.origin === "mark" && (snapshot.source.status !== "verified" || !snapshot.source.document))missing.push("nodes."+member.nodeId+".electricalStatus");
-if(snapshot?.family==="load")entries.push({nodeId:node.id,equipmentId:node.data?.equipmentId||snapshot.equipmentId||null,quantity:node.data?.loadQuantity??1,snapshot:structuredClone(snapshot)});
+const resolved=electricalNodeLoad(project,node,line),snapshot=resolved.snapshot;
+for(const field of resolved.missing||[])missing.push("nodes."+member.nodeId+"."+field);
+if(resolved.origin === "mark" && (snapshot?.source?.status !== "verified" || !snapshot?.source?.document))missing.push("nodes."+member.nodeId+".electricalStatus");
+if(snapshot?.family==="load")entries.push({nodeId:node.id,equipmentId:resolved.equipmentId||snapshot.equipmentId||node.data?.equipmentId||null,quantity:resolved.quantity??1,snapshot:structuredClone(snapshot)});
 else missing.push("nodes."+member.nodeId+".loadSnapshot");
 }
 } else missing.push("loadSource");
@@ -50462,7 +50702,7 @@ return { project, changed: false, problems: [routingIssue(code, field)] };
 }
 function routingDeviceEndpoint(project, markId, heightMm) {
 const mark = project.marks.find(item => item.id === markId && item.kind !== "comment");
-if (!mark) return null;
+if (!mark || !electricalMarkIsPhysical(project,mark)) return null;
 const height = heightMm ?? markSizes(project, mark).heightAboveFloor;
 const endpoint = routingEndpointFromMark(project, mark.id, height);
 return endpoint ? { ...endpoint, markId, label: labelOf(project, mark.id) } : null;
@@ -50635,7 +50875,7 @@ return [];
 }
 function validRoutingDevice(project, endpoint, needsChannel = false) {
 const mark = endpoint && project.marks.find(item => item.id === endpoint.markId);
-if (!mark || mark.kind === "comment" || endpoint.schemeId !== mark.schemeId || !endpoint.position) return false;
+if (!mark || !electricalMarkIsPhysical(project,mark) || endpoint.schemeId !== mark.schemeId || !endpoint.position) return false;
 return !needsChannel || Number.isInteger(endpoint.channel) && endpoint.channel >= 1 && endpoint.channel <= typeChannels(project, mark.typeId);
 }
 function connectionWriter(project) {
@@ -51502,7 +51742,7 @@ const common = { projectId: project.id, selection, kind, cables: cableData, line
 profiles: (project.routingProfiles || []).filter(p => profileIds.has(p.id)) };
 if (kind === "topology") {
 const bus = lines.some(l => ["dali","modbusRtu"].includes(l.system));
-const designStamp=routingInputStamp({marks:(project.marks||[]).filter(m=>m.electrical).map(m=>({id:m.id,electrical:m.electrical})),nodes:(project.routingNodes||[]).filter(n=>n.data?.serviceAccess||n.data?.loadSnapshot||n.ports?.some(p=>p.ioBinding)).map(n=>({id:n.id,loadSnapshot:n.data?.loadSnapshot,serviceAccess:n.data?.serviceAccess,ledAccess:n.data?.ledConditions?.accessible,ports:n.ports})),groups:(project.routingLines||[]).filter(l=>l.settings?.powerGroup).map(l=>({id:l.id,group:l.settings.powerGroup}))});
+const designStamp=routingInputStamp({marks:(project.marks||[]).filter(m=>m.electrical||!electricalMarkIsPhysical(project,m)).map(m=>({id:m.id,electrical:m.electrical,physical:electricalMarkIsPhysical(project,m)})),nodes:(project.routingNodes||[]).filter(n=>n.data?.serviceAccess||n.data?.loadSnapshot||n.data?.loadQuantity!=null||n.ports?.some(p=>p.ioBinding)).map(n=>({id:n.id,loadSnapshot:n.data?.loadSnapshot,loadQuantity:n.data?.loadQuantity,serviceAccess:n.data?.serviceAccess,ledAccess:n.data?.ledConditions?.accessible,ports:n.ports})),groups:(project.routingLines||[]).filter(l=>l.settings?.powerGroup).map(l=>({id:l.id,group:l.settings.powerGroup}))});
 return { ...common, designStamp, nodes: nodes.map(n => ({ id: n.id, ports: n.ports, kind: n.kind, host: n.host })), ...(bus ? { physical } : {}) };
 }
 const neighbouring = (project.routingCables || []).filter(c => !cables.includes(c) && c.walk.some(step => {
@@ -51668,7 +51908,7 @@ marks.push(...listedMarks(visibleMarks(project, scheme, filter)));
 return marks;
 }
 function tableEntries(project, filter) {
-const marks = tableVisibleMarks(project, filter);
+const marks = tableVisibleMarks(project, filter).filter(mark=>electricalMarkIsPhysical(project,mark));
 const order = tableTypeOrder(project);
 const byLabel = new Map();
 const entries = [];
@@ -52095,7 +52335,7 @@ const counts = new Map();
 const items = [];
 for (const placement of placementsInOrder(project)) {
 const mark = findMark(project, placement.markId);
-if (mark ? !visible.has(mark.id) : !keepLost) continue;
+if (mark ? !visible.has(mark.id)||!electricalMarkIsPhysical(project,mark) : !keepLost) continue;
 const item = findEquipment(project, placement.equipmentId);
 const room = mark && mark.roomId ? findRoom(project, mark.roomId) : null;
 const links = [];
@@ -52855,16 +53095,16 @@ const nodeLabel=node=>node?.label||strings.routing.nodeKinds[node?.kind]||w.unkn
 const groups=electricalGroupRows(project).filter(row=>!selected||selected.has(marks.get(row.sourceMarkId)?.schemeId)||row.consumerMarkIds.some(id=>selected.has(marks.get(id)?.schemeId)));
 const consumers=new Set(groups.flatMap(row=>row.consumerMarkIds));
 for(const mark of marks.values())if(mark.electrical&&(!selected||selected.has(mark.schemeId)))consumers.add(mark.id);
-const consumerRows=[...consumers].filter(id=>marks.has(id)&&(!selected||selected.has(marks.get(id).schemeId))).map(id=>{
-const mark=marks.get(id),data=mark.electrical||{};
-return [label(id),project.rooms?.find(r=>r.id===mark.roomId)?.name||null,data.voltageV??null,data.powerW??null,data.connection||w.networks[data.network]||null,data.ip||null,(Array.isArray(data.protocols)?data.protocols:[]).map(key=>w.protocolNames[key]||key).join(", "),w.statuses[data.status]||w.unknown];
+const consumerRows=[...consumers].filter(id=>electricalMarkIsPhysical(project,id)&&(!selected||selected.has(marks.get(id).schemeId))).map(id=>{
+const mark=marks.get(id),data=electricalPointRow(project,id);
+return [label(id),project.rooms?.find(r=>r.id===mark.roomId)?.name||null,data.loadVoltageV??null,data.inputPowerW??null,data.connection||w.networks[data.loadNetwork]||null,data.ip||null,(Array.isArray(data.protocols)?data.protocols:[]).map(key=>w.protocolNames[key]||key).join(", "),w.statuses[data.loadStatus]||w.unknown];
 });
 const nodes=(project.routingNodes||[]).filter(node=>["junction","powerSupply","controller"].includes(node.kind)&&(!selected||selected.has(node.schemeId)));
 const nodeRows=nodes.map(node=>{
 const access=electricalAccessOf(node),cables=project.routingCables||[];
 return [nodeLabel(node),project.schemes?.find(s=>s.id===node.schemeId)?.name||null,node.position?strings.routing.zRefs[node.position.zRef]+" · "+routingOutputValue(node.position.offsetMm):null,w.accessStates[access.status]||w.unknown,access.location||null,cables.filter(c=>c.to.nodeId===node.id).map(c=>c.label).join(", "),cables.filter(c=>c.from.nodeId===node.id).map(c=>c.label).join(", ")];
 });
-const ioRows=(project.routingNodes||[]).filter(n=>!selected||selected.has(n.schemeId)).flatMap(node=>(node.ports||[]).filter(port=>port.ioBinding).map(port=>{
+const ioRows=(project.routingNodes||[]).filter(n=>!selected||selected.has(n.schemeId)).flatMap(node=>(node.ports||[]).filter(port=>port.ioBinding&&electricalMarkIsPhysical(project,port.ioBinding.moduleMarkId)&&(!node.host?.markId||electricalMarkIsPhysical(project,node.host.markId))).map(port=>{
 const binding=port.ioBinding;return [nodeLabel(node)+" / "+port.label,label(binding.moduleMarkId),w.directions[binding.direction],binding.channel,binding.terminal||null,w.statuses[binding.status]||w.unknown];
 }));
 const issueRows=electricalProjectIssues(project).filter(issue=>!selected||issue.refs.some(ref=>ref.collection==="marks"?selected.has(marks.get(ref.id)?.schemeId):ref.collection==="routingNodes"?selected.has(project.routingNodes?.find(n=>n.id===ref.id)?.schemeId):ref.collection==="routingLines"?groups.some(g=>g.lineId===ref.id):false)).map(issue=>{
@@ -65198,6 +65438,81 @@ modal = uiModal({ title, body, actions, onCancel: () => resolve(null) });
 if (modal.card) modal.card.classList.add("modal--fit");
 });
 }
+function deviceServiceMappingLabel(service, index) {
+if (!service) return text("deviceServiceMapping.missing", { number: index + 1 });
+const name = service.name || text("sim.services." + service.type);
+return text("deviceServiceMapping.service", { name, channel: Number.isInteger(service.channel) ? text("deviceServiceMapping.channel", { channel: service.channel }) : "", number: index + 1 });
+}
+function openServiceRefMapping(changes, { title = strings.deviceServiceMapping.title, hint = strings.deviceServiceMapping.hint, readOnly = false } = {}) {
+return new Promise(resolve => {
+const selected = new Array(changes.length);
+const body = uiEl("div", { class: "device" }, [uiEl("p", { class: "modal__text", text: hint })]);
+let modal, apply;
+const done = answer => { modal.close(); resolve(answer); };
+changes.forEach((row, at) => {
+const select = uiEl("select", { class: "ui-select", on: { change: event => {
+const value = event.target.value;
+selected[at] = value === "none" ? null : row.choices.find(choice => String(choice.index) === value)?.index;
+apply.disabled = readOnly || changes.some((_row, index) => selected[index] === undefined);
+} } });
+select.append(uiEl("option", { value: "", text: strings.deviceServiceMapping.choose }));
+select.append(uiEl("option", { value: "none", text: strings.deviceServiceMapping.unbound }));
+for (const choice of row.choices) select.append(uiEl("option", { value: String(choice.index), text: deviceServiceMappingLabel(choice, choice.index) }));
+select.value = "";
+select.disabled = readOnly;
+body.append(uiEl("label", { class: "ui-field" }, [uiEl("span", { class: "ui-field__label", text: (row.label || row.markId) + " · " + deviceServiceMappingLabel(row.service, row.from) + " →" }), select]));
+});
+const actions = [uiButton(readOnly ? strings.dialog.close : strings.dialog.cancel, { on: { click: () => done(null) } })];
+if (!readOnly) {
+apply = uiButton(strings.deviceServiceMapping.apply, { class: "ui-btn ui-btn--accent", on: { click: () => {
+if (changes.some((_row, at) => selected[at] === undefined)) return;
+done(changes.map((row, at) => ({ markId: row.markId, from: row.from, to: selected[at] })));
+} } });
+apply.disabled = true;
+actions.push(apply);
+}
+modal = uiModal({ title, body, actions, onCancel: () => resolve(null) });
+});
+}
+async function commitDeviceServiceChange({ before, after, getProject, canEdit, commit, ask = openServiceRefMapping }) {
+if (!canEdit()) return false;
+if (getProject() !== before) throw new Error(strings.deviceServiceMapping.stale);
+if (after === before) return false;
+const changes = serviceRefChanges(before, after);
+const mapping = changes.length ? await ask(changes.map(row => ({ ...row, label: labelOf(before, row.markId) }))) : [];
+if (mapping === null || !canEdit()) return false;
+if (getProject() !== before) throw new Error(strings.deviceServiceMapping.stale);
+const result = applyServiceRefMapping(before, after, mapping);
+if (!result.changed) return false;
+commit(result.project);
+return true;
+}
+async function openLogicBindingServiceWindow(project, bindingId, { readOnly = false } = {}) {
+const binding = findLogicBinding(project, bindingId);
+if (!binding) return null;
+const services = markDeviceOf(project, binding.markId)?.services || [];
+const scenario = findScenario(project, binding.scenarioId);
+const answer = await openServiceRefMapping([{ markId: binding.markId, from: binding.service, service: services[binding.service] || null, label: labelOf(project, binding.markId), choices: services.map((service, index) => ({ ...service, index })) }], {
+title: text("deviceServiceMapping.bindingTitle", { name: scenario?.name || "" }),
+hint: binding.active === false ? strings.deviceServiceMapping.bindingOff : strings.deviceServiceMapping.bindingOn,
+readOnly,
+});
+return answer ? { service: answer[0].to } : null;
+}
+async function editLogicBindingService({ before, bindingId, getProject, canEdit, commit, ask = openLogicBindingServiceWindow }) {
+if (!before || !findLogicBinding(before, bindingId)) return false;
+const answer = await ask(before, bindingId, { readOnly: !canEdit() });
+if (answer === null || !canEdit()) return false;
+if (getProject() !== before) throw new Error(strings.deviceServiceMapping.stale);
+const binding = findLogicBinding(before, bindingId);
+const count = markDeviceOf(before, binding.markId)?.services.length || 0;
+const selected = answer?.service;
+if (selected !== null && (!Number.isInteger(selected) || selected < 0 || selected >= count)) throw new Error(strings.errors.serviceRefMapping);
+const next = updateLogicBinding(before, bindingId, { service: selected === null ? count : selected }).project;
+if (next === before) return false;
+commit(next);
+return true;
+}
 function deviceWindowTitle(project, { typeId, markId }) {
 if (markId) return text("deviceWindow.markTitle", { label: labelOf(project, markId) });
 const type = findType(project, typeId);
@@ -72249,7 +72564,8 @@ const device = markDeviceOf(project, mark.id);
 if (!device || device.kind === "virtualSwitch") continue;
 const place = markPlace(project, mark);
 const height = place.heightAboveFloor;
-if (!Number.isFinite(height)) result.push(projectCheckIssue("checkMissingHeight", project, mark));
+const legacyCeiling = place.from === "mark" && height === null && !sizesSaidNothing(place.sizes);
+if (!Number.isFinite(height) && !legacyCeiling) result.push(projectCheckIssue("checkMissingHeight", project, mark));
 const placements = [...placementsAt(project, mark.id), ...placementsLinkedTo(project, mark.id)];
 if (!placements.some((placement) => findEquipment(project, placement.equipmentId))) {
 result.push(projectCheckIssue("checkMissingEquipment", project, mark));
@@ -72673,7 +72989,7 @@ next[key] = value;
 if(Array.isArray(next.marks))next.marks=next.marks.map(mark=>{
 if(!mark.electrical)return mark;
 const {electrical,...rest}=mark;
-return opts.includeRouting?{...rest,electrical:routingPublicFields(electrical,["voltageV","powerW","currentA","network","inputKind","connection","ip","protocols","status"])}:rest;
+return opts.includeRouting?{...rest,electrical:routingPublicFields(electrical,["voltageV","powerW","currentA","network","inputKind","connection","ip","protocols","status","nature","role","purpose","currentKind","powerBasis","designPowerW","modelName","modelStatus","controlledPowerW","controlledLoadState"])}:["physical","virtual"].includes(electrical.nature)?{...rest,electrical:{nature:electrical.nature}}:rest;
 });
 if (Array.isArray(next.markTypes)) next.markTypes = next.markTypes.map(type => {
 const { routingPreset, ...rest } = type;
@@ -72705,8 +73021,8 @@ else if (next[key] && typeof next[key] === "object") cleaned[key] = {};
 const routing = routingShareProjection(project, {...opts,base:cleaned});
 if (routing.routingVersion) {
 Object.assign(cleaned, routing);
-cleaned.formatVersion = projectFormatVersion(cleaned);
 }
+cleaned.formatVersion = projectFormatVersion(cleaned);
 return { project: cleaned, scenarios: { linked, inlined } };
 }
 function viewLinkEncode(bytes) {
@@ -74707,7 +75023,7 @@ return modal;
 function connectionMarkChoices(project, except = []) {
 return [
 connectionEmpty,
-...project.marks.filter(mark => mark.kind !== "comment" && !except.includes(mark.id)).map(mark => [
+...project.marks.filter(mark => electricalMarkIsPhysical(project,mark) && !except.includes(mark.id)).map(mark => [
 mark.id, labelOf(project, mark.id) + " · " + (findScheme(project, mark.schemeId)?.name || ""),
 ]),
 ];
@@ -75349,7 +75665,7 @@ const project=()=>api.getState().project;
 const editable=()=>appAllows("editRouting",api.getState())||appAllows("editMarks",api.getState());
 const markLabel=(p,id)=>{const mark=p.marks.find(m=>m.id===id);return mark?[labelOf(p,id),findType(p,mark.typeId)?.name,findRoom(p,mark.roomId)?.name].filter(Boolean).join(" · "):w.unknown;};
 const marks=p=>p.marks.filter(m=>m.kind!=="comment");
-const markOptions=p=>[["",w.none],...marks(p).map(m=>[m.id,markLabel(p,m.id)])];
+const markOptions=p=>[["",w.none],...marks(p).filter(mark=>electricalMarkIsPhysical(p,mark)).map(m=>[m.id,markLabel(p,m.id)])];
 const error=()=>uiEl("p",{class:"routing-error",attrs:{role:"alert","data-electrical-error":""}});
 const field=(label,control,parent)=>{parent.append(uiField(label,control));return control;};
 const input=(value,name,type="text")=>uiEl("input",{class:"ui-input",type,value:value??"",attrs:{name,...(type==="number"?{step:"any",min:"0"}:{})}});
@@ -75357,6 +75673,7 @@ const numeric=control=>control.value.trim()===""?undefined:Number(control.value)
 const hint=(value,parent=body)=>parent.append(uiEl("p",{class:"electrical-project-hint",text:value}));
 const go=(next)=>{page=next;render();};
 function header(title) {
+const scroller=modal.card.querySelector(".modal__body");if(scroller)scroller.scrollTop=0;
 body.replaceChildren(uiEl("nav",{class:"electrical-project-tabs",attrs:{"aria-label":w.title}},["groups","consumers","nodes","io","checks"].map(key=>uiButton(w[key],{class:"ui-btn"+(key===page?" is-on":""),attrs:{"aria-pressed":String(key===page),"data-electrical-page":key},on:{click:()=>go(key)}}))),uiEl("h4",{text:title}));
 }
 function commit(base,result,label,err) {
@@ -75398,7 +75715,7 @@ const node=p.routingNodes?.find(n=>n.id===m.nodeId),port=node?.ports?.find(port=
 }).map(m=>p.routingNodes?.find(n=>n.id===m.nodeId)?.host?.markId).filter(Boolean));
 const box=uiEl("fieldset",{class:"electrical-consumer-choice"},[uiEl("legend",{text:w.members})]),filter=input("","consumerSearch","search"),choices=uiEl("div",{class:"electrical-choice-list"});
 filter.placeholder=w.search;filter.setAttribute("aria-label",w.search);
-const checkRows=marks(p).sort((a,b)=>Number(selected.has(b.id))-Number(selected.has(a.id))).map(mark=>{
+const checkRows=marks(p).filter(mark=>electricalMarkIsPhysical(p,mark)||selected.has(mark.id)).sort((a,b)=>Number(selected.has(b.id))-Number(selected.has(a.id))).map(mark=>{
 const control=uiEl("input",{type:"checkbox",attrs:{value:mark.id,name:"consumerMarkId"}});control.checked=selected.has(mark.id);
 const row=uiEl("label",{class:"electrical-choice"},[control,uiEl("span",{text:markLabel(p,mark.id)})]);
 choices.append(row);return {row,control,mark};
@@ -75431,6 +75748,7 @@ for(const row of rows) {
 const card=uiEl("section",{class:"electrical-group-card",attrs:{"data-power-group":row.lineId}});
 card.append(uiEl("h4",{text:row.designation}),uiEl("p",{text:markLabel(p,row.sourceMarkId)}),uiEl("strong",{text:text("electricalProject.knownW",{value:projectElectricalNumber(row.knownPowerW)})}));
 if(row.unknownCount)card.append(uiEl("p",{class:"electrical-project-attention",text:text("electricalProject.missingLoads",{count:row.unknownCount})}));
+if(row.controlledIssueCount)card.append(uiEl("p",{class:"electrical-project-attention",text:text("electricalProject.controlledIssues",{count:row.controlledIssueCount})}));
 if(row.unverifiedCount)card.append(uiEl("p",{text:text("electricalProject.unverified",{count:row.unverifiedCount})}));
 card.append(uiEl("p",{text:w.protection+": "+(row.protection?.label||w.noProtection)}),uiEl("p",{text:row.consumerMarkIds.map(id=>labelOf(p,id)||w.unknown).join(", ")}));
 const controls=uiEl("div",{class:"routing-actions"},[uiButton(w.edit,{on:{click:()=>groupForm(row.lineId)}})]);
@@ -75443,8 +75761,17 @@ function markForm(markId) {
 const p=project(),mark=p.marks.find(m=>m.id===markId&&m.kind!=="comment");if(!mark)return render();
 header(w.markTitle+" · "+labelOf(p,markId));
 const data=mark.electrical||{},form=uiEl("form",{class:"electrical-project-form",attrs:{"data-electrical-mark-form":markId}}),grid=uiEl("div",{class:"electrical-field-grid"}),err=error(),fields={};
+const effective=electricalPointRow(p,markId);
+if(effective.loadOrigin==="passport")hint(w.passportPriority,form);
+hint(text("electricalProject.effectivePower",{value:projectElectricalNumber(effective.inputPowerW)}),form);
+fields.nature=field(w.nature,projectElectricalSelect([["",text("electricalProject.legacyNature",{value:w.natures[effective.nature]})],...Object.entries(w.natures)],data.nature,"nature"),grid);
+fields.role=field(w.pointRole,projectElectricalSelect([["",w.unknown],...Object.entries(w.roles)],data.role,"role"),grid);
+fields.purpose=field(w.purpose,input(data.purpose,"purpose"),grid);
+fields.currentKind=field(w.currentKind,projectElectricalSelect([["",w.unknown],...Object.entries(w.currentKinds)],data.currentKind,"currentKind"),grid);
 fields.inputKind=field(w.inputKind,projectElectricalSelect(Object.entries(w.inputKinds),data.inputKind||"activeInput","inputKind"),grid);
 for(const name of ["powerW","voltageV"])fields[name]=field(w[name],input(data[name],name,"number"),grid);
+fields.powerBasis=field(w.powerBasis,projectElectricalSelect([["",w.unknown],...Object.entries(w.powerBases)],data.powerBasis||(data.designPowerW==null&&data.powerW!=null?"passport":""),"powerBasis"),grid);
+fields.designPowerW=field(w.designPowerW,input(data.designPowerW,"designPowerW","number"),grid);
 fields.network=field(w.network,projectElectricalSelect([["",w.unknown],...Object.entries(w.networks)],data.network,"network"),grid);
 fields.balanced=field(w.balanced,projectElectricalSelect([["",w.unknown],["true",w.yes],["false",w.no]],data.balanced==null?"":String(data.balanced),"balanced"),grid);
 const showBalance=()=>{fields.balanced.closest(".ui-field").hidden=fields.network.value!=="balancedThreePhaseAC";};fields.network.addEventListener("change",showBalance);showBalance();
@@ -75457,14 +75784,43 @@ const control=uiEl("input",{type:"checkbox",attrs:{name:"protocol",value:key}});
 protocols.append(uiEl("label",{class:"electrical-choice"},[control,uiEl("span",{text:w.protocolNames[key]})]));protocolFields.push(control);
 }
 form.append(protocols);
+hint(w.ownLoadHint,form);
+const controlled=uiEl("fieldset",{class:"electrical-controlled-load"},[uiEl("legend",{text:w.controlledLoad})]);
+fields.controlledLoadState=field(w.controlledLoadState,projectElectricalSelect(Object.entries(w.controlledStates),data.controlledLoadState||(data.controlledMarkIds?.length?"linked":"unknown"),"controlledLoadState"),controlled);
+fields.controlledPowerW=field(w.controlledPowerW,input(data.controlledPowerW,"controlledPowerW","number"),controlled);
+const controlledIds=new Set(data.controlledMarkIds||[]);const controlledInputs=[];
+const controlSearch=input("","controlledSearch","search");controlSearch.placeholder=w.search;controlSearch.setAttribute("aria-label",w.search);
+const controlSearchField=uiField(w.findConsumer,controlSearch);
+const controlChoices=uiEl("div",{class:"electrical-choice-list"});
+const controlMarks=marks(p).filter(mark=>mark.id!==markId&&(electricalMarkIsPhysical(p,mark)||controlledIds.has(mark.id)));
+for(const id of controlledIds)if(!controlMarks.some(mark=>mark.id===id))controlMarks.push({id,missing:true});
+for(const mark of controlMarks.sort((a,b)=>Number(controlledIds.has(b.id))-Number(controlledIds.has(a.id)))) {
+const checkbox=uiEl("input",{type:"checkbox",attrs:{name:"controlledMarkId",value:mark.id}});checkbox.checked=controlledIds.has(mark.id);
+controlChoices.append(uiEl("label",{class:"electrical-choice"},[checkbox,uiEl("span",{text:mark.missing?text("electricalProject.missingPoint",{id:mark.id}):markLabel(p,mark.id)})]));controlledInputs.push(checkbox);
+}
+controlSearch.addEventListener("input",()=>{const query=controlSearch.value.trim().toLowerCase();for(const row of controlChoices.children)row.hidden=!row.textContent.toLowerCase().includes(query);});
+const showControlChoices=()=>{const hidden=fields.controlledLoadState.value!=="linked";controlSearchField.hidden=hidden;controlChoices.hidden=hidden;};fields.controlledLoadState.addEventListener("change",showControlChoices);showControlChoices();
+controlled.append(controlSearchField,controlChoices);hint(w.controlledHint,controlled);form.append(controlled);
+const controlVisibility=()=>{controlled.hidden=fields.role.value!=="control"&&data.controlledLoadState==null&&data.controlledPowerW==null&&!data.controlledMarkIds?.length;};
+fields.role.addEventListener("change",controlVisibility);controlVisibility();
+const selection=uiEl("details",{class:"electrical-model-selection"},[uiEl("summary",{text:w.modelSelection})]);
+const selectionGrid=uiEl("div",{class:"electrical-field-grid"});
+const modelOptions=[["",w.none],...(p.equipment||[]).map(item=>[item.id,[item.vendor,item.name,item.code].filter(Boolean).join(" · ")])];
+if(data.modelEquipmentId&&!p.equipment?.some(item=>item.id===data.modelEquipmentId))modelOptions.push([data.modelEquipmentId,w.problems.modelMissing]);
+fields.modelEquipmentId=field(w.modelEquipment,projectElectricalSelect(modelOptions,data.modelEquipmentId,"modelEquipmentId"),selectionGrid);
+fields.modelName=field(w.modelName,input(data.modelName,"modelName"),selectionGrid);
+fields.modelStatus=field(w.modelStatus,projectElectricalSelect([["",w.unknown],...Object.entries(w.statuses)],data.modelStatus,"modelStatus"),selectionGrid);
+selection.append(selectionGrid);hint(w.modelHint,selection);form.append(selection);
 const advanced=uiEl("details",{},[uiEl("summary",{text:w.calculation})]);const advancedGrid=uiEl("div",{class:"electrical-field-grid"});
 for(const name of ["currentA","cosPhi","efficiency","simultaneity"])fields[name]=field(w[name],input(data[name],name,"number"),advancedGrid);
 advanced.append(advancedGrid);form.append(advanced);hint(w.loadHint,form);
 const source=field(w.dataSource,input(data.source,"source"),form);source.placeholder=w.sourceHint;
-const status=field(w.dataStatus,projectElectricalSelect(Object.entries(w.statuses),data.status||"draft","status"),form);hint(w.statusHint,form);
+const sourceUrl=field(w.sourceUrl,input(data.sourceUrl,"sourceUrl","url"),form);
+const status=field(w.dataStatus,projectElectricalSelect(Object.entries(w.statuses),data.status||"owner","status"),form);hint(w.statusHint,form);
 form.append(err);form.addEventListener("submit",event=>{
 event.preventDefault();if(!form.reportValidity())return;
-const value={...Object.fromEntries(Object.entries(fields).map(([key,control])=>[key,key==="balanced"?(control.value===""?undefined:control.value==="true"):control.type==="number"?numeric(control):control.value])),source:source.value,status:status.value,protocols:protocolFields.filter(c=>c.checked).map(c=>c.value)};
+const value={...Object.fromEntries(Object.entries(fields).map(([key,control])=>[key,key==="balanced"?(control.value===""?undefined:control.value==="true"):control.type==="number"?numeric(control):control.value])),source:source.value,sourceUrl:sourceUrl.value,status:status.value,protocols:protocolFields.filter(c=>c.checked).map(c=>c.value)};
+if(controlled.hidden){delete value.controlledLoadState;delete value.controlledPowerW;}else value.controlledMarkIds=fields.controlledLoadState.value==="none"?[]:controlledInputs.filter(c=>c.checked).map(c=>c.value);
 if(commit(p,setMarkElectrical(p,markId,value),w.markSaved,err))render();
 });
 actions(form);
@@ -75475,8 +75831,8 @@ function consumers() {
 header(w.consumers);const p=project(),search=input("","markSearch","search");search.placeholder=w.search;search.setAttribute("aria-label",w.search);body.append(search);
 const list=uiEl("div");body.append(list);
 const draw=()=>{list.replaceChildren();for(const mark of marks(p).filter(m=>markLabel(p,m.id).toLowerCase().includes(search.value.trim().toLowerCase()))) {
-const data=mark.electrical||{},row=uiEl("div",{class:"electrical-consumer-row"});
-row.append(uiButton(markLabel(p,mark.id),{class:"ui-btn electrical-consumer-name",attrs:{"data-electrical-consumer":mark.id},on:{click:()=>markForm(mark.id)}}),uiEl("span",{text:text("electricalProject.consumerPower",{value:projectElectricalNumber(data.powerW),status:w.statuses[data.status]||w.unknown})}));list.append(row);
+const data=electricalPointRow(p,mark.id),row=uiEl("div",{class:"electrical-consumer-row"});
+row.append(uiButton(markLabel(p,mark.id),{class:"ui-btn electrical-consumer-name",attrs:{"data-electrical-consumer":mark.id},on:{click:()=>markForm(mark.id)}}),uiEl("span",{text:text("electricalProject.consumerPower",{value:projectElectricalNumber(data.inputPowerW),status:data.nature==="virtual"?w.natures.virtual:w.statuses[data.loadStatus]||w.unknown})}));list.append(row);
 }};search.addEventListener("input",draw);draw();
 }
 function accessForm(nodeId) {
@@ -75508,7 +75864,7 @@ const direction=field(w.direction,projectElectricalSelect(Object.entries(w.direc
 const channel=field(w.channel,input(binding.channel,"channel"),form);channel.required=true;
 const terminal=field(w.terminal,input(binding.terminal,"terminal"),form);
 const source=field(w.dataSource,input(binding.source,"bindingSource"),form);
-const status=field(w.dataStatus,projectElectricalSelect(Object.entries(w.statuses),binding.status||"draft","bindingStatus"),form);
+const status=field(w.dataStatus,projectElectricalSelect(["draft","verified"].map(key=>[key,w.statuses[key]]),binding.status||"draft","bindingStatus"),form);
 hint(w.ioHint,form);form.append(err);
 form.addEventListener("submit",event=>{event.preventDefault();if(!form.reportValidity())return;if(commit(p,electricalPortBindingPatch(p,{nodeId,portId,binding:{moduleMarkId:module.value,direction:direction.value,channel:channel.value,terminal:terminal.value,source:source.value,status:status.value}}),w.bindingSaved,err))render();});
 actions(form);if(editable()&&port.ioBinding)form.append(uiButton(w.bindingClear,{on:{click:()=>{if(commit(p,electricalPortBindingPatch(p,{nodeId,portId,binding:null}),w.bindingSaved,err))render();}}}));
@@ -77415,14 +77771,15 @@ uiButton(strings.arrange.open, {on:{click:()=>selectionArrangeDialog(api)}}),
 ...(state.selectedMarkIds.length > 1 && appAllows("editRouting", state) ? [uiButton(strings.routingConnections.bulk, {on:{click:()=>routingBulkDialog(api)}})] : []),
 ]);
 }
-function selectionEditDialog(api) {
+function selectionEditDialog(api, { ask, commit: commitProject = canvasCommit } = {}) {
 const before = api.getState();
 if (!canvasEditAllowed(before)) return;
-const project = before.project;
+const project = before.project, schemeId = before.schemeId, screen = before.screen;
 const ids = [...before.selectedMarkIds];
 const common = selectionProperties(project, ids);
 const words = strings.selectionEdit;
 const fields = new Map();
+let pending = false, closed = false;
 const body = uiEl("div", {class:"selection-edit"}, [uiEl("p", {class:"tools__note",text:words.hint})]);
 const error = uiEl("p", {class:"selection-edit__error",attrs:{role:"alert"}});
 const apply = uiButton(words.apply, {class:"ui-btn ui-btn--primary",on:{click:commit}});
@@ -77435,7 +77792,7 @@ else input.placeholder = words.mixed;
 }
 input.value = current.mixed ? (input.tagName === "SELECT" ? "@mixed" : "") : current.value ?? "";
 const check = uiEl("input",{type:"checkbox",attrs:{"aria-label":`${words.changed}: ${label}`}});
-const update = () => { apply.disabled = ![...fields.values()].some((field) => field.check.checked); };
+const update = () => { apply.disabled = pending || ![...fields.values()].some((field) => field.check.checked); };
 input.addEventListener("input",()=>{check.checked=true;update();});
 input.addEventListener("change",()=>{check.checked=true;update();});
 check.addEventListener("change", update);
@@ -77461,11 +77818,16 @@ if (common.fields.equipmentId.value === "@multiple") equipment.prepend(uiEl("opt
 row("equipmentId",words.equipment,equipment,()=>equipment.value);
 } else body.append(uiEl("p",{class:"tools__note",text:words.comments}));
 body.append(error);
-const modal = uiModal({title:words.title,body,actions:[uiButton(strings.dialog.cancel,{on:{click:()=>modal.close()}}),apply]});
+const modal = uiModal({title:words.title,body,onCancel:()=>{closed=true;},actions:[uiButton(strings.dialog.cancel,{on:{click:()=>{closed=true;modal.close();}}}),apply]});
 modal.card.classList.add("selection-edit-modal");
-function commit() {
+function fresh() {
 const state=api.getState();
-if (state.project!==project || state.schemeId!==before.schemeId || !canvasEditAllowed(state) || state.selectedMarkIds.join(",")!==ids.join(",")) {
+return !closed && state.project===project && state.schemeId===schemeId && state.screen===screen
+&& canvasEditAllowed(state) && state.selectedMarkIds.join(",")===ids.join(",");
+}
+async function commit() {
+if (pending) return;
+if (!fresh()) {
 error.textContent=words.stale;return;
 }
 const patch={};
@@ -77478,9 +77840,13 @@ patch[key]=value;
 }
 try {
 const result=updateSelectedMarks(project,ids,patch);
-if (result.project!==project) canvasCommit(project,result.project,words.history,{selection:ids});
-modal.close();
+pending=true;apply.disabled=true;
+const saved=await commitDeviceServiceChange({before:project,after:result.project,getProject:()=>api.getState().project,
+canEdit:fresh,ask,commit:after=>commitProject(project,after,words.history,{selection:ids})});
+if (saved || result.project===project) {closed=true;modal.close();}
+else if (!fresh()) error.textContent=words.stale;
 } catch(cause) {error.textContent=cause.message;}
+finally {pending=false;apply.disabled=![...fields.values()].some(field=>field.check.checked);}
 }
 }
 function selectionArrangeDialog(api) {
@@ -78701,6 +79067,7 @@ title: strings.deviceWindow.open + ": " + summary + " · " + strings.deviceWindo
 on: {
 click: async () => {
 const before = project();
+if (!before || !findType(before, type.id)) return;
 const editable = appAllows("editMarks", api.getState());
 const answer = await openDeviceWindow({
 title: deviceWindowTitle(before, { typeId: type.id }),
@@ -78710,11 +79077,17 @@ channels: typeChannels(before, type.id),
 readOnly: !editable,
 });
 if (!answer || !answer.draft || !editable) return;
-if (!findType(project(), type.id)) return;
-commit(
-(current) => setTypeDevice(current, type.id, deviceTypeRecord(answer.draft)).project,
-strings.history.typeDevice,
-);
+try {
+if (project() !== before) throw new Error(strings.deviceServiceMapping.stale);
+if (!findType(before, type.id)) return;
+const after = setTypeDevice(before, type.id, deviceTypeRecord(answer.draft)).project;
+await commitDeviceServiceChange({ before, after, getProject: project,
+canEdit: () => appAllows("editMarks", api.getState()) && Boolean(project() && findType(project(), type.id)),
+commit: next => commit(() => next, strings.history.typeDevice),
+});
+} catch (error) {
+fail(error);
+}
 },
 },
 });
@@ -79693,24 +80066,27 @@ if (!answer || !editable) return;
 const fresh = getState();
 if (!fresh.project || !findMark(fresh.project, markId)) return;
 try {
-if (answer.reset) {
-const next = setMarkDevice(fresh.project, markId, undefined);
-if (next.project !== fresh.project) canvasCommit(fresh.project, next.project, strings.history.markDeviceReset);
-return;
-}
+if (fresh.project !== state.project) throw new Error(strings.deviceServiceMapping.stale);
 const typeProfile = typeDeviceOf(fresh.project, findMark(fresh.project, markId).typeId);
-const next = setMarkDevice(fresh.project, markId, deviceMarkPatch(typeProfile, answer.draft));
-if (next.project !== fresh.project) canvasCommit(fresh.project, next.project, strings.history.markDevice);
+const next = setMarkDevice(fresh.project, markId, answer.reset ? undefined : deviceMarkPatch(typeProfile, answer.draft));
+const label = answer.reset ? strings.history.markDeviceReset : strings.history.markDevice;
+await commitDeviceServiceChange({ before: fresh.project, after: next.project, getProject: () => getState().project,
+canEdit: () => appAllows("editMarks", getState()) && Boolean(getState().project && findMark(getState().project, markId)) && !markDeviceLeader(getState().project, markId),
+commit: project => canvasCommit(fresh.project, project, label),
+});
 } catch (error) {
 fail(error);
 }
 }
-function resetDevice(markId) {
+async function resetDevice(markId) {
 const state = getState();
 if (!state.project || !appAllows("editMarks", state)) return;
 try {
 const next = setMarkDevice(state.project, markId, undefined);
-if (next.project !== state.project) canvasCommit(state.project, next.project, strings.history.markDeviceReset);
+await commitDeviceServiceChange({ before: state.project, after: next.project, getProject: () => getState().project,
+canEdit: () => appAllows("editMarks", getState()) && Boolean(getState().project && findMark(getState().project, markId)) && !markDeviceLeader(getState().project, markId),
+commit: project => canvasCommit(state.project, project, strings.history.markDeviceReset),
+});
 } catch (error) {
 fail(error);
 }
@@ -91005,7 +91381,7 @@ const state=getState(),initial=state.project,editable=appAllows("editRouting",st
 if(!existing && !editable)return;
 cancelForm(false);revealProperties();
 const editor=uiEl("form",{class:"routing-form",attrs:{"data-routing-led":""}});form=editor;propertyFormKey=existing?"ledSection:"+existing.id:null;
-const marks=initial.marks.filter(m=>m.kind==="line");
+const marks=initial.marks.filter(m=>m.kind==="line"&&(electricalMarkIsPhysical(initial,m)||m.id===existing?.markId));
 const mark=routingSelectControl([["",words.chooseLed],...marks.map(m=>[m.id,labelOf(initial,m.id)])],existing?.markId || "");mark.name="markId";mark.required=true;
 const start=numberInput(existing?.start?.alongMm ?? 0,"start.alongMm"),end=numberInput(existing?.end?.alongMm,"end.alongMm");start.min="0";end.min=".001";
 const feeds=uiEl("div",{class:"routing-led-feeds"});
@@ -91151,7 +91527,7 @@ const box = uiEl("fieldset", {}, [uiEl("legend", { text: title })]);
 const name = uiEl("input", { class: "ui-input", attrs: { required: "", name: "endpointLabel" } });
 const fields = {};
 for (const key of ["x", "y", "height"]) fields[key] = uiEl("input", { class: "ui-input", type: "number", attrs: { required: "", name: key, step: "any", ...(key === "height" ? { min: "0" } : {}) } });
-const choices = [["", words.manual], ...(state.project.marks || []).filter(mark => mark.schemeId === state.schemeId).map(mark => [mark.id, labelOf(state.project, mark.id)])];
+const choices = [["", words.manual], ...(state.project.marks || []).filter(mark => mark.schemeId === state.schemeId && electricalMarkIsPhysical(state.project,mark)).map(mark => [mark.id, labelOf(state.project, mark.id)])];
 const select = routingSelectControl(choices, "", event => {
 if (!event.target.value) return;
 const found = routingEndpointFromMark(state.project, event.target.value, 0);
@@ -91166,10 +91542,10 @@ error.textContent = "";
 const ref = routingSelectControl(Object.entries(words.zRefs), "floor");
 const schemeInput = routingSelectControl(schemesInOrder(state.project).map(s => [s.id, s.name]), state.schemeId, event => {
 entry.schemeId = event.target.value; select.replaceChildren(uiEl("option", { value: "", text: words.manual }));
-for (const mark of state.project.marks || []) if (mark.schemeId === entry.schemeId) select.append(uiEl("option", { value: mark.id, text: labelOf(state.project, mark.id) }));
+for (const mark of state.project.marks || []) if (mark.schemeId === entry.schemeId && electricalMarkIsPhysical(state.project,mark)) select.append(uiEl("option", { value: mark.id, text: labelOf(state.project, mark.id) }));
 select.value = "";
 });
-const existing=routingSelectControl([["",words.manual],...(state.project.routingNodes || []).filter(n=>n.position).flatMap(n=>(n.ports || []).map(p=>[n.id+"/"+p.id,routingNodeLabel(state.project,n)+" · "+(words.portKinds[p.kind] || p.label)]))],"");existing.name="existingPort";
+const existing=routingSelectControl([["",words.manual],...(state.project.routingNodes || []).filter(n=>n.position&&(!n.host?.markId||electricalMarkIsPhysical(state.project,n.host.markId))).flatMap(n=>(n.ports || []).map(p=>[n.id+"/"+p.id,routingNodeLabel(state.project,n)+" · "+(words.portKinds[p.kind] || p.label)]))],"");existing.name="existingPort";
 const entry = { name, fields, select, ref, box, existing, schemeInput, schemeId: state.schemeId };
 existing.addEventListener("change",()=>{const chosen=!!existing.value;for(const control of [name,...Object.values(fields),select,ref,schemeInput])control.disabled=chosen;});
 endpoints.push(entry);
@@ -91190,7 +91566,7 @@ const seedEndpoint=(entry,seed)=>{
 if(!seed)return;
 if(seed.nodeId&&seed.portId){entry.existing.value=seed.nodeId+"/"+seed.portId;entry.existing.dispatchEvent(new window.Event("change"));return;}
 const mark=state.project.marks.find(m=>m.id===seed.markId);
-if(mark){entry.schemeInput.value=mark.schemeId;entry.schemeInput.dispatchEvent(new window.Event("change"));entry.select.value=mark.id;entry.select.dispatchEvent(new window.Event("change"));}
+if(mark&&electricalMarkIsPhysical(state.project,mark)){entry.schemeInput.value=mark.schemeId;entry.schemeInput.dispatchEvent(new window.Event("change"));entry.select.value=mark.id;entry.select.dispatchEvent(new window.Event("change"));}
 };
 if(options.label)label.value=options.label;
 if(options.system){systemInput.value=options.system;if(options.existingLineId)systemInput.disabled=true;}
@@ -97936,6 +98312,44 @@ change: () => onCommit(),
 },
 });
 }
+async function toolsChangeSelectedType(api, { pickType = openTypePicker, ask, commit = canvasCommit } = {}) {
+const state = api.getState(), before = state.project;
+if (!before || !appAllows("editMarks", state) || state.simRunning) return false;
+const markId = state.selectedMarkIds.length === 1 ? state.selectedMarkIds[0] : null;
+const mark = markId && findMark(before, markId);
+if (!mark) return false;
+const schemeId = state.schemeId, screen = state.screen;
+const fresh = () => {
+const current = api.getState();
+return current.project === before && current.schemeId === schemeId && current.screen === screen
+&& current.selectedMarkIds.length === 1 && current.selectedMarkIds[0] === markId
+&& appAllows("editMarks", current) && !current.simRunning;
+};
+try {
+const picked = await pickType(before, {
+title: strings.tools.changeType,
+kind: MARK_KINDS.includes(mark.kind) ? mark.kind : "point",
+activeTypeId: mark.typeId,
+});
+if (!picked) return false;
+if (!fresh()) throw new Error(strings.deviceServiceMapping.stale);
+const base = picked.created ? picked.project : before;
+const after = changeMarkType(base, markId, picked.typeId).project;
+let committed;
+const saved = await commitDeviceServiceChange({ before, after, getProject: () => api.getState().project,
+canEdit: fresh, ask, commit: project => {
+commit(before, project, strings.history.changeType, { selection: [markId] });
+committed = project;
+},
+});
+if (saved) api.notify(text("canvas.typeChanged", { label: labelOf(committed, markId) }), "success");
+else if (!fresh()) throw new Error(strings.deviceServiceMapping.stale);
+return saved;
+} catch (error) {
+api.notify(error.message, "error");
+return false;
+}
+}
 function mountToolsPanel(host, api) {
 const { getState, setState, subscribe, notify } = api;
 const box = uiEl("div", { class: "tools" });
@@ -97960,30 +98374,6 @@ patch: { activeTypeId: picked.typeId, mode },
 });
 const type = findType(picked.project, picked.typeId);
 notify(text("picker.created", { code: type.code, name: type.name }), "success");
-}
-async function changeSelectedType() {
-const state = getState();
-if (!appAllows("editMarks", state) || state.simRunning) return;
-const markId = state.selectedMarkIds.length === 1 ? state.selectedMarkIds[0] : null;
-if (!state.project || !markId) return;
-const mark = findMark(state.project, markId);
-if (!mark) return;
-const picked = await openTypePicker(state.project, {
-title: strings.tools.changeType,
-kind: MARK_KINDS.includes(mark.kind) ? mark.kind : "point",
-activeTypeId: mark.typeId,
-});
-if (!picked) return;
-const before = picked.created ? state.project : getState().project;
-const base = picked.created ? picked.project : before;
-if (!findMark(base, markId)) return;
-try {
-const after = changeMarkType(base, markId, picked.typeId).project;
-canvasCommit(before, after, strings.history.changeType, { selection: [markId] });
-notify(text("canvas.typeChanged", { label: labelOf(after, markId) }), "success");
-} catch (error) {
-notify(error.message, "error");
-}
 }
 function setMode(mode) {
 const state = getState();
@@ -98089,7 +98479,7 @@ const changeButton = selectedMark && !markIsComment(selectedMark) && appAllows("
 ? uiButton(text("tools.changeTypeOf", { label: labelOf(state.project, selectedMark.id) }), {
 class: "ui-btn ui-btn--wide",
 title: strings.tools.changeTypeHint,
-on: { click: () => changeSelectedType() },
+on: { click: () => toolsChangeSelectedType(api) },
 })
 : null;
 const inInspector = selectedActions && state.layout === "desktop" && state.screen === "scheme";
@@ -98443,6 +98833,7 @@ drawingNotPlaced: "scheme",
 schemeAnchorMissing: "scheme",
 scenarioDeviceMissing: "scenario",
 scenarioServiceMissing: "scenario",
+bindingServiceMissing: "logicBinding",
 };
 const WARNING_LEVELS = ["error", "warning", "ask"];
 function warningScreenPatch(place) {
@@ -98522,6 +98913,11 @@ if (target === "placement") {
 const placement = findPlacement(project, problem.ref);
 return placement ? warningMarkPlace(project, placement.markId) : null;
 }
+if (target === "logicBinding") {
+const binding = findLogicBinding(project, problem.ref);
+if (!binding) return null;
+return { ...(warningMarkPlace(project, binding.markId) || { markId: null, typeId: null, schemeId: null, point: null }), bindingId: binding.id, scenarioId: binding.scenarioId };
+}
 if (target === "scenario") {
 const scenario = findScenario(project, problem.ref);
 return scenario ? { markId: null, typeId: null, schemeId: null, point: null, scenarioId: scenario.id } : null;
@@ -98596,6 +98992,11 @@ level: PROJECT_CHECK_CODES.includes(record.code) ? "ask" : record.kind === "warn
 }));
 return { total, level: total === 0 ? "ok" : groups[0]?.level || (routingIssues.some(i=>i.severity==="error") ? "error":"warning"), groups, accepted, routingIssues };
 }
+function warningEditBinding(api, place, options = {}) {
+const before = api.getState().project;
+if (!before || !place?.bindingId) return Promise.resolve(false);
+return editLogicBindingService({ before, bindingId: place.bindingId, getProject: () => api.getState().project, canEdit: () => appAllows("editScenarios", api.getState()), ask: options.ask, commit: options.commit || (project => canvasCommit(before, project, strings.history.logicBindingService)) });
+}
 function mountWarningsPanel(host, api) {
 const { getState, setState, subscribe } = api;
 let model = warningsModel(null);
@@ -98651,6 +99052,10 @@ if (place.typeId) patch.activeTypeId = place.typeId;
 if (place.schemeId && state.schemeId !== place.schemeId) patch.schemeId = place.schemeId;
 setState(patch);
 setOpen(false);
+if (place.bindingId) {
+warningEditBinding(api, place).catch(reportAppError);
+return;
+}
 pending = place;
 queueMicrotask(() => {
 if (pending === place && center(place)) pending = null;
