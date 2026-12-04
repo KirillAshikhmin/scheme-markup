@@ -8,7 +8,7 @@ import { electricalAccessOf, electricalMarkIsPhysical } from "../routing/electri
 import { openRoutingCalculation } from "./routingCalculation.js";
 import { volumeParamsRead, volumeParamsClock, volumeParamsWatch, volumeParamsFlag } from "./volumeParams.js";
 import { volumeSimLive, volumeKeyMove, volumeStanceKey, volumeTouchZone, volumeStickFollow, volumePadVector, volumeTouchLook, volumeClampPitch, VOLUME_STICK_RADIUS, VOLUME_STICK_RUN, VOLUME_TAP_SLOP_PX } from "./volume.js";
-import { volumeRoomKeyAt } from "../volume.js";
+import { volumeRoomKeyAt, volumeScreenAt } from "../volume.js";
 import { volumeNavigationLook, volumeNavigationZoom, volumeNavigationFly } from "../volume/navigation.js";
 import { volumeAroundEye, volumeAroundReach, volumeAroundSpeed, volumeAroundPan, volumeAroundFit, VOLUME_AROUND_PITCH_DEG } from "../volume.js";
 import { gestureWheel, gesturePinchOf, gesturePinchStep } from "../gestures.js";
@@ -195,6 +195,7 @@ function mountRouting(host, api) {
   let volumeProject=null;
   let volumeScheme=null;
   let volumeDrag=null;
+  let volumeClick=null;
   let freeCamera={eye:{x:3000,y:2500,z:7000},yaw:-2.2,pitch:VOLUME_AROUND_PITCH_DEG*Math.PI/180};
   let volumeWheelStreak=null;
   let volumePinch=null;
@@ -969,7 +970,32 @@ function mountRouting(host, api) {
       if(volumeTouches.size>=2)return;
       volumeTouches.set(event.pointerId,{...point,start:point,moved:false});
       if(volumeTouches.size===2)volumePinch=gesturePinchOf(volumeTouches.values());
-    }else volumeDrag={id:event.pointerId,point};
+    }else{volumeDrag={id:event.pointerId,point};volumeClick={id:event.pointerId,start:point,moved:false};}
+  }
+  // Клик в 3D — выбор кабеля: ближайший участок к щелчку по экранной проекции.
+  function volumeCableAt(point){
+    const segments=volumeOverlayData?.segments||[];
+    if(!segments.length)return null;
+    const camera={at:freeCamera.eye,yaw:freeCamera.yaw,pitch:freeCamera.pitch};
+    const box={width:canvas.clientWidth,height:canvas.clientHeight};
+    let best=null;
+    for(const segment of segments)for(let i=1;i<segment.points.length;i++){
+      const a=volumeScreenAt(segment.points[i-1],camera,box),b=volumeScreenAt(segment.points[i],camera,box);
+      if(!a||!b)continue;
+      const dx=b.x-a.x,dy=b.y-a.y,den=dx*dx+dy*dy;
+      const t=den?Math.max(0,Math.min(1,((point.x-a.x)*dx+(point.y-a.y)*dy)/den)):0;
+      const distance=Math.hypot(point.x-a.x-dx*t,point.y-a.y-dy*t);
+      if(distance<=9&&(!best||distance<best.distance))best={segment,distance};
+    }
+    return best;
+  }
+  function volumePickCable(point){
+    if(!appAllows("viewRouting",getState()))return;
+    const hit=volumeCableAt(point);
+    if(!hit?.segment?.cableIds?.length)return;
+    const current=getState().routingSelection?.id;
+    const id=hit.segment.cableIds.includes(current)?current:hit.segment.cableIds[0];
+    if(id!==current)setState({routingSelection:{kind:"cable",id}});
   }
   function volumePointerMove(event,point) {
     if(volumeStick?.id===event.pointerId){
@@ -994,6 +1020,7 @@ function mountRouting(host, api) {
       paint();return;
     }
     if(volumeDrag?.id===event.pointerId){
+      if(volumeClick?.id===event.pointerId&&Math.hypot(point.x-volumeClick.start.x,point.y-volumeClick.start.y)>VOLUME_TAP_SLOP_PX)volumeClick.moved=true;
       freeCamera=volumeNavigationLook(freeCamera,point.x-volumeDrag.point.x,point.y-volumeDrag.point.y);
       volumeDrag.point=point;paint();
     }
@@ -1001,6 +1028,10 @@ function mountRouting(host, api) {
   function volumePointerUp(event) {
     if(volumeStick?.id===event.pointerId){volumeStick=null;volumePad=null;}
     if(volumeDrag?.id===event.pointerId)volumeDrag=null;
+    const touched=volumeTouches.get(event.pointerId);
+    if(touched&&!touched.moved)volumePickCable({x:touched.x,y:touched.y});
+    else if(volumeClick?.id===event.pointerId&&!volumeClick.moved)volumePickCable(volumeClick.start);
+    volumeClick=null;
     volumeTouches.delete(event.pointerId);volumePinch=null;
     for(const point of volumeTouches.values()){point.start={x:point.x,y:point.y};point.moved=true;}
   }

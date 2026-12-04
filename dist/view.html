@@ -7728,7 +7728,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 4967644;
+    var PAGE_BYTES = 4969199;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -97967,6 +97967,7 @@ let volumeOverlayData=null;
 let volumeProject=null;
 let volumeScheme=null;
 let volumeDrag=null;
+let volumeClick=null;
 let freeCamera={eye:{x:3000,y:2500,z:7000},yaw:-2.2,pitch:VOLUME_AROUND_PITCH_DEG*Math.PI/180};
 let volumeWheelStreak=null;
 let volumePinch=null;
@@ -98706,7 +98707,31 @@ volumeStick={id:event.pointerId,base:point,start:point};return;
 if(volumeTouches.size>=2)return;
 volumeTouches.set(event.pointerId,{...point,start:point,moved:false});
 if(volumeTouches.size===2)volumePinch=gesturePinchOf(volumeTouches.values());
-}else volumeDrag={id:event.pointerId,point};
+}else{volumeDrag={id:event.pointerId,point};volumeClick={id:event.pointerId,start:point,moved:false};}
+}
+function volumeCableAt(point){
+const segments=volumeOverlayData?.segments||[];
+if(!segments.length)return null;
+const camera={at:freeCamera.eye,yaw:freeCamera.yaw,pitch:freeCamera.pitch};
+const box={width:canvas.clientWidth,height:canvas.clientHeight};
+let best=null;
+for(const segment of segments)for(let i=1;i<segment.points.length;i++){
+const a=volumeScreenAt(segment.points[i-1],camera,box),b=volumeScreenAt(segment.points[i],camera,box);
+if(!a||!b)continue;
+const dx=b.x-a.x,dy=b.y-a.y,den=dx*dx+dy*dy;
+const t=den?Math.max(0,Math.min(1,((point.x-a.x)*dx+(point.y-a.y)*dy)/den)):0;
+const distance=Math.hypot(point.x-a.x-dx*t,point.y-a.y-dy*t);
+if(distance<=9&&(!best||distance<best.distance))best={segment,distance};
+}
+return best;
+}
+function volumePickCable(point){
+if(!appAllows("viewRouting",getState()))return;
+const hit=volumeCableAt(point);
+if(!hit?.segment?.cableIds?.length)return;
+const current=getState().routingSelection?.id;
+const id=hit.segment.cableIds.includes(current)?current:hit.segment.cableIds[0];
+if(id!==current)setState({routingSelection:{kind:"cable",id}});
 }
 function volumePointerMove(event,point) {
 if(volumeStick?.id===event.pointerId){
@@ -98731,6 +98756,7 @@ volumeTouches.get(event.pointerId).moved=true;
 paint();return;
 }
 if(volumeDrag?.id===event.pointerId){
+if(volumeClick?.id===event.pointerId&&Math.hypot(point.x-volumeClick.start.x,point.y-volumeClick.start.y)>VOLUME_TAP_SLOP_PX)volumeClick.moved=true;
 freeCamera=volumeNavigationLook(freeCamera,point.x-volumeDrag.point.x,point.y-volumeDrag.point.y);
 volumeDrag.point=point;paint();
 }
@@ -98738,6 +98764,10 @@ volumeDrag.point=point;paint();
 function volumePointerUp(event) {
 if(volumeStick?.id===event.pointerId){volumeStick=null;volumePad=null;}
 if(volumeDrag?.id===event.pointerId)volumeDrag=null;
+const touched=volumeTouches.get(event.pointerId);
+if(touched&&!touched.moved)volumePickCable({x:touched.x,y:touched.y});
+else if(volumeClick?.id===event.pointerId&&!volumeClick.moved)volumePickCable(volumeClick.start);
+volumeClick=null;
 volumeTouches.delete(event.pointerId);volumePinch=null;
 for(const point of volumeTouches.values()){point.start={x:point.x,y:point.y};point.moved=true;}
 }
