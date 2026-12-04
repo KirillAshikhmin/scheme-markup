@@ -196,7 +196,10 @@ function routingDaliChecks(project, line, members, wired, issue) {
 // готовые issues, длина кабеля) кэш не используют.
 let routingValidateCache = null;
 export function validateRouting(project, context = {}) {
-  const external = Boolean(context.geometry || context.issues || context.cableLength);
+  // Готовая геометрия того же объекта — не повод считать заново: кэш хранит
+  // результат, собранный на кэшированной геометрии проекта. Внешними остаются
+  // только готовые issues и длина кабеля (их источник — вызывающий).
+  const external = Boolean(context.issues || context.cableLength);
   if (!external && routingValidateCache?.project === project) return routingValidateCache.issues;
   const geometry = context.geometry || buildRoutingGeometry(project);
   const issues = [...(geometry.problems || []), ...routingLedChecks(project, geometry), ...routingNetworkProblems(project)];

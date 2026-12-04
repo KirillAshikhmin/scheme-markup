@@ -7286,6 +7286,7 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
 .routing-system-chip { position:relative; padding-left:18px; }
 .routing-system-chip::before { content:""; position:absolute; left:6px; top:50%; width:8px; height:8px; margin-top:-4px; border-radius:2px; background:var(--routing-system-color,#334155); }
 .routing-system-chip.is-on { border-color:var(--routing-system-color,#334155); box-shadow:inset 0 0 0 1px var(--routing-system-color,#334155); font-weight:650; }
+.routing-hover { position:absolute; z-index:5; max-width:calc(100% - 16px); padding:4px 8px; border:1px solid #cbd5e1; border-radius:5px; background:#fffffff2; color:#25374f; font-size:12px; pointer-events:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .routing-led-output { min-width:0; margin-top:12px; }
 .routing-led-status { margin:8px 0 12px; padding:8px 12px; border:1px solid var(--panel-line); border-radius:6px; font-weight:600; }
 .routing-led-status[data-led-status="complete"] { border-left:3px solid var(--ok); }
@@ -7727,7 +7728,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 4972290;
+    var PAGE_BYTES = 4977589;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -13266,6 +13267,7 @@ legendPassage: "Ромб с крестом — проход через стен�
 legendForbidden: "Красный контур — запретная зона прокладки.",
 legendEquipment: "Синий контур — допустимое место оборудования.",
 legendRequired: "Синяя точка — обязательная точка трассы.",
+hoverMany: "{label} · ещё {count}", hoverLength: "длина {value} м",
 systemLine: "Системы: {systems}",
 sharedPath: "Общий путь с другими физическими кабелями ({count}). Выберите нужный:",
 problems: {
@@ -35086,7 +35088,10 @@ if (!points.length || routingXYZDistance(points.at(-1), point) > ROUTING_EPS_MM)
 return { points };
 }
 let routingGeometryCache = null;
+const routingGeometryByProject = new WeakMap();
 function buildRoutingGeometry(project) {
+const cached = routingGeometryByProject.get(project);
+if (cached) return cached;
 const state = routingState(project);
 const stamp = routingInputStamp({ nodes: state.routingNodes, segments: state.routingSegments, schemes: project.schemes, settings: state.routingSettings, outlines: project.outlines, rooms: project.rooms, walls: project.walls, marks: project.marks, objects: project.schemeObjects, mountingConnections:project.mountingConnections, objectMountSections:project.objectMountSections, objectVolumes:project.objectVolumes, constraints: state.routingConstraints, cables: state.routingCables, lines: state.routingLines });
 if (routingGeometryCache?.stamp === stamp) return routingGeometryCache.geometry;
@@ -35128,6 +35133,7 @@ const geometry = { floors: (project.schemes || []).map(scheme => ({ schemeId: sc
 geometry.obstacles = [...state.routingConstraints.map(c => ({ ...c })), ...(project.walls || []).map(wall => ({ id: wall.id, kind: "wall", schemeId: wall.schemeId, geometry: { pointsMm: routingWallPolygon(wall) } }))];
 geometry.problems.push(...routingConstraintProblems(project, geometry));
 routingGeometryCache = { stamp, geometry };
+routingGeometryByProject.set(project, geometry);
 return geometry;
 }
 function routingCablePath(project, cableId, geometry = buildRoutingGeometry(project)) {
@@ -54414,14 +54420,18 @@ const mark=project.marks?.find(m=>m.id===markId);if(!mark)return null;
 const data=mark.electrical||{},load=electricalConsumerLoad(project,markId,null);
 return {...data,markId,nature:electricalMarkIsPhysical(project,mark)?"physical":"virtual",inputPowerW:load.powerW,loadVoltageV:load.snapshot?.data?.voltageV??null,loadNetwork:load.snapshot?.data?.network??null,loadStatus:load.snapshot?.source?.status||(load.verified?"verified":null),loadOrigin:load.origin,dataVerified:load.verified,loadMissing:load.missing||[],modelName:data.modelName||project.equipment?.find(item=>item.id===data.modelEquipmentId)?.name||null};
 }
+const electricalGroupRowsCache = new WeakMap();
 function electricalGroupRows(project) {
-return (project.routingLines||[]).filter(l=>l.system==="power"&&routingPowerGroupValid(l.settings?.powerGroup)).map(line=>{
+if (electricalGroupRowsCache.has(project)) return electricalGroupRowsCache.get(project);
+const result = (project.routingLines||[]).filter(l=>l.system==="power"&&routingPowerGroupValid(l.settings?.powerGroup)).map(line=>{
 const group=line.settings.powerGroup,consumers=[...new Set(group.consumerMarkIds||[])].map(id=>electricalConsumerLoad(project,id,line));
 const loadRows=equipmentLoadRows(project,group.consumerMarkIds.flatMap(markId=>equipmentMarkNodes(project,markId,line)),line);
 const unknownCount=loadRows.unknownCount;
 const controlledIssueCount=consumers.filter(c=>electricalControlProblems(project,project.marks?.find(m=>m.id===c.markId),line).length).length;
 return {lineId:line.id,...group,consumerCount:consumers.length,consumers,loadRows:loadRows.rows,coveredTargets:loadRows.coveredTargets,knownPowerW:loadRows.knownPowerW,unknownCount,controlledIssueCount,unverifiedCount:consumers.filter(c=>!c.verified).length,complete:!unknownCount&&!controlledIssueCount&&consumers.length>0&&loadRows.rows.every(row=>!row.missing?.length&&electricalText(row.snapshot?.source?.document)&&(!row.snapshot.source.status||row.snapshot.source.status==="verified")),protection:line.settings.protectionSnapshot||null};
 });
+electricalGroupRowsCache.set(project,result);
+return result;
 }
 function electricalAccessOf(node) {
 const own=node?.data?.serviceAccess;
@@ -57403,7 +57413,7 @@ routingDaliPaths(wired.graph, issue, [line.source, ...members, ...(supply?.kind 
 }
 let routingValidateCache = null;
 function validateRouting(project, context = {}) {
-const external = Boolean(context.geometry || context.issues || context.cableLength);
+const external = Boolean(context.issues || context.cableLength);
 if (!external && routingValidateCache?.project === project) return routingValidateCache.issues;
 const geometry = context.geometry || buildRoutingGeometry(project);
 const issues = [...(geometry.problems || []), ...routingLedChecks(project, geometry), ...routingNetworkProblems(project)];
@@ -57743,15 +57753,28 @@ if (node.kind === "ledFeed") return [host,strings.routing.nodeKinds.ledFeed,
 Number.isFinite(node.data?.alongMm) ? routingSheetNumber(node.data.alongMm)+" "+strings.routing.mm : null].filter(Boolean).join(" · ");
 return host || strings.routing.nodeKinds[node.kind] || strings.routing.node;
 }
-function routingIssueTarget(project, issue) {
+function routingIssueIndex(project) {
+const nodes = new Map((project.routingNodes || []).map(node => [node.id, node]));
+const portNode = new Map();
+for (const node of project.routingNodes || []) for (const port of node.ports || []) portNode.set(port.id, node);
+return {
+sections: new Map((project.routingLedSections || []).map(row => [row.id, row])),
+terminals: new Map((project.routingTerminals || []).map(row => [row.id, row])),
+nodes, portNode,
+cables: project.routingCables || [], segments: new Map((project.routingSegments || []).map(row => [row.id, row])),
+marks: new Map((project.marks || []).map(row => [row.id, row])),
+};
+}
+function routingIssueTarget(project, issue, index = null) {
 const refs = issue.refs || [], ref = kind => refs.find(r => r.collection === kind)?.id;
-const section = project.routingLedSections?.find(s => s.id === ref("routingLedSections"));
-const terminal = project.routingTerminals?.find(item=>item.id===ref("routingTerminals"));
-const node = project.routingNodes?.find(n => n.id === (terminal?.nodeId || ref("routingNodes")) || n.ports?.some(p => p.id === ref("routingPorts")));
-const cable = project.routingCables?.find(c => c.id === ref("routingCables")) || project.routingCables?.find(c => c.roles.some(r => r.lineId === ref("routingLines")) || c.walk.some(s => s.segmentId === ref("routingSegments")) || node && (c.from.nodeId === node.id || c.to.nodeId === node.id));
-const segment = project.routingSegments?.find(s => s.id === ref("routingSegments"));
-const firstNode = node || project.routingNodes?.find(n => n.id === (segment?.fromNodeId || cable?.from.nodeId));
-const mark = project.marks?.find(m => m.id === (section?.markId || ref("marks")));
+const lookup = index || routingIssueIndex(project);
+const section = lookup.sections.get(ref("routingLedSections"));
+const terminal = lookup.terminals.get(ref("routingTerminals"));
+const node = lookup.nodes.get(terminal?.nodeId || ref("routingNodes")) || lookup.portNode.get(ref("routingPorts"));
+const cable = lookup.cables.find(c => c.id === ref("routingCables")) || lookup.cables.find(c => c.roles.some(r => r.lineId === ref("routingLines")) || c.walk.some(s => s.segmentId === ref("routingSegments")) || node && (c.from.nodeId === node.id || c.to.nodeId === node.id));
+const segment = lookup.segments.get(ref("routingSegments"));
+const firstNode = node || lookup.nodes.get(segment?.fromNodeId || cable?.from?.nodeId);
+const mark = lookup.marks.get(section?.markId || ref("marks"));
 return { selection: section ? {kind:"ledSection",id:section.id} : node && ["junction","powerSupply","controller","ledFeed"].includes(node.kind) ? {kind:"node",id:node.id} : cable ? {kind:"cable",id:cable.id} : node ? {kind:"node",id:node.id} : null,
 cableId:cable?.id, lineId:ref("routingLines"), segmentId:segment?.id, nodeId:node?.id,
 schemeId:firstNode?.schemeId || mark?.schemeId || ref("schemes"), field:issue.field || "", terminalId:terminal?.id, issueKey:issue.key };
@@ -57859,10 +57882,11 @@ return states.get(report);
 }
 const checks = {geometry:check("geometry"),topology:check("topology"),electrical:routingElectricalOverview(project,reports,null,reportState)};
 const findings = issued.length ? issued.flatMap(report=>report.results?.issues || []) : context.readonly ? reports.flatMap(report=>report.results?.issues || []) : [...validateRouting(project,{geometry}),...reports.filter(report=>["electrical","ledSupply"].includes(report.kind)&&reportState(report)!=="stale").flatMap(report=>report.results?.issues || [])];
+const issueIndex = routingIssueIndex(project);
 const problems = [...new Map(findings.map(issue => [JSON.stringify([issue.code || issue.messageKey,issue.ruleId,issue.scope,issue.field,(issue.refs || []).map(ref=>[ref.collection,ref.id]).sort()]),issue])).values()].map(issue => {
 const knownReason = Object.hasOwn(strings.routingCalculation.electricalReasons,issue.code);
 const messageKey = issue.messageKey || (knownReason?"routingCalculation.electricalReasons."+issue.code:"routingOutput.publicIssue");
-return {...issue,messageKey,target:routingIssueTarget(project,issue)};
+return {...issue,messageKey,target:routingIssueTarget(project,issue,issueIndex)};
 });
 const cables = state.routingCables.map(cable => {
 const lines = state.routingLines.filter(item => cable.roles.some(role => role.lineId === item.id));
@@ -67595,7 +67619,10 @@ const boxes = occupied.slice(), result = [];
 const overlaps = (a, b) => a.x < b.x + b.width + 3 && b.x < a.x + a.width + 3 && a.y < b.y + b.height + 3 && b.y < a.y + a.height + 3;
 const inside = b => b.x >= bounds.x && b.y >= bounds.y && b.x + b.width <= bounds.x + bounds.width && b.y + b.height <= bounds.y + bounds.height;
 for (const entry of entries) {
-const width = measure(entry.text ?? entry.mark) + 10, height = lineHeight;
+const outside = entry.point.x < bounds.x || entry.point.x > bounds.x + bounds.width
+|| entry.point.y < bounds.y || entry.point.y > bounds.y + bounds.height;
+if (outside) { result.push({ ...entry, box: null }); continue; }
+const width = Math.ceil(measure(entry.text ?? entry.mark) * 1.12) + 14, height = lineHeight;
 let box = null;
 const offsets = [[1, -1], [1, 1], [-1, -1], [-1, 1], [0, -1], [0, 1], [1, 0], [-1, 0]];
 const limit = Math.min(reach, Math.max(bounds.width, bounds.height));
@@ -67615,11 +67642,15 @@ function drawRoutingLabels(ctx, labels, { color = "#173952", border = "#64748b" 
 ctx.save(); ctx.setLineDash([]); ctx.lineWidth = 1;
 for (const entry of labels) {
 if (!entry.box) continue;
-const b = entry.box;
+const text = entry.text ?? entry.mark;
+const width = Math.max(entry.box.width, Math.ceil(ctx.measureText(text).width) + 12);
+const canvasWidth = ctx.canvas?.clientWidth || ctx.canvas?.width || Infinity;
+const x = Math.min(entry.box.x, Math.max(0, canvasWidth - width - 2));
+const b = { ...entry.box, x, width };
 ctx.strokeStyle = border; ctx.beginPath(); ctx.moveTo(entry.point.x, entry.point.y);
 ctx.lineTo(Math.max(b.x, Math.min(b.x + b.width, entry.point.x)), Math.max(b.y, Math.min(b.y + b.height, entry.point.y))); ctx.stroke();
 ctx.fillStyle = "#ffffffef"; ctx.fillRect(b.x, b.y, b.width, b.height); ctx.strokeRect(b.x, b.y, b.width, b.height);
-ctx.fillStyle = color; ctx.fillText(entry.text ?? entry.mark, b.x + 5, b.y + b.height - 5);
+ctx.fillStyle = color; ctx.fillText(text, b.x + 5, b.y + b.height - 5);
 }
 ctx.restore();
 }
@@ -98143,7 +98174,8 @@ let legendStamp="";
 const compactMedia=window.matchMedia("(max-width: 860px)");
 const compact=()=>getState().layout!=="desktop"||compactMedia.matches;
 const dock = uiEl("div", { class: "routing-dock" });
-middle.append(canvas, hint, legend, dock);
+const hoverTip = uiEl("div", { class: "routing-hover", attrs: { "aria-hidden": "true", hidden: "" } });
+middle.append(canvas, hint, legend, dock, hoverTip);
 host.append(root);
 let view = { zoom: .1, offsetX: 40, offsetY: 40 };
 let viewKey = "";
@@ -98169,6 +98201,7 @@ let volumeOverlayData=null;
 let volumeProject=null;
 let volumeScheme=null;
 let volumeDrag=null;
+let volumeClick=null;
 let freeCamera={eye:{x:3000,y:2500,z:7000},yaw:-2.2,pitch:VOLUME_AROUND_PITCH_DEG*Math.PI/180};
 let volumeWheelStreak=null;
 let volumePinch=null;
@@ -98194,6 +98227,24 @@ const fingers = new Map();
 const views = new Map();
 const nav = createPlanNav({ getView: () => view, setView: next => { view = next; views.set(viewKey, view); paint(); }, clampZoom: zoom => Math.max(.002, Math.min(5, zoom)), box: () => ({ width: canvas.clientWidth, height: canvas.clientHeight }) });
 const pointOf = event => { const box = canvas.getBoundingClientRect(); return { x: event.clientX - box.left, y: event.clientY - box.top }; };
+function hideHoverTip() { if (!hoverTip.hidden) { hoverTip.hidden = true; hoverTip.textContent = ""; } }
+function showHoverTip(point) {
+if (!planItems || !data) { hideHoverTip(); return; }
+const hit = hitRoutingPlan(planItems, point, view, { handles: false });
+if (!hit || hit.kind !== "segment" || !hit.cableIds?.length) { hideHoverTip(); return; }
+const cables = hit.cableIds.map(id => data.cables.find(cable => cable.id === id)).filter(Boolean);
+if (!cables.length) { hideHoverTip(); return; }
+const labels = cables.length === 1 ? cables[0].label : text("routing.hoverMany", { label: cables[0].label, count: cables.length - 1 });
+const systems = routingSystemText([...new Set(cables.flatMap(cable => cable.systems || (cable.system ? [cable.system] : [])))], words.systems);
+const lengths = cables.map(cable => cable.path?.lengthMm).filter(value => Number.isFinite(value));
+const length = lengths.length ? text("routing.hoverLength", { value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(lengths.reduce((sum, value) => sum + value, 0) / 1000) }) : null;
+hoverTip.textContent = [labels, systems, length, [...new Set(cables.map(cable => words[cable.status]))].join(" / ")].filter(Boolean).join(" · ");
+hoverTip.hidden = false;
+const box = middle.getBoundingClientRect();
+const x = Math.max(8, Math.min(point.x + 16, box.width - hoverTip.offsetWidth - 8));
+const y = Math.max(8, Math.min(point.y + 16, box.height - hoverTip.offsetHeight - 8));
+hoverTip.style.left = x + "px"; hoverTip.style.top = y + "px";
+}
 const filtered = (source = data) => (source?.cables || []).filter(c => (!system || c.systems.includes(system)) && (!status || c.status === status) && (!group || c.groups.includes(group)) && (!checkStatus || c.checkStatus === checkStatus) && (!floorFilter || c.schemeIds.includes(floorFilter)) && [c.label,c.fromLabel,c.toLabel,...c.groups].join(" ").toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
 function stopPlanning() {
 if (planJob) planJob.controller.abort();
@@ -98332,7 +98383,7 @@ ctx.fillRect(0, 0, width, height);
 if(display==="volume"){paintVolume(ctx,width,height,dpr);return;}
 const bridge = drawingUnitBridge(view);
 const scheme = findScheme(state.project, state.schemeId);
-if (image && scheme) {
+if (image && scheme && state.planShown !== false) {
 const corners = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }].map(point => planFractionToMm(state.project, state.schemeId, point));
 if (corners.every(Boolean)) {
 const [a, b, c] = corners.map(point => bridge.toScreen(point));
@@ -98890,7 +98941,31 @@ volumeStick={id:event.pointerId,base:point,start:point};return;
 if(volumeTouches.size>=2)return;
 volumeTouches.set(event.pointerId,{...point,start:point,moved:false});
 if(volumeTouches.size===2)volumePinch=gesturePinchOf(volumeTouches.values());
-}else volumeDrag={id:event.pointerId,point};
+}else{volumeDrag={id:event.pointerId,point};volumeClick={id:event.pointerId,start:point,moved:false};}
+}
+function volumeCableAt(point){
+const segments=volumeOverlayData?.segments||[];
+if(!segments.length)return null;
+const camera={at:freeCamera.eye,yaw:freeCamera.yaw,pitch:freeCamera.pitch};
+const box={width:canvas.clientWidth,height:canvas.clientHeight};
+let best=null;
+for(const segment of segments)for(let i=1;i<segment.points.length;i++){
+const a=volumeScreenAt(segment.points[i-1],camera,box),b=volumeScreenAt(segment.points[i],camera,box);
+if(!a||!b)continue;
+const dx=b.x-a.x,dy=b.y-a.y,den=dx*dx+dy*dy;
+const t=den?Math.max(0,Math.min(1,((point.x-a.x)*dx+(point.y-a.y)*dy)/den)):0;
+const distance=Math.hypot(point.x-a.x-dx*t,point.y-a.y-dy*t);
+if(distance<=9&&(!best||distance<best.distance))best={segment,distance};
+}
+return best;
+}
+function volumePickCable(point){
+if(!appAllows("viewRouting",getState()))return;
+const hit=volumeCableAt(point);
+if(!hit?.segment?.cableIds?.length)return;
+const current=getState().routingSelection?.id;
+const id=hit.segment.cableIds.includes(current)?current:hit.segment.cableIds[0];
+if(id!==current)setState({routingSelection:{kind:"cable",id}});
 }
 function volumePointerMove(event,point) {
 if(volumeStick?.id===event.pointerId){
@@ -98915,6 +98990,7 @@ volumeTouches.get(event.pointerId).moved=true;
 paint();return;
 }
 if(volumeDrag?.id===event.pointerId){
+if(volumeClick?.id===event.pointerId&&Math.hypot(point.x-volumeClick.start.x,point.y-volumeClick.start.y)>VOLUME_TAP_SLOP_PX)volumeClick.moved=true;
 freeCamera=volumeNavigationLook(freeCamera,point.x-volumeDrag.point.x,point.y-volumeDrag.point.y);
 volumeDrag.point=point;paint();
 }
@@ -98922,6 +98998,10 @@ volumeDrag.point=point;paint();
 function volumePointerUp(event) {
 if(volumeStick?.id===event.pointerId){volumeStick=null;volumePad=null;}
 if(volumeDrag?.id===event.pointerId)volumeDrag=null;
+const touched=volumeTouches.get(event.pointerId);
+if(touched&&!touched.moved)volumePickCable({x:touched.x,y:touched.y});
+else if(volumeClick?.id===event.pointerId&&!volumeClick.moved)volumePickCable(volumeClick.start);
+volumeClick=null;
 volumeTouches.delete(event.pointerId);volumePinch=null;
 for(const point of volumeTouches.values()){point.start={x:point.x,y:point.y};point.moved=true;}
 }
@@ -99357,12 +99437,13 @@ notice = text("routing.affected", { labels: project.routingCables.filter(c => re
 current.moved = Math.hypot(point.x - current.screenStart.x, point.y - current.screenStart.y) > 3;
 note.textContent = notice; paint();
 }
-canvas.addEventListener("wheel", event => { if(display==="volume"){
+canvas.addEventListener("pointerleave", () => hideHoverTip());
+canvas.addEventListener("wheel", event => { hideHoverTip(); if(display==="volume"){
 event.preventDefault();const step=gestureWheel(event,volumeWheelStreak);volumeWheelStreak=step.streak;
 if(step.kind==="pan")volumeSlideBy(step.panX,step.panY);else volumeZoomBy(step.factor);paint();return;
 } if (!gesture) nav.wheel(event, pointOf(event)); else event.preventDefault(); }, { passive: false });
 canvas.addEventListener("pointerdown", event => {
-canvas.focus(); canvas.setPointerCapture(event.pointerId);
+canvas.focus(); canvas.setPointerCapture(event.pointerId); hideHoverTip();
 const point = pointOf(event);
 if(display==="volume"){volumePointerDown(event,point);return;}
 fingers.set(event.pointerId, point);
@@ -99384,9 +99465,14 @@ return;
 nav.dragStart(point, { touch: event.pointerType === "touch" });
 });
 canvas.addEventListener("pointermove", event => {
-if(display==="volume"){volumePointerMove(event,pointOf(event));return;}
+if(display==="volume"){volumePointerMove(event,pointOf(event));hideHoverTip();return;}
 if(measuring() && display==="plan"){const p=pointOf(event);measureAim("drawing",measureKeyOf(getState()),{x:(p.x-view.offsetX)/view.zoom,y:(p.y-view.offsetY)/view.zoom});paint();}
-if (!fingers.has(event.pointerId)) return;
+if (!fingers.has(event.pointerId)) {
+if (display === "plan" && event.pointerType !== "touch" && !event.buttons && !gesture) showHoverTip(pointOf(event));
+else hideHoverTip();
+return;
+}
+hideHoverTip();
 const point = pointOf(event); fingers.set(event.pointerId, point);
 if (fingers.size > 1) nav.pinchMove([...fingers.values()]);
 else if (gesture) previewGesture(point, event.ctrlKey || event.metaKey);
