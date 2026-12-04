@@ -163,7 +163,12 @@ function routingCeilingPath(project, from, to, surfaces, base) {
 }
 
 let routingGeometryCache = null;
+// Объект неизменяем: та же ссылка — та же геометрия. Ключ по ссылке дешевле
+// стабильной сериализации всего проекта на каждый вызов вида маршрутов.
+const routingGeometryByProject = new WeakMap();
 export function buildRoutingGeometry(project) {
+  const cached = routingGeometryByProject.get(project);
+  if (cached) return cached;
   const state = routingState(project);
   const stamp = routingInputStamp({ nodes: state.routingNodes, segments: state.routingSegments, schemes: project.schemes, settings: state.routingSettings, outlines: project.outlines, rooms: project.rooms, walls: project.walls, marks: project.marks, objects: project.schemeObjects, mountingConnections:project.mountingConnections, objectMountSections:project.objectMountSections, objectVolumes:project.objectVolumes, constraints: state.routingConstraints, cables: state.routingCables, lines: state.routingLines });
   if (routingGeometryCache?.stamp === stamp) return routingGeometryCache.geometry;
@@ -205,6 +210,7 @@ export function buildRoutingGeometry(project) {
   geometry.obstacles = [...state.routingConstraints.map(c => ({ ...c })), ...(project.walls || []).map(wall => ({ id: wall.id, kind: "wall", schemeId: wall.schemeId, geometry: { pointsMm: routingWallPolygon(wall) } }))];
   geometry.problems.push(...routingConstraintProblems(project, geometry));
   routingGeometryCache = { stamp, geometry };
+  routingGeometryByProject.set(project, geometry);
   return geometry;
 }
 

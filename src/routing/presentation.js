@@ -21,16 +21,32 @@ export function routingNodeLabel(project, node) {
   return host || strings.routing.nodeKinds[node.kind] || strings.routing.node;
 }
 
+/** Индексы адресов замечаний: на контрольном объекте их тысячи, и поиск
+ * линейным перебором на каждое занимает секунды. */
+export function routingIssueIndex(project) {
+  const nodes = new Map((project.routingNodes || []).map(node => [node.id, node]));
+  const portNode = new Map();
+  for (const node of project.routingNodes || []) for (const port of node.ports || []) portNode.set(port.id, node);
+  return {
+    sections: new Map((project.routingLedSections || []).map(row => [row.id, row])),
+    terminals: new Map((project.routingTerminals || []).map(row => [row.id, row])),
+    nodes, portNode,
+    cables: project.routingCables || [], segments: new Map((project.routingSegments || []).map(row => [row.id, row])),
+    marks: new Map((project.marks || []).map(row => [row.id, row])),
+  };
+}
+
 /** Адрес замечания: кабель, линия, узел, участок или метка. */
-export function routingIssueTarget(project, issue) {
+export function routingIssueTarget(project, issue, index = null) {
   const refs = issue.refs || [], ref = kind => refs.find(r => r.collection === kind)?.id;
-  const section = project.routingLedSections?.find(s => s.id === ref("routingLedSections"));
-  const terminal = project.routingTerminals?.find(item=>item.id===ref("routingTerminals"));
-  const node = project.routingNodes?.find(n => n.id === (terminal?.nodeId || ref("routingNodes")) || n.ports?.some(p => p.id === ref("routingPorts")));
-  const cable = project.routingCables?.find(c => c.id === ref("routingCables")) || project.routingCables?.find(c => c.roles.some(r => r.lineId === ref("routingLines")) || c.walk.some(s => s.segmentId === ref("routingSegments")) || node && (c.from.nodeId === node.id || c.to.nodeId === node.id));
-  const segment = project.routingSegments?.find(s => s.id === ref("routingSegments"));
-  const firstNode = node || project.routingNodes?.find(n => n.id === (segment?.fromNodeId || cable?.from.nodeId));
-  const mark = project.marks?.find(m => m.id === (section?.markId || ref("marks")));
+  const lookup = index || routingIssueIndex(project);
+  const section = lookup.sections.get(ref("routingLedSections"));
+  const terminal = lookup.terminals.get(ref("routingTerminals"));
+  const node = lookup.nodes.get(terminal?.nodeId || ref("routingNodes")) || lookup.portNode.get(ref("routingPorts"));
+  const cable = lookup.cables.find(c => c.id === ref("routingCables")) || lookup.cables.find(c => c.roles.some(r => r.lineId === ref("routingLines")) || c.walk.some(s => s.segmentId === ref("routingSegments")) || node && (c.from.nodeId === node.id || c.to.nodeId === node.id));
+  const segment = lookup.segments.get(ref("routingSegments"));
+  const firstNode = node || lookup.nodes.get(segment?.fromNodeId || cable?.from?.nodeId);
+  const mark = lookup.marks.get(section?.markId || ref("marks"));
   return { selection: section ? {kind:"ledSection",id:section.id} : node && ["junction","powerSupply","controller","ledFeed"].includes(node.kind) ? {kind:"node",id:node.id} : cable ? {kind:"cable",id:cable.id} : node ? {kind:"node",id:node.id} : null,
     cableId:cable?.id, lineId:ref("routingLines"), segmentId:segment?.id, nodeId:node?.id,
     schemeId:firstNode?.schemeId || mark?.schemeId || ref("schemes"), field:issue.field || "", terminalId:terminal?.id, issueKey:issue.key };
@@ -148,10 +164,11 @@ export function buildRoutingView(project, selection = null, context = {}) {
   }
   const checks = {geometry:check("geometry"),topology:check("topology"),electrical:routingElectricalOverview(project,reports,null,reportState)};
   const findings = issued.length ? issued.flatMap(report=>report.results?.issues || []) : context.readonly ? reports.flatMap(report=>report.results?.issues || []) : [...validateRouting(project,{geometry}),...reports.filter(report=>["electrical","ledSupply"].includes(report.kind)&&reportState(report)!=="stale").flatMap(report=>report.results?.issues || [])];
+  const issueIndex = routingIssueIndex(project);
   const problems = [...new Map(findings.map(issue => [JSON.stringify([issue.code || issue.messageKey,issue.ruleId,issue.scope,issue.field,(issue.refs || []).map(ref=>[ref.collection,ref.id]).sort()]),issue])).values()].map(issue => {
     const knownReason = Object.hasOwn(strings.routingCalculation.electricalReasons,issue.code);
     const messageKey = issue.messageKey || (knownReason?"routingCalculation.electricalReasons."+issue.code:"routingOutput.publicIssue");
-    return {...issue,messageKey,target:routingIssueTarget(project,issue)};
+    return {...issue,messageKey,target:routingIssueTarget(project,issue,issueIndex)};
   });
   const cables = state.routingCables.map(cable => {
     const lines = state.routingLines.filter(item => cable.roles.some(role => role.lineId === item.id));

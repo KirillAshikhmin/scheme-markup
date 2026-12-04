@@ -7734,7 +7734,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 4969199;
+    var PAGE_BYTES = 4969941;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -35231,7 +35231,10 @@ if (!points.length || routingXYZDistance(points.at(-1), point) > ROUTING_EPS_MM)
 return { points };
 }
 let routingGeometryCache = null;
+const routingGeometryByProject = new WeakMap();
 function buildRoutingGeometry(project) {
+const cached = routingGeometryByProject.get(project);
+if (cached) return cached;
 const state = routingState(project);
 const stamp = routingInputStamp({ nodes: state.routingNodes, segments: state.routingSegments, schemes: project.schemes, settings: state.routingSettings, outlines: project.outlines, rooms: project.rooms, walls: project.walls, marks: project.marks, objects: project.schemeObjects, mountingConnections:project.mountingConnections, objectMountSections:project.objectMountSections, objectVolumes:project.objectVolumes, constraints: state.routingConstraints, cables: state.routingCables, lines: state.routingLines });
 if (routingGeometryCache?.stamp === stamp) return routingGeometryCache.geometry;
@@ -35273,6 +35276,7 @@ const geometry = { floors: (project.schemes || []).map(scheme => ({ schemeId: sc
 geometry.obstacles = [...state.routingConstraints.map(c => ({ ...c })), ...(project.walls || []).map(wall => ({ id: wall.id, kind: "wall", schemeId: wall.schemeId, geometry: { pointsMm: routingWallPolygon(wall) } }))];
 geometry.problems.push(...routingConstraintProblems(project, geometry));
 routingGeometryCache = { stamp, geometry };
+routingGeometryByProject.set(project, geometry);
 return geometry;
 }
 function routingCablePath(project, cableId, geometry = buildRoutingGeometry(project)) {
@@ -57552,7 +57556,7 @@ routingDaliPaths(wired.graph, issue, [line.source, ...members, ...(supply?.kind 
 }
 let routingValidateCache = null;
 function validateRouting(project, context = {}) {
-const external = Boolean(context.geometry || context.issues || context.cableLength);
+const external = Boolean(context.issues || context.cableLength);
 if (!external && routingValidateCache?.project === project) return routingValidateCache.issues;
 const geometry = context.geometry || buildRoutingGeometry(project);
 const issues = [...(geometry.problems || []), ...routingLedChecks(project, geometry), ...routingNetworkProblems(project)];
@@ -57892,15 +57896,28 @@ if (node.kind === "ledFeed") return [host,strings.routing.nodeKinds.ledFeed,
 Number.isFinite(node.data?.alongMm) ? routingSheetNumber(node.data.alongMm)+" "+strings.routing.mm : null].filter(Boolean).join(" · ");
 return host || strings.routing.nodeKinds[node.kind] || strings.routing.node;
 }
-function routingIssueTarget(project, issue) {
+function routingIssueIndex(project) {
+const nodes = new Map((project.routingNodes || []).map(node => [node.id, node]));
+const portNode = new Map();
+for (const node of project.routingNodes || []) for (const port of node.ports || []) portNode.set(port.id, node);
+return {
+sections: new Map((project.routingLedSections || []).map(row => [row.id, row])),
+terminals: new Map((project.routingTerminals || []).map(row => [row.id, row])),
+nodes, portNode,
+cables: project.routingCables || [], segments: new Map((project.routingSegments || []).map(row => [row.id, row])),
+marks: new Map((project.marks || []).map(row => [row.id, row])),
+};
+}
+function routingIssueTarget(project, issue, index = null) {
 const refs = issue.refs || [], ref = kind => refs.find(r => r.collection === kind)?.id;
-const section = project.routingLedSections?.find(s => s.id === ref("routingLedSections"));
-const terminal = project.routingTerminals?.find(item=>item.id===ref("routingTerminals"));
-const node = project.routingNodes?.find(n => n.id === (terminal?.nodeId || ref("routingNodes")) || n.ports?.some(p => p.id === ref("routingPorts")));
-const cable = project.routingCables?.find(c => c.id === ref("routingCables")) || project.routingCables?.find(c => c.roles.some(r => r.lineId === ref("routingLines")) || c.walk.some(s => s.segmentId === ref("routingSegments")) || node && (c.from.nodeId === node.id || c.to.nodeId === node.id));
-const segment = project.routingSegments?.find(s => s.id === ref("routingSegments"));
-const firstNode = node || project.routingNodes?.find(n => n.id === (segment?.fromNodeId || cable?.from.nodeId));
-const mark = project.marks?.find(m => m.id === (section?.markId || ref("marks")));
+const lookup = index || routingIssueIndex(project);
+const section = lookup.sections.get(ref("routingLedSections"));
+const terminal = lookup.terminals.get(ref("routingTerminals"));
+const node = lookup.nodes.get(terminal?.nodeId || ref("routingNodes")) || lookup.portNode.get(ref("routingPorts"));
+const cable = lookup.cables.find(c => c.id === ref("routingCables")) || lookup.cables.find(c => c.roles.some(r => r.lineId === ref("routingLines")) || c.walk.some(s => s.segmentId === ref("routingSegments")) || node && (c.from.nodeId === node.id || c.to.nodeId === node.id));
+const segment = lookup.segments.get(ref("routingSegments"));
+const firstNode = node || lookup.nodes.get(segment?.fromNodeId || cable?.from?.nodeId);
+const mark = lookup.marks.get(section?.markId || ref("marks"));
 return { selection: section ? {kind:"ledSection",id:section.id} : node && ["junction","powerSupply","controller","ledFeed"].includes(node.kind) ? {kind:"node",id:node.id} : cable ? {kind:"cable",id:cable.id} : node ? {kind:"node",id:node.id} : null,
 cableId:cable?.id, lineId:ref("routingLines"), segmentId:segment?.id, nodeId:node?.id,
 schemeId:firstNode?.schemeId || mark?.schemeId || ref("schemes"), field:issue.field || "", terminalId:terminal?.id, issueKey:issue.key };
@@ -58008,10 +58025,11 @@ return states.get(report);
 }
 const checks = {geometry:check("geometry"),topology:check("topology"),electrical:routingElectricalOverview(project,reports,null,reportState)};
 const findings = issued.length ? issued.flatMap(report=>report.results?.issues || []) : context.readonly ? reports.flatMap(report=>report.results?.issues || []) : [...validateRouting(project,{geometry}),...reports.filter(report=>["electrical","ledSupply"].includes(report.kind)&&reportState(report)!=="stale").flatMap(report=>report.results?.issues || [])];
+const issueIndex = routingIssueIndex(project);
 const problems = [...new Map(findings.map(issue => [JSON.stringify([issue.code || issue.messageKey,issue.ruleId,issue.scope,issue.field,(issue.refs || []).map(ref=>[ref.collection,ref.id]).sort()]),issue])).values()].map(issue => {
 const knownReason = Object.hasOwn(strings.routingCalculation.electricalReasons,issue.code);
 const messageKey = issue.messageKey || (knownReason?"routingCalculation.electricalReasons."+issue.code:"routingOutput.publicIssue");
-return {...issue,messageKey,target:routingIssueTarget(project,issue)};
+return {...issue,messageKey,target:routingIssueTarget(project,issue,issueIndex)};
 });
 const cables = state.routingCables.map(cable => {
 const lines = state.routingLines.filter(item => cable.roles.some(role => role.lineId === item.id));
