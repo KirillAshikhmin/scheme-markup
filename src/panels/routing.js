@@ -1028,9 +1028,11 @@ function mountRouting(host, api) {
     if (!volumeRenderer) {ctx.fillStyle="#475569";ctx.font=drawFont(14);ctx.fillText(volumeAsked ? words.volumeUnavailable : words.volumeLoading,20,80);return;}
     if(volumeProject!==state.project || volumeScheme!==state.schemeId) {
       const params=volumeParamsRead();
-      const options={order:false,objectsClear:params.objectsClear===true,roofOff:params.roofOff===true,routing:{view:data}};
+      // В режиме кабелей вещи и мебель прозрачны всегда: иначе за ними не
+      // видно розеток и других электроточек, а кабели уходят под мебель.
+      const options={order:false,objectsClear:true,roofOff:params.roofOff===true,routing:{view:data}};
       const stack=volumeRoutingFloorPlan(state.project,state.schemeId,data.geometry);
-      volumeSceneData=stack ? volumeStackScene(state.project,stack,()=>({order:false,objectsClear:params.objectsClear===true,roofOff:params.roofOff===true})) : volumeScene(state.project,state.schemeId,options);
+      volumeSceneData=stack ? volumeStackScene(state.project,stack,()=>({order:false,objectsClear:true,roofOff:params.roofOff===true})) : volumeScene(state.project,state.schemeId,options);
       volumeProject=state.project;volumeScheme=state.schemeId;
     }
     if(!volumeSceneData) return;
@@ -1371,7 +1373,9 @@ function mountRouting(host, api) {
     if (appAllows("checkRouting",state)) dock.append(uiButton(words.check,{attrs:{"data-routing-check":""},on:{click:runChecks}}));
     if(display==="volume"){
       const params=volumeParamsRead();
-      for(const [flag,label,hint] of [["roofOff",strings.volume.roofOff,strings.volume.roofOffHint],["objectsClear",strings.volume.objectsClear,strings.volume.objectsClearHint]]){
+      // «Прозрачные объекты» в кабелях включены постоянно; на поле — только
+      // то, что действительно переключает кадр этой панели.
+      for(const [flag,label,hint] of [["roofOff",strings.volume.roofOff,strings.volume.roofOffHint]]){
         dock.append(uiButton(label,{class:"ui-btn"+(params[flag]?" is-on":""),title:hint,attrs:{"aria-pressed":String(params[flag]===true),"data-routing-volume-flag":flag},on:{click:()=>{volumeParamsFlag(flag,!volumeParamsRead()[flag]);volumeProject=null;render();paint();}}}));
       }
     }

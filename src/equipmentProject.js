@@ -36,6 +36,14 @@ function equipmentCoreInspect(project, context) {
   const problems = equipmentTrackReferenceProblems(project);
   const rows = Object.fromEntries(EQUIPMENT_COLLECTIONS.map(key => [key, equipmentCoreRows(project, key)]));
   const placements = equipmentCoreRows(project, 'placements');
+  // Физическое местоположение выводится из размещения в щите, если сам щит
+  // связан с физическим корпусом: отдельная координата аппарата не нужна.
+  const boardAllocations = new Map();
+  for (const allocation of equipmentCoreRows(project, 'equipmentBoardAllocations')) {
+    if (allocation?.unitId == null) continue;
+    const board = equipmentCoreRows(project, 'equipmentBoards').find(row => row?.id === allocation.boardId && row.enclosureUnitId != null);
+    if (board) boardAllocations.set(String(allocation.unitId), board);
+  }
   const get = (kind, id) => equipmentCoreUnique(equipmentCoreRows(project, kind), id);
   const add = (code, kind, row, field = '', refs = [], severity = 'incomplete', args = {}) => problems.push(equipmentCoreIssue(code, kind, row?.id, field, refs, severity, args));
   const physical = id => typeof context?.isPhysicalMark === 'function' ? context.isPhysicalMark(project, id) : null;
@@ -71,7 +79,7 @@ function equipmentCoreInspect(project, context) {
   for (const row of rows.equipmentUnits.filter(equipmentCoreObject)) {
     if (row.equipmentId != null) reference('equipmentUnits', row, 'equipmentId', 'equipment', row.equipmentId);
     else add('unitModelMissing', 'equipmentUnits', row, 'equipmentId');
-    if (!row.location&&!row.trackMount) add('unitLocationMissing', 'equipmentUnits', row, 'location');
+    if (!row.location&&!row.trackMount&&!boardAllocations.has(String(row.id))) add('unitLocationMissing', 'equipmentUnits', row, 'location');
     else if (row.location?.markId != null) physicalMark('equipmentUnits', row, 'location.markId', row.location.markId);
     else if (row.location?.objectId != null) reference('equipmentUnits', row, 'location.objectId', 'schemeObjects', row.location.objectId);
     else if (row.location?.routingNodeId != null) physicalNode('equipmentUnits', row, 'location.routingNodeId', reference('equipmentUnits', row, 'location.routingNodeId', 'routingNodes', row.location.routingNodeId));
