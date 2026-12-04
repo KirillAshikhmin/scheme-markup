@@ -230,3 +230,7 @@ Chrome, рисует картинки и закрывает за собой вс
 | `test/` | прогон; чистые швы покрыты, DOM и холст — нарочно нет |
 | `dist/` | то, что публикуется на GitHub Pages: собранная страница целиком, шрифт, файлы веб-версии и памятка; лежит в git |
 | `.autopilot/scheme-markup/` | требования (`manifest.md`), договор модулей (`interfaces.md`), тикеты, вопросы к владельцу |
+
+### Оборудование: физические единицы и электрические функции (E4)
+
+Формат 14 — ADR 054. equipmentData/BoardData/ConnectionData/TrackData содержат shape и typed refs; equipmentProject — чистые quantities и patch, model — идентификаторы и атомарные команды. equipmentRead + equipmentMeasurements читают геометрию, equipmentLoads подключает физический вход к QF и solver. equipmentConnections отличает паспортную совместимость от физического пути. equipmentBoards и equipmentBoardRead читают DIN/тепло/доступ. equipmentChecks объединяет замечания, equipmentReports даёт общие таблицы и безопасный public summary. UI-формы в panels/equipment*; архивы и CLI пользуются теми же данными. Никаких физических units из количества placements, функций или repeat не создавать.

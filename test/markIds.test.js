@@ -1,3 +1,4 @@
+import {applyEquipmentBoardPatch,setEquipmentDriverBinding} from "../src/model.js";
 // Номера вместо uuid, **свой счётчик у каждого вида** (требования G08–G11,
 // G391; ADR 030, 034–036, 038).
 //
@@ -44,6 +45,12 @@ import {
   ID_OWNER_REFS,
   createRoutingLine,
   applyRoutingPatch,
+  applyEquipmentPatch,
+  addEquipmentUnit,
+  addEquipmentFunction,
+  addEquipmentKit,
+  addEquipmentSelection,
+  linkPlacementToUnit,
   acceptProblem,
   acceptedProblems,
   addCategory,
@@ -279,7 +286,40 @@ function routingIdGraph(project, scene) {
   return project;
 }
 
+function equipmentGraphDoor(project,kind) {
+  const enclosure=addEquipmentUnit(project,{label:"Enclosure",kind:"enclosure"});project=enclosure.project;
+  if(kind==="driverBindings") {
+    const source=addEquipmentFunction(project,{label:"Output",kind:"output",unitId:enclosure.unit.id,markIds:[],endpoints:[]});project=source.project;
+    const consumer=addEquipmentUnit(project,{label:"Consumer",kind:"device"});project=consumer.project;
+    const target=addEquipmentFunction(project,{label:"Input",kind:"input",unitId:consumer.unit.id,markIds:[],endpoints:[]});project=target.project;
+    const result=setEquipmentDriverBinding(project,{outputFunctionId:source.function.id,target:{kind:"inputFunction",functionId:target.function.id}});assert.deepEqual(result.problems,[]);
+    return {project:result.project,id:result.binding.id};
+  }
+  let result=applyEquipmentBoardPatch(project,{put:{equipmentBoards:[{label:"Board",enclosureUnitId:enclosure.unit.id}]}});assert.deepEqual(result.problems,[]);project=result.project;
+  const boardId=project.equipmentBoards.at(-1).id;if(kind==="equipmentBoards")return {project,id:boardId};
+  result=applyEquipmentBoardPatch(project,{put:{equipmentBoardRails:[{label:"Rail",boardId}]}});assert.deepEqual(result.problems,[]);project=result.project;
+  const railId=project.equipmentBoardRails.at(-1).id;if(kind==="equipmentBoardRails")return {project,id:railId};
+  const unit=addEquipmentUnit(project,{label:"Unit",kind:"device"});project=unit.project;
+  result=applyEquipmentBoardPatch(project,{put:{equipmentBoardAllocations:[{boardId,railId,unitId:unit.unit.id}]}});assert.deepEqual(result.problems,[]);
+  return {project:result.project,id:result.project.equipmentBoardAllocations.at(-1).id};
+}
 const ID_DOORS = [
+  ...["driverBindings","equipmentBoards","equipmentBoardRails","equipmentBoardAllocations"].map(kind=>({what:kind,make:project=>equipmentGraphDoor(project,kind),drop:(project,id)=>kind==="driverBindings"?setEquipmentDriverBinding(project,{id,remove:true}).project:applyEquipmentBoardPatch(project,{remove:{[kind]:[id]}}).project})),
+  ...[
+    ["equipmentUnits", {label:"Unit",kind:"device"}],
+    ["equipmentFunctions", {label:"Function",kind:"control",endpoints:[],markIds:[]}],
+    ["equipmentKits", {label:"Kit",members:[],procurementMode:"unknown"}],
+    ["equipmentSelections", {label:"Selection",requiredKind:"device",requiredQuantity:{unit:"piece",value:1},candidateEquipmentIds:[],fulfilledUnitIds:[]}],
+  ].map(([kind,input])=>({
+    what:kind,
+    make(project) {
+      const result=applyEquipmentPatch(project,{put:{[kind]:[input]}});
+      assert.deepEqual(result.problems,[],kind);
+      return {project:result.project,id:result.project[kind].at(-1).id};
+    },
+    drop(project,id) { return applyEquipmentPatch(project,{remove:{[kind]:[id]}}).project; },
+  })),
+
   ...["routingNodes", "routingPorts", "routingSegments", "routingLines", "routingCables", "routingConstraints", "routingProfiles", "routingLedSections", "routingReports", "routingTerminals"].map(kind => ({
     what: kind,
     cost: kind === "routingNodes" || kind === "routingPorts" ? 2 : 1,
@@ -1035,6 +1075,27 @@ function richBuild() {
 
   project = routingIdGraph(project, scene);
 
+  const physical=addEquipmentUnit(project,{label:"Physical unit",kind:"device",equipmentId:gear.equipment.id,location:{markId:lamp.mark.id},procurement:{mode:"separate",reserve:{kind:"pieces",value:0}}});
+  assert.deepEqual(physical.problems,[]);project=physical.project;
+  const channel=addEquipmentFunction(project,{label:"Output",kind:"output",sourcePlacementIds:[project.placements[0].id],unitId:physical.unit.id,markIds:[block.marks[1].id],endpoints:[{nodeId:project.routingNodes[0].id,portId:project.routingNodes[0].ports[0].id}]});
+  assert.deepEqual(channel.problems,[]);project=channel.project;
+  const kit=addEquipmentKit(project,{label:"Delivery kit",equipmentId:gear.equipment.id,members:[{unitId:physical.unit.id,includedInDelivery:false}],procurementMode:"components"});
+  assert.deepEqual(kit.problems,[]);project=kit.project;
+  const selection=addEquipmentSelection(project,{label:"Selected function",sourcePlacementIds:[project.placements[0].id],requiredKind:"device",requiredQuantity:{unit:"piece",value:1},candidateEquipmentIds:[gear.equipment.id],selectedEquipmentId:gear.equipment.id,fulfilledUnitIds:[physical.unit.id]});
+  assert.deepEqual(selection.problems,[]);project=selection.project;
+  const binding=linkPlacementToUnit(project,project.placements[0].id,{unitId:physical.unit.id,functionId:channel.function.id,bindingRole:"function"});
+  assert.deepEqual(binding.problems,[]);project=binding.project;
+
+  const assembly=equipmentGraphDoor(project,"equipmentBoardAllocations");project=assembly.project;
+  const driver=equipmentGraphDoor(project,"driverBindings");project=driver.project;
+  project.driverBindings[0].lineId=project.routingLines[0].id;
+  project.routingNodes[0].data={...project.routingNodes[0].data,equipmentUnitId:physical.unit.id};
+  project.routingNodes[0].ports[0].ioBinding={moduleMarkId:lamp.mark.id,equipmentFunctionId:channel.function.id,direction:"output",channel:"one",status:"draft"};
+  project.routingLedSections[0].equipmentUnitId=physical.unit.id;
+  project.routingLedSections[0].channelMap[0].functionId=channel.function.id;
+  project.routingLines[0].settings.protectionUnitId=physical.unit.id;
+  project.equipmentUnits.find(row=>row.id===physical.unit.id).electrical={inputSnapshot:{id:project.routingProfiles[0].id,family:"load",equipmentId:gear.equipment.id,data:{inputKind:"activeInput",powerW:1}}};
+  project.equipmentBoards[0].reserve=[{scope:"rail",railId:project.equipmentBoardRails[0].id,kind:"modules",value:1}];
   ids.lamp = lamp.mark.id;
   ids.switcher = switcher.mark.id;
   ids.sensor = sensor.mark.id;

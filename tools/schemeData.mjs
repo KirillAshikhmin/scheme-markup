@@ -1,3 +1,4 @@
+import {equipmentEngineeringTables} from "../src/equipmentReports.js";
 import { electricalPointRow } from "../src/routing/electricalProject.js";
 // Сведения об объекте **без браузера**: одна дверь к модулям сборки.
 //
@@ -29,7 +30,7 @@ import { electricalPointRow } from "../src/routing/electricalProject.js";
 import { readFileSync } from "node:fs";
 import * as model from "../src/model.js";
 import { unpackProject } from "../src/projectFile.js";
-import { equipmentTable, linksTable, marksTable, tableSections, toCsv, toMarkdown, toTsv, typesTable } from "../src/tables.js";
+import { equipmentScheduleTable, equipmentTable, linksTable, marksTable, tableSections, toCsv, toMarkdown, toTsv, typesTable } from "../src/tables.js";
 import { markSizesLabel, markSizesOrder } from "../src/panels/markSizes.js";
 
 /** Округление для вывода: метры и квадратные метры — два знака, не больше. */
@@ -570,9 +571,9 @@ export function objectSummary(project, { filter = null } = {}) {
     lengths.set(key, found);
   }
 
-  const equipment = equipmentTable(project, filter).totals
-    .filter((row) => row.level === 2)
-    .map((row) => ({ vendor: row.category, equipment: row.title, count: row.count }));
+  const equipmentQuantities=equipmentScheduleTable(project,filter).schedule?.quantities||[];
+  const equipment=equipmentQuantities.map(row=>({vendor:model.findEquipment(project,row.equipmentId)?.vendor||"",equipment:model.findEquipment(project,row.equipmentId)?.name||"",unit:row.unit,installed:row.installed,required:row.required,delivery:row.delivery,status:row.status}));
+  const equipmentPlacements=equipmentTable(project,filter).totals.filter(row=>row.level===2).map(row=>({vendor:row.category,equipment:row.title,placements:row.count}));
 
   return {
     object: project.name,
@@ -582,6 +583,10 @@ export function objectSummary(project, { filter = null } = {}) {
     byFloor,
     lengths: [...lengths.values()].map((item) => ({ ...item, totalM: round(item.totalM) })),
     equipment,
+    equipmentQuantities,
+    equipmentPlacements,
+    equipmentEngineering:equipmentEngineeringTables(project,filter||{}),
+    ...(project.publicEquipment?{equipmentSummary:project.publicEquipment}:{}),
   };
 }
 
@@ -630,7 +635,7 @@ export function commandTables(command, data, project, options = {}) {
     case "links":
       return [linksTable(project, options.filter || null)];
     case "equipment":
-      return [equipmentTable(project, options.filter || null)];
+      return [equipmentScheduleTable(project, options.filter || null)];
     case "info":
       return [
         plainTable(
@@ -776,11 +781,7 @@ export function commandTables(command, data, project, options = {}) {
           ["Код", "Тип", "Меток", "Всего, м"],
           data.lengths.map((row) => [row.code, row.type, row.marks, METERS(row.totalM)]),
         ),
-        plainTable(
-          "Оборудование",
-          ["Производитель", "Оборудование", "Штук"],
-          data.equipment.map((row) => [row.vendor, row.equipment, row.count]),
-        ),
+        equipmentScheduleTable(project,options.filter||null),
       ];
     default:
       throw new Error("у команды нет таблицы: " + command);

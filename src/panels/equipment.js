@@ -1,11 +1,11 @@
+import {equipmentBoardsSection} from "./equipmentBoards.js";
+import {openElectricalProject} from "./electricalProject.js";
+import {equipmentDriverSection} from "./equipmentElectrical.js";
+import { equipmentProjectSection, openEquipmentResolution, openEquipmentUnit } from "./equipmentProject.js";
 import { openRoutingCalculation } from "./routingCalculation.js";
 // Оборудование: справочник моделей объекта и планирование, что где стоит.
 //
-// Заказчик разделил две вещи, и окно держит их рядом, но не путает. Модель —
-// товар в справочнике: «Shelly 1PM», одна модель стоит на многих метках, и по
-// ней считается закупка. Размещённая единица — «одна штука тут»: модель, метка
-// места и связи с другими метками (реле стоит в щите, а связано со
-// светильниками и выключателем).
+// Physical units and functions have separate identities; old placements remain drawing references.
 //
 // Метку выбирает общее окно выбора из `markControls.js` — второго такого в
 // сборке нет: и место, и связи спрашиваются им же.
@@ -23,6 +23,8 @@ import {
   equipmentTypeUsage,
   equipmentTypesInOrder,
   equipmentUsage,
+  equipmentModelReferences,
+  updateEquipmentUnit,
   findEquipment,
   findEquipmentType,
   findMark,
@@ -51,6 +53,7 @@ export function placementSummary(project, placement) {
 export function openEquipmentWindow(api, options = {}) {
   const markId = options.markId || null;
   const body = uiEl("div", { class: "equip" });
+  let activePage=options.page||(markId?"placements":"composition");
 
   function project() {
     return api.getState().project;
@@ -78,7 +81,7 @@ export function openEquipmentWindow(api, options = {}) {
   // ——— справочник моделей ———
 
   function modelRow(item) {
-    const used = equipmentUsage(project(), item.id);
+    const used = equipmentModelReferences(project(), item.id).length;
     const remove = uiIconButton("trash", {
       class: "ui-btn ui-btn--danger",
       title: used > 0 ? text("errors.equipmentInUse", { name: item.name, count: used }) : strings.equipment.removeModel,
@@ -335,6 +338,8 @@ export function openEquipmentWindow(api, options = {}) {
   function placementRow(placement) {
     const summary = placementSummary(project(), placement);
     const place = findMark(project(), placement.markId);
+    const resolvedFunction=project().equipmentFunctions?.some(row=>row.sourcePlacementIds?.includes(placement.id));
+    const resolvedSelection=project().equipmentSelections?.some(row=>row.sourcePlacementIds?.includes(placement.id));
     return uiEl("div", { class: "equip__row" }, [
       modelButton(placement.equipmentId, text("equipment.placeTitle", { name: summary.name }), (picked) =>
         // Модель могли завести прямо в окне выбора: тогда объект берётся
@@ -343,9 +348,9 @@ export function openEquipmentWindow(api, options = {}) {
         // модель, а потом удалял её же.
         commit(
           (current) =>
-            updatePlacement(picked.created ? picked.project : current, placement.id, {
-              equipmentId: picked.equipmentId,
-            }).project,
+            (placement.unitId
+              ? updateEquipmentUnit(picked.created ? picked.project : current, placement.unitId, {equipmentId:picked.equipmentId})
+              : updatePlacement(picked.created ? picked.project : current, placement.id, {equipmentId:picked.equipmentId})).project,
           picked.created ? strings.history.addEquipment : strings.history.editPlacement,
         ),
       ),
@@ -358,6 +363,9 @@ export function openEquipmentWindow(api, options = {}) {
         class: "ui-btn ui-btn--wide equip__links" + (summary.links.length > 0 ? " is-set" : ""),
         title: strings.equipment.links,
         on: { click: () => pickLinks(placement) },
+      }),
+      uiButton(placement.unitId ? strings.equipmentProject.edit : resolvedFunction ? strings.equipmentProject.functions : resolvedSelection ? strings.equipmentProject.selections : strings.equipmentProject.resolve, {
+        on: {click: () => placement.unitId ? openEquipmentUnit(api, placement.unitId) : resolvedFunction||resolvedSelection ? openEquipmentWindow(api,{markId:placement.markId,page:"composition"}) : openEquipmentResolution(api, [placement.id])},
       }),
       uiIconButton("trash", {
         class: "ui-btn ui-btn--danger",
@@ -447,44 +455,30 @@ export function openEquipmentWindow(api, options = {}) {
     const kinds = equipmentTypesInOrder(current);
     // На метке — только её единицы: окно открыто из строки этой метки.
     const placed = markId ? placementsAt(current, markId) : placementsInOrder(current);
-    // У метки справочников нет вовсе — ни моделей, ни типов. Слова заказчика:
-    // «при нажатии у метки Оборудование — не показывай Справочник моделей,
-    // просто выбор». Здесь отвечают на один вопрос: что стоит на этой метке.
-    // Модель выбирают окном выбора, а заводят и правят по-прежнему в
-    // справочнике объекта — он открывается кнопкой «Оборудование» без метки.
-    const catalog = markId
-      ? []
-      : [
-          uiEl("h4", { class: "equip__title", text: strings.equipment.models }),
-          ...(models.length > 0
-            ? models.map((item) => modelRow(item))
-            : [uiEl("p", { class: "panel__empty", text: strings.equipment.modelsEmpty })]),
-          addModelRow(),
-          uiEl("h4", { class: "equip__title", text: strings.equipment.types }),
-          ...(kinds.length > 0
-            ? kinds.map((item) => typeRow(item))
-            : [uiEl("p", { class: "panel__empty", text: strings.equipment.typesEmpty })]),
-          addTypeRow(),
-          ...(kinds.length === 0 ? [seedTypesRow()] : []),
-        ];
-    body.replaceChildren(
-      ...catalog,
-      uiEl("h4", { class: "equip__title", text: strings.equipment.placed }),
-      ...(placed.length > 0
-        ? placed.map((placement) => placementRow(placement))
-        : [
-            uiEl("p", {
-              class: "panel__empty",
-              text: markId ? strings.equipment.placedEmptyAtMark : strings.equipment.placedEmpty,
-            }),
-          ]),
-      addPlacementRow(),
-    );
+
+    const pages=current.publicEquipment?[["composition",strings.equipmentProject.scheduleTable]]:[["composition",strings.equipmentProject.title],["electrical",strings.equipmentConnections.title],["boards",strings.equipmentBoards.title],["placements",strings.equipment.placed],...(!markId?[["models",strings.equipment.models],["types",strings.equipment.types]]:[])];
+    const navigation=uiEl("div",{class:"equipment-project__actions equipment-project__tabs",attrs:{role:"group","aria-label":strings.equipmentProject.title}},pages.map(([id,label])=>
+      uiButton(label,{class:"ui-btn"+(activePage===id?" ui-btn--accent":""),attrs:{"aria-pressed":String(activePage===id)},on:{click:()=>{activePage=id;render();}}})));
+    const content=uiEl("div",{class:"equipment-project__content"});
+    if(activePage==="composition")content.append(equipmentProjectSection(api,{markId}));
+    else if(activePage==="boards")content.append(equipmentBoardsSection(api,{onGroup:lineId=>openElectricalProject(api,{lineId})}));
+    else if(activePage==="electrical") {
+      const units=(current.equipmentUnits||[]).filter(unit=>unit.electrical?.driverSnapshot||(current.equipmentFunctions||[]).some(fn=>fn.unitId===unit.id&&fn.kind==="output"));
+      if(!units.length)content.append(uiEl("p",{class:"panel__empty",text:strings.equipmentConnections.assignmentEmpty}));
+      for(const unit of units)content.append(equipmentDriverSection(api,unit));
+    }
+    else if(activePage==="models")content.append(
+      ...(models.length?models.map(item=>modelRow(item)):[uiEl("p",{class:"panel__empty",text:strings.equipment.modelsEmpty})]),addModelRow());
+    else if(activePage==="types")content.append(
+      ...(kinds.length?kinds.map(item=>typeRow(item)):[uiEl("p",{class:"panel__empty",text:strings.equipment.typesEmpty})]),addTypeRow(),...(kinds.length?[]:[seedTypesRow()]));
+    else content.append(
+      ...(placed.length?placed.map(placement=>placementRow(placement)):[uiEl("p",{class:"panel__empty",text:markId?strings.equipment.placedEmptyAtMark:strings.equipment.placedEmpty})]),addPlacementRow());
+    body.replaceChildren(navigation,content);
     // Режим просмотра: окно читается, но ничего не правит — как и список меток.
     if (!editable()) {
       for (const field of body.querySelectorAll("input")) field.readOnly = true;
       for (const field of body.querySelectorAll("select")) field.disabled = true;
-      for (const button of body.querySelectorAll("button")) button.disabled = true;
+      for (const button of content.querySelectorAll("button")) button.disabled = true;
     }
   }
 
@@ -498,6 +492,7 @@ export function openEquipmentWindow(api, options = {}) {
     actions: [uiButton(strings.dialog.close, { on: { click: () => close() } })],
     onCancel: () => unsubscribe(),
   });
+  modal.card.classList.add("equipment-project-window");
   function close() {
     unsubscribe();
     modal.close();

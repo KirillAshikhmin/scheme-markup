@@ -1,3 +1,4 @@
+import {EQUIPMENT_PERSISTED_COLLECTIONS} from "../equipmentStorage.js";
 import { routingTerminalRecordValid } from "./terminalData.js";
 import { ROUTING_NETWORK_SYSTEMS, routingNetworkSettingsValid, routingSeparationRulesValid } from "./networkData.js";
 import { slopeContourSimple } from "../slopeEditing.js";
@@ -8,9 +9,9 @@ export const ROUTING_FIELDS = Object.freeze([...ROUTING_COLLECTIONS, "routingSet
 export const ROUTING_SYSTEMS = ROUTING_NETWORK_SYSTEMS;
 export const ROUTING_ID_OWNERS = [
   { key: "routingTerminals", refs: { nodeId: "routingNodes" }, paths: { "contacts.*.portId": "routingPorts" } },
-  { key: "routingNodes", refs: { schemeId: "schemes" }, nested: "ports", nestedKey: "routingPorts", paths: { "host.markId": "marks", "host.objectId": "schemeObjects", "host.wallId": "walls", "data.equipmentId": "equipment", "ports.*.ioBinding.moduleMarkId": "marks" } },
+  { key: "routingNodes", refs: { schemeId: "schemes" }, nested: "ports", nestedKey: "routingPorts", paths: { "host.markId": "marks", "host.objectId": "schemeObjects", "host.wallId": "walls", "data.equipmentId": "equipment", "data.equipmentUnitId":"equipmentUnits", "ports.*.ioBinding.equipmentFunctionId":"equipmentFunctions", "ports.*.ioBinding.moduleMarkId": "marks" } },
   { key: "routingSegments", refs: { fromNodeId: "routingNodes", toNodeId: "routingNodes", installationProfileId: "routingProfiles", passageId: "routingConstraints" } },
-  { key: "routingLines", refs: { profileId: "routingProfiles" }, paths: { "source.nodeId": "routingNodes", "source.portId": "routingPorts", "members.*.nodeId": "routingNodes", "members.*.portId": "routingPorts", "settings.busOrder.*": "routingNodes", "settings.powerGroup.sourceMarkId": "marks", "settings.powerGroup.consumerMarkIds.*": "marks",
+  { key: "routingLines", refs: { profileId: "routingProfiles" }, paths: { "source.nodeId": "routingNodes", "source.portId": "routingPorts", "members.*.nodeId": "routingNodes", "members.*.portId": "routingPorts", "settings.busOrder.*": "routingNodes", "settings.protectionUnitId":"equipmentUnits", "settings.powerGroup.sourceMarkId": "marks", "settings.powerGroup.consumerMarkIds.*": "marks",
     "settings.dali.supply.endpoint.nodeId": "routingNodes", "settings.dali.supply.endpoint.portId": "routingPorts",
     "settings.dali.profileSnapshot.id": "routingProfiles", "settings.dali.profileSnapshot.equipmentId": "equipment",
     "settings.modbus.profileSnapshot.id": "routingProfiles", "settings.modbus.profileSnapshot.equipmentId": "equipment",
@@ -21,7 +22,7 @@ export const ROUTING_ID_OWNERS = [
   { key: "routingCables", refs: { profileId: "routingProfiles" }, paths: { "from.nodeId": "routingNodes", "from.portId": "routingPorts", "to.nodeId": "routingNodes", "to.portId": "routingPorts", "walk.*.segmentId": "routingSegments", "roles.*.lineId": "routingLines", "roles.*.coreMap.*.from.nodeId": "routingNodes", "roles.*.coreMap.*.from.portId": "routingPorts", "roles.*.coreMap.*.to.nodeId": "routingNodes", "roles.*.coreMap.*.to.portId": "routingPorts", "profileSnapshot.id": "routingProfiles", "profileSnapshot.equipmentId": "equipment" } },
   { key: "routingConstraints", refs: { schemeId: "schemes" }, paths: { "geometry.wallId": "walls", "geometry.schemeId": "schemes", "geometry.toSchemeId": "schemes", "geometry.nodeId": "routingNodes" } },
   { key: "routingProfiles", refs: { equipmentId: "equipment" }, paths: { "data.equipmentId": "equipment" } },
-  { key: "routingLedSections", refs: { markId: "marks", powerSupplyNodeId: "routingNodes", controllerNodeId: "routingNodes" }, lists: { feedNodeIds: "routingNodes" }, paths: { "profileSnapshot.id": "routingProfiles", "profileSnapshot.equipmentId": "equipment", "calculation.feedShares.*.nodeId": "routingNodes", "channelMap.*.nodeId": "routingNodes", "channelMap.*.portId": "routingPorts" } },
+  { key: "routingLedSections", refs: { equipmentUnitId:"equipmentUnits", markId: "marks", powerSupplyNodeId: "routingNodes", controllerNodeId: "routingNodes" }, lists: { feedNodeIds: "routingNodes" }, paths: { "profileSnapshot.id": "routingProfiles", "profileSnapshot.equipmentId": "equipment", "calculation.feedShares.*.nodeId": "routingNodes", "channelMap.*.functionId":"equipmentFunctions", "channelMap.*.nodeId": "routingNodes", "channelMap.*.portId": "routingPorts" } },
   { key: "routingReports", paths: { "results.lineStates.*.lineId": "routingLines", "results.cableStates.*.cableId": "routingCables", "results.tables.*.cableId": "routingCables", "results.tables.*.lineId": "routingLines" } },
 ];
 
@@ -347,7 +348,7 @@ export function routingReportForScope(project, kind, selection = {}) {
 }
 
 export function routingReportReferences(report, move) {
-  const known = new Set([...ROUTING_COLLECTIONS, "routingPorts", "marks", "schemes", "walls", "schemeObjects", "equipment", "markTypes", "rooms"]);
+  const known = new Set([...ROUTING_COLLECTIONS,...EQUIPMENT_PERSISTED_COLLECTIONS, "routingPorts", "marks", "schemes", "walls", "schemeObjects", "equipment", "markTypes", "rooms"]);
   const mapRef = ref => ref && known.has(ref.collection) ? { ...ref, id: move(ref.collection, ref.id) } : ref;
   if (report.kind === 'electrical' || report.kind === 'ledSupply') return { ...report, inputSnapshot: routingCalculationSnapshotReferences(report.inputSnapshot, move), results: routingCalculationResultReferences(report.results, move, known) };
   if(report.inputSnapshot?.terminals)report={...report,inputSnapshot:{...report.inputSnapshot,terminals:routingCalculationSnapshotReferences({terminals:report.inputSnapshot.terminals},move).terminals}};
@@ -608,13 +609,13 @@ function routingCalculationSnapshotReferences(input,move){
   const extras=[
     ['selection.cableIds.*','routingCables'],['selection.lineIds.*','routingLines'],['selection.sectionIds.*','routingLedSections'],
     ['cables.*.path.spans.*.segmentId','routingSegments'],['cables.*.path.spans.*.schemeId','schemes'],['cables.*.path.spans.*.toSchemeId','schemes'],
-    ['lines.*.load.entries.*.nodeId','routingNodes'],['lines.*.load.entries.*.equipmentId','equipment'],
+    ['lines.*.load.entries.*.nodeId','routingNodes'],['lines.*.load.entries.*.unitId','equipmentUnits'],['lines.*.load.entries.*.equipmentId','equipment'],
     ['lines.*.load.entries.*.snapshot.id','routingProfiles'],['lines.*.load.entries.*.snapshot.equipmentId','equipment'],['lines.*.load.entries.*.snapshot.data.equipmentId','equipment'],
     ['sections.*.geometry.feedPoints.*.nodeId','routingNodes'],['settings.floorDatums.*.schemeId','schemes'],
   ];
   let result=out;
   for(const [path,collection] of extras)result=routingMovePath(result,path.split('.'),collection,(kind,id)=>id==null?id:move(kind,id));
-  return routingCalculationResultReferences(result,move,new Set([...ROUTING_COLLECTIONS,'routingPorts','marks','schemes','walls','schemeObjects','equipment','rooms','markTypes']));
+  return routingCalculationResultReferences(result,move,new Set([...ROUTING_COLLECTIONS,...EQUIPMENT_PERSISTED_COLLECTIONS,'routingPorts','marks','schemes','walls','schemeObjects','equipment','rooms','markTypes']));
 }
 
 

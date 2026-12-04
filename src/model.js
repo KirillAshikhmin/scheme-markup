@@ -1,3 +1,11 @@
+import {equipmentBoardPatch,equipmentBoardProblems} from "./equipmentBoards.js";
+import {equipmentConnectionProblems,equipmentDriverBindingPatch} from "./equipmentConnections.js";
+import {EQUIPMENT_CONNECTION_ID_OWNERS,EQUIPMENT_ELECTRICAL_ID_PATHS} from "./equipmentConnectionData.js";
+import {EQUIPMENT_BOARD_ID_OWNERS,EQUIPMENT_BOARD_COLLECTIONS} from "./equipmentBoardData.js";
+import {EQUIPMENT_PERSISTED_COLLECTIONS} from "./equipmentStorage.js";
+import { prepareEquipmentResolutionData } from "./equipmentResolution.js";
+import { equipmentPreparePatch, equipmentProjectProblems, equipmentProjectStamp } from "./equipmentProject.js";
+import { EQUIPMENT_COLLECTIONS, EQUIPMENT_ID_OWNERS } from "./equipmentData.js";
 import { electricalMarkData } from "./routing/electricalData.js";
 import { ROUTING_COLLECTIONS, ROUTING_FIELDS, ROUTING_ID_OWNERS, routingState, routingInputStamp, routingMovePath, routingMapReferences, routingReconcile, routingPrepareLine, routingPreparePatch, routingReportReferences, routingIssue, routingPresetRowValid, routingApplyProposal, routingSetLedFeeds, routingDependencies } from "./routing/model.js";
 export { routingState, routingInputStamp, routingDependencies };
@@ -145,7 +153,8 @@ export const FORMAT_VERSION_WORKSPACE = 10;
 export const FORMAT_VERSION_ROUTING = 11;
 export const FORMAT_VERSION_ELECTRICAL = 12;
 export const FORMAT_VERSION_NETWORK = 13;
-export const FORMAT_VERSION_MAX = FORMAT_VERSION_NETWORK;
+export const FORMAT_VERSION_EQUIPMENT = 14;
+export const FORMAT_VERSION_MAX = FORMAT_VERSION_EQUIPMENT;
 
 // Условные обозначения, которые предлагает сетка выбора. Их различают на
 // чёрно-белой распечатке в размере метки, поэтому семейства разведены контуром,
@@ -1437,6 +1446,9 @@ function idMint(project) {
 //     единственные uuid, уцелевшие после перенумерации.
 const ID_OWNERS = [
   ...ROUTING_ID_OWNERS,
+  ...EQUIPMENT_ID_OWNERS.map(owner=>({...owner,paths:{...owner.paths,...EQUIPMENT_ELECTRICAL_ID_PATHS[owner.key]}})),
+  ...EQUIPMENT_CONNECTION_ID_OWNERS,
+  ...EQUIPMENT_BOARD_ID_OWNERS,
   // Метки первыми — слова заказчика «начиная с 1»: в готовом объекте они и
   // получают 1…N подряд.
   {
@@ -1465,7 +1477,7 @@ const ID_OWNERS = [
   { key: "equipment", refs: { typeId: "equipmentTypes" } },
   {
     key: "placements",
-    refs: { equipmentId: "equipment", markId: "marks" },
+    refs: { equipmentId: "equipment", markId: "marks", unitId: "equipmentUnits", functionId: "equipmentFunctions" },
     lists: { links: "marks" },
   },
   { key: "scenarios" },
@@ -13600,14 +13612,41 @@ export function equipmentVendors(project) {
   return seen;
 }
 
-// Сколько штук этой модели размещено — это же и число к закупке.
+// Совместимый счётчик размещений; физическое количество и поставка читаются отдельно.
 export function equipmentUsage(project, equipmentId) {
   return placementsOf(project).filter((item) => item.equipmentId === equipmentId).length;
 }
 
+
+// Uses the same typed ownership table as ID rewriting; never guesses model IDs from text.
+export function equipmentModelReferences(project, equipmentId) {
+  const found = [];
+  const values = (value, path) => {
+    if (!path.length) return [value];
+    if (value == null || typeof value !== "object") return [];
+    const [key, ...rest] = path;
+    if (key === "*") return Array.isArray(value) ? value.flatMap(item => values(item, rest)) : [];
+    return Object.hasOwn(value, key) ? values(value[key], rest) : [];
+  };
+  for (const owner of ID_OWNERS) {
+    const paths = [
+      ...Object.entries(owner.refs || {}).filter(([,to]) => to === "equipment").map(([field]) => field),
+      ...Object.entries(owner.lists || {}).filter(([,to]) => to === "equipment").map(([field]) => field + ".*"),
+      ...Object.entries(owner.paths || {}).filter(([,to]) => to === "equipment").map(([field]) => field),
+    ];
+    for (const item of project[owner.key] || []) for (const field of paths) {
+      for (const id of values(item, field.split("."))) {
+        if (typeof id !== "string" || !id || id === "0" || equipmentId != null && id !== equipmentId) continue;
+        found.push({ collection: owner.key, id: item.id, field, equipmentId: id });
+      }
+    }
+  }
+  return found;
+}
+
 export function deleteEquipment(project, equipmentId) {
   const item = requireEquipment(project, equipmentId);
-  const used = equipmentUsage(project, equipmentId);
+  const used = equipmentModelReferences(project, equipmentId).length;
   if (used > 0) throw modelError("equipmentInUse", { name: item.name, count: used });
   const equipment = equipmentOf(project)
     .filter((entry) => entry.id !== equipmentId)
@@ -13616,6 +13655,150 @@ export function deleteEquipment(project, equipmentId) {
 }
 
 // Связи единицы читают только отсюда: у единицы из старого файла поля нет.
+
+function equipmentCommandProblem(code, collection = "equipmentUnits", id = "0") {
+  return { code, key: "equipment:" + collection + ":" + id + ":" + code, messageKey: "equipmentProject.problems." + code, args: {}, refs: [{ collection, id }], severity: "error", field: "" };
+}
+function equipmentCommandContext(options = {}) {
+  return { isPhysicalMark: electricalMarkIsPhysical, ...(options.expectedStamp ? { expectedStamp: options.expectedStamp } : {}) };
+}
+export function equipmentProblems(project) {
+  return [...equipmentProjectProblems(project, equipmentCommandContext()),...equipmentConnectionProblems(project,equipmentCommandContext()),...equipmentBoardProblems(project,equipmentCommandContext())];
+}
+/** Mint only inside the atomic model door. A rejected or no-op patch returns the original object. */
+export function applyEquipmentPatch(project, input, options = {}) {
+  const fail = code => ({ project, changed: false, problems: [equipmentCommandProblem(code)] });
+  if (!input || typeof input !== "object" || Array.isArray(input)) return fail("input");
+  if (options.expectedStamp && options.expectedStamp !== equipmentProjectStamp(project)) return fail("stale");
+  let draft;
+  try { draft = structuredClone(input); } catch { return fail("input"); }
+  const mint = idMint(project);
+  if (draft.put && (typeof draft.put !== "object" || Array.isArray(draft.put))) return fail("input");
+  for (const [collection, rows] of Object.entries(draft.put || {})) {
+    if (!EQUIPMENT_COLLECTIONS.includes(collection) || !Array.isArray(rows)) return fail("input");
+    for (const record of rows) {
+      if (!record || typeof record !== "object" || Array.isArray(record)) return fail("recordInvalid");
+      if (record.id == null) record.id = mint.next(collection);
+      else if (!mint.claim(collection, record.id)) return fail("recordInvalid");
+      const prior = project[collection]?.find(item => item.id === record.id);
+      if (prior) {
+        if (Object.hasOwn(prior, "key") && !Object.hasOwn(record, "key")) record.key = prior.key;
+      } else if (record.key == null) record.key = newStorageId();
+    }
+  }
+  const prepared = equipmentPreparePatch(project, draft, equipmentCommandContext(options));
+  if (prepared.problems.length || !prepared.patch) return { project, changed: false, problems: prepared.problems };
+  const changed = {};
+  const kinds = new Set([...Object.keys(prepared.patch.put || {}), ...Object.keys(prepared.patch.remove || {})]);
+  for (const collection of kinds) {
+    const puts = prepared.patch.put?.[collection] || [];
+    const removes = new Set(prepared.patch.remove?.[collection] || []);
+    const before = project[collection] || [];
+    changed[collection] = before.filter(row => !removes.has(row.id)).map(row => puts.find(next => next.id === row.id) || row)
+      .concat(puts.filter(row => !before.some(old => old.id === row.id) && !removes.has(row.id)));
+  }
+  const candidate={...project,...changed};
+  const inspect=state=>[...equipmentConnectionProblems(state,equipmentCommandContext()),...equipmentBoardProblems(state,equipmentCommandContext()).filter(issue=>issue.area==="structure")];
+  const beforeIssues=new Set(inspect(project).filter(issue=>issue.severity==="error").map(routingInputStamp));
+  const addedIssues=inspect(candidate).filter(issue=>issue.severity==="error"&&!beforeIssues.has(routingInputStamp(issue)));
+  if(addedIssues.length)return {project,changed:false,problems:addedIssues};
+  const after = withProject(project, { ...changed, counters: mint.counters });
+  return { project: { ...after, formatVersion: projectFormatVersion(after) }, changed: true, problems: [] };
+}
+export function applyEquipmentBoardPatch(project,input,options={}) {
+  const fail=code=>({project,changed:false,problems:[equipmentCommandProblem(code,"equipmentBoards")]});
+  if(!input||typeof input!=="object"||Array.isArray(input))return fail("input");
+  if(options.expectedStamp&&options.expectedStamp!==routingInputStamp(project))return fail("stale");
+  const draft=structuredClone(input),mint=idMint(project);
+  if(draft.put&&(typeof draft.put!=="object"||Array.isArray(draft.put)))return fail("input");
+  for(const [kind,rows]of Object.entries(draft.put||{})) {
+    if(!EQUIPMENT_BOARD_COLLECTIONS.includes(kind)||!Array.isArray(rows))return fail("input");
+    for(const row of rows){
+      if(!row||typeof row!=="object"||Array.isArray(row))return fail("recordInvalid");
+      if(row.id==null)row.id=mint.next(kind);else if(!mint.claim(kind,row.id))return fail("recordInvalid");
+      const previous=project[kind]?.find(old=>old.id===row.id);
+      if(!previous&&row.key==null)row.key=newStorageId();
+    }
+  }
+  const prepared=equipmentBoardPatch(project,draft,equipmentCommandContext(options));
+  if(!prepared.patch||prepared.problems.length)return {project,changed:false,problems:prepared.problems};
+  const changed={};
+  for(const kind of new Set([...Object.keys(prepared.patch.put||{}),...Object.keys(prepared.patch.remove||{})])) {
+    const put=prepared.patch.put?.[kind]||[],removed=new Set(prepared.patch.remove?.[kind]||[]),before=project[kind]||[];
+    changed[kind]=before.filter(row=>!removed.has(row.id)).map(row=>put.find(next=>next.id===row.id)||row).concat(put.filter(row=>!before.some(old=>old.id===row.id)));
+  }
+  const after=withProject(project,{...changed,counters:mint.counters});
+  return {project:{...after,formatVersion:projectFormatVersion(after)},changed:true,problems:[]};
+}
+export function setEquipmentDriverBinding(project,input,options={}) {
+  const fail=code=>({project,changed:false,problems:[equipmentCommandProblem(code,"driverBindings")]});
+  if(!input||typeof input!=="object"||Array.isArray(input))return fail("input");
+  if(options.expectedStamp&&options.expectedStamp!==routingInputStamp(project))return fail("stale");
+  const mint=idMint(project);
+  const id=input.id??mint.next("driverBindings");
+  if(!mint.claim("driverBindings",id))return fail("input");
+  const current=project.driverBindings?.find(row=>row.id===id);
+  const draft={...input,id,...(!current&&!input.remove&&input.key==null?{key:newStorageId()}:{})};
+  const prepared=equipmentDriverBindingPatch(project,draft,equipmentCommandContext(options));
+  if(!prepared.patch||prepared.problems.length)return {project,changed:false,problems:prepared.problems};
+  const binding=prepared.patch.put?.driverBindings?.[0];
+  const rows=(project.driverBindings||[]).filter(row=>row.id!==id).concat(binding?[binding]:[]);
+  const after=withProject(project,{driverBindings:rows,counters:mint.counters});
+  return {project:{...after,formatVersion:projectFormatVersion(after)},changed:true,problems:[],binding};
+}
+function equipmentCreateRecord(project, collection, input, resultKey, options) {
+  if (!input || typeof input !== "object" || Array.isArray(input) || Object.hasOwn(input, "id") || Object.hasOwn(input, "key")) {
+    return { project, changed: false, problems: [equipmentCommandProblem("input", collection)] };
+  }
+  const result = applyEquipmentPatch(project, { put: { [collection]: [input] } }, options);
+  return result.changed ? { ...result, [resultKey]: result.project[collection].at(-1) } : result;
+}
+function equipmentUpdateRecord(project, collection, id, patch, resultKey, options) {
+  const current = project[collection]?.find(row => row.id === id);
+  if (!current || !patch || typeof patch !== "object" || Array.isArray(patch) || Object.hasOwn(patch, "id") && patch.id !== id || Object.hasOwn(patch, "key") && patch.key !== current.key) {
+    return { project, changed: false, problems: [equipmentCommandProblem("input", collection, id)] };
+  }
+  const next = { ...current, ...patch };
+  const bindings = collection === "equipmentUnits" && next.equipmentId !== current.equipmentId
+    ? (project.placements || []).filter(row => row.unitId === id).map(row => ({ placementId: row.id, unitId: id, ...(row.functionId != null ? { functionId: row.functionId } : {}), ...(row.bindingRole != null ? { bindingRole: row.bindingRole } : {}) })) : [];
+  const result = applyEquipmentPatch(project, { put: { [collection]: [next] }, ...(bindings.length ? { placementBindings: bindings } : {}) }, options);
+  return { ...result, [resultKey]: result.project[collection]?.find(row => row.id === id) };
+}
+function equipmentDeleteRecord(project, collection, id, options) {
+  if (!project[collection]?.some(row => row.id === id)) return { project, changed: false, problems: [equipmentCommandProblem("referenceMissing", collection, id)] };
+  return applyEquipmentPatch(project, { remove: { [collection]: [id] } }, options);
+}
+export function addEquipmentUnit(project, input, options = {}) { return equipmentCreateRecord(project, "equipmentUnits", input, "unit", options); }
+export function updateEquipmentUnit(project, id, patch, options = {}) { return equipmentUpdateRecord(project, "equipmentUnits", id, patch, "unit", options); }
+export function deleteEquipmentUnit(project, id, options = {}) { return equipmentDeleteRecord(project, "equipmentUnits", id, options); }
+export function addEquipmentFunction(project, input, options = {}) { return equipmentCreateRecord(project, "equipmentFunctions", input, "function", options); }
+export function updateEquipmentFunction(project, id, patch, options = {}) { return equipmentUpdateRecord(project, "equipmentFunctions", id, patch, "function", options); }
+export function deleteEquipmentFunction(project, id, options = {}) { return equipmentDeleteRecord(project, "equipmentFunctions", id, options); }
+export function addEquipmentKit(project, input, options = {}) { return equipmentCreateRecord(project, "equipmentKits", input, "kit", options); }
+export function updateEquipmentKit(project, id, patch, options = {}) { return equipmentUpdateRecord(project, "equipmentKits", id, patch, "kit", options); }
+export function deleteEquipmentKit(project, id, options = {}) { return equipmentDeleteRecord(project, "equipmentKits", id, options); }
+export function addEquipmentSelection(project, input, options = {}) { return equipmentCreateRecord(project, "equipmentSelections", input, "selection", options); }
+export function updateEquipmentSelection(project, id, patch, options = {}) { return equipmentUpdateRecord(project, "equipmentSelections", id, patch, "selection", options); }
+export function deleteEquipmentSelection(project, id, options = {}) { return equipmentDeleteRecord(project, "equipmentSelections", id, options); }
+export function linkPlacementToUnit(project, placementId, input, options = {}) {
+  return applyEquipmentPatch(project, { placementBindings: [{ ...input, placementId }] }, options);
+}
+
+export function prepareEquipmentResolution(project,input) {
+  const mint=idMint(project);
+  const {materialized,...proposal}=prepareEquipmentResolutionData(project,input,{...equipmentCommandContext(),nextId:collection=>mint.next(collection)});
+  return proposal;
+}
+export function applyEquipmentResolution(project,proposal) {
+  const rejected=code=>({project,changed:false,problems:[equipmentCommandProblem(code)]});
+  if (!proposal||typeof proposal.inputStamp!=="string"||!proposal.patch) return rejected("input");
+  if (proposal.inputStamp!==equipmentProjectStamp(project)) return rejected("stale");
+  const mint=idMint(project);
+  const prepared=prepareEquipmentResolutionData(project,proposal.patch,{...equipmentCommandContext(),nextId:collection=>mint.next(collection)});
+  if (prepared.problems.length) return {project,changed:false,problems:prepared.problems};
+  return applyEquipmentPatch(project,prepared.materialized,{expectedStamp:proposal.inputStamp});
+}
+
 export function placementLinkIds(placement) {
   return placement && Array.isArray(placement.links) ? placement.links : [];
 }
@@ -13679,6 +13862,12 @@ export function updatePlacement(project, placementId, patch = {}) {
     next.links = placementLinks(project, patch.links, next.markId);
   }
   const placements = placementsOf(project).map((item) => (item.id === placementId ? next : item));
+
+  if (current.unitId || current.functionId) {
+    const prior = new Set(equipmentProblems(project).filter(issue => issue.severity === "error").map(issue => JSON.stringify([issue.key, issue.refs])));
+    const conflicts = equipmentProblems({ ...project, placements }).filter(issue => issue.severity === "error" && !prior.has(JSON.stringify([issue.key, issue.refs])));
+    if (conflicts.length) throw modelError("equipmentPlacementConflict");
+  }
   return { project: withProject(project, { placements }), placement: next };
 }
 
@@ -14026,6 +14215,7 @@ function dropLogicBindings(project, removed) {
  * сборка пишет девятку всегда.
  */
 export function projectFormatVersion(project) {
+  if (EQUIPMENT_PERSISTED_COLLECTIONS.some(kind => (project[kind] || []).length) || (project.placements || []).some(row => row.unitId != null || row.functionId != null || row.bindingRole != null) || (project.routingNodes||[]).some(node=>node.data?.equipmentUnitId!=null||node.ports?.some(port=>port.ioBinding?.equipmentFunctionId!=null)) || (project.routingLedSections||[]).some(section=>section.equipmentUnitId!=null||section.channelMap?.some(row=>row.functionId!=null))) return FORMAT_VERSION_EQUIPMENT;
   if ((project.routingTerminals || []).length || project.routingSettings?.separationRules?.length || (project.routingLines || []).some(line => line.system === "ethernet" || line.settings?.ethernet != null || line.settings?.contact != null || line.settings?.contactModelVersion != null) || (project.routingNodes || []).some(node => node.ports?.some(port => port.requiredSignals != null))) return FORMAT_VERSION_NETWORK;
   if ((project.marks || []).some(mark => mark.electrical != null)) return FORMAT_VERSION_ELECTRICAL;
   if (project.routingVersion === 1) return FORMAT_VERSION_ROUTING;

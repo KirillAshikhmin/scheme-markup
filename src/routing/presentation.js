@@ -1,3 +1,6 @@
+import {equipmentRefLabel,equipmentRefUnitIds} from "../equipmentChecks.js";
+import {equipmentSchedule} from "../equipmentRead.js";
+import {equipmentEngineeringTables} from "../equipmentReports.js";
 import { electricalPointRow, electricalMarkIsPhysical, electricalGroupRows, electricalAccessOf, electricalProjectIssues } from "./electricalProject.js";
 import { buildCalculationInput, calculateCableQuantities, routingElectricalReportState, routingLedReportState } from "./calculations.js";
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry, routingPassageStamp, routingPointWorld } from "./geometry.js";
@@ -582,8 +585,9 @@ export function electricalProjectTables(project,options={}) {
   const ioRows=(project.routingNodes||[]).filter(n=>!selected||selected.has(n.schemeId)).flatMap(node=>(node.ports||[]).filter(port=>port.ioBinding&&electricalMarkIsPhysical(project,port.ioBinding.moduleMarkId)&&(!node.host?.markId||electricalMarkIsPhysical(project,node.host.markId))).map(port=>{
     const binding=port.ioBinding;return [nodeLabel(node)+" / "+port.label,label(binding.moduleMarkId),w.directions[binding.direction],binding.channel,binding.terminal||null,w.statuses[binding.status]||w.unknown];
   }));
-  const issueRows=electricalProjectIssues(project).filter(issue=>!selected||issue.refs.some(ref=>ref.collection==="marks"?selected.has(marks.get(ref.id)?.schemeId):ref.collection==="routingNodes"?selected.has(project.routingNodes?.find(n=>n.id===ref.id)?.schemeId):ref.collection==="routingLines"?groups.some(g=>g.lineId===ref.id):false)).map(issue=>{
-    const objects=issue.refs.filter(ref=>ref.collection!=="routingPorts").map(ref=>ref.collection==="marks"?label(ref.id):ref.collection==="routingNodes"?nodeLabel(project.routingNodes?.find(n=>n.id===ref.id)):project.routingLines?.find(l=>l.id===ref.id)?.settings?.powerGroup?.designation||project.routingLines?.find(l=>l.id===ref.id)?.label||w.unknown);
+  const equipmentVisible=selected&&!(project.schemes||[]).every(scheme=>selected.has(scheme.id))?new Set(equipmentSchedule(project,{schemeIds:[...selected]}).units.map(unit=>unit.id)):null;
+  const issueRows=electricalProjectIssues(project).filter(issue=>!selected||issue.refs.some(ref=>ref.collection==="marks"?selected.has(marks.get(ref.id)?.schemeId):ref.collection==="routingNodes"?selected.has(project.routingNodes?.find(n=>n.id===ref.id)?.schemeId):ref.collection==="routingLines"?groups.some(g=>g.lineId===ref.id):!equipmentVisible||equipmentRefUnitIds(project,ref).some(id=>equipmentVisible.has(id)))).map(issue=>{
+    const objects=issue.refs.filter(ref=>ref.collection!=="routingPorts").map(ref=>ref.collection==="marks"?label(ref.id):ref.collection==="routingNodes"?nodeLabel(project.routingNodes?.find(n=>n.id===ref.id)):ref.collection!=="routingLines"?equipmentRefLabel(project,ref):project.routingLines?.find(l=>l.id===ref.id)?.settings?.powerGroup?.designation||project.routingLines?.find(l=>l.id===ref.id)?.label||w.unknown);
     return [[...new Set(objects)].join(" · "),w.severity[issue.severity]||issue.severity,text(issue.messageKey,issue.args)];
   });
   const rows=[
@@ -593,5 +597,5 @@ export function electricalProjectTables(project,options={}) {
     routingOutputTable("ioBindings",w.io,w.ioHeaders,ioRows),
     routingOutputTable("electricalChecks",w.checks,w.checkHeaders,issueRows,w.checkHint),
   ];
-  return rows.filter(table=>table.rows.length);
+  return [...rows,...equipmentEngineeringTables(project,options)].filter(table=>table.rows.length);
 }

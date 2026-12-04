@@ -155,7 +155,9 @@ test("физическая ведомость не считает виртуал
 test("удаление управляемого потребителя или модели сохраняет решение с адресуемой диагностикой",()=>{
   const f=typedFixture();const item=model.addEquipment(f.project,{name:"Модель"});
   let project=set(item.project,f.ids[1],ownLoad(2,{role:"control",controlledLoadState:"linked",controlledMarkIds:[f.ids[2]],modelEquipmentId:item.equipment.id}));
-  project=model.deleteMark(project,f.ids[2]).project;project=model.deleteEquipment(project,item.equipment.id).project;
+  project=model.deleteMark(project,f.ids[2]).project;
+  assert.throws(()=>model.deleteEquipment(project,item.equipment.id),error=>error.code==="equipmentInUse");
+  project={...project,equipment:project.equipment.filter(row=>row.id!==item.equipment.id)}; // A missing model in an imported copy remains diagnosable.
   assert.deepEqual(project.marks.find(m=>m.id===f.ids[1]).electrical.controlledMarkIds,[f.ids[2]]);
   assert.ok(electrical.electricalProjectIssues(project).some(i=>i.code==="controlledLoadMissing"&&i.refs[0].id===f.ids[1]));
   assert.ok(electrical.electricalProjectIssues(project).some(i=>i.code==="modelMissing"&&i.refs[0].id===f.ids[1]));

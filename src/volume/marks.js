@@ -1,3 +1,4 @@
+import {equipmentTrackComposition} from "../equipmentTrack.js";
 // «Объём»: метки и модели — тела меток по габаритам и моделям `objectModels`,
 // место на стене и потолке, выделение и связи.
 //
@@ -322,10 +323,10 @@ export function volumeLineSpots(path, stepMm, max) {
  * поперечнике**, свисает ниже и заходит внутрь — почему именно так, разобрано
  * у `MODELS_LINES` в `objectModels/lines.js`.
  */
-function volumeLineFrames(repeat, path, acrossMm, bottomMm, topMm) {
+function volumeLineFrames(repeat, path, acrossMm, bottomMm, topMm, explicitSpots=null) {
   const thickMm = Math.max(VOLUME_MARK_LIFT_MM, topMm - bottomMm);
   const thinMm = Math.max(VOLUME_MARK_LIFT_MM, acrossMm * repeat.acrossShare);
-  return volumeLineSpots(path, repeat.stepMm, repeat.max).map((spot, index) => {
+  return (explicitSpots??volumeLineSpots(path, repeat.stepMm, repeat.max)).map((spot, index) => {
     const f = { x: spot.u.y, y: -spot.u.x };
     // Вдоль пути элемент мерится либо своим поперечником (светильник трека —
     // кругляш), либо **шагом** (полотнище шторы — почти вплотную к соседнему,
@@ -337,6 +338,7 @@ function volumeLineFrames(repeat, path, acrossMm, bottomMm, topMm) {
     // грани полотнищ отвёрнуты друг от друга, и между ними встаёт тёмный стык.
     const wave = repeat.waveShare ? (index % 2 === 0 ? -1 : 1) * repeat.waveShare * thinMm : 0;
     return {
+      ...(spot.unitId?{equipmentUnitId:spot.unitId}:{}),
       at: { x: spot.at.x + f.x * wave, y: spot.at.y + f.y * wave },
       // Полотно висит **до пола**: низ — ноль, верх заходит в полосу карниза.
       // Светильник трека, наоборот, свисает из полосы на долю её толщины.
@@ -1178,10 +1180,11 @@ export function volumeMarkPlacement(project, mark, where = [], seat = null, poin
   // разобрано в `objectModels/lines.js`.
   const lineType = line ? findType(project, mark.typeId) : null;
   const repeat = lineType ? objectLineModel(lineType.code) : null;
+  const actualTrack=line?equipmentTrackComposition(project,mark.id):null;
   const repeating = (spotPath, acrossMm, bottomMm, topMm) => {
     if (!repeat) return null;
-    const frames = volumeLineFrames(repeat, spotPath, acrossMm, bottomMm, topMm);
-    return frames.length === 0 ? null : { key: repeat.key, parts: repeat.parts, frames };
+    const frames = volumeLineFrames(repeat, spotPath, acrossMm, bottomMm, topMm,actualTrack?.explicit?actualTrack.fixtures:null);
+    return frames.length === 0&&!actualTrack?.explicit ? null : { key: repeat.key, parts: repeat.parts, frames };
   };
   const updown = !line && markUpdown(project, mark);
   const common = {

@@ -1,3 +1,4 @@
+import {equipmentTrackComposition} from "./equipmentTrack.js";
 // Рисование схемы и попадание по метке.
 //
 // Две системы координат. В объекте метки лежат долями плана (0…1) — так поворот
@@ -5072,6 +5073,8 @@ function drawMarkBody(ctx, project, scheme, mark, view, selected, stacks) {
   }
   if (mark.kind === "line" && screen.length > 1) {
     strokeStyledLine(ctx, screen, mark.closed, style.lineStyle, radius, style.color);
+    const actualTrack=equipmentTrackComposition(project,mark.id);
+    for(const fixture of actualTrack.fixtures)if(fixture.planPoint){const at=planToScreen(fixture.planPoint,scheme,view);drawShape(ctx,"circle-fill",at.x,at.y,Math.max(3,radius*.7),style.color);}
     for (const point of screen) drawShape(ctx, "circle", point.x, point.y, Math.max(2, radius * 0.45), style.color);
   } else {
     for (const point of screen) drawShape(ctx, style.shape, point.x, point.y, radius, style.color);

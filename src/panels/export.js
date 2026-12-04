@@ -27,7 +27,7 @@ import {
 import { screenToPlan } from "../render.js";
 import { getImage } from "../store.js";
 import { decodePlanImage, releasePlanImage } from "../imagePrep.js";
-import { equipmentTable, linksTable, marksTable, tableRowCount, toCsv, toMarkdown, toTsv, typesTable } from "../tables.js";
+import { equipmentScheduleTable, equipmentTable, linksTable, marksTable, tableRowCount, toCsv, toMarkdown, toTsv, typesTable } from "../tables.js";
 import {
   EXPORT_SCALES,
   allSchemesPdf,
@@ -304,9 +304,8 @@ function exportTableOf(state) {
   if (exportChoice.kind === "links") {
     return linksTable(state.project, exportFilterOf(state), { byRoom: exportChoice.byRoom });
   }
-  if (exportChoice.kind === "equipment") {
-    return equipmentTable(state.project, exportFilterOf(state), { byRoom: exportChoice.byRoom });
-  }
+  if (exportChoice.kind === "equipment") return equipmentScheduleTable(state.project, exportFilterOf(state));
+  if (exportChoice.kind === "equipmentPlacements") return equipmentTable(state.project, exportFilterOf(state), {byRoom:exportChoice.byRoom});
   return marksTable(state.project, exportFilterOf(state), exportChoice.groupBy, { byRoom: exportChoice.byRoom });
 }
 
@@ -333,7 +332,8 @@ function exportBaseName(state, suffix) {
   // Три таблицы одного объекта иначе легли бы в папку загрузок одним именем:
   // лист связей затёр бы лист меток, и молча.
   if (exportChoice.kind === "links") parts.push(strings.exportPanel.kindLinks);
-  else if (exportChoice.kind === "equipment") parts.push(strings.exportPanel.kindEquipment);
+  else if (exportChoice.kind === "equipment") parts.push(strings.equipmentProject.scheduleTable);
+  else if (exportChoice.kind === "equipmentPlacements") parts.push(strings.equipmentProject.placementsTable);
   else if (exportChoice.kind === "types") parts.push(strings.exportPanel.kindTypes);
   return exportFileName(state.project, parts.join(" — "), suffix);
 }
@@ -353,8 +353,10 @@ function exportGostTableOptions(api, table) {
   const kind =
     exportChoice.kind === "links"
       ? strings.exportPanel.kindLinks
+      : exportChoice.kind === "equipmentPlacements"
+        ? strings.equipmentProject.placementsTable
       : exportChoice.kind === "equipment"
-        ? strings.exportPanel.kindEquipment
+        ? strings.equipmentProject.scheduleTable
         : exportChoice.kind === "types"
           ? strings.exportPanel.kindTypes
           : strings.exportPanel.kindMarks;
@@ -493,7 +495,8 @@ function exportTableDialog(api) {
     [
       { value: "marks", label: strings.exportPanel.kindMarks },
       { value: "links", label: strings.exportPanel.kindLinks },
-      { value: "equipment", label: strings.exportPanel.kindEquipment },
+      { value: "equipment", label: strings.equipmentProject.scheduleTable },
+      { value: "equipmentPlacements", label: strings.equipmentProject.placementsTable },
       { value: "types", label: strings.exportPanel.kindTypes },
     ],
     exportChoice.kind,
@@ -1321,7 +1324,7 @@ export function exportLinkAvailability(state) {
 }
 
 function hasRoutingOutput(project) {
-  return Boolean(project?.routingNodes?.some(node=>node.position) || project?.routingLines?.length || project?.routingCables?.length || project?.routingLedSections?.length);
+  return Boolean(project?.equipmentBoards?.length || project?.equipmentUnits?.some(unit=>unit.electrical) || project?.routingNodes?.some(node=>node.position) || project?.routingLines?.length || project?.routingCables?.length || project?.routingLedSections?.length);
 }
 
 export function exportRoutingDialog(api, selected = null) {
@@ -1470,6 +1473,7 @@ export async function exportLinkBuild(project, options = {}) {
     libraryIndex: { refOf: (source) => scenarioLibRefOf(source, index) },
     madeAt: options.madeAt,
     includeRouting: options.includeRouting,
+    includeEquipment: options.includeEquipment,
     reports: options.reports,
   });
   return {
@@ -1491,7 +1495,10 @@ export function exportLinkDialog(api) {
   const contents = uiEl("div");
   const option = uiEl("label",{class:"ui-check"},[include,uiEl("span",{text:strings.routingOutput.includeRouting})]);
   option.hidden=!hasRoutingOutput(project);
-  const body = uiEl("div", { class: "export__link" }, [option,contents]);
+  const includeEquipment=uiEl("input",{type:"checkbox"});
+  const equipmentOption=uiEl("label",{class:"ui-check"},[includeEquipment,uiEl("span",{text:strings.equipmentProject.includeEquipment})]);
+  equipmentOption.hidden=!(project.equipmentUnits?.length||project.equipmentFunctions?.length||project.equipmentKits?.length||project.equipmentSelections?.length||project.placements?.length);
+  const body = uiEl("div", { class: "export__link" }, [option,equipmentOption,contents]);
   const reports=routingWorkspaceChecks.reports(project);
   const modal = uiModal({
     title: strings.exportPanel.linkDialog,
@@ -1506,7 +1513,7 @@ export function exportLinkDialog(api) {
     contents.replaceChildren(uiEl("p",{class:"modal__text",text:strings.exportPanel.linkBusy}));
     try {
       const index=await library;
-      const built = await exportLinkBuild(project, { compress: brotliCompress, index, base: exportLinkBase(), includeRouting,reports });
+      const built = await exportLinkBuild(project, { compress: brotliCompress, index, base: exportLinkBase(), includeRouting,includeEquipment:includeEquipment.checked,reports });
       if (requested!==generation) return;
       const field = uiEl("textarea", { class: "export__linkText", attrs: { readonly: "readonly", rows: "4" } });
       field.value = built.url;
@@ -1538,6 +1545,7 @@ export function exportLinkDialog(api) {
         uiEl("p", { class: "modal__text", text: strings.exportPanel.linkSkipped }),
       ];
       if (exportLinkLong(built.chars)) lines.push(uiEl("p", { class: "modal__text export__linkLong", text: strings.exportPanel.linkLong }));
+      if(includeEquipment.checked)lines.push(uiEl("p",{class:"modal__text",text:strings.equipmentProject.equipmentIncluded}));
       if (includeRouting) lines.push(uiEl("p",{class:"modal__text",text:strings.routingOutput.routingIncluded}));
       contents.replaceChildren(...lines, field, uiEl("div", { class: "modal__actions" }, [copy, openTab]));
     } catch (error) {
@@ -1548,6 +1556,7 @@ export function exportLinkDialog(api) {
     }
   }
   include.addEventListener("change",renderLink);
+  includeEquipment.addEventListener("change",renderLink);
   renderLink();
 }
 

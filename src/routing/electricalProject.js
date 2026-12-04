@@ -1,46 +1,14 @@
+import {equipmentProjectChecks} from "../equipmentChecks.js";
+import {equipmentNodeLoad,equipmentLoadRows,equipmentMarkLoad,equipmentMarkNodes} from "../equipmentLoads.js";
+import {electricalControlProblems,electricalCurrentConflict,electricalLegacyNodeLoad} from "./pointLoads.js";
+import {electricalInputPower} from "./loadValues.js";
 import { routingInputStamp, routingPowerGroupValid, routingServiceAccessValid } from "./model.js";
 import { electricalMarkIsPhysical } from "../model.js";
 import { electricalMarkData, ELECTRICAL_PROTOCOLS, ELECTRICAL_LOAD_FIELDS, electricalText, projectElectricalRef, electricalIssue } from "./electricalData.js";
 export { electricalMarkData, electricalMarkIsPhysical, ELECTRICAL_PROTOCOLS, ELECTRICAL_LOAD_FIELDS };
 
-function electricalControlProblems(project,mark,line=null) {
-  const data=mark?.electrical||{},ids=Array.isArray(data.controlledMarkIds)?data.controlledMarkIds:[];
-  const state=data.controlledLoadState||(ids.length?"linked":data.role==="control"?"unknown":"none"),problems=[];
-  if(state==="unknown"||state==="linked"&&!ids.length)problems.push("controlledLoadUnknown");
-  if(state==="none"&&ids.length)problems.push("controlledStateConflict");
-  for(const id of ids) {
-    if(!electricalMarkIsPhysical(project,id))problems.push("controlledLoadMissing");
-    else if(line?.settings?.powerGroup&&!line.settings.powerGroup.consumerMarkIds.includes(id))problems.push("controlledGroupMissing");
-  }
-  return [...new Set(problems)];
-}
-function electricalCurrentConflict(data,network=data?.network) {
-  return data?.currentKind==="dc"&&["singlePhaseAC","balancedThreePhaseAC"].includes(network)||data?.currentKind==="ac"&&network==="dc";
-}
 export function electricalNodeLoad(project,node,line=null) {
-  const mark=project.marks?.find(m=>m.id===node?.host?.markId),data=mark?.electrical;
-  const missing=electricalControlProblems(project,mark,line).map(code=>"electrical."+code);
-  if(mark&&!electricalMarkIsPhysical(project,mark))return {snapshot:null,origin:"virtual",missing:["electrical.nature"]};
-  const hosts=mark?(project.routingNodes||[]).filter(item=>item.host?.markId===mark.id):[];
-  if(node&&!hosts.some(item=>item===node||item.id&&item.id===node.id))hosts.push(node);
-  const passports=hosts.filter(item=>item.data?.loadSnapshot?.family==="load");
-  const distinct=new Set(passports.map(item=>routingInputStamp({snapshot:item.data.loadSnapshot,quantity:item.data.loadQuantity??1})));
-  if(distinct.size>1)return {snapshot:null,origin:"passport",ambiguous:true,quantity:null,missing:[...missing,"electrical.loadAmbiguous"]};
-  const assigned=passports[0];
-  if(assigned) {
-    if(electricalCurrentConflict(data,assigned.data.loadSnapshot.data?.network))missing.push("electrical.currentKind");
-    return {snapshot:assigned.data.loadSnapshot,origin:"passport",quantity:assigned.data.loadQuantity??1,equipmentId:assigned.data.equipmentId||null,missing};
-  }
-  const quantities=new Set(hosts.filter(item=>item.data?.loadQuantity!=null).map(item=>item.data.loadQuantity));
-  if(quantities.size>1)return {snapshot:null,origin:"mark",ambiguous:true,quantity:null,missing:[...missing,"electrical.loadAmbiguous"]};
-  const quantity=quantities.size?[...quantities][0]:1;
-  if(!data)return {snapshot:null,origin:null,quantity,missing};
-  const own={...data};
-  if(data.powerBasis==="design")own.powerW=data.designPowerW;
-  else if(!data.powerBasis&&data.designPowerW!=null){delete own.powerW;missing.push("electrical.powerBasis");}
-  if(electricalCurrentConflict(data))missing.push("electrical.currentKind");
-  const snapshot={family:"load",data:Object.fromEntries(ELECTRICAL_LOAD_FIELDS.filter(k=>own[k]!=null).map(k=>[k,own[k]])),source:{document:data.source||data.sourceUrl||"",url:data.sourceUrl||"",status:data.status||"draft",kind:"mark"}};
-  return {snapshot,origin:"mark",quantity,missing};
+  return equipmentNodeLoad(project,node,line);
 }
 export function electricalGroupPatch(project,input={}) {
   const fail=field=>({patch:null,problems:[electricalIssue("invalidGroup",[],field,"error")]});
@@ -58,6 +26,12 @@ export function electricalGroupPatch(project,input={}) {
   if((project.routingLines||[]).some(l=>l.id!==line?.id&&l.settings?.powerGroup?.sourceMarkId===input.sourceMarkId&&String(l.settings.powerGroup.designation||"").toUpperCase()===designation.toUpperCase()))return fail("designation");
   const group={designation,sourceMarkId:input.sourceMarkId,consumerMarkIds:[...input.consumerMarkIds]};
   const settings={...line?.settings,powerGroup:group};
+  if(Object.hasOwn(input,"protectionUnitId")) {
+    if(input.protectionUnitId) {
+      if(!project.equipmentUnits?.some(unit=>unit.id===input.protectionUnitId&&unit.kind==="device"))return fail("protectionUnitId");
+      settings.protectionUnitId=input.protectionUnitId;
+    } else delete settings.protectionUnitId;
+  }
   if(Object.hasOwn(input,"protectionProfileId")) {
     if(input.protectionProfileId) {
       const profile=(project.routingProfiles||[]).find(p=>p.id===input.protectionProfileId&&p.family==="protection");
@@ -69,28 +43,26 @@ export function electricalGroupPatch(project,input={}) {
   return {patch:{put:{routingLines:[next]}},problems:[]};
 }
 function electricalConsumerLoad(project,markId,line) {
-  const node=project.routingNodes?.find(item=>item.host?.markId===markId)||{host:{markId}};
-  const load=electricalNodeLoad(project,node,line),d=load.snapshot?.data||{};const quantity=load.quantity??1;
+  const load=equipmentMarkLoad(project,markId,line),d=load.snapshot?.data||{};const quantity=Object.hasOwn(load,"quantity")?load.quantity:1;
   // Сумма установленной входной мощности. Ток и выходная мощность без полного
   // набора исходных данных не превращаются в догадку о ваттах.
-  let powerW=null;
-  if(Number.isFinite(quantity)&&quantity>=0&&d.inputKind==="activeInput"&&Number.isFinite(d.powerW)&&d.powerW>=0)powerW=d.powerW*quantity;
-  if(Number.isFinite(quantity)&&quantity>=0&&d.inputKind==="activeOutput"&&Number.isFinite(d.powerW)&&d.powerW>=0&&Number.isFinite(d.efficiency)&&d.efficiency>0&&d.efficiency<=1)powerW=d.powerW/d.efficiency*quantity;
+  let powerW=Object.hasOwn(load,"powerW")?load.powerW:electricalInputPower(load.snapshot,quantity);
   if(load.missing?.some(field=>field.endsWith("currentKind")||field.endsWith("powerBasis")))powerW=null;
-  const verified=load.origin==="passport"?electricalText(load.snapshot?.source?.document):load.snapshot?.source?.status==="verified"&&electricalText(load.snapshot.source.document);
+  const verified=["passport","equipment"].includes(load.origin)?electricalText(load.snapshot?.source?.document)&&(load.snapshot?.source?.status==null||load.snapshot.source.status==="verified"):load.snapshot?.source?.status==="verified"&&electricalText(load.snapshot.source.document);
   return {markId,powerW,origin:load.origin,verified,snapshot:load.snapshot,ambiguous:load.ambiguous===true,missing:load.missing||[]};
 }
 export function electricalPointRow(project,markId) {
   const mark=project.marks?.find(m=>m.id===markId);if(!mark)return null;
   const data=mark.electrical||{},load=electricalConsumerLoad(project,markId,null);
-  return {...data,markId,nature:electricalMarkIsPhysical(project,mark)?"physical":"virtual",inputPowerW:load.powerW,loadVoltageV:load.snapshot?.data?.voltageV??null,loadNetwork:load.snapshot?.data?.network??null,loadStatus:load.origin==="passport"?(load.verified?"verified":null):data.status||null,loadOrigin:load.origin,dataVerified:load.verified,loadMissing:load.missing||[],modelName:data.modelName||project.equipment?.find(item=>item.id===data.modelEquipmentId)?.name||null};
+  return {...data,markId,nature:electricalMarkIsPhysical(project,mark)?"physical":"virtual",inputPowerW:load.powerW,loadVoltageV:load.snapshot?.data?.voltageV??null,loadNetwork:load.snapshot?.data?.network??null,loadStatus:load.snapshot?.source?.status||(load.verified?"verified":null),loadOrigin:load.origin,dataVerified:load.verified,loadMissing:load.missing||[],modelName:data.modelName||project.equipment?.find(item=>item.id===data.modelEquipmentId)?.name||null};
 }
 export function electricalGroupRows(project) {
   return (project.routingLines||[]).filter(l=>l.system==="power"&&routingPowerGroupValid(l.settings?.powerGroup)).map(line=>{
     const group=line.settings.powerGroup,consumers=[...new Set(group.consumerMarkIds||[])].map(id=>electricalConsumerLoad(project,id,line));
-    const unknownCount=consumers.filter(c=>c.powerW===null).length;
+    const loadRows=equipmentLoadRows(project,group.consumerMarkIds.flatMap(markId=>equipmentMarkNodes(project,markId,line)),line);
+    const unknownCount=loadRows.unknownCount;
     const controlledIssueCount=consumers.filter(c=>electricalControlProblems(project,project.marks?.find(m=>m.id===c.markId),line).length).length;
-    return {lineId:line.id,...group,consumerCount:consumers.length,consumers,knownPowerW:consumers.reduce((sum,c)=>sum+(c.powerW??0),0),unknownCount,controlledIssueCount,unverifiedCount:consumers.filter(c=>!c.verified).length,complete:!unknownCount&&!controlledIssueCount&&consumers.length>0&&consumers.every(c=>c.verified&&!c.missing?.length),protection:line.settings.protectionSnapshot||null};
+    return {lineId:line.id,...group,consumerCount:consumers.length,consumers,loadRows:loadRows.rows,coveredTargets:loadRows.coveredTargets,knownPowerW:loadRows.knownPowerW,unknownCount,controlledIssueCount,unverifiedCount:consumers.filter(c=>!c.verified).length,complete:!unknownCount&&!controlledIssueCount&&consumers.length>0&&loadRows.rows.every(row=>!row.missing?.length&&electricalText(row.snapshot?.source?.document)&&(!row.snapshot.source.status||row.snapshot.source.status==="verified")),protection:line.settings.protectionSnapshot||null};
   });
 }
 export function electricalAccessOf(node) {
@@ -115,15 +87,39 @@ export function electricalNodeAccessPatch(project,{nodeId,access}={}) {
 }
 export function electricalPortBindingPatch(project,{nodeId,portId,binding}={}) {
   const node=project.routingNodes?.find(n=>n.id===nodeId),port=node?.ports?.find(p=>p.id===portId);
-  const fail=()=>({patch:null,problems:[electricalIssue("invalidBinding",[projectElectricalRef("routingNodes",nodeId)],"ioBinding","error")]});
+  const fail=()=>({patch:null,problems:[electricalIssue("invalidBinding",[projectElectricalRef("routingNodes",nodeId),projectElectricalRef("routingPorts",portId)],"ioBinding","error")]});
   if(!port)return fail();
   const next={...port};
   if(binding===null)delete next.ioBinding;
   else {
-    if(!binding||!electricalMarkIsPhysical(project,binding.moduleMarkId)||!["input","output","bus"].includes(binding.direction)||!electricalText(binding.channel)||!["draft","verified"].includes(binding.status)||binding.status==="verified"&&!electricalText(binding.source))return fail();
-    if(["terminal","source"].some(k=>binding[k]!=null&&typeof binding[k]!=="string"))return fail();
-    next.ioBinding={moduleMarkId:binding.moduleMarkId,direction:binding.direction,channel:binding.channel.trim(),terminal:(binding.terminal||"").trim(),source:(binding.source||"").trim(),status:binding.status};
+    if(!binding||typeof binding!=="object"||Array.isArray(binding))return fail();
+    const previous=port.ioBinding||{},value={...previous,...binding};
+    if(!electricalMarkIsPhysical(project,value.moduleMarkId)||!["input","output","bus"].includes(value.direction)||!electricalText(value.channel)||!["draft","verified"].includes(value.status)||value.status==="verified"&&!electricalText(value.source))return fail();
+    if(["terminal","source","signal"].some(k=>value[k]!=null&&typeof value[k]!=="string"))return fail();
+    for(const key of ["channel","terminal","source"])if(value[key]!==previous[key]||!Object.hasOwn(previous,key))value[key]=(value[key]||"").trim();
+    if(Object.hasOwn(binding,"equipmentFunctionId")&&(binding.equipmentFunctionId===null||binding.equipmentFunctionId===""))delete value.equipmentFunctionId;
+    const changed=["equipmentFunctionId","moduleMarkId","direction","signal"].some(key=>value[key]!==previous[key]);
+    if(value.equipmentFunctionId!=null&&changed){
+      const functions=(project.equipmentFunctions||[]).filter(row=>row.id===value.equipmentFunctionId),fn=functions.length===1?functions[0]:null;
+      const units=fn?(project.equipmentUnits||[]).filter(row=>row.id===fn.unitId):[],unit=units.length===1?units[0]:null;
+      if(!fn||!unit||fn.kind!==value.direction)return fail();
+      const owners=new Set([unit.location?.markId]);
+      const located=project.routingNodes?.find(row=>row.id===unit.location?.routingNodeId);
+      if(unit.location?.routingNodeId!=null&&!located||located?.host?.markId&&!electricalMarkIsPhysical(project,located.host.markId))return fail();
+      if(located?.host?.markId)owners.add(located.host.markId);
+      for(const owned of project.routingNodes||[])if(owned.data?.equipmentUnitId===unit.id&&owned.host?.markId)owners.add(owned.host.markId);
+      for(const end of fn.endpoints||[]){
+        const owner=project.routingNodes?.find(row=>row.id===end.nodeId),endpoint=owner?.ports?.find(row=>row.id===end.portId);
+        if(!endpoint||owner.data?.equipmentUnitId!=null&&owner.data.equipmentUnitId!==unit.id||owner.host?.markId&&!electricalMarkIsPhysical(project,owner.host.markId))return fail();
+        if(owner.host?.markId)owners.add(owner.host.markId);
+      }
+      if(!owners.has(value.moduleMarkId)||unit.location?.markId&&!electricalMarkIsPhysical(project,unit.location.markId))return fail();
+      const signals=(fn.endpoints||[]).filter(end=>end.signal!=null).map(end=>end.signal);
+      if(value.signal!=null&&signals.length&&!signals.includes(value.signal))return fail();
+    }
+    next.ioBinding=value;
   }
+  if(routingInputStamp(next)===routingInputStamp(port))return {patch:null,problems:[]};
   return {patch:{put:{routingNodes:[{...node,ports:node.ports.map(p=>p.id===portId?next:p)}]}},problems:[]};
 }
 export function electricalProjectIssues(project) {
@@ -203,5 +199,5 @@ export function electricalProjectIssues(project) {
     }
   }
   for(const [key,refs] of io)if(refs.length>2)add("ioConflict",refs,key,"error");
-  return out;
+  return [...out,...equipmentProjectChecks(project)];
 }

@@ -1,3 +1,5 @@
+import {openEquipmentNodeUnit} from "./equipmentElectrical.js";
+import { openEquipmentWindow } from "./equipment.js";
 import { routingCableCoreDialog, routingTerminalDialog, routingPortSignalsDialog, routingTraceDialog, routingTraceLinesForMark } from "./routingTerminals.js";
 import { routingNetworkDialog, routingSeparationDialog } from "./routingNetwork.js";
 import { routingJunctionPatch, splitCableAtJunction } from "../routing/junctions.js";
@@ -21,7 +23,7 @@ import { buildRoutingInput, planRouting } from "../routing/planner.js";
 import { routingCableContacts, routingConnectionsButton, routingConnectionsPicker, routingBusDialog, routingBusCableDialog } from "./routingConnections.js";
 import { PANEL_IDS, registerPanel, appAllows, panelHidden, setPanelHidden, setScreen } from "../app.js";
 import { createRoutingLine, setRoutingLedFeeds, applyRoutingPatch, applyRoutingProposal, routingInputStamp, findScheme, schemesInOrder, labelOf, markSizes, markPlace, planFractionToMm, drawingBoundsMm, schemeAnchorOriginMm, setSchemeAnchor, setSchemeWallHeight, schemeAnchorOf, wallHeightOf, nextIds, wallCornerTargets } from "../model.js";
-import { ROUTING_SYSTEMS } from "../routing/model.js";
+import { ROUTING_SYSTEMS, routingIssue } from "../routing/model.js";
 import { routingEditPatch, routingAffectedCables } from "../routing/editing.js";
 import { routingPlanItems, drawRoutingPlan, hitRoutingPlan, routingPlanLegend } from "../routing/render.js";
 import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry, routingLedGeometry, routingLedHostGeometry, routingLedHostStamp, routingLedPoint } from "../routing/geometry.js";
@@ -39,6 +41,113 @@ function routingSelectControl(options, value, change) {
   for (const [id, label] of options) select.append(uiEl("option", { value: id, text: label }));
   select.value = value;
   return select;
+}
+
+function routingLedEquipmentChoice(choices,value,missingLabel,name) {
+  const selected=value??"",rows=[...choices];
+  if(selected!==""&&!rows.some(([id])=>id===selected))rows.push([selected,missingLabel(selected)]);
+  const control=routingSelectControl(rows,selected);control.name=name;return control;
+}
+function routingLedEquipmentUnitPhysical(project,unit) {
+  if(unit.location?.markId!=null&&!electricalMarkIsPhysical(project,unit.location.markId))return false;
+  if(unit.location?.routingNodeId!=null){
+    const node=project.routingNodes?.find(row=>row.id===unit.location.routingNodeId);
+    if(!node||node.host?.markId&&!electricalMarkIsPhysical(project,node.host.markId))return false;
+  }
+  return true;
+}
+function routingLedEquipmentFunctionRows(project,nodeId,portId,signal) {
+  const node=project.routingNodes?.find(row=>row.id===nodeId);
+  return (project.equipmentFunctions||[]).filter(fn=>["input","output"].includes(fn.kind)&&project.equipmentUnits?.some(unit=>unit.id===fn.unitId&&routingLedEquipmentUnitPhysical(project,unit))&&(!node?.host?.markId||electricalMarkIsPhysical(project,node.host.markId))&&(node?.data?.equipmentUnitId==null||node.data.equipmentUnitId===fn.unitId)&&fn.endpoints?.some(end=>end.nodeId===nodeId&&end.portId===portId&&(!signal||end.signal==null||end.signal===signal))).map(fn=>[fn.id,(project.equipmentUnits.find(unit=>unit.id===fn.unitId)?.label||"")+" · "+fn.label+" (#"+fn.id+")"]);
+}
+/** The actual LED form uses this editor; reading it does not allocate IDs or change ports. */
+export function routingLedEquipmentFields(project,section=null,options={}) {
+  const words=strings.routing,w=strings.electricalProject,editable=options.editable!==false;
+  const element=uiEl("div",{class:"routing-led-feeds",attrs:{"data-routing-led-equipment":""}});
+  const unknown=id=>text("routing.ledFunctionMapUnknown",{id});
+  const units=(project.equipmentUnits||[]).filter(unit=>unit.kind==="linearMaterial"&&routingLedEquipmentUnitPhysical(project,unit));
+  const unit=routingLedEquipmentChoice([["",words.unassigned],...units.map(row=>[row.id,row.label+" (#"+row.id+")"])],section?.equipmentUnitId,id=>text("routing.ledEquipmentMissing",{id}),"led.equipmentUnitId");unit.disabled=!editable;
+  element.append(uiField(words.ledEquipmentUnit,unit),uiEl("h4",{text:words.ledFunctionLinks}),uiEl("p",{class:"routing-note",text:words.ledFunctionLinksHint}));
+  const list=uiEl("div",{class:"routing-led-feed-list",attrs:{"data-routing-led-channel-map":""}});const rows=[];let serial=0;
+  const nodeIds=()=>options.nodeIds?options.nodeIds():[section?.powerSupplyNodeId,section?.controllerNodeId,...(section?.feedNodeIds||[])].filter(Boolean);
+  const replace=(control,choices)=>{const value=control.value;const entries=[...choices];if(value&&!entries.some(([id])=>id===value))entries.push([value,unknown(value)]);control.replaceChildren(...entries.map(([value,text])=>uiEl("option",{value,text})));control.value=value;};
+  const add=(prior={},index=null)=>{
+    const row={index,removed:false,prior,element:uiEl("fieldset",{class:"routing-led-feed",attrs:{"data-led-map-row":index==null?"new-"+(++serial):String(index)}})};
+    row.node=routingLedEquipmentChoice([["",words.unassigned],...(project.routingNodes||[]).filter(node=>nodeIds().includes(node.id)).map(node=>[node.id,node.label||node.id])],prior.nodeId,unknown,"led.channelMap.nodeId");
+    row.port=routingLedEquipmentChoice([["",words.unassigned],...(project.routingNodes?.find(node=>node.id===prior.nodeId)?.ports||[]).map(port=>[port.id,port.label||port.id])],prior.portId,unknown,"led.channelMap.portId");
+    row.channel=uiEl("input",{class:"ui-input",type:"text",value:prior.channel??"",attrs:{name:"led.channelMap.channel"}});
+    row.signal=routingLedEquipmentChoice([["",words.unassigned],...(project.routingNodes?.find(node=>node.id===prior.nodeId)?.ports?.find(port=>port.id===prior.portId)?.signals||[]).map(contact=>[contact.signal,contact.signal])],prior.signal,unknown,"led.channelMap.signal");
+    row.fn=routingLedEquipmentChoice([["",w.functionUnbound],...routingLedEquipmentFunctionRows(project,prior.nodeId,prior.portId,prior.signal)],prior.functionId,id=>text("electricalProject.functionMissing",{id}),"led.channelMap.functionId");
+    const refresh=()=>{
+      replace(row.node,[["",words.unassigned],...(project.routingNodes||[]).filter(node=>nodeIds().includes(node.id)).map(node=>[node.id,node.label||node.id])]);
+      const node=project.routingNodes?.find(node=>node.id===row.node.value);replace(row.port,[["",words.unassigned],...(node?.ports||[]).map(port=>[port.id,port.label||port.id])]);
+      const port=node?.ports?.find(port=>port.id===row.port.value);replace(row.signal,[["",words.unassigned],...(port?.signals||[]).map(contact=>[contact.signal,contact.signal])]);
+      replace(row.fn,[["",w.functionUnbound],...routingLedEquipmentFunctionRows(project,row.node.value,row.port.value,row.signal.value)]);
+    };
+    row.refresh=refresh;row.node.addEventListener("change",refresh);row.port.addEventListener("change",refresh);row.signal.addEventListener("change",refresh);
+    row.element.append(uiField(words.ledFunctionMapNode,row.node),uiField(words.ledFunctionMapPort,row.port),uiField(words.ledFunctionMapChannel,row.channel),uiField(words.ledFunctionMapSignal,row.signal),uiField(w.equipmentFunction,row.fn));
+    const remove=uiButton(words.ledFunctionMapRemove,{attrs:{"data-led-map-remove":""},on:{click:()=>{row.removed=true;row.element.remove();}}});remove.disabled=!editable;row.element.append(remove);
+    for(const control of [row.node,row.port,row.channel,row.signal,row.fn])control.disabled=!editable;
+    if(index==null)for(const control of [row.node,row.port,row.channel])control.required=true;
+    rows.push(row);list.append(row.element);return row;
+  };
+  for(const [index,row] of (section?.channelMap||[]).entries())add(row,index);
+  const addButton=uiButton(words.ledFunctionMapAdd,{attrs:{"data-led-map-add":""},on:{click:()=>add().node.focus()}});addButton.disabled=!editable;element.append(list,addButton);
+  return {element,refresh:()=>rows.filter(row=>!row.removed).forEach(row=>row.refresh()),read:()=>({equipmentUnitId:unit.value||null,channelRows:rows.map(row=>({...((row.index==null)?{}:{index:row.index}),...(row.removed?{remove:true}:{nodeId:row.node.value,portId:row.port.value,channel:row.channel.value,signal:row.signal.value,functionId:row.fn.value})}))})};
+}
+function routingLedEquipmentPrepared(project,section,assignment={}) {
+  const problems=[];const previous=section.channelMap||[];const mapped=[];const seen=new Set();const editedChannels=new Set();
+  const fail=field=>problems.push(routingIssue("input",field,[{collection:"routingLedSections",id:section.id}]));
+  const next={...section};
+  if(Object.hasOwn(assignment,"equipmentUnitId")){
+    const id=assignment.equipmentUnitId||null;
+    if(id!== (section.equipmentUnitId??null)){
+      if(id){const units=(project.equipmentUnits||[]).filter(unit=>unit.id===id);const unit=units.length===1?units[0]:null;if(!unit||unit.kind!=="linearMaterial"||!routingLedEquipmentUnitPhysical(project,unit))fail("equipmentUnitId");else next.equipmentUnitId=id;}
+      else delete next.equipmentUnitId;
+    }
+  }
+  if(!Object.hasOwn(assignment,"channelRows"))return {section:next,problems};
+  if(!Array.isArray(assignment.channelRows)){fail("channelMap");return {section:next,problems};}
+  for(const input of assignment.channelRows){
+    const existing=input.index!=null;
+    if(existing&&(!Number.isInteger(input.index)||!previous[input.index]||seen.has(input.index))){fail("channelMap.index");continue;}
+    if(existing)seen.add(input.index);if(input.remove)continue;
+    const old=existing?previous[input.index]:{};const row={...old};
+    for(const key of ["nodeId","portId","channel","signal","functionId"]){
+      if(!Object.hasOwn(input,key))continue;
+      if(typeof input[key]!=="string"&&input[key]!==null){fail("channelMap."+key);continue;}
+      const value=input[key]??"";
+      if(value===(old[key]??""))continue;
+      if(["signal","functionId"].includes(key)&&value==="")delete row[key];else row[key]=value.trim();
+    }
+    const changed=["nodeId","portId","channel","signal"].some(key=>row[key]!==old[key]);
+    const changedFunction=row.functionId!==old.functionId;
+    const assigning=changedFunction&&row.functionId!=null;
+    if(!existing||changed||assigning){
+      editedChannels.add(JSON.stringify([row.nodeId,row.channel]));
+      const node=project.routingNodes?.find(node=>node.id===row.nodeId),port=node?.ports?.find(port=>port.id===row.portId);
+      if(!node||!port||![section.powerSupplyNodeId,section.controllerNodeId,...(section.feedNodeIds||[])].includes(node.id)||node.host?.markId&&!electricalMarkIsPhysical(project,node.host.markId))fail("channelMap.portId");
+      if(typeof row.channel!=="string"||!row.channel.trim())fail("channelMap.channel");
+      if(row.signal!=null&&!port?.signals?.some(contact=>contact.signal===row.signal))fail("channelMap.signal");
+      if(row.functionId!=null&&!routingLedEquipmentFunctionRows(project,row.nodeId,row.portId,row.signal).some(([id])=>id===row.functionId))fail("channelMap.functionId");
+    }
+    mapped.push(row);
+  }
+  if(previous.some((_row,index)=>!seen.has(index)))fail("channelMap.index");
+  for(const key of editedChannels)if(mapped.filter(row=>JSON.stringify([row.nodeId,row.channel])===key).length>1)fail("channelMap.channel");
+  next.channelMap=mapped;return {section:next,problems};
+}
+/** Both model writes are private drafts; the caller records one final history step. */
+export function routingLedEquipmentSave(project,input,assignment={}) {
+  const drafted=setRoutingLedFeeds(project,input);
+  if(drafted.problems.length)return drafted;
+  const section=input.sectionId?drafted.project.routingLedSections.find(row=>row.id===input.sectionId):drafted.project.routingLedSections.at(-1);
+  if(!section)return {project,changed:false,problems:[routingIssue("input","sectionId")]};
+  const prepared=routingLedEquipmentPrepared(drafted.project,section,assignment);
+  if(prepared.problems.length)return {project,changed:false,problems:prepared.problems};
+  const final=routingInputStamp(section)===routingInputStamp(prepared.section)?drafted:applyRoutingPatch(drafted.project,{put:{routingLedSections:[prepared.section]}},{expectedStamp:routingInputStamp(drafted.project)});
+  if(final.problems.length)return {project,changed:false,problems:final.problems};
+  return {...final,changed:routingInputStamp(final.project)!==routingInputStamp(project)};
 }
 
 function mountRouting(host, api) {
@@ -361,6 +470,7 @@ function mountRouting(host, api) {
     const systems = routingSelectControl([["", words.all], ...ROUTING_SYSTEMS.map(key => [key, words.systems[key]])], system, event => { system = event.target.value; showRows(); paint(); });
     const statuses = routingSelectControl([["", words.allStatuses], ["connected", words.connected], ["reserve", words.reserve]], status, event => { status = event.target.value; showRows(); paint(); });
     if (appAllows("editRouting", state) || state.project.routingNodes?.length) actions.append(uiButton(strings.routingConnections.title, { on: { click: () => routingConnectionsPicker(api, showConnectionCable) } }));
+    if(appAllows("viewRouting",state))actions.append(uiButton(strings.equipmentProject.title,{attrs:{"data-equipment-open":""},on:{click:()=>openEquipmentWindow(api)}}));
     if(appAllows("editRouting",state))for(const page of ["groups","consumers","nodes"])actions.append(uiButton(strings.electricalProject[page],{attrs:{"data-electrical-open":page},on:{click:()=>openElectricalProject(api,{page,onRouteGroup:showGroupRoutes,onNode:id=>{const node=getState().project.routingNodes?.find(n=>n.id===id);if(node){cancelForm(false);revealProperties();setState({routingSelection:{kind:"node",id},schemeId:node.schemeId});}},onBranch:showJunctionBranch})}}));
     left.append(actions);
     const floorChoice=routingSelectControl([["",words.allFloors],...schemesInOrder(state.project).map(s=>[s.id,s.name])],floorFilter,event=>{floorFilter=event.target.value;showRows();paint();});floorChoice.name="floorFilter";
@@ -860,6 +970,7 @@ function mountRouting(host, api) {
     if(["junction","powerSupply","controller"].includes(kind))editor.append(uiField(strings.electricalProject.access,accessStatus),uiField(strings.electricalProject.accessLocation,accessLocation),uiField(strings.electricalProject.accessNote,accessNote));
     if(existing?.kind==="junction"&&editable)editor.append(uiButton(strings.electricalProject.branch,{attrs:{"data-junction-branch":existing.id},on:{click:()=>showJunctionBranch(existing.id)}}));
     if(existing?.kind==="junction")editor.append(uiButton(strings.routingTerminals.terminalsTitle,{attrs:{"data-routing-terminals-open":existing.id},on:{click:()=>routingTerminalDialog(api,existing.id)}}));
+    if(existing)editor.append(uiButton(strings.equipmentConnections.nodeUnit,{on:{click:()=>openEquipmentNodeUnit(api,existing.id)}}));
     if(existing?.ports?.length)editor.append(uiButton(strings.routingTerminals.requiredTitle,{attrs:{"data-routing-required-open":existing.id},on:{click:()=>routingPortSignalsDialog(api,existing.id)}}));
     if(existing?.host?.markId&&routingTraceLinesForMark(getState().project,existing.host.markId).length)editor.append(uiButton(strings.routingTerminals.traceTitle,{attrs:{"data-routing-trace-mark":existing.host.markId},on:{click:()=>routingTraceDialog(api,{markId:existing.host.markId})}}));
     for(const port of existing?.ports || []) editor.append(uiEl("p",{text:words.portKinds[port.kind] || port.label}));
@@ -918,9 +1029,11 @@ function mountRouting(host, api) {
     for(const input of [voltage,cut,limit])input.min=".001";
     const supply=routingSelectControl([["",words.unassigned],...(initial.routingNodes || []).filter(n=>n.kind==="powerSupply").map(n=>[n.id,n.label])],existing?.powerSupplyNodeId || "");supply.name="powerSupplyNodeId";
     const control=routingSelectControl([["",words.noController],...(initial.routingNodes || []).filter(n=>n.kind==="controller").map(n=>[n.id,n.label])],existing?.controllerNodeId || "");control.name="controllerNodeId";
+    const equipmentFields=routingLedEquipmentFields(initial,existing,{editable,nodeIds:()=>[supply.value,control.value,...feedRows.map(row=>row.id)].filter(Boolean)});
+    supply.addEventListener("change",equipmentFields.refresh);control.addEventListener("change",equipmentFields.refresh);
     const length=uiEl("p"),error=errorNode();
     const hostLength=()=>{const path=mark.value && routingLedHostGeometry(initial,mark.value);length.textContent=path?.lengthMm!=null?text("routing.ledHostLength",{value:new Intl.NumberFormat("ru-RU").format(path.lengthMm)}):words.problems.scale;};mark.addEventListener("change",hostLength);hostLength();
-    editor.append(uiEl("h3",{text:words.ledSection}),uiEl("p",{text:words.ledManual}),uiField(words.mark,mark),length,uiField(words.ledStart,start),uiField(words.ledEnd,end),uiEl("div",{class:"ui-field"},[uiEl("span",{class:"ui-field__label",text:words.ledFeeds}),feeds]),uiField(words.ledMode,mode),uiField(words.voltage,voltage),uiField(words.cutStep,cut),uiField(words.maxLength,limit),uiField(words.nodeKinds.powerSupply,supply),uiField(words.nodeKinds.controller,control),error);
+    editor.append(uiEl("h3",{text:words.ledSection}),uiEl("p",{text:words.ledManual}),uiField(words.mark,mark),length,uiField(words.ledStart,start),uiField(words.ledEnd,end),uiEl("div",{class:"ui-field"},[uiEl("span",{class:"ui-field__label",text:words.ledFeeds}),feeds]),uiField(words.ledMode,mode),uiField(words.voltage,voltage),uiField(words.cutStep,cut),uiField(words.maxLength,limit),uiField(words.nodeKinds.powerSupply,supply),uiField(words.nodeKinds.controller,control),equipmentFields.element,error);
     if(existing) for(const issue of data.problems.filter(i=>i.refs.some(r=>r.collection==="routingLedSections" && r.id===existing.id)))editor.append(uiEl("p",{class:"routing-error",text:issueText(issue)}));
     if(editable){editor.append(submitButton());editor.addEventListener("submit",event=>{
       event.preventDefault();if(!editor.reportValidity())return;
@@ -932,7 +1045,7 @@ function mountRouting(host, api) {
       if(points.some(p=>!p.position)){error.textContent=words.problems.led.feedPosition;feedRows[points.findIndex(p=>!p.position)]?.input.focus();return;}
       const input={sectionId:existing?.id,markId:mark.value,start:{alongMm:numberValue(start),hostGeometryStamp:stamp},end:{alongMm:numberValue(end),hostGeometryStamp:stamp},feeds:points.map(p=>p.id?p:(({id,...rest})=>rest)(p)),powerSupply:supply.value || null,controller:control.value || null,
         profileSnapshot:{...existing?.profileSnapshot,data:{...existing?.profileSnapshot?.data,mode:mode.value,voltageV:numberValue(voltage),cutStepMm:numberValue(cut),maxLengthMm:numberValue(limit)}},channelMap:existing?.channelMap || [],expectedStamp:routingInputStamp(initial)};
-      const result=setRoutingLedFeeds(initial,input);
+      const result=routingLedEquipmentSave(initial,input,equipmentFields.read());
       if(result.problems.length){error.textContent=result.problems.map(issueText).join(" ");return;}
       form=null;const id=existing?.id || result.project.routingLedSections.at(-1).id;
       if(result.changed)canvasCommit(initial,result.project,words.ledSaved,{patch:{routingSelection:{kind:"ledSection",id}}});else showProperties();

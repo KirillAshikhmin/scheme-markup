@@ -1,4 +1,6 @@
-import { projectFormatVersion } from "./model.js";
+import {equipmentPublicSummary} from "./equipmentReports.js";
+import { EQUIPMENT_PERSISTED_COLLECTIONS } from "./equipmentStorage.js";
+import { projectFormatVersion, idCounterKey } from "./model.js";
 // Объект в ссылке: упаковка и чтение нагрузки (G10, G11, G11.1, G14, G15, G18).
 //
 // Интегратор отдаёт объект заказчику одной ссылкой: весь объект лежит в части
@@ -83,7 +85,7 @@ export const VIEW_LINK_PARAM = "o";
 /** Код отказа чтения: битая, обрезанная, чужая строка. */
 export const VIEW_LINK_BROKEN = "viewLinkBroken";
 /** Разделы объекта, которые в ссылку не едут (G10, G15). */
-export const VIEW_LINK_DROPPED = Object.freeze(["accepted", "equipmentTypes", "equipment", "placements"]);
+export const VIEW_LINK_DROPPED = Object.freeze(["accepted", "equipmentTypes", "equipment", "placements", "publicEquipment", ...EQUIPMENT_PERSISTED_COLLECTIONS]);
 // Коллекции, которые есть у **любого** объекта, и потому остаются в нагрузке
 // даже пустыми. Пустое поле вообще-то убирается, но здесь «нет поля» и «поле
 // пустое» — разные состояния, и это не теория:
@@ -611,7 +613,7 @@ function viewLinkStripped(project, opts = {}) {
     const { routingPreset, ...rest } = type;
     return rest;
   });
-  if (next.counters) next.counters = Object.fromEntries(Object.entries(next.counters).filter(([key]) => !key.startsWith("#routing")));
+  if (next.counters) next.counters = Object.fromEntries(Object.entries(next.counters).filter(([key]) => !key.startsWith("#routing") && !EQUIPMENT_PERSISTED_COLLECTIONS.map(idCounterKey).includes(key)));
   if (project.routingVersion === 1) next.formatVersion = projectFormatVersion(next);
   // Фотоподложка в ссылку не едет (G17): остаётся схема без картинки — то же
   // состояние, в котором живёт схема, которой подложку не заводили.
@@ -643,6 +645,7 @@ function viewLinkStripped(project, opts = {}) {
   if (routing.routingVersion) {
     Object.assign(cleaned, routing);
   }
+  if(opts.includeEquipment===true)cleaned.publicEquipment=equipmentPublicSummary(project);
   cleaned.formatVersion = projectFormatVersion(cleaned);
   return { project: cleaned, scenarios: { linked, inlined } };
 }

@@ -218,6 +218,12 @@ const ROUTING_TABLE_WIDTHS = {
   junctions:[.12,.12,.12,.12,.20,.16,.16],
   ioBindings:[.20,.20,.13,.10,.17,.20],
   electricalChecks:[.20,.16,.64],
+  equipmentDrivers:[.16,.11,.11,.16,.16,.30],
+  equipmentDriverChannels:[.17,.17,.12,.10,.14,.30],
+  equipmentBoards:[.15,.10,.10,.10,.12,.10,.15,.18],
+  equipmentBoardHeat:[.15,.11,.11,.11,.11,.13,.16,.12],
+  equipmentBoardAllocations:[.18,.24,.22,.12,.12,.12],
+  equipmentBoardChecks:[.20,.16,.64],
   sources:[.4,.6],
   results:[.15,.16,.10,.13,.17,.29],
   values:[.27,.28,.10,.09,.10,.16],
@@ -236,11 +242,12 @@ function exportRoutingHeader(ctx, width, height, sheet, project, index, total) {
   ctx.font=routingPrintFont(36,700);
   ctx.fillText(sheet.title,margin,79,width-margin*2);
   ctx.font=routingPrintFont(21);
-  ctx.fillText([project.name,sheet.subtitle].filter(Boolean).join(" · "),margin,111,width-margin*2);
+  const subtitleLines=sheet.subtitleLines||[[project.name,sheet.subtitle].filter(Boolean).join(" · ")];
+  subtitleLines.forEach((line,index)=>ctx.fillText(line,margin,111+index*26,sheet.subtitleLines?undefined:width-margin*2));
   ctx.font=routingPrintFont(18,650);
   ctx.fillStyle=sheet.state==="draft" ? "#a01e28" : "#15503e";
   const state = sheet.state==="draft" ? strings.routing.checkStatuses.draft : words.checked;
-  ctx.fillText(state+(sheet.electricalState && sheet.electricalState!=="draft" ? " · "+strings.routing.checkKinds.electrical+" · "+words.states[sheet.electricalState] : ""),margin,142,width-margin*2);
+  ctx.fillText(state+(sheet.electricalState && sheet.electricalState!=="draft" ? " · "+strings.routing.checkKinds.electrical+" · "+words.states[sheet.electricalState] : ""),margin,142+(subtitleLines.length-1)*26,width-margin*2);
   ctx.fillStyle="#607086";
   ctx.fillRect(margin,height-ROUTING_PAGE_DETAILS_RULE,width-margin*2,1);
   ctx.font=routingPrintFont(17);
@@ -431,10 +438,14 @@ function routingPdfWrap(ctx, value, width) {
   });
 }
 
-function routingPdfTable(sheet, width, height) {
+function routingPdfTable(sheet, width, height, project) {
   const ctx=exportCanvas(1,1).getContext("2d");
   ctx.font=routingPrintFont(18);
   const span=width-ROUTING_PAGE_MARGIN*2;
+  ctx.font=routingPrintFont(21);
+  const subtitleLines=routingPdfWrap(ctx,[project.name,sheet.subtitle].filter(Boolean).join(" · "),span);
+  const tableTop=ROUTING_TABLE_TOP+(subtitleLines.length-1)*26;
+  sheet={...sheet,subtitleLines,tableTop};
   const weights=ROUTING_TABLE_WIDTHS[sheet.kind].slice(0,sheet.headers.length);
   const total=weights.reduce((sum,weight)=>sum+weight,0);
   const columns=weights.map(weight=>span*weight/total);
@@ -442,7 +453,8 @@ function routingPdfTable(sheet, width, height) {
   ctx.font=routingPrintFont(headerSize,650);
   const tableHeader=sheet.headers.map((value,index)=>routingPdfWrap(ctx,value,columns[index]-24));
   const headerHeight=Math.max(...tableHeader.map(lines=>lines.length))*23+18;
-  const capacity=height-ROUTING_PAGE_DETAILS_RULE-ROUTING_TABLE_TOP-headerHeight-4;
+  const capacity=height-ROUTING_PAGE_DETAILS_RULE-tableTop-headerHeight-4;
+  if(capacity<50)throw new Error(strings.routingOutput.headerTooLong);
   ctx.font=routingPrintFont(18);
   const rowPadding=sheet.kind==="connections" ? 23 : 14;
   const pages=[];
@@ -468,7 +480,7 @@ function routingPdfTable(sheet, width, height) {
 }
 
 function exportRoutingTable(ctx, sheet) {
-  let y=ROUTING_TABLE_TOP;
+  let y=sheet.tableTop||ROUTING_TABLE_TOP;
   const margin=ROUTING_PAGE_MARGIN;
   const width=sheet.columns.reduce((sum,column)=>sum+column,0);
   const drawRow=(cells,height,fill,header)=>{
@@ -515,7 +527,7 @@ export async function exportRoutingPdf(project, sheets, options = {}) {
   await drawFontReady();
   const {width,height}=ROUTING_PAGE_MM;
   const px={width:width*ROUTING_PAGE_PX,height:height*ROUTING_PAGE_PX};
-  const physical=sheets.flatMap(sheet=>sheet.headers ? routingPdfTable(sheet,px.width,px.height) : [sheet]);
+  const physical=sheets.flatMap(sheet=>sheet.headers ? routingPdfTable(sheet,px.width,px.height,project) : [sheet]);
   const pages=[];
   for (const [index,sheet] of physical.entries()) {
     const canvas=exportCanvas(px.width,px.height);

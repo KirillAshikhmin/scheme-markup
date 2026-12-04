@@ -206,7 +206,7 @@ test("в ссылку не едут приёмка, оборудование и 
   for (const key of VIEW_LINK_DROPPED) {
     assert.equal(Object.prototype.hasOwnProperty.call(read.project, key), false, key);
   }
-  assert.deepStrictEqual(VIEW_LINK_DROPPED, ["accepted", "equipmentTypes", "equipment", "placements"]);
+  assert.deepStrictEqual(VIEW_LINK_DROPPED, ["accepted", "equipmentTypes", "equipment", "placements", "publicEquipment", "equipmentUnits", "equipmentFunctions", "equipmentKits", "equipmentSelections", "driverBindings", "equipmentBoards", "equipmentBoardRails", "equipmentBoardAllocations"]);
   for (const scheme of read.project.schemes) {
     assert.equal(Object.prototype.hasOwnProperty.call(scheme, "imageId"), false);
     // Размеры схемы остаются: без подложки по ним ложатся чертёж и метки.
