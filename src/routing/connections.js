@@ -1,3 +1,4 @@
+import { electricalMarkIsPhysical } from "./electricalProject.js";
 import { applyRoutingPatch, labelOf, markSizes, nextIds, typeChannels } from "../model.js";
 import { routingEndpointFromMark } from "./geometry.js";
 import { ROUTING_SYSTEMS, routingInputStamp, routingIssue, routingPresetRowValid } from "./model.js";
@@ -13,7 +14,7 @@ function connectionFailure(project, code = "input", field = "") {
 
 export function routingDeviceEndpoint(project, markId, heightMm) {
   const mark = project.marks.find(item => item.id === markId && item.kind !== "comment");
-  if (!mark) return null;
+  if (!mark || !electricalMarkIsPhysical(project,mark)) return null;
   const height = heightMm ?? markSizes(project, mark).heightAboveFloor;
   const endpoint = routingEndpointFromMark(project, mark.id, height);
   return endpoint ? { ...endpoint, markId, label: labelOf(project, mark.id) } : null;
@@ -197,7 +198,7 @@ export function classicCircuitProblems(project, lineId) {
 
 function validRoutingDevice(project, endpoint, needsChannel = false) {
   const mark = endpoint && project.marks.find(item => item.id === endpoint.markId);
-  if (!mark || mark.kind === "comment" || endpoint.schemeId !== mark.schemeId || !endpoint.position) return false;
+  if (!mark || !electricalMarkIsPhysical(project,mark) || endpoint.schemeId !== mark.schemeId || !endpoint.position) return false;
   return !needsChannel || Number.isInteger(endpoint.channel) && endpoint.channel >= 1 && endpoint.channel <= typeChannels(project, mark.typeId);
 }
 

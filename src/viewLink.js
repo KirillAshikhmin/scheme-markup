@@ -601,7 +601,7 @@ function viewLinkStripped(project, opts = {}) {
   if(Array.isArray(next.marks))next.marks=next.marks.map(mark=>{
     if(!mark.electrical)return mark;
     const {electrical,...rest}=mark;
-    return opts.includeRouting?{...rest,electrical:routingPublicFields(electrical,["voltageV","powerW","currentA","network","inputKind","connection","ip","protocols","status"])}:rest;
+    return opts.includeRouting?{...rest,electrical:routingPublicFields(electrical,["voltageV","powerW","currentA","network","inputKind","connection","ip","protocols","status","nature","role","purpose","currentKind","powerBasis","designPowerW","modelName","modelStatus","controlledPowerW","controlledLoadState"])}:["physical","virtual"].includes(electrical.nature)?{...rest,electrical:{nature:electrical.nature}}:rest;
   });
   if (Array.isArray(next.markTypes)) next.markTypes = next.markTypes.map(type => {
     const { routingPreset, ...rest } = type;
@@ -638,8 +638,8 @@ function viewLinkStripped(project, opts = {}) {
   const routing = routingShareProjection(project, {...opts,base:cleaned});
   if (routing.routingVersion) {
     Object.assign(cleaned, routing);
-    cleaned.formatVersion = projectFormatVersion(cleaned);
   }
+  cleaned.formatVersion = projectFormatVersion(cleaned);
   return { project: cleaned, scenarios: { linked, inlined } };
 }
 

@@ -47,6 +47,10 @@
 // (`test/breakRules.test.js`), а не тот, кто вспомнил позвать снасть.
 
 export const BREAK_RULES = [
+  {"rule":"electricalFormat","said":"электрические данные защищены от неверного чтения прежней сборкой","file":"src/model.js","was":"  if ((project.marks || []).some(mark => mark.electrical != null)) return FORMAT_VERSION_ELECTRICAL;\n","now":"","tests":["test/electricalPointModel.test.js"]},
+  {"rule":"bindingServiceMissingAccepted","said":"принятое предупреждение потерянного сервиса сохраняет привязку при переносе ID","file":"src/model.js","was":"bindingServiceMissing: [\"logicBindings\"]","now":"bindingServiceMissing: [\"marks\"]","tests":["test/serviceRefMapping.test.js"]},
+  {"rule":"electricalControlledMarks","said":"управляемые потребители сохраняют свои метки при переносе ID","file":"src/model.js","was":"\"electrical.controlledMarkIds.*\": \"marks\"","now":"\"electrical.controlledMarkIds.*\": \"equipment\"","tests":["test/electricalPointModel.test.js"]},
+  {"rule":"electricalModelReference","said":"выбранная модель сохраняет ссылку на оборудование при переносе ID","file":"src/model.js","was":"\"electrical.modelEquipmentId\": \"equipment\"","now":"\"electrical.modelEquipmentId\": \"marks\"","tests":["test/electricalPointModel.test.js"]},
   {"rule": "routingLedShares", "said": "ручная доля подачи остаётся привязана к своему feed после переноса и удаления", "file": "src/routing/model.js", "was": "\"calculation.feedShares.*.nodeId\": \"routingNodes\"", "now": "\"calculation.feedShares.*.nodeId\": \"routingCables\"", "tests": ["test/routingLedPartial.test.js"]},
   {"rule": "routingLedProtection", "said": "паспорт отдельной DC-защиты переносится с физическим кабелем", "file": "src/routing/model.js", "was": "[\"routingCables\", \"dcProtectionSnapshot\"]", "now": "[\"routingCables\", \"dcProtectionIgnored\"]", "tests": ["test/routingLedPartial.test.js"]},
   {"rule": "routingLedReportDoor", "said": "общий перенос не затирает номера секций и кабелей LED-снимка", "file": "src/model.js", "was": "    if (report.kind === \"ledSupply\") return next;", "now": "", "tests": ["test/routingLedPartial.test.js"]},

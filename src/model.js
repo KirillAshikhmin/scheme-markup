@@ -1,4 +1,4 @@
-import { electricalMarkData } from "./routing/electricalProject.js";
+import { electricalMarkData } from "./routing/electricalData.js";
 import { ROUTING_COLLECTIONS, ROUTING_FIELDS, ROUTING_ID_OWNERS, routingState, routingInputStamp, routingMovePath, routingMapReferences, routingReconcile, routingPrepareLine, routingPreparePatch, routingReportReferences, routingIssue, routingPresetRowValid, routingApplyProposal, routingSetLedFeeds, routingDependencies } from "./routing/model.js";
 export { routingState, routingInputStamp, routingDependencies };
 import { savedViewData, savedViewsInOrder } from "./savedViews.js";
@@ -143,7 +143,8 @@ export const FORMAT_VERSION_KIND_IDS = 9;
 // 10 — замечания заказчика и сохранённые виды; только при наличии данных.
 export const FORMAT_VERSION_WORKSPACE = 10;
 export const FORMAT_VERSION_ROUTING = 11;
-export const FORMAT_VERSION_MAX = FORMAT_VERSION_ROUTING;
+export const FORMAT_VERSION_ELECTRICAL = 12;
+export const FORMAT_VERSION_MAX = FORMAT_VERSION_ELECTRICAL;
 
 // Условные обозначения, которые предлагает сетка выбора. Их различают на
 // чёрно-белой распечатке в размере метки, поэтому семейства разведены контуром,
@@ -1447,6 +1448,7 @@ const ID_OWNERS = [
       wallId: "walls",
       objectId: "schemeObjects",
     },
+    paths: { "electrical.controlledMarkIds.*": "marks", "electrical.modelEquipmentId": "equipment" },
   },
   { key: "groups", refs: { schemeId: "schemes" }, lists: { markIds: "marks" } },
   { key: "outlines", refs: { schemeId: "schemes", roomId: "rooms" } },
@@ -12614,6 +12616,7 @@ const ID_KEY_SUBJECTS = Object.freeze({
   // Сценарий.
   scenarioDeviceMissing: ["scenarios"],
   scenarioServiceMissing: ["scenarios"],
+  bindingServiceMissing: ["logicBindings"],
 });
 
 /**
@@ -14022,6 +14025,7 @@ function dropLogicBindings(project, removed) {
  * сборка пишет девятку всегда.
  */
 export function projectFormatVersion(project) {
+  if ((project.marks || []).some(mark => mark.electrical != null)) return FORMAT_VERSION_ELECTRICAL;
   if (project.routingVersion === 1) return FORMAT_VERSION_ROUTING;
   if ((project.reviewNotes || []).length || (project.savedViews || []).length) return FORMAT_VERSION_WORKSPACE;
   // Счётчики по видам — признак нынешней нумерации; один общий номер хоть у
@@ -14143,8 +14147,8 @@ function scenarioMarkRefs(value, out) {
 // `validate` говорит строкой `scenarioServiceMissing`. Вернуть клавишу —
 // значит выбрать её заново: случайным другим сервисом такая ссылка уже не
 // оживёт. Ctrl+Z возвращает всё целиком — шаг истории хранит объект до правки.
-// Метка, у которой профиль пропал совсем («без аксессуара»), ссылок не
-// двигает: тот же вид вернёт тот же список.
+// Исчезновение профиля тоже переводит ссылки за пустой список. Возврат
+// профиля не назначает старому индексу случайный новый сервис.
 
 function serviceIdentities(services) {
   const seen = new Map();
@@ -14160,10 +14164,9 @@ function serviceIdentities(services) {
 // если список сервисов не сдвинулся.
 function serviceMoves(before, after, markId) {
   const was = markDeviceOf(before, markId);
-  const now = was ? markDeviceOf(after, markId) : null;
-  if (!was || !now) return null;
-  const from = serviceIdentities(was.services);
-  const to = serviceIdentities(now.services);
+  const now = markDeviceOf(after, markId);
+  const from = serviceIdentities(was ? was.services : []);
+  const to = serviceIdentities(now ? now.services : []);
   if (from.length === to.length && from.every((key, at) => key === to[at])) return null;
   const places = new Map(to.map((key, at) => [key, at]));
   return (index) => (index < from.length && places.has(from[index]) ? places.get(from[index]) : to.length);
@@ -14233,6 +14236,113 @@ export function followServiceRefs(before, after) {
   });
   if (movedBindings.some((binding, at) => binding !== bindings[at])) patch.logicBindings = movedBindings;
   return Object.keys(patch).length > 0 ? { ...after, ...patch } : after;
+}
+
+/** Используемые функции, потерявшие точное соответствие при смене профиля. */
+export function serviceRefChanges(before, after) {
+  const used = new Map();
+  const remember = (markId, from, kind, id) => {
+    if (!Number.isInteger(from) || from < 0) return;
+    const key = markId + ":" + from;
+    if (!used.has(key)) used.set(key, { markId, from, bindingIds: new Set(), scenarioIds: new Set() });
+    used.get(key)[kind].add(id);
+  };
+  const bindings = new Map(logicBindingsList(after).map(binding => [binding.id, binding]));
+  for (const binding of logicBindingsList(before)) {
+    if (bindings.get(binding.id)?.markId === binding.markId) remember(binding.markId, binding.service, "bindingIds", binding.id);
+  }
+  const scenarios = new Map(scenariosList(after).map(scenario => [scenario.id, scenario]));
+  for (const scenario of scenariosList(before)) {
+    if (scenario.kind !== "block" || scenarios.get(scenario.id)?.kind !== "block") continue;
+    for (const ref of scenarioServiceRefs(scenario.targets, [])) remember(ref.markId, ref.service, "scenarioIds", scenario.id);
+  }
+  const profiles = new Map();
+  const changes = [];
+  for (const row of used.values()) {
+    if (!profiles.has(row.markId)) {
+      const was = markDeviceOf(before, row.markId)?.services || [];
+      const now = markDeviceOf(after, row.markId)?.services || [];
+      profiles.set(row.markId, { was, now, from: serviceIdentities(was), to: new Set(serviceIdentities(now)) });
+    }
+    const profile = profiles.get(row.markId);
+    if (!profile.was[row.from] || profile.to.has(profile.from[row.from])) continue;
+    changes.push({ ...row, service: profile.was[row.from], choices: profile.now.map((service, index) => ({ ...service, index })), bindingIds: [...row.bindingIds], scenarioIds: [...row.scenarioIds] });
+  }
+  return changes;
+}
+
+// Сверяем деревья по ID узлов; объекты ref внутри узла сопоставляются по ключам.
+// Читаем исходный индекс из before, сохраняя порядок и прочие поля after.
+function serviceRefTreeMapped(before, after, moves) {
+  if (Array.isArray(after)) {
+    if (!Array.isArray(before)) return after;
+    const keyed = new Map(before.filter(item => item && typeof item.id === "string").map(item => [item.id, item]));
+    let out = after;
+    after.forEach((item, at) => {
+      const previous = item && typeof item.id === "string" ? keyed.get(item.id) : before[at];
+      const next = serviceRefTreeMapped(previous, item, moves);
+      if (next === item) return;
+      if (out === after) out = [...after];
+      out[at] = next;
+    });
+    return out;
+  }
+  if (!before || !after || typeof before !== "object" || typeof after !== "object") return after;
+  let out = after;
+  for (const key of Object.keys(after)) {
+    const next = serviceRefTreeMapped(before[key], after[key], moves);
+    if (next === after[key]) continue;
+    if (out === after) out = { ...after };
+    out[key] = next;
+  }
+  const key = before.markId + ":" + before.service;
+  if (typeof before.markId === "string" && after.markId === before.markId && Number.isInteger(before.service) && moves.has(key)) {
+    const service = moves.get(key);
+    if (service !== after.service) out = { ...out, service };
+  }
+  return out;
+}
+
+/**
+ * Явная карта исчезнувших функций; after уже прошёл точный followServiceRefs.
+ * null вместо карты отменяет смену. to:null оставляет индекс за концом списка,
+ * как обычная потерянная ссылка: файл совместим, новый сервис её не оживит.
+ */
+export function applyServiceRefMapping(before, after, mapping = []) {
+  if (!before || !after || before.id !== after.id) throw modelError("serviceRefMapping");
+  if (mapping === null) return { project: before, changed: false };
+  const changes = serviceRefChanges(before, after);
+  if (!Array.isArray(mapping) || mapping.length !== changes.length) throw modelError("serviceRefMapping");
+  const expected = new Map(changes.map(row => [row.markId + ":" + row.from, row]));
+  const moves = new Map();
+  for (const row of mapping) {
+    const key = row?.markId + ":" + row?.from;
+    const change = expected.get(key);
+    if (!change || typeof row.markId !== "string" || moves.has(key) || !Number.isInteger(row.from) || row.to !== null && (!Number.isInteger(row.to) || !change.choices.some(choice => choice.index === row.to))) throw modelError("serviceRefMapping");
+    moves.set(key, row.to === null ? change.choices.length : row.to);
+  }
+  if (moves.size === 0) return { project: after, changed: after !== before };
+  const patch = {};
+  const beforeBindings = new Map(logicBindingsList(before).map(binding => [binding.id, binding]));
+  const bindings = logicBindingsList(after);
+  const mappedBindings = bindings.map(binding => {
+    const previous = beforeBindings.get(binding.id);
+    const key = previous?.markId + ":" + previous?.service;
+    if (!previous || previous.markId !== binding.markId || !moves.has(key) || moves.get(key) === binding.service) return binding;
+    return { ...binding, service: moves.get(key) };
+  });
+  if (mappedBindings.some((binding, at) => binding !== bindings[at])) patch.logicBindings = mappedBindings;
+  const beforeScenarios = new Map(scenariosList(before).map(scenario => [scenario.id, scenario]));
+  const scenarios = scenariosList(after);
+  const mappedScenarios = scenarios.map(scenario => {
+    const previous = beforeScenarios.get(scenario.id);
+    if (scenario.kind !== "block" || previous?.kind !== "block") return scenario;
+    const targets = serviceRefTreeMapped(previous.targets, scenario.targets, moves);
+    return targets === scenario.targets ? scenario : { ...scenario, targets };
+  });
+  if (mappedScenarios.some((scenario, at) => scenario !== scenarios[at])) patch.scenarios = mappedScenarios;
+  const project = Object.keys(patch).length ? { ...after, ...patch } : after;
+  return { project, changed: project !== before };
 }
 
 // Ссылки блоков на сервисы, которых у живой метки нет: `[{markId, service}]`.
@@ -14434,6 +14544,10 @@ export function validate(project) {
     if (!opening) continue;
     // Метке в откосе в проёме и место (правка 2026-11-20).
     if (markInReveal(project, mark)) continue;
+    // Явная связь контакта с этим проёмом уже задаёт назначенное место.
+    // Раму, створку и секцию из неё не выводим; геометрический hit сохраняется.
+    if (Object.hasOwn(mark.device || {}, "doorId") && mark.device.doorId === opening.id
+      && markDeviceOf(project, mark.id)?.services.some(service => service.type === "ContactSensor")) continue;
     problems.push(
       problem(
         "markInOpening",
@@ -14621,10 +14735,20 @@ export function validate(project) {
       // или сервис — правкой аксессуара (`followServiceRefs`).
       const gone = scenarioServiceRefs(scenario.targets, []).some((ref) => {
         const count = serviceCount(ref.markId);
-        return count !== null && ref.service >= count;
+        return count === null || ref.service >= count;
       });
       if (gone) problems.push(problem("scenarioServiceMissing", { name: scenario.name || "" }, scenario.id, "warning"));
     }
+  }
+  const bindingProfiles = new Map();
+  for (const binding of logicBindingsList(project)) {
+    if (!binding) continue;
+    if (!bindingProfiles.has(binding.markId)) bindingProfiles.set(binding.markId, markDeviceOf(project, binding.markId));
+    const profile = bindingProfiles.get(binding.markId);
+    if (profile && Number.isInteger(binding.service) && binding.service >= 0 && binding.service < profile.services.length) continue;
+    const mark = findMark(project, binding.markId);
+    const scenario = findScenario(project, binding.scenarioId);
+    problems.push(problem("bindingServiceMissing", { name: scenario?.name || "", label: mark ? markLabel(project, mark) : problemSubject("mark") }, binding.id, "warning"));
   }
 
   return problems;
@@ -15211,14 +15335,24 @@ export function mergeProjectReviewNotes(project, notesToMerge) {
 }
 
 /** Первый явный физический кабель; управление и профиль аксессуара не меняются. */
+export function electricalMarkIsPhysical(project,markOrId) {
+  const mark=typeof markOrId==="string"?project.marks?.find(item=>item.id===markOrId):markOrId;
+  if(!mark||mark.kind==="comment")return false;
+  if(mark.electrical?.nature)return mark.electrical.nature==="physical";
+  return markDeviceOf(project,mark.id)?.kind!=="virtualSwitch";
+}
 export function createRoutingLine(project, input) {
+  for(const end of [input?.source,input?.junction,...(Array.isArray(input?.recipients)?input.recipients:[])].filter(Boolean)) {
+    const markId=end.nodeId?project.routingNodes?.find(node=>node.id===end.nodeId)?.host?.markId:end.host?.markId;
+    if(markId&&markId!=="0"&&!electricalMarkIsPhysical(project,markId))return {project,changed:false,problems:[{...routingIssue("virtualPhysicalAssignment","host",[{collection:"marks",id:markId}]),messageKey:"electricalProject.problems.virtualPhysicalAssignment"}]};
+  }
   const mint = idMint(project);
   const prepared = routingPrepareLine(project, input, mint);
   if (prepared.problems.length) return { project, changed: false, problems: prepared.problems };
   const checked = routingPreparePatch(project, { put: prepared.patch }, {}, mint);
   if (checked.problems.length) return { project, changed: false, problems: checked.problems };
   const after = withProject(project, { ...prepared.patch, counters: mint.counters, routingVersion: 1, formatVersion: FORMAT_VERSION_ROUTING });
-  return { project: after, changed: true, problems: [], line: prepared.line };
+  return { project: { ...after, formatVersion: projectFormatVersion(after) }, changed: true, problems: [], line: prepared.line };
 }
 
 /** Атомарный типизированный монтажный patch; mint не меняет исходный объект. */
@@ -15226,7 +15360,8 @@ export function applyRoutingPatch(project, patch, options = {}) {
   const mint = idMint(project);
   const prepared = routingPreparePatch(project, patch, options, mint);
   if (prepared.problems.length || !prepared.patch) return { project, changed: false, problems: prepared.problems };
-  return { project: withProject(project, { ...prepared.patch, counters: mint.counters, routingVersion: 1, formatVersion: FORMAT_VERSION_ROUTING }), changed: true, problems: [] };
+  const after = withProject(project, { ...prepared.patch, counters: mint.counters, routingVersion: 1, formatVersion: FORMAT_VERSION_ROUTING });
+  return { project: { ...after, formatVersion: projectFormatVersion(after) }, changed: true, problems: [] };
 }
 
 /** Accept one sealed physical routing proposal through the ordinary model writer. */
@@ -15235,15 +15370,17 @@ export function applyRoutingProposal(project, proposal) {
 }
 
 export function setRoutingLedFeeds(project, input) {
+  if(input?.markId&&!electricalMarkIsPhysical(project,input.markId))return {project,changed:false,problems:[{...routingIssue("virtualPhysicalAssignment","markId",[{collection:"marks",id:input.markId}]),messageKey:"electricalProject.problems.virtualPhysicalAssignment"}]};
   return routingSetLedFeeds(project, input, applyRoutingPatch);
 }
 
 export function setMarkElectrical(project, markId, input, options = {}) {
   const mark = project.marks.find(item => item.id === markId && item.kind !== "comment");
-  const prepared = electricalMarkData(input);
+  const prepared = electricalMarkData(input,project,markId);
   if (!mark || prepared.problems.length || options.expectedStamp && options.expectedStamp !== routingInputStamp(project)) return { project, changed: false, problems: prepared.problems.length ? prepared.problems : [routingIssue("stale")] };
   if (routingInputStamp(mark.electrical || null) === routingInputStamp(prepared.value)) return { project, changed: false, problems: [] };
   const next = { ...mark };
   if (prepared.value) next.electrical = prepared.value; else delete next.electrical;
-  return { project: withProject(project, { marks: project.marks.map(item => item.id === markId ? next : item) }), changed: true, problems: [] };
+  const after = withProject(project, { marks: project.marks.map(item => item.id === markId ? next : item) });
+  return { project: { ...after, formatVersion: projectFormatVersion(after) }, changed: true, problems: [] };
 }

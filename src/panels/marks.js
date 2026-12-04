@@ -88,6 +88,7 @@ import { openMarkControlsPicker } from "./markControls.js";
 import { openEquipmentWindow } from "./equipment.js";
 import { markSizesSummary, openMarkSizesPicker } from "./markSizes.js";
 import {
+  commitDeviceServiceChange,
   deviceMarkAid,
   deviceMarkField,
   deviceMarkPatch,
@@ -1061,26 +1062,29 @@ function mountMarksPanel(host, api) {
     const fresh = getState();
     if (!fresh.project || !findMark(fresh.project, markId)) return;
     try {
-      if (answer.reset) {
-        const next = setMarkDevice(fresh.project, markId, undefined);
-        if (next.project !== fresh.project) canvasCommit(fresh.project, next.project, strings.history.markDeviceReset);
-        return;
-      }
+      if (fresh.project !== state.project) throw new Error(strings.deviceServiceMapping.stale);
       const typeProfile = typeDeviceOf(fresh.project, findMark(fresh.project, markId).typeId);
-      const next = setMarkDevice(fresh.project, markId, deviceMarkPatch(typeProfile, answer.draft));
-      if (next.project !== fresh.project) canvasCommit(fresh.project, next.project, strings.history.markDevice);
+      const next = setMarkDevice(fresh.project, markId, answer.reset ? undefined : deviceMarkPatch(typeProfile, answer.draft));
+      const label = answer.reset ? strings.history.markDeviceReset : strings.history.markDevice;
+      await commitDeviceServiceChange({ before: fresh.project, after: next.project, getProject: () => getState().project,
+        canEdit: () => appAllows("editMarks", getState()) && Boolean(getState().project && findMark(getState().project, markId)) && !markDeviceLeader(getState().project, markId),
+        commit: project => canvasCommit(fresh.project, project, label),
+      });
     } catch (error) {
       fail(error);
     }
   }
 
-  // «Вернуть как у типа» прямо из строки: то же, что кнопка окна.
-  function resetDevice(markId) {
+  // «Вернуть как у типа» прямо из строки: то же сопоставление и один commit.
+  async function resetDevice(markId) {
     const state = getState();
     if (!state.project || !appAllows("editMarks", state)) return;
     try {
       const next = setMarkDevice(state.project, markId, undefined);
-      if (next.project !== state.project) canvasCommit(state.project, next.project, strings.history.markDeviceReset);
+      await commitDeviceServiceChange({ before: state.project, after: next.project, getProject: () => getState().project,
+        canEdit: () => appAllows("editMarks", getState()) && Boolean(getState().project && findMark(getState().project, markId)) && !markDeviceLeader(getState().project, markId),
+        commit: project => canvasCommit(state.project, project, strings.history.markDeviceReset),
+      });
     } catch (error) {
       fail(error);
     }

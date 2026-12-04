@@ -1,3 +1,4 @@
+import { electricalMarkIsPhysical } from "../routing/electricalProject.js";
 import { appAllows } from "../app.js";
 import { canvasCommit } from "../canvas.js";
 import { applyRoutingPatch, findScheme, labelOf, markSizes, routingInputStamp, typeChannels } from "../model.js";
@@ -66,7 +67,7 @@ function connectionMountDialog(api, { title, body, submit, action, selection, bu
 function connectionMarkChoices(project, except = []) {
   return [
     connectionEmpty,
-    ...project.marks.filter(mark => mark.kind !== "comment" && !except.includes(mark.id)).map(mark => [
+    ...project.marks.filter(mark => electricalMarkIsPhysical(project,mark) && !except.includes(mark.id)).map(mark => [
       mark.id, labelOf(project, mark.id) + " · " + (findScheme(project, mark.schemeId)?.name || ""),
     ]),
   ];

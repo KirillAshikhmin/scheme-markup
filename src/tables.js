@@ -1,3 +1,4 @@
+import { electricalMarkIsPhysical } from "./routing/electricalProject.js";
 // Таблицы объекта: список меток и справочник типов.
 //
 // Чистый модуль без DOM — это тот шов, по которому проверяется, что в таблице
@@ -126,7 +127,7 @@ function tableVisibleMarks(project, filter) {
 // одной позицией «Т1», где бы они ни стояли. Подпись блока на плане это не
 // трогает — там она по-прежнему одна на блок (model.blockLabel).
 function tableEntries(project, filter) {
-  const marks = tableVisibleMarks(project, filter);
+  const marks = tableVisibleMarks(project, filter).filter(mark=>electricalMarkIsPhysical(project,mark));
   const order = tableTypeOrder(project);
   const byLabel = new Map();
   const entries = [];
@@ -719,7 +720,7 @@ export function equipmentTable(project, filter, options = {}) {
 
   for (const placement of placementsInOrder(project)) {
     const mark = findMark(project, placement.markId);
-    if (mark ? !visible.has(mark.id) : !keepLost) continue;
+    if (mark ? !visible.has(mark.id)||!electricalMarkIsPhysical(project,mark) : !keepLost) continue;
     const item = findEquipment(project, placement.equipmentId);
     const room = mark && mark.roomId ? findRoom(project, mark.roomId) : null;
     const links = [];

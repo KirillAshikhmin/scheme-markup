@@ -1,4 +1,4 @@
-import { electricalProjectIssues } from "./electricalProject.js";
+import { electricalProjectIssues, electricalMarkIsPhysical } from "./electricalProject.js";
 import { routingRouteContextStamp, routingRouteStamp, routingIssue, routingInputStamp } from "./model.js";
 // Геометрические и протокольные проверки маршрутов.
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry } from "./geometry.js";
@@ -467,7 +467,7 @@ export function routingCheckInput(project, kind, selection = {}) {
     profiles: (project.routingProfiles || []).filter(p => profileIds.has(p.id)) };
   if (kind === "topology") {
     const bus = lines.some(l => ["dali","modbusRtu"].includes(l.system));
-    const designStamp=routingInputStamp({marks:(project.marks||[]).filter(m=>m.electrical).map(m=>({id:m.id,electrical:m.electrical})),nodes:(project.routingNodes||[]).filter(n=>n.data?.serviceAccess||n.data?.loadSnapshot||n.ports?.some(p=>p.ioBinding)).map(n=>({id:n.id,loadSnapshot:n.data?.loadSnapshot,serviceAccess:n.data?.serviceAccess,ledAccess:n.data?.ledConditions?.accessible,ports:n.ports})),groups:(project.routingLines||[]).filter(l=>l.settings?.powerGroup).map(l=>({id:l.id,group:l.settings.powerGroup}))});
+    const designStamp=routingInputStamp({marks:(project.marks||[]).filter(m=>m.electrical||!electricalMarkIsPhysical(project,m)).map(m=>({id:m.id,electrical:m.electrical,physical:electricalMarkIsPhysical(project,m)})),nodes:(project.routingNodes||[]).filter(n=>n.data?.serviceAccess||n.data?.loadSnapshot||n.data?.loadQuantity!=null||n.ports?.some(p=>p.ioBinding)).map(n=>({id:n.id,loadSnapshot:n.data?.loadSnapshot,loadQuantity:n.data?.loadQuantity,serviceAccess:n.data?.serviceAccess,ledAccess:n.data?.ledConditions?.accessible,ports:n.ports})),groups:(project.routingLines||[]).filter(l=>l.settings?.powerGroup).map(l=>({id:l.id,group:l.settings.powerGroup}))});
     return { ...common, designStamp, nodes: nodes.map(n => ({ id: n.id, ports: n.ports, kind: n.kind, host: n.host })), ...(bus ? { physical } : {}) };
   }
   // Separation checks also depend on other systems in the same physical floor.

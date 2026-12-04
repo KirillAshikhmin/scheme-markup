@@ -1,6 +1,6 @@
 import { routingJunctionPatch, splitCableAtJunction } from "../routing/junctions.js";
 import { openElectricalProject } from "./electricalProject.js";
-import { electricalAccessOf } from "../routing/electricalProject.js";
+import { electricalAccessOf, electricalMarkIsPhysical } from "../routing/electricalProject.js";
 import { openRoutingCalculation } from "./routingCalculation.js";
 import { volumeParamsRead, volumeParamsClock, volumeParamsWatch } from "./volumeParams.js";
 import { volumeSimLive, volumeKeyMove, volumeStanceKey, volumeTouchZone, volumeStickFollow, volumePadVector, volumeTouchLook, volumeClampPitch, VOLUME_STICK_RADIUS, VOLUME_STICK_RUN, VOLUME_TAP_SLOP_PX } from "./volume.js";
@@ -882,7 +882,7 @@ function mountRouting(host, api) {
     if(!existing && !editable)return;
     cancelForm(false);revealProperties();
     const editor=uiEl("form",{class:"routing-form",attrs:{"data-routing-led":""}});form=editor;propertyFormKey=existing?"ledSection:"+existing.id:null;
-    const marks=initial.marks.filter(m=>m.kind==="line");
+    const marks=initial.marks.filter(m=>m.kind==="line"&&(electricalMarkIsPhysical(initial,m)||m.id===existing?.markId));
     const mark=routingSelectControl([["",words.chooseLed],...marks.map(m=>[m.id,labelOf(initial,m.id)])],existing?.markId || "");mark.name="markId";mark.required=true;
     const start=numberInput(existing?.start?.alongMm ?? 0,"start.alongMm"),end=numberInput(existing?.end?.alongMm,"end.alongMm");start.min="0";end.min=".001";
     const feeds=uiEl("div",{class:"routing-led-feeds"});
@@ -1031,7 +1031,7 @@ function mountRouting(host, api) {
       const name = uiEl("input", { class: "ui-input", attrs: { required: "", name: "endpointLabel" } });
       const fields = {};
       for (const key of ["x", "y", "height"]) fields[key] = uiEl("input", { class: "ui-input", type: "number", attrs: { required: "", name: key, step: "any", ...(key === "height" ? { min: "0" } : {}) } });
-      const choices = [["", words.manual], ...(state.project.marks || []).filter(mark => mark.schemeId === state.schemeId).map(mark => [mark.id, labelOf(state.project, mark.id)])];
+      const choices = [["", words.manual], ...(state.project.marks || []).filter(mark => mark.schemeId === state.schemeId && electricalMarkIsPhysical(state.project,mark)).map(mark => [mark.id, labelOf(state.project, mark.id)])];
       const select = routingSelectControl(choices, "", event => {
         if (!event.target.value) return;
         const found = routingEndpointFromMark(state.project, event.target.value, 0);
@@ -1046,10 +1046,10 @@ function mountRouting(host, api) {
       const ref = routingSelectControl(Object.entries(words.zRefs), "floor");
       const schemeInput = routingSelectControl(schemesInOrder(state.project).map(s => [s.id, s.name]), state.schemeId, event => {
         entry.schemeId = event.target.value; select.replaceChildren(uiEl("option", { value: "", text: words.manual }));
-        for (const mark of state.project.marks || []) if (mark.schemeId === entry.schemeId) select.append(uiEl("option", { value: mark.id, text: labelOf(state.project, mark.id) }));
+        for (const mark of state.project.marks || []) if (mark.schemeId === entry.schemeId && electricalMarkIsPhysical(state.project,mark)) select.append(uiEl("option", { value: mark.id, text: labelOf(state.project, mark.id) }));
         select.value = "";
       });
-      const existing=routingSelectControl([["",words.manual],...(state.project.routingNodes || []).filter(n=>n.position).flatMap(n=>(n.ports || []).map(p=>[n.id+"/"+p.id,routingNodeLabel(state.project,n)+" · "+(words.portKinds[p.kind] || p.label)]))],"");existing.name="existingPort";
+      const existing=routingSelectControl([["",words.manual],...(state.project.routingNodes || []).filter(n=>n.position&&(!n.host?.markId||electricalMarkIsPhysical(state.project,n.host.markId))).flatMap(n=>(n.ports || []).map(p=>[n.id+"/"+p.id,routingNodeLabel(state.project,n)+" · "+(words.portKinds[p.kind] || p.label)]))],"");existing.name="existingPort";
       const entry = { name, fields, select, ref, box, existing, schemeInput, schemeId: state.schemeId };
       existing.addEventListener("change",()=>{const chosen=!!existing.value;for(const control of [name,...Object.values(fields),select,ref,schemeInput])control.disabled=chosen;});
       endpoints.push(entry);
@@ -1070,7 +1070,7 @@ function mountRouting(host, api) {
       if(!seed)return;
       if(seed.nodeId&&seed.portId){entry.existing.value=seed.nodeId+"/"+seed.portId;entry.existing.dispatchEvent(new window.Event("change"));return;}
       const mark=state.project.marks.find(m=>m.id===seed.markId);
-      if(mark){entry.schemeInput.value=mark.schemeId;entry.schemeInput.dispatchEvent(new window.Event("change"));entry.select.value=mark.id;entry.select.dispatchEvent(new window.Event("change"));}
+      if(mark&&electricalMarkIsPhysical(state.project,mark)){entry.schemeInput.value=mark.schemeId;entry.schemeInput.dispatchEvent(new window.Event("change"));entry.select.value=mark.id;entry.select.dispatchEvent(new window.Event("change"));}
     };
     if(options.label)label.value=options.label;
     if(options.system){systemInput.value=options.system;if(options.existingLineId)systemInput.disabled=true;}

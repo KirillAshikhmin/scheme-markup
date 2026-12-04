@@ -1,3 +1,4 @@
+import { electricalPointRow } from "../src/routing/electricalProject.js";
 // Сведения об объекте **без браузера**: одна дверь к модулям сборки.
 //
 // Файл объекта — это zip с `project.json`, а метки, типы, помещения, стены,
@@ -246,6 +247,7 @@ function markRecord(project, mark) {
       marks: item.marks.map((linked) => model.labelOf(project, linked.id)),
     })),
     controlledBy: model.markControlledBy(project, mark.id).map((item) => model.labelOf(project, item.id)),
+    electrical: electricalPointRow(project,mark.id),
     equipment: model.placementsAt(project, mark.id).map((placement) => {
       const found = model.findEquipment(project, placement.equipmentId);
       return found ? found.name : "";

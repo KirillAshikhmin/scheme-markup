@@ -11,6 +11,7 @@ import { strings, text } from "../strings.js";
 import { migrateDevices } from "../deviceMigrate.js";
 import { markSizesSummary, openTypeSizesPicker } from "./markSizes.js";
 import {
+  commitDeviceServiceChange,
   deviceTypeField,
   deviceTypeRecord,
   deviceWindowTitle,
@@ -1109,6 +1110,7 @@ export function openTypesDictionary(api) {
       on: {
         click: async () => {
           const before = project();
+          if (!before || !findType(before, type.id)) return;
           const editable = appAllows("editMarks", api.getState());
           const answer = await openDeviceWindow({
             title: deviceWindowTitle(before, { typeId: type.id }),
@@ -1118,11 +1120,17 @@ export function openTypesDictionary(api) {
             readOnly: !editable,
           });
           if (!answer || !answer.draft || !editable) return;
-          if (!findType(project(), type.id)) return;
-          commit(
-            (current) => setTypeDevice(current, type.id, deviceTypeRecord(answer.draft)).project,
-            strings.history.typeDevice,
-          );
+          try {
+            if (project() !== before) throw new Error(strings.deviceServiceMapping.stale);
+            if (!findType(before, type.id)) return;
+            const after = setTypeDevice(before, type.id, deviceTypeRecord(answer.draft)).project;
+            await commitDeviceServiceChange({ before, after, getProject: project,
+              canEdit: () => appAllows("editMarks", api.getState()) && Boolean(project() && findType(project(), type.id)),
+              commit: next => commit(() => next, strings.history.typeDevice),
+            });
+          } catch (error) {
+            fail(error);
+          }
         },
       },
     });

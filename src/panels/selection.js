@@ -1,5 +1,6 @@
 import { appAllows } from "../app.js";
 import { routingBulkDialog } from "./routingConnections.js";
+import { commitDeviceServiceChange } from "./deviceSettings.js";
 import { selectionProperties, updateSelectedMarks, selectionArrangement, arrangeSelectedMarks, roomsInOrder, typesInOrder, typeKindOf, equipmentInOrder } from "../model.js";
 import { canvasCommit, canvasEditAllowed, canvasSetArrangementPreview } from "../canvas.js";
 import { strings, text } from "../strings.js";
@@ -14,14 +15,15 @@ export function selectionActions(state, api) {
   ]);
 }
 
-export function selectionEditDialog(api) {
+export function selectionEditDialog(api, { ask, commit: commitProject = canvasCommit } = {}) {
   const before = api.getState();
   if (!canvasEditAllowed(before)) return;
-  const project = before.project;
+  const project = before.project, schemeId = before.schemeId, screen = before.screen;
   const ids = [...before.selectedMarkIds];
   const common = selectionProperties(project, ids);
   const words = strings.selectionEdit;
   const fields = new Map();
+  let pending = false, closed = false;
   const body = uiEl("div", {class:"selection-edit"}, [uiEl("p", {class:"tools__note",text:words.hint})]);
   const error = uiEl("p", {class:"selection-edit__error",attrs:{role:"alert"}});
   const apply = uiButton(words.apply, {class:"ui-btn ui-btn--primary",on:{click:commit}});
@@ -34,7 +36,7 @@ export function selectionEditDialog(api) {
     }
     input.value = current.mixed ? (input.tagName === "SELECT" ? "@mixed" : "") : current.value ?? "";
     const check = uiEl("input",{type:"checkbox",attrs:{"aria-label":`${words.changed}: ${label}`}});
-    const update = () => { apply.disabled = ![...fields.values()].some((field) => field.check.checked); };
+    const update = () => { apply.disabled = pending || ![...fields.values()].some((field) => field.check.checked); };
     input.addEventListener("input",()=>{check.checked=true;update();});
     input.addEventListener("change",()=>{check.checked=true;update();});
     check.addEventListener("change", update);
@@ -60,11 +62,16 @@ export function selectionEditDialog(api) {
     row("equipmentId",words.equipment,equipment,()=>equipment.value);
   } else body.append(uiEl("p",{class:"tools__note",text:words.comments}));
   body.append(error);
-  const modal = uiModal({title:words.title,body,actions:[uiButton(strings.dialog.cancel,{on:{click:()=>modal.close()}}),apply]});
+  const modal = uiModal({title:words.title,body,onCancel:()=>{closed=true;},actions:[uiButton(strings.dialog.cancel,{on:{click:()=>{closed=true;modal.close();}}}),apply]});
   modal.card.classList.add("selection-edit-modal");
-  function commit() {
+  function fresh() {
     const state=api.getState();
-    if (state.project!==project || state.schemeId!==before.schemeId || !canvasEditAllowed(state) || state.selectedMarkIds.join(",")!==ids.join(",")) {
+    return !closed && state.project===project && state.schemeId===schemeId && state.screen===screen
+      && canvasEditAllowed(state) && state.selectedMarkIds.join(",")===ids.join(",");
+  }
+  async function commit() {
+    if (pending) return;
+    if (!fresh()) {
       error.textContent=words.stale;return;
     }
     const patch={};
@@ -77,9 +84,13 @@ export function selectionEditDialog(api) {
     }
     try {
       const result=updateSelectedMarks(project,ids,patch);
-      if (result.project!==project) canvasCommit(project,result.project,words.history,{selection:ids});
-      modal.close();
+      pending=true;apply.disabled=true;
+      const saved=await commitDeviceServiceChange({before:project,after:result.project,getProject:()=>api.getState().project,
+        canEdit:fresh,ask,commit:after=>commitProject(project,after,words.history,{selection:ids})});
+      if (saved || result.project===project) {closed=true;modal.close();}
+      else if (!fresh()) error.textContent=words.stale;
     } catch(cause) {error.textContent=cause.message;}
+    finally {pending=false;apply.disabled=![...fields.values()].some(field=>field.check.checked);}
   }
 }
 

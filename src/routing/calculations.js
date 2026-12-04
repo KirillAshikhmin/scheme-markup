@@ -37,9 +37,10 @@ function calculationLoad(project,line) {
       const node=project.routingNodes?.find(n=>n.id===member.nodeId),key=node?.host?.markId&&node.host.markId!=="0"?"mark:"+node.host.markId:"node:"+member.nodeId;
       if(seen.has(key))continue;seen.add(key);
       if(node?.kind === "junction")continue;
-      const resolved=electricalNodeLoad(project,node),snapshot=resolved.snapshot;
-      if(resolved.origin === "mark" && (snapshot.source.status !== "verified" || !snapshot.source.document))missing.push("nodes."+member.nodeId+".electricalStatus");
-      if(snapshot?.family==="load")entries.push({nodeId:node.id,equipmentId:node.data?.equipmentId||snapshot.equipmentId||null,quantity:node.data?.loadQuantity??1,snapshot:structuredClone(snapshot)});
+      const resolved=electricalNodeLoad(project,node,line),snapshot=resolved.snapshot;
+      for(const field of resolved.missing||[])missing.push("nodes."+member.nodeId+"."+field);
+      if(resolved.origin === "mark" && (snapshot?.source?.status !== "verified" || !snapshot?.source?.document))missing.push("nodes."+member.nodeId+".electricalStatus");
+      if(snapshot?.family==="load")entries.push({nodeId:node.id,equipmentId:resolved.equipmentId||snapshot.equipmentId||node.data?.equipmentId||null,quantity:resolved.quantity??1,snapshot:structuredClone(snapshot)});
       else missing.push("nodes."+member.nodeId+".loadSnapshot");
     }
   } else missing.push("loadSource");

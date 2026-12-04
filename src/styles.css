@@ -1673,6 +1673,7 @@ body {
 .electrical-project-form fieldset { min-width:0; margin:0; padding:12px; border:1px solid var(--panel-line); border-radius:8px; }
 .electrical-project-form legend { padding:0 5px; color:var(--panel-text); }
 .electrical-project-form details > summary { cursor:pointer; padding:8px 0; color:var(--panel-text); }
+.electrical-controlled-load:not([hidden]) { display:flex; flex-direction:column; gap:12px; }
 .electrical-choice-list { max-height:260px; overflow:auto; margin-top:10px; }
 .electrical-choice { display:flex; align-items:center; gap:10px; padding:7px 4px; cursor:pointer; min-width:0; }
 .electrical-choice[hidden] { display:none; }

@@ -1,4 +1,4 @@
-import { electricalGroupRows, electricalAccessOf, electricalProjectIssues } from "./electricalProject.js";
+import { electricalPointRow, electricalMarkIsPhysical, electricalGroupRows, electricalAccessOf, electricalProjectIssues } from "./electricalProject.js";
 import { buildCalculationInput, calculateCableQuantities, routingElectricalReportState, routingLedReportState } from "./calculations.js";
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry, routingPassageStamp, routingPointWorld } from "./geometry.js";
 import { routingState } from "./model.js";
@@ -569,16 +569,16 @@ export function electricalProjectTables(project,options={}) {
   const groups=electricalGroupRows(project).filter(row=>!selected||selected.has(marks.get(row.sourceMarkId)?.schemeId)||row.consumerMarkIds.some(id=>selected.has(marks.get(id)?.schemeId)));
   const consumers=new Set(groups.flatMap(row=>row.consumerMarkIds));
   for(const mark of marks.values())if(mark.electrical&&(!selected||selected.has(mark.schemeId)))consumers.add(mark.id);
-  const consumerRows=[...consumers].filter(id=>marks.has(id)&&(!selected||selected.has(marks.get(id).schemeId))).map(id=>{
-    const mark=marks.get(id),data=mark.electrical||{};
-    return [label(id),project.rooms?.find(r=>r.id===mark.roomId)?.name||null,data.voltageV??null,data.powerW??null,data.connection||w.networks[data.network]||null,data.ip||null,(Array.isArray(data.protocols)?data.protocols:[]).map(key=>w.protocolNames[key]||key).join(", "),w.statuses[data.status]||w.unknown];
+  const consumerRows=[...consumers].filter(id=>electricalMarkIsPhysical(project,id)&&(!selected||selected.has(marks.get(id).schemeId))).map(id=>{
+    const mark=marks.get(id),data=electricalPointRow(project,id);
+    return [label(id),project.rooms?.find(r=>r.id===mark.roomId)?.name||null,data.loadVoltageV??null,data.inputPowerW??null,data.connection||w.networks[data.loadNetwork]||null,data.ip||null,(Array.isArray(data.protocols)?data.protocols:[]).map(key=>w.protocolNames[key]||key).join(", "),w.statuses[data.loadStatus]||w.unknown];
   });
   const nodes=(project.routingNodes||[]).filter(node=>["junction","powerSupply","controller"].includes(node.kind)&&(!selected||selected.has(node.schemeId)));
   const nodeRows=nodes.map(node=>{
     const access=electricalAccessOf(node),cables=project.routingCables||[];
     return [nodeLabel(node),project.schemes?.find(s=>s.id===node.schemeId)?.name||null,node.position?strings.routing.zRefs[node.position.zRef]+" · "+routingOutputValue(node.position.offsetMm):null,w.accessStates[access.status]||w.unknown,access.location||null,cables.filter(c=>c.to.nodeId===node.id).map(c=>c.label).join(", "),cables.filter(c=>c.from.nodeId===node.id).map(c=>c.label).join(", ")];
   });
-  const ioRows=(project.routingNodes||[]).filter(n=>!selected||selected.has(n.schemeId)).flatMap(node=>(node.ports||[]).filter(port=>port.ioBinding).map(port=>{
+  const ioRows=(project.routingNodes||[]).filter(n=>!selected||selected.has(n.schemeId)).flatMap(node=>(node.ports||[]).filter(port=>port.ioBinding&&electricalMarkIsPhysical(project,port.ioBinding.moduleMarkId)&&(!node.host?.markId||electricalMarkIsPhysical(project,node.host.markId))).map(port=>{
     const binding=port.ioBinding;return [nodeLabel(node)+" / "+port.label,label(binding.moduleMarkId),w.directions[binding.direction],binding.channel,binding.terminal||null,w.statuses[binding.status]||w.unknown];
   }));
   const issueRows=electricalProjectIssues(project).filter(issue=>!selected||issue.refs.some(ref=>ref.collection==="marks"?selected.has(marks.get(ref.id)?.schemeId):ref.collection==="routingNodes"?selected.has(project.routingNodes?.find(n=>n.id===ref.id)?.schemeId):ref.collection==="routingLines"?groups.some(g=>g.lineId===ref.id):false)).map(issue=>{

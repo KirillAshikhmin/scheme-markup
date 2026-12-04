@@ -1,6 +1,6 @@
 import { appAllows } from "../app.js";
 import { applyRoutingPatch, setMarkElectrical, labelOf, findType, findRoom, findScheme, routingInputStamp } from "../model.js";
-import { electricalGroupPatch, electricalGroupRows, electricalNodeAccessPatch, electricalPortBindingPatch, electricalAccessOf, electricalProjectIssues, ELECTRICAL_PROTOCOLS } from "../routing/electricalProject.js";
+import { electricalGroupPatch, electricalGroupRows, electricalNodeAccessPatch, electricalPortBindingPatch, electricalAccessOf, electricalProjectIssues, electricalPointRow, electricalMarkIsPhysical, ELECTRICAL_PROTOCOLS } from "../routing/electricalProject.js";
 import { canvasCommit } from "../canvas.js";
 import { openRoutingCalculation } from "./routingCalculation.js";
 import { routingBusDialog } from "./routingConnections.js";
@@ -28,7 +28,7 @@ export function openElectricalProject(api,options={}) {
   const editable=()=>appAllows("editRouting",api.getState())||appAllows("editMarks",api.getState());
   const markLabel=(p,id)=>{const mark=p.marks.find(m=>m.id===id);return mark?[labelOf(p,id),findType(p,mark.typeId)?.name,findRoom(p,mark.roomId)?.name].filter(Boolean).join(" · "):w.unknown;};
   const marks=p=>p.marks.filter(m=>m.kind!=="comment");
-  const markOptions=p=>[["",w.none],...marks(p).map(m=>[m.id,markLabel(p,m.id)])];
+  const markOptions=p=>[["",w.none],...marks(p).filter(mark=>electricalMarkIsPhysical(p,mark)).map(m=>[m.id,markLabel(p,m.id)])];
   const error=()=>uiEl("p",{class:"routing-error",attrs:{role:"alert","data-electrical-error":""}});
   const field=(label,control,parent)=>{parent.append(uiField(label,control));return control;};
   const input=(value,name,type="text")=>uiEl("input",{class:"ui-input",type,value:value??"",attrs:{name,...(type==="number"?{step:"any",min:"0"}:{})}});
@@ -36,6 +36,7 @@ export function openElectricalProject(api,options={}) {
   const hint=(value,parent=body)=>parent.append(uiEl("p",{class:"electrical-project-hint",text:value}));
   const go=(next)=>{page=next;render();};
   function header(title) {
+    const scroller=modal.card.querySelector(".modal__body");if(scroller)scroller.scrollTop=0;
     body.replaceChildren(uiEl("nav",{class:"electrical-project-tabs",attrs:{"aria-label":w.title}},["groups","consumers","nodes","io","checks"].map(key=>uiButton(w[key],{class:"ui-btn"+(key===page?" is-on":""),attrs:{"aria-pressed":String(key===page),"data-electrical-page":key},on:{click:()=>go(key)}}))),uiEl("h4",{text:title}));
   }
   function commit(base,result,label,err) {
@@ -77,7 +78,7 @@ export function openElectricalProject(api,options={}) {
     }).map(m=>p.routingNodes?.find(n=>n.id===m.nodeId)?.host?.markId).filter(Boolean));
     const box=uiEl("fieldset",{class:"electrical-consumer-choice"},[uiEl("legend",{text:w.members})]),filter=input("","consumerSearch","search"),choices=uiEl("div",{class:"electrical-choice-list"});
     filter.placeholder=w.search;filter.setAttribute("aria-label",w.search);
-    const checkRows=marks(p).sort((a,b)=>Number(selected.has(b.id))-Number(selected.has(a.id))).map(mark=>{
+    const checkRows=marks(p).filter(mark=>electricalMarkIsPhysical(p,mark)||selected.has(mark.id)).sort((a,b)=>Number(selected.has(b.id))-Number(selected.has(a.id))).map(mark=>{
       const control=uiEl("input",{type:"checkbox",attrs:{value:mark.id,name:"consumerMarkId"}});control.checked=selected.has(mark.id);
       const row=uiEl("label",{class:"electrical-choice"},[control,uiEl("span",{text:markLabel(p,mark.id)})]);
       choices.append(row);return {row,control,mark};
@@ -110,6 +111,7 @@ export function openElectricalProject(api,options={}) {
       const card=uiEl("section",{class:"electrical-group-card",attrs:{"data-power-group":row.lineId}});
       card.append(uiEl("h4",{text:row.designation}),uiEl("p",{text:markLabel(p,row.sourceMarkId)}),uiEl("strong",{text:text("electricalProject.knownW",{value:projectElectricalNumber(row.knownPowerW)})}));
       if(row.unknownCount)card.append(uiEl("p",{class:"electrical-project-attention",text:text("electricalProject.missingLoads",{count:row.unknownCount})}));
+      if(row.controlledIssueCount)card.append(uiEl("p",{class:"electrical-project-attention",text:text("electricalProject.controlledIssues",{count:row.controlledIssueCount})}));
       if(row.unverifiedCount)card.append(uiEl("p",{text:text("electricalProject.unverified",{count:row.unverifiedCount})}));
       card.append(uiEl("p",{text:w.protection+": "+(row.protection?.label||w.noProtection)}),uiEl("p",{text:row.consumerMarkIds.map(id=>labelOf(p,id)||w.unknown).join(", ")}));
       const controls=uiEl("div",{class:"routing-actions"},[uiButton(w.edit,{on:{click:()=>groupForm(row.lineId)}})]);
@@ -122,8 +124,18 @@ export function openElectricalProject(api,options={}) {
     const p=project(),mark=p.marks.find(m=>m.id===markId&&m.kind!=="comment");if(!mark)return render();
     header(w.markTitle+" · "+labelOf(p,markId));
     const data=mark.electrical||{},form=uiEl("form",{class:"electrical-project-form",attrs:{"data-electrical-mark-form":markId}}),grid=uiEl("div",{class:"electrical-field-grid"}),err=error(),fields={};
+    const effective=electricalPointRow(p,markId);
+    if(effective.loadOrigin==="passport")hint(w.passportPriority,form);
+    hint(text("electricalProject.effectivePower",{value:projectElectricalNumber(effective.inputPowerW)}),form);
+    fields.nature=field(w.nature,projectElectricalSelect([["",text("electricalProject.legacyNature",{value:w.natures[effective.nature]})],...Object.entries(w.natures)],data.nature,"nature"),grid);
+    fields.role=field(w.pointRole,projectElectricalSelect([["",w.unknown],...Object.entries(w.roles)],data.role,"role"),grid);
+    fields.purpose=field(w.purpose,input(data.purpose,"purpose"),grid);
+    fields.currentKind=field(w.currentKind,projectElectricalSelect([["",w.unknown],...Object.entries(w.currentKinds)],data.currentKind,"currentKind"),grid);
     fields.inputKind=field(w.inputKind,projectElectricalSelect(Object.entries(w.inputKinds),data.inputKind||"activeInput","inputKind"),grid);
     for(const name of ["powerW","voltageV"])fields[name]=field(w[name],input(data[name],name,"number"),grid);
+    fields.powerBasis=field(w.powerBasis,projectElectricalSelect([["",w.unknown],...Object.entries(w.powerBases)],data.powerBasis||(data.designPowerW==null&&data.powerW!=null?"passport":""),"powerBasis"),grid);
+    fields.designPowerW=field(w.designPowerW,input(data.designPowerW,"designPowerW","number"),grid);
+
     fields.network=field(w.network,projectElectricalSelect([["",w.unknown],...Object.entries(w.networks)],data.network,"network"),grid);
     fields.balanced=field(w.balanced,projectElectricalSelect([["",w.unknown],["true",w.yes],["false",w.no]],data.balanced==null?"":String(data.balanced),"balanced"),grid);
     const showBalance=()=>{fields.balanced.closest(".ui-field").hidden=fields.network.value!=="balancedThreePhaseAC";};fields.network.addEventListener("change",showBalance);showBalance();
@@ -136,14 +148,44 @@ export function openElectricalProject(api,options={}) {
       protocols.append(uiEl("label",{class:"electrical-choice"},[control,uiEl("span",{text:w.protocolNames[key]})]));protocolFields.push(control);
     }
     form.append(protocols);
+    hint(w.ownLoadHint,form);
+    const controlled=uiEl("fieldset",{class:"electrical-controlled-load"},[uiEl("legend",{text:w.controlledLoad})]);
+    fields.controlledLoadState=field(w.controlledLoadState,projectElectricalSelect(Object.entries(w.controlledStates),data.controlledLoadState||(data.controlledMarkIds?.length?"linked":"unknown"),"controlledLoadState"),controlled);
+    fields.controlledPowerW=field(w.controlledPowerW,input(data.controlledPowerW,"controlledPowerW","number"),controlled);
+    const controlledIds=new Set(data.controlledMarkIds||[]);const controlledInputs=[];
+    const controlSearch=input("","controlledSearch","search");controlSearch.placeholder=w.search;controlSearch.setAttribute("aria-label",w.search);
+    const controlSearchField=uiField(w.findConsumer,controlSearch);
+    const controlChoices=uiEl("div",{class:"electrical-choice-list"});
+    const controlMarks=marks(p).filter(mark=>mark.id!==markId&&(electricalMarkIsPhysical(p,mark)||controlledIds.has(mark.id)));
+    for(const id of controlledIds)if(!controlMarks.some(mark=>mark.id===id))controlMarks.push({id,missing:true});
+    for(const mark of controlMarks.sort((a,b)=>Number(controlledIds.has(b.id))-Number(controlledIds.has(a.id)))) {
+      const checkbox=uiEl("input",{type:"checkbox",attrs:{name:"controlledMarkId",value:mark.id}});checkbox.checked=controlledIds.has(mark.id);
+      controlChoices.append(uiEl("label",{class:"electrical-choice"},[checkbox,uiEl("span",{text:mark.missing?text("electricalProject.missingPoint",{id:mark.id}):markLabel(p,mark.id)})]));controlledInputs.push(checkbox);
+    }
+    controlSearch.addEventListener("input",()=>{const query=controlSearch.value.trim().toLowerCase();for(const row of controlChoices.children)row.hidden=!row.textContent.toLowerCase().includes(query);});
+    const showControlChoices=()=>{const hidden=fields.controlledLoadState.value!=="linked";controlSearchField.hidden=hidden;controlChoices.hidden=hidden;};fields.controlledLoadState.addEventListener("change",showControlChoices);showControlChoices();
+    controlled.append(controlSearchField,controlChoices);hint(w.controlledHint,controlled);form.append(controlled);
+    const controlVisibility=()=>{controlled.hidden=fields.role.value!=="control"&&data.controlledLoadState==null&&data.controlledPowerW==null&&!data.controlledMarkIds?.length;};
+    fields.role.addEventListener("change",controlVisibility);controlVisibility();
+    const selection=uiEl("details",{class:"electrical-model-selection"},[uiEl("summary",{text:w.modelSelection})]);
+    const selectionGrid=uiEl("div",{class:"electrical-field-grid"});
+    const modelOptions=[["",w.none],...(p.equipment||[]).map(item=>[item.id,[item.vendor,item.name,item.code].filter(Boolean).join(" · ")])];
+    if(data.modelEquipmentId&&!p.equipment?.some(item=>item.id===data.modelEquipmentId))modelOptions.push([data.modelEquipmentId,w.problems.modelMissing]);
+    fields.modelEquipmentId=field(w.modelEquipment,projectElectricalSelect(modelOptions,data.modelEquipmentId,"modelEquipmentId"),selectionGrid);
+    fields.modelName=field(w.modelName,input(data.modelName,"modelName"),selectionGrid);
+    fields.modelStatus=field(w.modelStatus,projectElectricalSelect([["",w.unknown],...Object.entries(w.statuses)],data.modelStatus,"modelStatus"),selectionGrid);
+    selection.append(selectionGrid);hint(w.modelHint,selection);form.append(selection);
+
     const advanced=uiEl("details",{},[uiEl("summary",{text:w.calculation})]);const advancedGrid=uiEl("div",{class:"electrical-field-grid"});
     for(const name of ["currentA","cosPhi","efficiency","simultaneity"])fields[name]=field(w[name],input(data[name],name,"number"),advancedGrid);
     advanced.append(advancedGrid);form.append(advanced);hint(w.loadHint,form);
     const source=field(w.dataSource,input(data.source,"source"),form);source.placeholder=w.sourceHint;
-    const status=field(w.dataStatus,projectElectricalSelect(Object.entries(w.statuses),data.status||"draft","status"),form);hint(w.statusHint,form);
+    const sourceUrl=field(w.sourceUrl,input(data.sourceUrl,"sourceUrl","url"),form);
+    const status=field(w.dataStatus,projectElectricalSelect(Object.entries(w.statuses),data.status||"owner","status"),form);hint(w.statusHint,form);
     form.append(err);form.addEventListener("submit",event=>{
       event.preventDefault();if(!form.reportValidity())return;
-      const value={...Object.fromEntries(Object.entries(fields).map(([key,control])=>[key,key==="balanced"?(control.value===""?undefined:control.value==="true"):control.type==="number"?numeric(control):control.value])),source:source.value,status:status.value,protocols:protocolFields.filter(c=>c.checked).map(c=>c.value)};
+      const value={...Object.fromEntries(Object.entries(fields).map(([key,control])=>[key,key==="balanced"?(control.value===""?undefined:control.value==="true"):control.type==="number"?numeric(control):control.value])),source:source.value,sourceUrl:sourceUrl.value,status:status.value,protocols:protocolFields.filter(c=>c.checked).map(c=>c.value)};
+      if(controlled.hidden){delete value.controlledLoadState;delete value.controlledPowerW;}else value.controlledMarkIds=fields.controlledLoadState.value==="none"?[]:controlledInputs.filter(c=>c.checked).map(c=>c.value);
       if(commit(p,setMarkElectrical(p,markId,value),w.markSaved,err))render();
     });
     actions(form);
@@ -154,8 +196,8 @@ export function openElectricalProject(api,options={}) {
     header(w.consumers);const p=project(),search=input("","markSearch","search");search.placeholder=w.search;search.setAttribute("aria-label",w.search);body.append(search);
     const list=uiEl("div");body.append(list);
     const draw=()=>{list.replaceChildren();for(const mark of marks(p).filter(m=>markLabel(p,m.id).toLowerCase().includes(search.value.trim().toLowerCase()))) {
-      const data=mark.electrical||{},row=uiEl("div",{class:"electrical-consumer-row"});
-      row.append(uiButton(markLabel(p,mark.id),{class:"ui-btn electrical-consumer-name",attrs:{"data-electrical-consumer":mark.id},on:{click:()=>markForm(mark.id)}}),uiEl("span",{text:text("electricalProject.consumerPower",{value:projectElectricalNumber(data.powerW),status:w.statuses[data.status]||w.unknown})}));list.append(row);
+      const data=electricalPointRow(p,mark.id),row=uiEl("div",{class:"electrical-consumer-row"});
+      row.append(uiButton(markLabel(p,mark.id),{class:"ui-btn electrical-consumer-name",attrs:{"data-electrical-consumer":mark.id},on:{click:()=>markForm(mark.id)}}),uiEl("span",{text:text("electricalProject.consumerPower",{value:projectElectricalNumber(data.inputPowerW),status:data.nature==="virtual"?w.natures.virtual:w.statuses[data.loadStatus]||w.unknown})}));list.append(row);
     }};search.addEventListener("input",draw);draw();
   }
   function accessForm(nodeId) {
@@ -187,7 +229,7 @@ export function openElectricalProject(api,options={}) {
     const channel=field(w.channel,input(binding.channel,"channel"),form);channel.required=true;
     const terminal=field(w.terminal,input(binding.terminal,"terminal"),form);
     const source=field(w.dataSource,input(binding.source,"bindingSource"),form);
-    const status=field(w.dataStatus,projectElectricalSelect(Object.entries(w.statuses),binding.status||"draft","bindingStatus"),form);
+    const status=field(w.dataStatus,projectElectricalSelect(["draft","verified"].map(key=>[key,w.statuses[key]]),binding.status||"draft","bindingStatus"),form);
     hint(w.ioHint,form);form.append(err);
     form.addEventListener("submit",event=>{event.preventDefault();if(!form.reportValidity())return;if(commit(p,electricalPortBindingPatch(p,{nodeId,portId,binding:{moduleMarkId:module.value,direction:direction.value,channel:channel.value,terminal:terminal.value,source:source.value,status:status.value}}),w.bindingSaved,err))render();});
     actions(form);if(editable()&&port.ioBinding)form.append(uiButton(w.bindingClear,{on:{click:()=>{if(commit(p,electricalPortBindingPatch(p,{nodeId,portId,binding:null}),w.bindingSaved,err))render();}}}));

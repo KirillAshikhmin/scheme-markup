@@ -26,6 +26,7 @@ import {
   applyTypeViewOffers,
   closeTypeKindReview,
   findGroup,
+  findLogicBinding,
   findMark,
   findOutline,
   findPlacement,
@@ -49,6 +50,7 @@ import { canvasCommit } from "../canvas.js";
 import { uiButton, uiDialogDepth, uiEl, uiIcon, uiIconButton } from "./ui.js";
 // Подводит холст к метке — тем же занят поиск в шапке и список меток.
 import { marksCenteredView } from "./marks.js";
+import { editLogicBindingService } from "./deviceSettings.js";
 // Переключатель вида типа — тот же, что в справочнике: два вида, две кнопки.
 import { typesKindSwitch } from "./types.js";
 // Картинка изображения в клетке — тот же кирпич, которым рисуются плитки
@@ -112,6 +114,7 @@ export const WARNING_TARGETS = {
   // `warningScreenPatch`).
   scenarioDeviceMissing: "scenario",
   scenarioServiceMissing: "scenario",
+  bindingServiceMissing: "logicBinding",
 };
 
 // Ошибки сверху, вопросы о виде снизу: сперва то, что сломано, потом то, что
@@ -215,6 +218,11 @@ export function warningPlace(project, problem) {
   if (target === "placement") {
     const placement = findPlacement(project, problem.ref);
     return placement ? warningMarkPlace(project, placement.markId) : null;
+  }
+  if (target === "logicBinding") {
+    const binding = findLogicBinding(project, problem.ref);
+    if (!binding) return null;
+    return { ...(warningMarkPlace(project, binding.markId) || { markId: null, typeId: null, schemeId: null, point: null }), bindingId: binding.id, scenarioId: binding.scenarioId };
   }
   if (target === "scenario") {
     const scenario = findScenario(project, problem.ref);
@@ -323,6 +331,13 @@ export function warningsModel(project, recommendations = []) {
   return { total, level: total === 0 ? "ok" : groups[0]?.level || (routingIssues.some(i=>i.severity==="error") ? "error":"warning"), groups, accepted, routingIssues };
 }
 
+/** Адресный переход открывает выбранную привязку, включая выключенную. */
+export function warningEditBinding(api, place, options = {}) {
+  const before = api.getState().project;
+  if (!before || !place?.bindingId) return Promise.resolve(false);
+  return editLogicBindingService({ before, bindingId: place.bindingId, getProject: () => api.getState().project, canEdit: () => appAllows("editScenarios", api.getState()), ask: options.ask, commit: options.commit || (project => canvasCommit(before, project, strings.history.logicBindingService)) });
+}
+
 function mountWarningsPanel(host, api) {
   const { getState, setState, subscribe } = api;
   let model = warningsModel(null);
@@ -395,6 +410,10 @@ function mountWarningsPanel(host, api) {
     // оказалась бы ровно под ним. Открыть его снова — один клик по счётчику,
     // и он на прежнем месте.
     setOpen(false);
+    if (place.bindingId) {
+      warningEditBinding(api, place).catch(reportAppError);
+      return;
+    }
     pending = place;
     queueMicrotask(() => {
       if (pending === place && center(place)) pending = null;
