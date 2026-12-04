@@ -1,3 +1,4 @@
+import { electricalMarkButton } from "./electricalProject.js";
 // Список меток схемы: обозначение, помещение, расположение и комментарий —
 // правятся прямо в строке.
 //
@@ -1494,6 +1495,7 @@ function mountMarksPanel(host, api) {
         controlsButton,
         equipmentButton,
         sizesButton,
+        electricalMarkButton(state, api, mark.id),
         deviceButton,
         // Обратная сторона связи — строкой и только для чтения: стоя у
         // светильника, надо видеть, какой выключатель его включает, а правится

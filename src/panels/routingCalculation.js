@@ -29,7 +29,7 @@ export function openRoutingCalculation(api,options={}) {
   const electricalDrafts=new Map();let electricalPreview=null;let electricalLineId=options.lineId||"";
   let mode=options.page||"library",family=options.family||"cable",targetValue=options.target?options.target.collection+":"+options.target.id:"",unsubscribe=()=>{},closed=false;
   const error=uiEl("p",{class:"routing-error",attrs:{role:"alert","data-passport-error":""}});
-  const close=()=>{stopPlacement();closed=true;unsubscribe();document.removeEventListener("keydown",trapCalculationFocus);modal.close();};
+  const close=()=>{stopPlacement();closed=true;unsubscribe();document.removeEventListener("keydown",trapCalculationFocus);modal.close();options.onClose?.();};
   const modal=uiModal({title:w.title,body,actions:[uiButton(w.close,{attrs:{"data-routing-calculation-close":""},on:{click:close}})],onCancel:close});
   modal.card.classList.add("routing-calculation-modal");
   const modalHead=uiEl("div",{class:"routing-calculation-head"});

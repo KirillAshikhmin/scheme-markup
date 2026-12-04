@@ -1658,3 +1658,49 @@ body {
   #workspace-simulation .sim-bar__row { gap:4px; }
   #workspace-simulation .sim-bar__row .ui-btn { min-height:36px; }
 }
+
+/* Электропроект: те же цвета и размеры полей, что в расчёте и боковых панелях. */
+.electrical-project-modal { width:min(960px,94vw); max-width:94vw; max-height:90dvh; color:var(--panel-text); background:var(--panel-bg); }
+.electrical-project { min-width:0; line-height:1.45; }
+.electrical-project h4 { margin:12px 0; color:var(--panel-text); font-size:16px; }
+.electrical-project-tabs { display:flex; flex-wrap:wrap; gap:6px; padding-bottom:12px; border-bottom:1px solid var(--panel-line); }
+.electrical-project-tabs .ui-btn { min-height:38px; }
+.electrical-project-hint { color:var(--panel-muted); margin:8px 0 14px; font-size:13px; }
+.electrical-project-form { display:flex; flex-direction:column; gap:12px; }
+.electrical-project-form .ui-input, .electrical-project-form .ui-select { width:100%; min-width:0; box-sizing:border-box; }
+.electrical-project-form .ui-field { margin:0; }
+.electrical-field-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 16px; }
+.electrical-project-form fieldset { min-width:0; margin:0; padding:12px; border:1px solid var(--panel-line); border-radius:8px; }
+.electrical-project-form legend { padding:0 5px; color:var(--panel-text); }
+.electrical-project-form details > summary { cursor:pointer; padding:8px 0; color:var(--panel-text); }
+.electrical-choice-list { max-height:260px; overflow:auto; margin-top:10px; }
+.electrical-choice { display:flex; align-items:center; gap:10px; padding:7px 4px; cursor:pointer; min-width:0; }
+.electrical-choice[hidden] { display:none; }
+.electrical-choice input { flex:none; width:18px; height:18px; accent-color:var(--accent); }
+.electrical-choice span { overflow-wrap:anywhere; }
+.electrical-protocols { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.electrical-group-card { border:1px solid var(--panel-line); border-radius:9px; padding:14px; margin:12px 0; background:var(--panel-bg-deep); }
+.electrical-group-card h4 { margin:0 0 6px; }
+.electrical-group-card p { margin:6px 0; overflow-wrap:anywhere; }
+.electrical-group-card strong { font-size:17px; font-variant-numeric:tabular-nums; }
+.electrical-project-attention { color:#f5c683; }
+.electrical-project .routing-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.electrical-project .routing-actions > .ui-btn { margin:0; }
+.electrical-consumer-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px; padding:10px 0; border-bottom:1px solid var(--panel-line); }
+.electrical-consumer-row > span { color:var(--panel-muted); font-size:13px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.electrical-consumer-name { text-align:left; white-space:normal; overflow-wrap:anywhere; }
+.electrical-project .routing-output-table td, .electrical-project .routing-output-table th { text-align:left; vertical-align:top; white-space:normal; min-width:96px; }
+.electrical-project .routing-output-table .ui-btn { white-space:normal; text-align:left; min-height:36px; }
+.electrical-project .routing-error { color:#ff9aa2; margin:0; }
+@media (max-width:540px) {
+ .electrical-project-modal { width:94vw; max-height:94dvh; padding:14px; }
+ .electrical-field-grid { grid-template-columns:1fr; }
+ .electrical-project-tabs .ui-btn, .electrical-project .ui-btn { min-height:44px; }
+ .electrical-consumer-row { grid-template-columns:1fr; gap:5px; }
+ .electrical-choice { min-height:40px; }
+ .electrical-protocols { grid-template-columns:1fr; }
+}
+
+.electrical-project-form .ui-select { max-width:none; }
+.electrical-project-tabs .ui-btn.is-on { color:#fff; border-color:var(--accent); background:var(--accent); }
+.electrical-project .electrical-form-actions { position:sticky; bottom:0; z-index:2; margin:0 -2px; padding:10px 2px; background:var(--panel-bg); border-top:1px solid var(--panel-line); }

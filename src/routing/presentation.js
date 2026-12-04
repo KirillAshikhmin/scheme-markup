@@ -1,3 +1,4 @@
+import { electricalGroupRows, electricalAccessOf, electricalProjectIssues } from "./electricalProject.js";
 import { buildCalculationInput, calculateCableQuantities, routingElectricalReportState, routingLedReportState } from "./calculations.js";
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry, routingPassageStamp, routingPointWorld } from "./geometry.js";
 import { routingState } from "./model.js";
@@ -506,6 +507,10 @@ export function routingPublicOutputTables(tables) {
   const permitted={
     journal:{title:strings.routingCalculation.journal,headers:words.journalHeaders.slice(0,10),note:words.reservesIncluded},
     values:{title:words.values,headers:words.valueHeaders.slice(0,5),note:""},
+    powerGroups:{title:strings.electricalProject.groups,headers:strings.electricalProject.groupsHeaders,note:strings.electricalProject.groupHint},
+    consumers:{title:strings.electricalProject.consumers,headers:strings.electricalProject.consumerHeaders,note:""},
+    junctions:{title:strings.electricalProject.nodes,headers:strings.electricalProject.nodeHeaders,note:""},
+    ioBindings:{title:strings.electricalProject.io,headers:strings.electricalProject.ioHeaders,note:""},
   };
   return tables.filter(table=>table && Object.hasOwn(permitted,table.kind) && Array.isArray(table.rows)).map(table=>{
     const {title,headers,note}=permitted[table.kind];
@@ -542,7 +547,7 @@ export function buildRoutingOutputSnapshot(source, options = {}) {
   const quantities=input?calculateCableQuantities(cableIds.length?input:{...input,cables:[],geometryProblems:[]}):null;
   const schedule=quantities?buildCableSchedule(project,quantities):null;
   const tables=isPublic?routingPublicOutputTables(issued?.results.outputTables):[
-    ...routingQuantityTables(schedule,tableView.checks.electrical.outputState),...routingCalculationTables(project,relevant,tableView,schemeIds&&schemeIds.length<schemes.length?schemes.filter(scheme=>selected.has(scheme.id)).map(scheme=>scheme.name).join(", "):strings.routing.allFloors),
+    ...routingQuantityTables(schedule,tableView.checks.electrical.outputState),...electricalProjectTables(project,{schemeIds}),...routingCalculationTables(project,relevant,tableView,schemeIds&&schemeIds.length<schemes.length?schemes.filter(scheme=>selected.has(scheme.id)).map(scheme=>scheme.name).join(", "):strings.routing.allFloors),
   ];
   const createdAt=issued?.results.outputCreatedAt || options.createdAt || new Date().toISOString();
   const revision=project.updatedAt || project.createdAt;
@@ -553,4 +558,39 @@ export function buildRoutingOutputSnapshot(source, options = {}) {
 
 export function routingOutputCsv(table) {
   return toCsv({columns:table.headers,rows:table.rows.map(cells=>({cells}))},{safeText:true});
+}
+
+// Все новые ведомости строятся из тех же назначений, что редактор.
+export function electricalProjectTables(project,options={}) {
+  const w=strings.electricalProject,selected=options.schemeIds?new Set(options.schemeIds):null;
+  const marks=new Map((project.marks||[]).map(m=>[m.id,m]));
+  const label=id=>marks.has(id)?labelOf(project,id):w.unknown;
+  const nodeLabel=node=>node?.label||strings.routing.nodeKinds[node?.kind]||w.unknown;
+  const groups=electricalGroupRows(project).filter(row=>!selected||selected.has(marks.get(row.sourceMarkId)?.schemeId)||row.consumerMarkIds.some(id=>selected.has(marks.get(id)?.schemeId)));
+  const consumers=new Set(groups.flatMap(row=>row.consumerMarkIds));
+  for(const mark of marks.values())if(mark.electrical&&(!selected||selected.has(mark.schemeId)))consumers.add(mark.id);
+  const consumerRows=[...consumers].filter(id=>marks.has(id)&&(!selected||selected.has(marks.get(id).schemeId))).map(id=>{
+    const mark=marks.get(id),data=mark.electrical||{};
+    return [label(id),project.rooms?.find(r=>r.id===mark.roomId)?.name||null,data.voltageV??null,data.powerW??null,data.connection||w.networks[data.network]||null,data.ip||null,(Array.isArray(data.protocols)?data.protocols:[]).map(key=>w.protocolNames[key]||key).join(", "),w.statuses[data.status]||w.unknown];
+  });
+  const nodes=(project.routingNodes||[]).filter(node=>["junction","powerSupply","controller"].includes(node.kind)&&(!selected||selected.has(node.schemeId)));
+  const nodeRows=nodes.map(node=>{
+    const access=electricalAccessOf(node),cables=project.routingCables||[];
+    return [nodeLabel(node),project.schemes?.find(s=>s.id===node.schemeId)?.name||null,node.position?strings.routing.zRefs[node.position.zRef]+" · "+routingOutputValue(node.position.offsetMm):null,w.accessStates[access.status]||w.unknown,access.location||null,cables.filter(c=>c.to.nodeId===node.id).map(c=>c.label).join(", "),cables.filter(c=>c.from.nodeId===node.id).map(c=>c.label).join(", ")];
+  });
+  const ioRows=(project.routingNodes||[]).filter(n=>!selected||selected.has(n.schemeId)).flatMap(node=>(node.ports||[]).filter(port=>port.ioBinding).map(port=>{
+    const binding=port.ioBinding;return [nodeLabel(node)+" / "+port.label,label(binding.moduleMarkId),w.directions[binding.direction],binding.channel,binding.terminal||null,w.statuses[binding.status]||w.unknown];
+  }));
+  const issueRows=electricalProjectIssues(project).filter(issue=>!selected||issue.refs.some(ref=>ref.collection==="marks"?selected.has(marks.get(ref.id)?.schemeId):ref.collection==="routingNodes"?selected.has(project.routingNodes?.find(n=>n.id===ref.id)?.schemeId):ref.collection==="routingLines"?groups.some(g=>g.lineId===ref.id):false)).map(issue=>{
+    const objects=issue.refs.filter(ref=>ref.collection!=="routingPorts").map(ref=>ref.collection==="marks"?label(ref.id):ref.collection==="routingNodes"?nodeLabel(project.routingNodes?.find(n=>n.id===ref.id)):project.routingLines?.find(l=>l.id===ref.id)?.settings?.powerGroup?.designation||project.routingLines?.find(l=>l.id===ref.id)?.label||w.unknown);
+    return [[...new Set(objects)].join(" · "),w.severity[issue.severity]||issue.severity,text(issue.messageKey,issue.args)];
+  });
+  const rows=[
+    routingOutputTable("powerGroups",w.groups,w.groupsHeaders,groups.map(row=>[row.designation,label(row.sourceMarkId),row.consumerMarkIds.map(label).join(", "),row.knownPowerW,row.unknownCount,row.protection?.label||null,row.complete?w.statuses.verified:w.statuses.draft]),w.groupHint),
+    routingOutputTable("consumers",w.consumers,w.consumerHeaders,consumerRows),
+    routingOutputTable("junctions",w.nodes,w.nodeHeaders,nodeRows),
+    routingOutputTable("ioBindings",w.io,w.ioHeaders,ioRows),
+    routingOutputTable("electricalChecks",w.checks,w.checkHeaders,issueRows,w.checkHint),
+  ];
+  return rows.filter(table=>table.rows.length);
 }

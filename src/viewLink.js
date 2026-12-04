@@ -67,7 +67,7 @@ import { projectFormatVersion } from "./model.js";
 // сценария вовсе (ревью ветки, F1).
 import { scenarioLibOf } from "./model.js";
 import { routingFloorStamp, routingLedHostStamp, routingPassageStamp } from "./routing/geometry.js";
-import { buildRoutingOutputSnapshot, routingOutputCheckState, routingOutputReports, routingPublicOutputTables, routingReportOutputState } from "./routing/presentation.js";
+import { buildRoutingOutputSnapshot, routingOutputCheckState, routingOutputReports, routingPublicOutputTables, electricalProjectTables, routingReportOutputState } from "./routing/presentation.js";
 import { routingStampDigest } from "./routing/model.js";
 import { strings, text } from "./strings.js";
 
@@ -563,7 +563,10 @@ export function routingShareProjection(project, options = {}) {
   const snapshot=buildRoutingOutputSnapshot(project,{reports:activeReports,readonly:true,print:false});
   // Only explicitly public data are carried by the link. Equipment identities,
   // formulas and source/revision records belong to the engineer's report.
-  const outputTables=routingPublicOutputTables(snapshot.tables);
+  const visibleMarks=new Set((base.marks||[]).map(mark=>mark.id));
+  const publicTableProject={...project,marks:(project.marks||[]).filter(mark=>visibleMarks.has(mark.id)),routingNodes:(project.routingNodes||[]).filter(node=>!node.host?.markId||visibleMarks.has(node.host.markId)).map(node=>({...node,ports:(node.ports||[]).map(port=>port.ioBinding&&!visibleMarks.has(port.ioBinding.moduleMarkId)?{...port,ioBinding:null}:port)})),routingLines:(project.routingLines||[]).filter(line=>!line.settings?.powerGroup||Array.isArray(line.settings.powerGroup.consumerMarkIds)&&[line.settings.powerGroup.sourceMarkId,...line.settings.powerGroup.consumerMarkIds].every(id=>visibleMarks.has(id)))};
+  const newKinds=new Set(["powerGroups","consumers","junctions","ioBindings","electricalChecks"]);
+  const outputTables=routingPublicOutputTables([...snapshot.tables.filter(table=>!newKinds.has(table.kind)),...electricalProjectTables(publicTableProject)]);
   const electricalState=snapshot.view.checks.electrical.outputState;
   const checkStates=Object.fromEntries(["geometry","topology"].map(kind=>[kind,routingOutputCheckState(snapshot.view.checks[kind])]));
   const publicChecks = checks => Object.fromEntries(Object.entries(checks).map(([kind, check]) => [kind,
@@ -595,6 +598,11 @@ function viewLinkStripped(project, opts = {}) {
     if (VIEW_LINK_DROPPED.includes(key) || key.startsWith("routing")) continue;
     next[key] = value;
   }
+  if(Array.isArray(next.marks))next.marks=next.marks.map(mark=>{
+    if(!mark.electrical)return mark;
+    const {electrical,...rest}=mark;
+    return opts.includeRouting?{...rest,electrical:routingPublicFields(electrical,["voltageV","powerW","currentA","network","inputKind","connection","ip","protocols","status"])}:rest;
+  });
   if (Array.isArray(next.markTypes)) next.markTypes = next.markTypes.map(type => {
     const { routingPreset, ...rest } = type;
     return rest;

@@ -1,3 +1,4 @@
+import { electricalProjectIssues } from "./electricalProject.js";
 import { routingRouteContextStamp, routingRouteStamp, routingIssue, routingInputStamp } from "./model.js";
 // Геометрические и протокольные проверки маршрутов.
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry } from "./geometry.js";
@@ -174,6 +175,8 @@ function routingDaliChecks(project, line, members, wired, issue) {
 export function validateRouting(project, context = {}) {
   const geometry = context.geometry || buildRoutingGeometry(project);
   const issues = [...(geometry.problems || []), ...routingLedChecks(project, geometry)];
+  const hasElectricalProject=project.marks?.some(mark=>mark.electrical)||(project.routingLines||[]).some(line=>line.settings?.powerGroup)||(project.routingNodes||[]).some(node=>node.data?.serviceAccess||node.ports?.some(port=>port.ioBinding));
+  if(hasElectricalProject)issues.push(...electricalProjectIssues(project).map(issue=>({...issue,scope:"topology"})));
   if (Array.isArray(geometry.segments)) for (const cable of project.routingCables || []) issues.push(...routingCablePath(project, cable.id, geometry).problems);
   const routeContext = routingRouteContextStamp(project);
   for (const cable of project.routingCables || []) if (cable.review?.routeStamp && cable.review.routeStamp !== routingRouteStamp(project, cable, routeContext)) issues.push({ ...routingIssue("routeStale", "review.routeStamp", [{ collection: "routingCables", id: cable.id }]), key: "routing:routeStale:routingCables:" + cable.id, severity: "incomplete" });
@@ -187,7 +190,7 @@ export function validateRouting(project, context = {}) {
       key: owner.collection + ":" + owner.id + ":reference:" + field + "." + missing, scope:"topology"});
   };
   for (const line of lines) {
-    endpointCheck(line.source, {collection:"routingLines",id:line.id}, "source", true);
+    if(!(line.settings?.powerGroup && line.source.nodeId==="0" && !(project.routingCables||[]).some(c=>c.roles.some(r=>r.lineId===line.id))))endpointCheck(line.source, {collection:"routingLines",id:line.id}, "source", true);
     for (const [index, member] of (line.members || []).entries()) endpointCheck(member, {collection:"routingLines",id:line.id}, "members." + index, true);
   }
   for (const cable of project.routingCables || []) {
@@ -464,7 +467,8 @@ export function routingCheckInput(project, kind, selection = {}) {
     profiles: (project.routingProfiles || []).filter(p => profileIds.has(p.id)) };
   if (kind === "topology") {
     const bus = lines.some(l => ["dali","modbusRtu"].includes(l.system));
-    return { ...common, nodes: nodes.map(n => ({ id: n.id, ports: n.ports, kind: n.kind, host: n.host })), ...(bus ? { physical } : {}) };
+    const designStamp=routingInputStamp({marks:(project.marks||[]).filter(m=>m.electrical).map(m=>({id:m.id,electrical:m.electrical})),nodes:(project.routingNodes||[]).filter(n=>n.data?.serviceAccess||n.data?.loadSnapshot||n.ports?.some(p=>p.ioBinding)).map(n=>({id:n.id,loadSnapshot:n.data?.loadSnapshot,serviceAccess:n.data?.serviceAccess,ledAccess:n.data?.ledConditions?.accessible,ports:n.ports})),groups:(project.routingLines||[]).filter(l=>l.settings?.powerGroup).map(l=>({id:l.id,group:l.settings.powerGroup}))});
+    return { ...common, designStamp, nodes: nodes.map(n => ({ id: n.id, ports: n.ports, kind: n.kind, host: n.host })), ...(bus ? { physical } : {}) };
   }
   // Separation checks also depend on other systems in the same physical floor.
   const neighbouring = (project.routingCables || []).filter(c => !cables.includes(c) && c.walk.some(step => {

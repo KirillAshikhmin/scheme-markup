@@ -1,3 +1,4 @@
+import { electricalNodeLoad } from "./electricalProject.js";
 import { pointInOutline } from "../model.js";
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry, routingPointWorld } from "./geometry.js";
 import { routingInputStamp, routingIssue, ROUTING_PROFILE_FIELDS, ROUTING_ELECTRICAL_FIELDS, routingConstraintValid, registerRoutingPlacementValidator } from "./model.js";
@@ -35,7 +36,9 @@ function calculationLoad(project,line) {
       if(line.topology==='classic'&&project.routingNodes?.find(n=>n.id===member.nodeId)?.ports?.find(p=>p.id===member.portId)?.kind!=='load')continue;
       const node=project.routingNodes?.find(n=>n.id===member.nodeId),key=node?.host?.markId&&node.host.markId!=="0"?"mark:"+node.host.markId:"node:"+member.nodeId;
       if(seen.has(key))continue;seen.add(key);
-      const snapshot=node?.data?.loadSnapshot;
+      if(node?.kind === "junction")continue;
+      const resolved=electricalNodeLoad(project,node),snapshot=resolved.snapshot;
+      if(resolved.origin === "mark" && (snapshot.source.status !== "verified" || !snapshot.source.document))missing.push("nodes."+member.nodeId+".electricalStatus");
       if(snapshot?.family==="load")entries.push({nodeId:node.id,equipmentId:node.data?.equipmentId||snapshot.equipmentId||null,quantity:node.data?.loadQuantity??1,snapshot:structuredClone(snapshot)});
       else missing.push("nodes."+member.nodeId+".loadSnapshot");
     }

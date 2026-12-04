@@ -609,7 +609,8 @@ export function updateDaliCableMode(project, cableId, input, options = {}) {
   if (input.mode === "separate") {
     if (!oldPower) return { project, changed: false, problems: [] };
     const updated = { ...cable, roles: cable.roles.filter(role => role !== powerRole), daliSharing: null };
-    return applyRoutingPatch(project, { put: { routingCables: [updated] }, remove: { routingLines: [oldPower.id] } }, options);
+    const usedElsewhere = project.routingCables.some(other => other.id !== cable.id && other.roles.some(role => role.lineId === oldPower.id));
+    return applyRoutingPatch(project, { put: { routingCables: [updated] }, ...(!usedElsewhere ? { remove: { routingLines: [oldPower.id] } } : {}) }, options);
   }
 
   const { insulation, construction, equipment, passport, powerLabel, daliCores, powerCores } = input;

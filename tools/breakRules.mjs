@@ -164,7 +164,7 @@ export const BREAK_RULES = [
     said: "номер направляющей схемы переезжает своим видом, как сущность верхнего уровня (ADR 038)",
     file: "src/model.js",
     was: `      if (owner.nested && Array.isArray(item[owner.nested])) {
-        fresh[owner.nested] = item[owner.nested].map((child) => ({
+        fresh[owner.nested] = fresh[owner.nested].map((child) => ({
           ...child,
           id: moveBy(owner.nestedKey, child.id),
         }));

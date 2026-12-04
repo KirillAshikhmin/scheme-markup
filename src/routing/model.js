@@ -5,9 +5,9 @@ export const ROUTING_COLLECTIONS = Object.freeze(["routingNodes", "routingSegmen
 export const ROUTING_FIELDS = Object.freeze([...ROUTING_COLLECTIONS, "routingSettings", "routingVersion"]);
 export const ROUTING_SYSTEMS = Object.freeze(["power", "signal", "dali", "modbusRtu", "ledDc"]);
 export const ROUTING_ID_OWNERS = [
-  { key: "routingNodes", refs: { schemeId: "schemes" }, nested: "ports", nestedKey: "routingPorts", paths: { "host.markId": "marks", "host.objectId": "schemeObjects", "host.wallId": "walls", "data.equipmentId": "equipment" } },
+  { key: "routingNodes", refs: { schemeId: "schemes" }, nested: "ports", nestedKey: "routingPorts", paths: { "host.markId": "marks", "host.objectId": "schemeObjects", "host.wallId": "walls", "data.equipmentId": "equipment", "ports.*.ioBinding.moduleMarkId": "marks" } },
   { key: "routingSegments", refs: { fromNodeId: "routingNodes", toNodeId: "routingNodes", installationProfileId: "routingProfiles", passageId: "routingConstraints" } },
-  { key: "routingLines", refs: { profileId: "routingProfiles" }, paths: { "source.nodeId": "routingNodes", "source.portId": "routingPorts", "members.*.nodeId": "routingNodes", "members.*.portId": "routingPorts", "settings.busOrder.*": "routingNodes",
+  { key: "routingLines", refs: { profileId: "routingProfiles" }, paths: { "source.nodeId": "routingNodes", "source.portId": "routingPorts", "members.*.nodeId": "routingNodes", "members.*.portId": "routingPorts", "settings.busOrder.*": "routingNodes", "settings.powerGroup.sourceMarkId": "marks", "settings.powerGroup.consumerMarkIds.*": "marks",
     "settings.dali.supply.endpoint.nodeId": "routingNodes", "settings.dali.supply.endpoint.portId": "routingPorts",
     "settings.dali.profileSnapshot.id": "routingProfiles", "settings.dali.profileSnapshot.equipmentId": "equipment",
     "settings.modbus.profileSnapshot.id": "routingProfiles", "settings.modbus.profileSnapshot.equipmentId": "equipment",
@@ -112,6 +112,15 @@ export function routingPrepareLine(project, input, mint) {
   if (!input || (input.status !== undefined && !["connected", "reserve"].includes(input.status)) || !ROUTING_SYSTEMS.includes(input.system) || !Array.isArray(input.recipients) || !input.recipients.length || !input.source) return { problems: [routingIssue("input")] };
   const topology=input.topology || "star";
   if(!["star","chain","tree"].includes(topology) || topology==="tree"&&!input.junction) return {problems:[routingIssue("plannerConnections")]};
+  const existingLine=input.existingLineId?(project.routingLines||[]).find(line=>line.id===input.existingLineId):null;
+  if(input.existingLineId && (!existingLine || existingLine.system!==input.system || existingLine.topology==="classic")) return {problems:[routingIssue("plannerConnections")]};
+  if(existingLine && existingLine.source.nodeId!=="0") {
+    const ends=[existingLine.source,...existingLine.members,...(project.routingCables||[]).flatMap(c=>c.roles.filter(r=>r.lineId===existingLine.id).flatMap(r=>r.coreMap?.length?r.coreMap.flatMap(core=>[core.from,core.to]):[c.from,c.to]))];
+    if(!ends.some(end=>end.nodeId===input.source.nodeId && end.portId===input.source.portId)) return {problems:[routingIssue("plannerConnections")]};
+  } else if(existingLine?.settings.powerGroup) {
+    const markId=input.source.host?.markId || project.routingNodes?.find(n=>n.id===input.source.nodeId)?.host?.markId;
+    if(markId!==existingLine.settings.powerGroup.sourceMarkId) return {problems:[routingIssue("plannerConnections")]};
+  }
   const endpoints=[input.source,...(topology==="tree"?[input.junction]:[]),...input.recipients];
   const nodes = endpoints.map((endpoint, index) => {
     if (endpoint?.nodeId) {
@@ -126,9 +135,11 @@ export function routingPrepareLine(project, input, mint) {
   });
   if (problems.length) return { problems };
   const endpointPorts = nodes.map((node,index) => endpoints[index].portId || node.ports[0]?.id);
-  const line = { id: mint.next("routingLines"), label: String(input.label || ""), system: input.system, topology, source: { nodeId: nodes[0].id, portId: endpointPorts[0] }, members: [], settings: {}, review: {} };
+  const line = { id: existingLine?.id || mint.next("routingLines"), label: String(input.label || ""), system: input.system, topology, source: { nodeId: nodes[0].id, portId: endpointPorts[0] }, members: [], settings: {}, review: {} };
   const segments = [];
   const cables = [];
+  const usedLabels=new Set((project.routingCables||[]).map(c=>c.label));let cableNumber=1;
+  const cableName=()=>{const base=String(input.cableLabel||input.label||"");if(!existingLine)return base;let label;do{label=base+"."+cableNumber++;}while(usedLabels.has(label));usedLabels.add(label);return label;};
   for (const [index,node] of nodes.slice(1).entries()) {
     const member = { nodeId: node.id, portId: endpointPorts[index + 1] };
     if (input.status !== "reserve") line.members.push(member);
@@ -136,9 +147,18 @@ export function routingPrepareLine(project, input, mint) {
     const from={nodeId:previous.id,portId:endpointPorts[nodes.indexOf(previous)]};
     const segment = { id: mint.next("routingSegments"), fromNodeId: from.nodeId, toNodeId: node.id, locked: false };
     segments.push(segment);
-    cables.push({ id: mint.next("routingCables"), label: String(input.cableLabel || input.label || ""), from, to: input.status === "reserve" ? { nodeId: node.id } : member, walk: [{ segmentId: segment.id, reverse: false }], roles: [{ lineId: line.id, coreMap: [] }], status: input.status === "reserve" ? "reserve" : "connected", allowance: {}, review: {} });
+    cables.push({ id: mint.next("routingCables"), label: cableName(), from, to: input.status === "reserve" ? { nodeId: node.id } : member, walk: [{ segmentId: segment.id, reverse: false }], roles: [{ lineId: line.id, coreMap: [] }], status: input.status === "reserve" ? "reserve" : "connected", allowance: {}, review: {} });
   }
-  return { problems, patch: { routingNodes: [...(project.routingNodes || []), ...nodes.filter(node => !(project.routingNodes || []).some(old => old.id === node.id))], routingSegments: [...(project.routingSegments || []), ...segments], routingLines: [...(project.routingLines || []), line], routingCables: [...(project.routingCables || []), ...cables] }, line };
+  let outputLine=line;
+  if(existingLine) {
+    const members=[...existingLine.members];
+    for(const member of line.members)if(!members.some(m=>m.nodeId===member.nodeId&&m.portId===member.portId))members.push(member);
+    const settings={...existingLine.settings};
+    if(settings.powerGroup && input.status!=="reserve")settings.powerGroup={...settings.powerGroup,consumerMarkIds:[...new Set([...settings.powerGroup.consumerMarkIds,...nodes.slice(topology==="tree"?2:1).filter(n=>n.kind!=="junction").map(n=>n.host?.markId).filter(Boolean)])]};
+    outputLine={...existingLine,source:existingLine.source.nodeId==="0"?line.source:existingLine.source,members,settings,topology:existingLine.source.nodeId==="0"?topology:existingLine.topology};
+  }
+  const lines=existingLine?(project.routingLines||[]).map(l=>l.id===existingLine.id?outputLine:l):[...(project.routingLines||[]),outputLine];
+  return { problems, patch: { routingNodes: [...(project.routingNodes || []), ...nodes.filter(node => !(project.routingNodes || []).some(old => old.id === node.id))], routingSegments: [...(project.routingSegments || []), ...segments], routingLines: lines, routingCables: [...(project.routingCables || []), ...cables] }, line:outputLine };
 }
 
 function routingJsonValid(value) {
@@ -190,7 +210,21 @@ export function routingPresetRowValid(row, channels = Infinity) {
     && Object.keys(row).every(key => ["label", "system", "status", "channel"].includes(key));
 }
 
+
+export function routingPowerGroupValid(group) {
+  const id=value=>typeof value==="string"&&/^(0|[1-9][0-9]*)$/.test(value);
+  return group&&typeof group==="object"&&!Array.isArray(group)&&typeof group.designation==="string"&&!!group.designation.trim()&&id(group.sourceMarkId)&&Array.isArray(group.consumerMarkIds)&&group.consumerMarkIds.length>0&&group.consumerMarkIds.every(id);
+}
+export function routingServiceAccessValid(access) {
+  return access&&typeof access==="object"&&!Array.isArray(access)&&["unknown","accessible","restricted","inaccessible"].includes(access.status)&&["location","note"].every(key=>access[key]==null||typeof access[key]==="string");
+}
+export function routingIoBindingValid(binding) {
+  return binding&&typeof binding==="object"&&!Array.isArray(binding)&&typeof binding.moduleMarkId==="string"&&/^(0|[1-9][0-9]*)$/.test(binding.moduleMarkId)&&["input","output","bus"].includes(binding.direction)&&typeof binding.channel==="string"&&!!binding.channel.trim()&&["draft","verified"].includes(binding.status)&&["terminal","source"].every(key=>binding[key]==null||typeof binding[key]==="string")&&(binding.status!=="verified"||typeof binding.source==="string"&&!!binding.source.trim());
+}
+
 function routingRecordValid(kind, item) {
+  if(kind==="routingLines"&&item.settings?.powerGroup!=null&&!routingPowerGroupValid(item.settings.powerGroup))return false;
+  if(kind==="routingNodes"&&(item.data?.serviceAccess!=null&&!routingServiceAccessValid(item.data.serviceAccess)||Array.isArray(item.ports)&&item.ports.some(port=>port.ioBinding!=null&&!routingIoBindingValid(port.ioBinding))))return false;
   if (!routingJsonValid(item) || !/^[1-9][0-9]*$/.test(item.id) || !Number.isSafeInteger(Number(item.id)) || !routingEveryEndpoint(kind, item, routingEndpointValid)) return false;
   if (kind === "routingNodes" && item.data?.connectionDraft === true) {
     return item.kind === "port" && typeof item.schemeId === "string" && typeof item.host?.markId === "string"
@@ -591,7 +625,9 @@ export function routingLedCalculationPatch(project,{sectionId,data,nodeCondition
   if(!section||!routingPassportDataValid(data,ROUTING_LED_SECTION_FIELDS)||!Array.isArray(nodeConditions))return fail();
   if(data.feedShares?.some(row=>!section.feedNodeIds.includes(row.nodeId))||new Set((data.feedShares||[]).map(row=>row.nodeId)).size!==(data.feedShares||[]).length)return fail();
   const nodes=[];
-  for(const condition of nodeConditions){const node=project.routingNodes?.find(n=>n.id===condition.nodeId&&['powerSupply','controller'].includes(n.kind));if(!node||!routingPassportDataValid(condition.data,ROUTING_LED_CONDITIONS_FIELDS))return fail();nodes.push({...node,data:{...node.data,ledConditions:structuredClone(condition.data)}});}
+  for(const condition of nodeConditions){const node=project.routingNodes?.find(n=>n.id===condition.nodeId&&['powerSupply','controller'].includes(n.kind));if(!node||!routingPassportDataValid(condition.data,ROUTING_LED_CONDITIONS_FIELDS))return fail();const data={...node.data,ledConditions:structuredClone(condition.data)};
+    if(node.data?.serviceAccess && condition.data.accessible!==node.data?.ledConditions?.accessible)data.serviceAccess={...node.data.serviceAccess,status:condition.data.accessible===true?"accessible":condition.data.accessible===false?"inaccessible":"unknown"};
+    nodes.push({...node,data});}
   return {patch:{put:{routingLedSections:[{...section,calculation:structuredClone(data)}],...(nodes.length?{routingNodes:nodes}:{})}},problems:[]};
 }
 export function routingLedWiringPatch(project,{cableId,lineId,cores,dcProtectionEnd,dcFaultCurrentA}={}){

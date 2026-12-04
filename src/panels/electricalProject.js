@@ -1,0 +1,227 @@
+import { appAllows } from "../app.js";
+import { applyRoutingPatch, setMarkElectrical, labelOf, findType, findRoom, findScheme, routingInputStamp } from "../model.js";
+import { electricalGroupPatch, electricalGroupRows, electricalNodeAccessPatch, electricalPortBindingPatch, electricalAccessOf, electricalProjectIssues, ELECTRICAL_PROTOCOLS } from "../routing/electricalProject.js";
+import { canvasCommit } from "../canvas.js";
+import { openRoutingCalculation } from "./routingCalculation.js";
+import { routingBusDialog } from "./routingConnections.js";
+import { strings, text } from "../strings.js";
+import { uiEl, uiButton, uiField, uiModal } from "./ui.js";
+
+function projectElectricalSelect(choices,value,name) {
+  const select=uiEl("select",{class:"ui-select",attrs:{name}},choices.map(([value,text])=>uiEl("option",{value,text})));
+  select.value=value??"";return select;
+}
+const projectElectricalNumber = value => value==null?"—":new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2}).format(value);
+export function electricalMarkButton(state,api,markId) {
+  if(!state.project?.marks.some(m=>m.id===markId&&m.kind!=="comment")||!appAllows("editMarks",state))return null;
+  return uiButton(strings.electricalProject.markTitle,{attrs:{"data-mark-electrical":markId},on:{click:()=>openElectricalProject(api,{page:"consumers",markId})}});
+}
+export function openElectricalProject(api,options={}) {
+  const w=strings.electricalProject;
+  let page=options.page||"groups",closed=false,unsubscribe=()=>{};
+  const body=uiEl("div",{class:"electrical-project",attrs:{"data-electrical-project":""}});
+  const close=()=>{closed=true;unsubscribe();modal.close();};
+  const modal=uiModal({title:w.title,body,actions:[uiButton(w.close,{on:{click:close}})],onCancel:close});
+  modal.card.classList.add("routing-calculation-modal","electrical-project-modal");
+  modal.card.setAttribute("role","dialog");modal.card.setAttribute("aria-modal","true");modal.card.setAttribute("aria-label",w.title);
+  const project=()=>api.getState().project;
+  const editable=()=>appAllows("editRouting",api.getState())||appAllows("editMarks",api.getState());
+  const markLabel=(p,id)=>{const mark=p.marks.find(m=>m.id===id);return mark?[labelOf(p,id),findType(p,mark.typeId)?.name,findRoom(p,mark.roomId)?.name].filter(Boolean).join(" · "):w.unknown;};
+  const marks=p=>p.marks.filter(m=>m.kind!=="comment");
+  const markOptions=p=>[["",w.none],...marks(p).map(m=>[m.id,markLabel(p,m.id)])];
+  const error=()=>uiEl("p",{class:"routing-error",attrs:{role:"alert","data-electrical-error":""}});
+  const field=(label,control,parent)=>{parent.append(uiField(label,control));return control;};
+  const input=(value,name,type="text")=>uiEl("input",{class:"ui-input",type,value:value??"",attrs:{name,...(type==="number"?{step:"any",min:"0"}:{})}});
+  const numeric=control=>control.value.trim()===""?undefined:Number(control.value);
+  const hint=(value,parent=body)=>parent.append(uiEl("p",{class:"electrical-project-hint",text:value}));
+  const go=(next)=>{page=next;render();};
+  function header(title) {
+    body.replaceChildren(uiEl("nav",{class:"electrical-project-tabs",attrs:{"aria-label":w.title}},["groups","consumers","nodes","io","checks"].map(key=>uiButton(w[key],{class:"ui-btn"+(key===page?" is-on":""),attrs:{"aria-pressed":String(key===page),"data-electrical-page":key},on:{click:()=>go(key)}}))),uiEl("h4",{text:title}));
+  }
+  function commit(base,result,label,err) {
+    if(!editable()){err.textContent=w.readonly;return false;}
+    if(project()!==base){err.textContent=w.stale;return false;}
+    if(result.problems?.length){err.textContent=result.problems.map(p=>text(p.messageKey,p.args)).join(" ");return false;}
+    const saved=result.patch?applyRoutingPatch(base,result.patch,{expectedStamp:routingInputStamp(base)}):result;
+    if(saved.problems?.length){err.textContent=saved.problems.map(p=>text(p.messageKey,p.args)).join(" ");return false;}
+    if(saved.changed)canvasCommit(base,saved.project,label);
+    return true;
+  }
+  function actions(form,save) {
+    const row=uiEl("div",{class:"routing-actions electrical-form-actions"});
+    if(editable())row.append(uiEl("button",{class:"ui-btn ui-btn--primary",type:"submit",text:save||w.save}));
+    row.append(uiButton(w.back,{on:{click:render}}));form.append(row);
+    if(!editable())for(const control of form.querySelectorAll("input,select,textarea"))control.disabled=true;
+  }
+  function listTable(headers,rows,title) {
+    const head=uiEl("thead",{},[uiEl("tr",{},headers.map(label=>uiEl("th",{text:label,attrs:{scope:"col"}})))]);
+    const tbody=uiEl("tbody");
+    for(const row of rows)tbody.append(uiEl("tr",{},row.map((value,i)=>uiEl(i===0?"th":"td",{...(i===0?{attrs:{scope:"row"}}:{})},typeof value==="object"&&value!==null?value:uiEl("span",{text:value??w.none})))));
+    const wrap=uiEl("div",{class:"routing-led-table-wrap",attrs:{tabindex:"0",role:"region","aria-label":title}},[uiEl("table",{class:"routing-led-table routing-output-table"},[head,tbody])]);
+    body.append(wrap);
+  }
+  function openLibrary() {openRoutingCalculation(api,{family:"protection",onClose:render});}
+  function groupForm(lineId=null,draft=null) {
+    const p=project(),line=p.routingLines?.find(l=>l.id===lineId),group=line?.settings.powerGroup;
+    header(w.groups);
+    const form=uiEl("form",{class:"electrical-project-form",attrs:{"data-electrical-group-form":lineId||"new"}}),err=error();
+    if(!group&&(p.routingLines||[]).some(l=>l.system==="power"&&!l.settings.powerGroup)) {
+      const chooser=projectElectricalSelect([["",w.newLine],...(p.routingLines||[]).filter(l=>l.system==="power"&&!l.settings.powerGroup).map(l=>[l.id,l.label])],lineId,"powerLine");
+      chooser.addEventListener("change",()=>groupForm(chooser.value||null));field(w.line,chooser,form);
+    }
+    const mainFields=uiEl("div",{class:"electrical-field-grid"});
+    const name=field(w.designation,input(draft?.designation??group?.designation??line?.label??"","designation"),mainFields);name.required=true;
+    const source=field(w.sourceMark,projectElectricalSelect(markOptions(p),draft?.sourceMarkId??group?.sourceMarkId??p.routingNodes?.find(n=>n.id===line?.source.nodeId)?.host?.markId,"sourceMarkId"),mainFields);source.required=true;form.append(mainFields);
+    const selected=new Set(draft?.consumerMarkIds||group?.consumerMarkIds||(line?.members||[]).filter(m=>{
+      const node=p.routingNodes?.find(n=>n.id===m.nodeId),port=node?.ports?.find(port=>port.id===m.portId);return node?.kind!=="junction"&&["power","load","acInput"].includes(port?.kind);
+    }).map(m=>p.routingNodes?.find(n=>n.id===m.nodeId)?.host?.markId).filter(Boolean));
+    const box=uiEl("fieldset",{class:"electrical-consumer-choice"},[uiEl("legend",{text:w.members})]),filter=input("","consumerSearch","search"),choices=uiEl("div",{class:"electrical-choice-list"});
+    filter.placeholder=w.search;filter.setAttribute("aria-label",w.search);
+    const checkRows=marks(p).sort((a,b)=>Number(selected.has(b.id))-Number(selected.has(a.id))).map(mark=>{
+      const control=uiEl("input",{type:"checkbox",attrs:{value:mark.id,name:"consumerMarkId"}});control.checked=selected.has(mark.id);
+      const row=uiEl("label",{class:"electrical-choice"},[control,uiEl("span",{text:markLabel(p,mark.id)})]);
+      choices.append(row);return {row,control,mark};
+    });
+    const filterRows=()=>{for(const item of checkRows){const same=item.mark.id===source.value;item.row.hidden=same||!markLabel(p,item.mark.id).toLowerCase().includes(filter.value.trim().toLowerCase());item.control.disabled=same||!editable();if(same)item.control.checked=false;}};
+    filter.addEventListener("input",filterRows);source.addEventListener("change",filterRows);filterRows();box.append(filter,choices);form.append(box);
+    const profiles=(p.routingProfiles||[]).filter(profile=>profile.family==="protection");
+    const protection=field(w.protection,projectElectricalSelect([[line?.settings.protectionSnapshot?"keep":"",line?.settings.protectionSnapshot?w.keepProtection:w.noProtection],...(line?.settings.protectionSnapshot?[["",w.noProtection]]:[]),...profiles.map(profile=>[profile.id,profile.label])],draft?.protectionProfileId??(line?.settings.protectionSnapshot?"keep":""),"protectionProfileId"),form);
+    form.append(uiButton(w.passports,{on:{click:()=>{
+      const kept={designation:name.value,sourceMarkId:source.value,consumerMarkIds:checkRows.filter(row=>row.control.checked).map(row=>row.mark.id),protectionProfileId:protection.value};
+      openRoutingCalculation(api,{family:"protection",onClose:()=>groupForm(lineId,kept)});
+    }}}));hint(w.routeHint,form);form.append(err);
+    form.addEventListener("submit",event=>{
+      event.preventDefault();if(!form.reportValidity())return;
+      const prepared=electricalGroupPatch(p,{lineId,designation:name.value,sourceMarkId:source.value,consumerMarkIds:checkRows.filter(r=>r.control.checked&&!r.control.disabled).map(r=>r.mark.id),...(protection.value==="keep"?{}:{protectionProfileId:protection.value})});
+      if(commit(p,prepared,w.groupSaved,err))render();
+    });
+    actions(form);
+    if(group&&editable())form.append(uiButton(w.removeGroup,{class:"ui-btn ui-btn--danger",title:w.removeHint,on:{click:()=>{if(commit(p,electricalGroupPatch(p,{lineId,remove:true}),w.groupSaved,err))render();}}}));
+    body.append(form);
+  }
+  function groups() {
+    header(w.groups);hint(w.groupHint);
+    const p=project(),rows=electricalGroupRows(p);
+    const commands=uiEl("div",{class:"routing-actions"});
+    if(editable())commands.append(uiButton(w.createGroup,{class:"ui-btn ui-btn--primary",attrs:{"data-electrical-create-group":""},on:{click:()=>groupForm()}}));
+    commands.append(uiButton(w.passports,{on:{click:openLibrary}}));body.append(commands);
+    if(!rows.length)hint(w.empty);
+    for(const row of rows) {
+      const card=uiEl("section",{class:"electrical-group-card",attrs:{"data-power-group":row.lineId}});
+      card.append(uiEl("h4",{text:row.designation}),uiEl("p",{text:markLabel(p,row.sourceMarkId)}),uiEl("strong",{text:text("electricalProject.knownW",{value:projectElectricalNumber(row.knownPowerW)})}));
+      if(row.unknownCount)card.append(uiEl("p",{class:"electrical-project-attention",text:text("electricalProject.missingLoads",{count:row.unknownCount})}));
+      if(row.unverifiedCount)card.append(uiEl("p",{text:text("electricalProject.unverified",{count:row.unverifiedCount})}));
+      card.append(uiEl("p",{text:w.protection+": "+(row.protection?.label||w.noProtection)}),uiEl("p",{text:row.consumerMarkIds.map(id=>labelOf(p,id)||w.unknown).join(", ")}));
+      const controls=uiEl("div",{class:"routing-actions"},[uiButton(w.edit,{on:{click:()=>groupForm(row.lineId)}})]);
+      if(editable()&&options.onRouteGroup)controls.append(uiButton(w.routeGroup,{attrs:{"data-power-group-route":row.lineId},on:{click:()=>{close();options.onRouteGroup(row.lineId);}}}));
+      controls.append(uiButton(strings.routingCalculation.electrical,{on:{click:()=>{close();openRoutingCalculation(api,{page:"electrical",lineId:row.lineId});}}}));
+      card.append(controls);body.append(card);
+    }
+  }
+  function markForm(markId) {
+    const p=project(),mark=p.marks.find(m=>m.id===markId&&m.kind!=="comment");if(!mark)return render();
+    header(w.markTitle+" · "+labelOf(p,markId));
+    const data=mark.electrical||{},form=uiEl("form",{class:"electrical-project-form",attrs:{"data-electrical-mark-form":markId}}),grid=uiEl("div",{class:"electrical-field-grid"}),err=error(),fields={};
+    fields.inputKind=field(w.inputKind,projectElectricalSelect(Object.entries(w.inputKinds),data.inputKind||"activeInput","inputKind"),grid);
+    for(const name of ["powerW","voltageV"])fields[name]=field(w[name],input(data[name],name,"number"),grid);
+    fields.network=field(w.network,projectElectricalSelect([["",w.unknown],...Object.entries(w.networks)],data.network,"network"),grid);
+    fields.balanced=field(w.balanced,projectElectricalSelect([["",w.unknown],["true",w.yes],["false",w.no]],data.balanced==null?"":String(data.balanced),"balanced"),grid);
+    const showBalance=()=>{fields.balanced.closest(".ui-field").hidden=fields.network.value!=="balancedThreePhaseAC";};fields.network.addEventListener("change",showBalance);showBalance();
+    fields.connection=field(w.connection,input(data.connection,"connection"),grid);
+    fields.ip=field(w.ip,input(data.ip,"ip"),grid);fields.ip.placeholder=w.ipExample;
+    form.append(grid);
+    const protocols=uiEl("fieldset",{class:"electrical-protocols"},[uiEl("legend",{text:w.protocols})]);const protocolFields=[];
+    for(const key of ELECTRICAL_PROTOCOLS) {
+      const control=uiEl("input",{type:"checkbox",attrs:{name:"protocol",value:key}});control.checked=Array.isArray(data.protocols)&&data.protocols.includes(key);
+      protocols.append(uiEl("label",{class:"electrical-choice"},[control,uiEl("span",{text:w.protocolNames[key]})]));protocolFields.push(control);
+    }
+    form.append(protocols);
+    const advanced=uiEl("details",{},[uiEl("summary",{text:w.calculation})]);const advancedGrid=uiEl("div",{class:"electrical-field-grid"});
+    for(const name of ["currentA","cosPhi","efficiency","simultaneity"])fields[name]=field(w[name],input(data[name],name,"number"),advancedGrid);
+    advanced.append(advancedGrid);form.append(advanced);hint(w.loadHint,form);
+    const source=field(w.dataSource,input(data.source,"source"),form);source.placeholder=w.sourceHint;
+    const status=field(w.dataStatus,projectElectricalSelect(Object.entries(w.statuses),data.status||"draft","status"),form);hint(w.statusHint,form);
+    form.append(err);form.addEventListener("submit",event=>{
+      event.preventDefault();if(!form.reportValidity())return;
+      const value={...Object.fromEntries(Object.entries(fields).map(([key,control])=>[key,key==="balanced"?(control.value===""?undefined:control.value==="true"):control.type==="number"?numeric(control):control.value])),source:source.value,status:status.value,protocols:protocolFields.filter(c=>c.checked).map(c=>c.value)};
+      if(commit(p,setMarkElectrical(p,markId,value),w.markSaved,err))render();
+    });
+    actions(form);
+    if(editable()&&mark.electrical)form.append(uiButton(w.clearMark,{class:"ui-btn ui-btn--danger",on:{click:()=>{if(commit(p,setMarkElectrical(p,markId,{}),w.markSaved,err))render();}}}));
+    body.append(form);
+  }
+  function consumers() {
+    header(w.consumers);const p=project(),search=input("","markSearch","search");search.placeholder=w.search;search.setAttribute("aria-label",w.search);body.append(search);
+    const list=uiEl("div");body.append(list);
+    const draw=()=>{list.replaceChildren();for(const mark of marks(p).filter(m=>markLabel(p,m.id).toLowerCase().includes(search.value.trim().toLowerCase()))) {
+      const data=mark.electrical||{},row=uiEl("div",{class:"electrical-consumer-row"});
+      row.append(uiButton(markLabel(p,mark.id),{class:"ui-btn electrical-consumer-name",attrs:{"data-electrical-consumer":mark.id},on:{click:()=>markForm(mark.id)}}),uiEl("span",{text:text("electricalProject.consumerPower",{value:projectElectricalNumber(data.powerW),status:w.statuses[data.status]||w.unknown})}));list.append(row);
+    }};search.addEventListener("input",draw);draw();
+  }
+  function accessForm(nodeId) {
+    const p=project(),node=p.routingNodes?.find(n=>n.id===nodeId);if(!node)return render();
+    header(w.nodes+" · "+node.label);
+    const current=electricalAccessOf(node),form=uiEl("form",{class:"electrical-project-form",attrs:{"data-electrical-access-form":nodeId}}),err=error();
+    const status=field(w.access,projectElectricalSelect(Object.entries(w.accessStates),current.status,"accessStatus"),form);
+    const location=field(w.accessLocation,input(current.location,"accessLocation"),form),note=field(w.accessNote,input(current.note,"accessNote"),form);
+    hint(w.accessHint,form);form.append(err);
+    form.addEventListener("submit",event=>{event.preventDefault();if(commit(p,electricalNodeAccessPatch(p,{nodeId,access:{status:status.value,location:location.value,note:note.value}}),w.accessSaved,err))render();});
+    actions(form);body.append(form);
+  }
+  function nodes() {
+    header(w.nodes);const p=project(),nodes=(p.routingNodes||[]).filter(n=>["junction","powerSupply","controller"].includes(n.kind));
+    if(!nodes.length)hint(w.empty);
+    listTable([w.nodeHeaders[0],w.nodeHeaders[1],w.access,w.accessLocation,w.edit],nodes.map(node=>{
+      const actions=uiEl("div",{class:"routing-actions"},[uiButton(w.edit,{on:{click:()=>accessForm(node.id)}})]);
+      if(options.onNode)actions.append(uiButton(w.showPlan,{on:{click:()=>{close();options.onNode(node.id);}}}));
+      if(options.onBranch&&node.kind==="junction"&&editable())actions.append(uiButton(w.branch,{on:{click:()=>{close();options.onBranch(node.id);}}}));
+      const access=electricalAccessOf(node);return [node.label,findScheme(p,node.schemeId)?.name,w.accessStates[access.status],access.location||w.none,actions];
+    }),w.nodes);
+  }
+  function bindingForm(nodeId,portId) {
+    const p=project(),node=p.routingNodes?.find(n=>n.id===nodeId),port=node?.ports?.find(p=>p.id===portId);if(!port)return render();
+    header(w.io+" · "+node.label+" / "+port.label);
+    const binding=port.ioBinding||{},form=uiEl("form",{class:"electrical-project-form",attrs:{"data-electrical-binding-form":portId}}),err=error();
+    const module=field(w.module,projectElectricalSelect(markOptions(p),binding.moduleMarkId,"moduleMarkId"),form);module.required=true;
+    const direction=field(w.direction,projectElectricalSelect(Object.entries(w.directions),binding.direction||"output","direction"),form);
+    const channel=field(w.channel,input(binding.channel,"channel"),form);channel.required=true;
+    const terminal=field(w.terminal,input(binding.terminal,"terminal"),form);
+    const source=field(w.dataSource,input(binding.source,"bindingSource"),form);
+    const status=field(w.dataStatus,projectElectricalSelect(Object.entries(w.statuses),binding.status||"draft","bindingStatus"),form);
+    hint(w.ioHint,form);form.append(err);
+    form.addEventListener("submit",event=>{event.preventDefault();if(!form.reportValidity())return;if(commit(p,electricalPortBindingPatch(p,{nodeId,portId,binding:{moduleMarkId:module.value,direction:direction.value,channel:channel.value,terminal:terminal.value,source:source.value,status:status.value}}),w.bindingSaved,err))render();});
+    actions(form);if(editable()&&port.ioBinding)form.append(uiButton(w.bindingClear,{on:{click:()=>{if(commit(p,electricalPortBindingPatch(p,{nodeId,portId,binding:null}),w.bindingSaved,err))render();}}}));
+    body.append(form);
+  }
+  function io() {
+    header(w.io);hint(w.ioHint);const p=project(),ports=(p.routingNodes||[]).flatMap(node=>(node.ports||[]).map(port=>({node,port})));
+    const buses=(p.routingLines||[]).filter(line=>["dali","modbusRtu"].includes(line.system));
+    if(buses.length) {
+      const busActions=uiEl("div",{class:"routing-actions"});
+      for(const line of buses)busActions.append(uiButton(w.busSettings+" · "+line.label,{attrs:{"data-electrical-bus":line.id},on:{click:()=>{close();routingBusDialog(api,line.id);}}}));
+      body.append(busActions);
+    }
+    if(!ports.length)hint(w.empty);
+    listTable([...w.ioHeaders,w.edit],ports.map(({node,port})=>{
+      const b=port.ioBinding;
+      return [node.label+" / "+port.label,b?markLabel(p,b.moduleMarkId):w.none,b?w.directions[b.direction]:w.none,b?.channel,b?.terminal,b?w.statuses[b.status]:w.none,uiButton(w.edit,{attrs:{"data-electrical-io":port.id},on:{click:()=>bindingForm(node.id,port.id)}})];
+    }),w.io);
+  }
+  function checks() {
+    header(w.checks);hint(w.checkHint);const p=project(),issues=electricalProjectIssues(p);
+    hint(issues.length?text("electricalProject.checkCount",{count:issues.length}):w.noIssues);
+    listTable(w.checkHeaders,issues.map(issue=>{
+      const ref=issue.refs[0];let label=ref?.id||w.unknown;
+      if(ref?.collection==="routingLines")label=p.routingLines.find(l=>l.id===ref.id)?.settings.powerGroup?.designation||p.routingLines.find(l=>l.id===ref.id)?.label||label;
+      if(ref?.collection==="routingNodes")label=p.routingNodes.find(n=>n.id===ref.id)?.label||label;
+      const mark=issue.refs.find(r=>r.collection==="marks");
+      if(mark)label+=" · "+(labelOf(p,mark.id)||w.unknown);
+      return [uiButton(label,{on:{click:()=>{const portRef=issue.refs.find(r=>r.collection==="routingPorts"),owner=portRef&&p.routingNodes.find(node=>node.ports?.some(port=>port.id===portRef.id));if(owner){page="io";bindingForm(owner.id,portRef.id);}else if(mark){page="consumers";markForm(mark.id);}else if(ref?.collection==="routingLines"){page="groups";groupForm(ref.id);}else if(ref?.collection==="routingNodes"){page="nodes";accessForm(ref.id);}}}}),w.severity[issue.severity]||issue.severity,text(issue.messageKey,issue.args)];
+    }),w.checks);
+  }
+  function render() {if(closed)return;if(page==="consumers")consumers();else if(page==="nodes")nodes();else if(page==="io")io();else if(page==="checks")checks();else groups();}
+  // Смена объекта не оставляет форму, способную записать данные в другой проект.
+  const projectId=project().id;
+  unsubscribe=api.subscribe(()=>{if(!closed&&project()?.id!==projectId)close();});
+  render();if(options.markId)markForm(options.markId);if(options.nodeId)accessForm(options.nodeId);
+}

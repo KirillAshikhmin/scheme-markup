@@ -1,3 +1,4 @@
+import { electricalMarkData } from "./routing/electricalProject.js";
 import { ROUTING_COLLECTIONS, ROUTING_FIELDS, ROUTING_ID_OWNERS, routingState, routingInputStamp, routingMovePath, routingMapReferences, routingReconcile, routingPrepareLine, routingPreparePatch, routingReportReferences, routingIssue, routingPresetRowValid, routingApplyProposal, routingSetLedFeeds, routingDependencies } from "./routing/model.js";
 export { routingState, routingInputStamp, routingDependencies };
 import { savedViewData, savedViewsInOrder } from "./savedViews.js";
@@ -12983,7 +12984,7 @@ function idsRewrite(project, maps, aids, whole) {
         Object.assign(fresh, routingMovePath(fresh, path.split("."), collection, moveBy));
       }
       if (owner.nested && Array.isArray(item[owner.nested])) {
-        fresh[owner.nested] = item[owner.nested].map((child) => ({
+        fresh[owner.nested] = fresh[owner.nested].map((child) => ({
           ...child,
           id: moveBy(owner.nestedKey, child.id),
         }));
@@ -15235,4 +15236,14 @@ export function applyRoutingProposal(project, proposal) {
 
 export function setRoutingLedFeeds(project, input) {
   return routingSetLedFeeds(project, input, applyRoutingPatch);
+}
+
+export function setMarkElectrical(project, markId, input, options = {}) {
+  const mark = project.marks.find(item => item.id === markId && item.kind !== "comment");
+  const prepared = electricalMarkData(input);
+  if (!mark || prepared.problems.length || options.expectedStamp && options.expectedStamp !== routingInputStamp(project)) return { project, changed: false, problems: prepared.problems.length ? prepared.problems : [routingIssue("stale")] };
+  if (routingInputStamp(mark.electrical || null) === routingInputStamp(prepared.value)) return { project, changed: false, problems: [] };
+  const next = { ...mark };
+  if (prepared.value) next.electrical = prepared.value; else delete next.electrical;
+  return { project: withProject(project, { marks: project.marks.map(item => item.id === markId ? next : item) }), changed: true, problems: [] };
 }
