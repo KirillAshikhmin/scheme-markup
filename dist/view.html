@@ -7711,7 +7711,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 4926198;
+    var PAGE_BYTES = 4926176;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -94237,7 +94237,7 @@ openCurtainIds: openCurtains,
 roofOff: volumeParamsRead().roofOff === true,
 hiddenObjectIds: state.objectsShown === false ? sceneObjectIds(state, id) : state.hiddenObjectIds,
 markImages: state.marksHighlight === true,
-objectsClear: !glOn() && volumeParamsRead().objectsClear !== false,
+objectsClear: volumeParamsRead().objectsClear !== false,
 ...(glOn() ? { roundSides: VOLUME_ROUND_SIDES } : {}),
 });
 const floorPlan = (state) => volumeFloorPlan(state.project, schemeId);
@@ -95085,7 +95085,7 @@ const state = getState();
 const roofOff = volumeParamsRead().roofOff === true;
 const roofed = (scene.faces || []).some((face) => volumeIsCeiling(face) && face.both === true);
 const ceilings = (scene.faces || []).some((face) => volumeIsCeiling(face) && face.n.z < 0);
-const clearChanged = !scene.empty && scene.objectsClear !== undefined && scene.objectsClear !== (!glOn() && volumeParamsRead().objectsClear !== false);
+const clearChanged = !scene.empty && scene.objectsClear !== undefined && scene.objectsClear !== (volumeParamsRead().objectsClear !== false);
 if (chosen.gl !== false && !gl) glStart();
 if (stacking(state) !== Boolean(scene.stackMm) || (ceilings && roofOff === roofed) || clearChanged || glOn() !== glScene) {
 setScene(state);

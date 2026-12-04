@@ -14,6 +14,7 @@ import { markAccessory } from "../src/sim/home.js";
 import { simLiveOf } from "../src/sim/live.js";
 import {
   VOLUME_HEAT_GLOW_RGB,
+  VOLUME_ROUND_SIDES,
   VOLUME_SCALES,
   volumeCo2Rgb,
   volumeLiveLight,
@@ -271,6 +272,14 @@ test("«Прозрачные объекты»: по умолчанию вещи 
   assert.equal(objectFaces(solid).length, 0, "снятая отметка — а вещь просвечивает");
   assert.equal(solid.objectsClear, false);
   assert.equal(solid.faces.length, clear.faces.length, "плотная вещь — не та же вещь");
+  // **Видеокарта — та же сцена** (правка 2026-12-04): у неё круглые тела, но
+  // прозрачность остаётся флагом сцены. Раньше окно подменяло его на `false`
+  // для видеокарты, и галочка «Прозрачные объекты» в «Свете и тенях» молчала.
+  const gl = volumeScene(project, box.schemeId, { roofOff: true, roundSides: VOLUME_ROUND_SIDES });
+  assert.equal(gl.objectsClear, true);
+  assert.ok(objectFaces(gl).length > 0, "у видеокарты вещь не просвечивает");
+  const glSolid = volumeScene(project, box.schemeId, { roofOff: true, roundSides: VOLUME_ROUND_SIDES, objectsClear: false });
+  assert.equal(objectFaces(glSolid).length, 0, "у видеокарты снятая отметка не сработала");
 });
 
 test("улица и дом в кадре: земля — улица (снег виден в окно и в дверь), пол и стены комнаты — дом", async () => {

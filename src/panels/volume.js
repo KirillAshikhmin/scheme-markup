@@ -1582,8 +1582,12 @@ function createVolume({ api, hosts }) {
     // модели метки. Отметка раздела «Интерфейс», умолчание — снята.
     markImages: state.marksHighlight === true,
     // «Прозрачные объекты» (правка после сборки сценариев): умолчание — да.
-    // У видеокарты вещи непрозрачны: тени и свет на них — то, ради чего она.
-    objectsClear: !glOn() && volumeParamsRead().objectsClear !== false,
+    // **У видеокарты тоже** (правка 2026-12-04): до неё отметка действовала
+    // только на запасной отрисовщик — сцена для видеокарты собиралась с
+    // непрозрачными вещами, и галочка в «Свете и тенях» ничего не меняла.
+    // Полупрозрачные грани и так живут в своей сетке (`mesh.clear`), ею же
+    // рисуются тюль и стекло, — вещам оставалось доехать до неё тем же путём.
+    objectsClear: volumeParamsRead().objectsClear !== false,
     ...(glOn() ? { roundSides: VOLUME_ROUND_SIDES } : {}),
   });
   /**
@@ -3128,8 +3132,10 @@ function createVolume({ api, hosts }) {
     const roofed = (scene.faces || []).some((face) => volumeIsCeiling(face) && face.both === true);
     const ceilings = (scene.faces || []).some((face) => volumeIsCeiling(face) && face.n.z < 0);
     // «Прозрачные объекты» (правка после сборки сценариев) — тоже сама сцена:
-    // прозрачность у граней, и пересобрать их можно только заново.
-    const clearChanged = !scene.empty && scene.objectsClear !== undefined && scene.objectsClear !== (!glOn() && volumeParamsRead().objectsClear !== false);
+    // прозрачность у граней, и пересобрать их можно только заново. С правки
+    // 2026-12-04 отметка одинаково значит для обеих отрисовок, поэтому сверка
+    // больше не спрашивает, какая из них работает.
+    const clearChanged = !scene.empty && scene.objectsClear !== undefined && scene.objectsClear !== (volumeParamsRead().objectsClear !== false);
     // Отметку «Свет и тени» взвели, а библиотеки ещё нет — грузим (`glStart`).
     if (chosen.gl !== false && !gl) glStart();
     if (stacking(state) !== Boolean(scene.stackMm) || (ceilings && roofOff === roofed) || clearChanged || glOn() !== glScene) {
