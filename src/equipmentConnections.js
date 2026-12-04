@@ -138,7 +138,16 @@ function equipmentWireInspect(project,context) {
   }
   return equipmentWireDedupe(problems);
 }
-export function equipmentConnectionProblems(project,context={}) {return equipmentWireInspect(project,context);}
+// Полная проверка пересчитывается на каждого потребителя. Кэш берётся
+// только для штатного признака физической метки: нестандартный контекст
+// (правки, тесты) считается заново и видит свежие данные.
+const equipmentWireInspectCache = new WeakMap();
+function equipmentWireInspected(project, context) {
+  if (context?.standard !== true) return equipmentWireInspect(project, context);
+  if (!equipmentWireInspectCache.has(project)) equipmentWireInspectCache.set(project, equipmentWireInspect(project, context));
+  return equipmentWireInspectCache.get(project);
+}
+export function equipmentConnectionProblems(project,context={}) {return equipmentWireInspected(project,context);}
 
 /** A binding assigns a load. It never creates or proves a physical conductor. */
 export function equipmentDriverBindingPatch(project,input={},context={}) {
@@ -196,7 +205,10 @@ function equipmentWireOwnInput(project,unit,context={}) {
   }
   return {snapshot,powerW:!conflict?electricalInputPower(snapshot):null,quantity:conflict?null:1,ambiguous:conflict,missing,problems,hosts,hostLoads,hostAmbiguous,candidates};
 }
-function equipmentWireState(project,context) {return {project,context,problems:equipmentWireInspect(project,context),stack:new Set()};}
+function equipmentWireState(project,context) {return {project,context,problems:equipmentWireInspected(project,context),stack:new Set(),inputStamp:null};}
+// Отпечаток проекта — один на прогон: он одинаков у всех строк и стоит
+// секунд, если сериализовать проект на каждую нагрузку.
+const equipmentWireStamp = state => state.inputStamp || (state.inputStamp = routingInputStamp(state.project));
 function equipmentWireRelevant(state,unit,bindings=[]) {
   const functionIds=new Set(equipmentWireRows(state.project,'equipmentFunctions').filter(fn=>fn.unitId===unit?.id).map(fn=>fn.id));
   const bindingIds=new Set(bindings.map(row=>row.id));
@@ -209,7 +221,7 @@ function equipmentWireRelevant(state,unit,bindings=[]) {
   return state.problems.filter(issue=>issue.code==='contextMissing'||issue.refs.some(ref=>ref.collection==='equipmentUnits'&&unitIds.has(ref.id)||ref.collection==='equipmentFunctions'&&functionIds.has(ref.id)||ref.collection==='driverBindings'&&bindingIds.has(ref.id)));
 }
 function equipmentWireLoadResult(state,unit,extra={}) {
-  return {unitId:unit?.id||'0',key:'equipmentUnits:'+(unit?.id||'0'),snapshot:null,quantity:1,powerW:null,origin:null,missing:[],ambiguous:false,coveredTargets:[],problems:[],inputStamp:routingInputStamp(state.project),...extra};
+  return {unitId:unit?.id||'0',key:'equipmentUnits:'+(unit?.id||'0'),snapshot:null,quantity:1,powerW:null,origin:null,missing:[],ambiguous:false,coveredTargets:[],problems:[],inputStamp:equipmentWireStamp(state),...extra};
 }
 function equipmentWireUnitLoad(state,unitId) {
   const unit=equipmentWireGet(state.project,'equipmentUnits',unitId);
@@ -429,12 +441,12 @@ function equipmentWireDriverReport(state,unit) {
   const status=failed?'fail':incomplete||ambiguous?'incomplete':'pass';
   const topologyStatus=topologyPaths.some(path=>path.status==='ambiguous')?'ambiguous':topologyPaths.length===bindings.length&&bindings.length>0&&topologyPaths.every(path=>path.status==='complete')?'complete':'partial';
   missing.push(...problems.map(issue=>'driver.'+issue.code+(issue.field?'.'+issue.field:'')));
-  return {unitId:unit.id,powerW:ambiguous?null:powerW,inputPowerW,channels,compatibility:{status},topology:{status:topologyStatus,paths:topologyPaths,cableIds:[...new Set(topologyPaths.flatMap(path=>path.cableIds))]},status:status==='fail'?'fail':status==='pass'&&topologyStatus==='complete'&&!missing.length?'pass':'incomplete',ambiguous,missing:equipmentWireDedupe(missing),coveredTargets:ambiguous?[]:equipmentWireDedupe(coveredTargets),problems:equipmentWireDedupe(problems),inputStamp:routingInputStamp(project)};
+  return {unitId:unit.id,powerW:ambiguous?null:powerW,inputPowerW,channels,compatibility:{status},topology:{status:topologyStatus,paths:topologyPaths,cableIds:[...new Set(topologyPaths.flatMap(path=>path.cableIds))]},status:status==='fail'?'fail':status==='pass'&&topologyStatus==='complete'&&!missing.length?'pass':'incomplete',ambiguous,missing:equipmentWireDedupe(missing),coveredTargets:ambiguous?[]:equipmentWireDedupe(coveredTargets),problems:equipmentWireDedupe(problems),inputStamp:equipmentWireStamp(state)};
 }
 export function equipmentDriverReport(project,unitId,context={}) {
   const state=equipmentWireState(project,context);
   const unit=equipmentWireGet(project,'equipmentUnits',unitId);
-  if(!unit)return {unitId,powerW:null,inputPowerW:null,channels:[],compatibility:{status:'incomplete'},topology:{status:'partial',paths:[],cableIds:[]},status:'incomplete',ambiguous:false,missing:['unitId'],coveredTargets:[],problems:[equipmentWireIssue('bindingReferenceMissing','equipmentUnits',unitId)],inputStamp:routingInputStamp(project)};
+  if(!unit)return {unitId,powerW:null,inputPowerW:null,channels:[],compatibility:{status:'incomplete'},topology:{status:'partial',paths:[],cableIds:[]},status:'incomplete',ambiguous:false,missing:['unitId'],coveredTargets:[],problems:[equipmentWireIssue('bindingReferenceMissing','equipmentUnits',unitId)],inputStamp:equipmentWireStamp(state)};
   state.stack.add(unitId);
   return equipmentWireDriverReport(state,unit);
 }
@@ -447,5 +459,5 @@ export function equipmentInputLoadRows(project,filter={},context={}) {
   const coveredKeys=new Set(coveredTargets.filter(row=>row.unitId!=null).map(row=>row.key));
   const rows=ambiguous?all:all.filter(row=>!coveredKeys.has(row.key));
   const knownPowerW=rows.filter(row=>equipmentWireFinite(row.powerW)).reduce((sum,row)=>sum+row.powerW,0);
-  return {rows,powerW:!ambiguous&&rows.length>0&&rows.every(row=>equipmentWireFinite(row.powerW))?knownPowerW:null,knownPowerW,coveredTargets,ambiguous,missing:equipmentWireDedupe(rows.flatMap(row=>row.missing)),problems:equipmentWireDedupe(rows.flatMap(row=>row.problems)),inputStamp:routingInputStamp(project)};
+  return {rows,powerW:!ambiguous&&rows.length>0&&rows.every(row=>equipmentWireFinite(row.powerW))?knownPowerW:null,knownPowerW,coveredTargets,ambiguous,missing:equipmentWireDedupe(rows.flatMap(row=>row.missing)),problems:equipmentWireDedupe(rows.flatMap(row=>row.problems)),inputStamp:equipmentWireStamp(state)};
 }

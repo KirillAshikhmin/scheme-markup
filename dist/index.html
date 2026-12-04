@@ -7734,7 +7734,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 4973998;
+    var PAGE_BYTES = 4974487;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -10429,7 +10429,13 @@ else add('bindingSignalUnknown','routingPorts',port,'ioBinding.signal',refs,'inc
 }
 return equipmentWireDedupe(problems);
 }
-function equipmentConnectionProblems(project,context={}) {return equipmentWireInspect(project,context);}
+const equipmentWireInspectCache = new WeakMap();
+function equipmentWireInspected(project, context) {
+if (context?.standard !== true) return equipmentWireInspect(project, context);
+if (!equipmentWireInspectCache.has(project)) equipmentWireInspectCache.set(project, equipmentWireInspect(project, context));
+return equipmentWireInspectCache.get(project);
+}
+function equipmentConnectionProblems(project,context={}) {return equipmentWireInspected(project,context);}
 function equipmentDriverBindingPatch(project,input={},context={}) {
 const inputStamp=routingInputStamp(project);
 const fail=code=>({patch:null,problems:[equipmentWireIssue(code,'driverBindings',input?.id,'',[], 'error')],inputStamp});
@@ -10484,7 +10490,8 @@ if(!equipmentWireFinite(electricalInputPower(snapshot)))missing.push('inputSnaps
 }
 return {snapshot,powerW:!conflict?electricalInputPower(snapshot):null,quantity:conflict?null:1,ambiguous:conflict,missing,problems,hosts,hostLoads,hostAmbiguous,candidates};
 }
-function equipmentWireState(project,context) {return {project,context,problems:equipmentWireInspect(project,context),stack:new Set()};}
+function equipmentWireState(project,context) {return {project,context,problems:equipmentWireInspected(project,context),stack:new Set(),inputStamp:null};}
+const equipmentWireStamp = state => state.inputStamp || (state.inputStamp = routingInputStamp(state.project));
 function equipmentWireRelevant(state,unit,bindings=[]) {
 const functionIds=new Set(equipmentWireRows(state.project,'equipmentFunctions').filter(fn=>fn.unitId===unit?.id).map(fn=>fn.id));
 const bindingIds=new Set(bindings.map(row=>row.id));
@@ -10497,7 +10504,7 @@ const fn=equipmentWireGet(state.project,'equipmentFunctions',row.target.function
 return state.problems.filter(issue=>issue.code==='contextMissing'||issue.refs.some(ref=>ref.collection==='equipmentUnits'&&unitIds.has(ref.id)||ref.collection==='equipmentFunctions'&&functionIds.has(ref.id)||ref.collection==='driverBindings'&&bindingIds.has(ref.id)));
 }
 function equipmentWireLoadResult(state,unit,extra={}) {
-return {unitId:unit?.id||'0',key:'equipmentUnits:'+(unit?.id||'0'),snapshot:null,quantity:1,powerW:null,origin:null,missing:[],ambiguous:false,coveredTargets:[],problems:[],inputStamp:routingInputStamp(state.project),...extra};
+return {unitId:unit?.id||'0',key:'equipmentUnits:'+(unit?.id||'0'),snapshot:null,quantity:1,powerW:null,origin:null,missing:[],ambiguous:false,coveredTargets:[],problems:[],inputStamp:equipmentWireStamp(state),...extra};
 }
 function equipmentWireUnitLoad(state,unitId) {
 const unit=equipmentWireGet(state.project,'equipmentUnits',unitId);
@@ -10715,12 +10722,12 @@ if(!equipmentWireFinite(inputPowerW))missing.push('inputPowerW');
 const status=failed?'fail':incomplete||ambiguous?'incomplete':'pass';
 const topologyStatus=topologyPaths.some(path=>path.status==='ambiguous')?'ambiguous':topologyPaths.length===bindings.length&&bindings.length>0&&topologyPaths.every(path=>path.status==='complete')?'complete':'partial';
 missing.push(...problems.map(issue=>'driver.'+issue.code+(issue.field?'.'+issue.field:'')));
-return {unitId:unit.id,powerW:ambiguous?null:powerW,inputPowerW,channels,compatibility:{status},topology:{status:topologyStatus,paths:topologyPaths,cableIds:[...new Set(topologyPaths.flatMap(path=>path.cableIds))]},status:status==='fail'?'fail':status==='pass'&&topologyStatus==='complete'&&!missing.length?'pass':'incomplete',ambiguous,missing:equipmentWireDedupe(missing),coveredTargets:ambiguous?[]:equipmentWireDedupe(coveredTargets),problems:equipmentWireDedupe(problems),inputStamp:routingInputStamp(project)};
+return {unitId:unit.id,powerW:ambiguous?null:powerW,inputPowerW,channels,compatibility:{status},topology:{status:topologyStatus,paths:topologyPaths,cableIds:[...new Set(topologyPaths.flatMap(path=>path.cableIds))]},status:status==='fail'?'fail':status==='pass'&&topologyStatus==='complete'&&!missing.length?'pass':'incomplete',ambiguous,missing:equipmentWireDedupe(missing),coveredTargets:ambiguous?[]:equipmentWireDedupe(coveredTargets),problems:equipmentWireDedupe(problems),inputStamp:equipmentWireStamp(state)};
 }
 function equipmentDriverReport(project,unitId,context={}) {
 const state=equipmentWireState(project,context);
 const unit=equipmentWireGet(project,'equipmentUnits',unitId);
-if(!unit)return {unitId,powerW:null,inputPowerW:null,channels:[],compatibility:{status:'incomplete'},topology:{status:'partial',paths:[],cableIds:[]},status:'incomplete',ambiguous:false,missing:['unitId'],coveredTargets:[],problems:[equipmentWireIssue('bindingReferenceMissing','equipmentUnits',unitId)],inputStamp:routingInputStamp(project)};
+if(!unit)return {unitId,powerW:null,inputPowerW:null,channels:[],compatibility:{status:'incomplete'},topology:{status:'partial',paths:[],cableIds:[]},status:'incomplete',ambiguous:false,missing:['unitId'],coveredTargets:[],problems:[equipmentWireIssue('bindingReferenceMissing','equipmentUnits',unitId)],inputStamp:equipmentWireStamp(state)};
 state.stack.add(unitId);
 return equipmentWireDriverReport(state,unit);
 }
@@ -10733,7 +10740,7 @@ const coveredTargets=ambiguous?[]:equipmentWireDedupe(all.flatMap(row=>row.cover
 const coveredKeys=new Set(coveredTargets.filter(row=>row.unitId!=null).map(row=>row.key));
 const rows=ambiguous?all:all.filter(row=>!coveredKeys.has(row.key));
 const knownPowerW=rows.filter(row=>equipmentWireFinite(row.powerW)).reduce((sum,row)=>sum+row.powerW,0);
-return {rows,powerW:!ambiguous&&rows.length>0&&rows.every(row=>equipmentWireFinite(row.powerW))?knownPowerW:null,knownPowerW,coveredTargets,ambiguous,missing:equipmentWireDedupe(rows.flatMap(row=>row.missing)),problems:equipmentWireDedupe(rows.flatMap(row=>row.problems)),inputStamp:routingInputStamp(project)};
+return {rows,powerW:!ambiguous&&rows.length>0&&rows.every(row=>equipmentWireFinite(row.powerW))?knownPowerW:null,knownPowerW,coveredTargets,ambiguous,missing:equipmentWireDedupe(rows.flatMap(row=>row.missing)),problems:equipmentWireDedupe(rows.flatMap(row=>row.problems)),inputStamp:equipmentWireStamp(state)};
 }
 
 // src/equipmentProject.js
@@ -54261,7 +54268,7 @@ return {...row,quantity,powerW,key:node?.host?.markId?"marks:"+node.host.markId:
 function equipmentLoadContext(project,line=null) {
 let geometry;
 const activeTargets=new Set();
-const context={isPhysicalMark:electricalMarkIsPhysical,readNodeLoad:(p,node)=>electricalLegacyNodeLoad(p,node,line)};
+const context={isPhysicalMark:electricalMarkIsPhysical,standard:true,readNodeLoad:(p,node)=>electricalLegacyNodeLoad(p,node,line)};
 context.readTargetLoad=(p,target)=>{
 if(target.kind==="markPort") {
 const node=p.routingNodes?.find(row=>row.id===target.nodeId);

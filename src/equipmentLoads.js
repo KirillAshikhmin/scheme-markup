@@ -30,7 +30,7 @@ function equipmentLoadLegacy(project,node,line) {
 export function equipmentLoadContext(project,line=null) {
  let geometry;
  const activeTargets=new Set();
- const context={isPhysicalMark:electricalMarkIsPhysical,readNodeLoad:(p,node)=>electricalLegacyNodeLoad(p,node,line)};
+ const context={isPhysicalMark:electricalMarkIsPhysical,standard:true,readNodeLoad:(p,node)=>electricalLegacyNodeLoad(p,node,line)};
  context.readTargetLoad=(p,target)=>{
   if(target.kind==="markPort") {
    const node=p.routingNodes?.find(row=>row.id===target.nodeId);
