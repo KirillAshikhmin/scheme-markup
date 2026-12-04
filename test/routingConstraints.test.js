@@ -68,3 +68,25 @@ test('межэтажный сегмент не скрывает пересече
   assert.ok(issues.some(p => p.code === 'passage' && p.refs.some(r => r.collection === 'walls' && r.id === '1')));
   assert.ok(issues.some(p => p.code === 'passage' && p.field === 'passageId'));
 });
+
+test('проём снимает пересечение только в своих пределах: низ двери свободен, над проёмом нужен собственный проход', () => {
+  let { project, schemeId } = fixture();
+  project = model.addWall(project, { schemeId, aMm: { x: 3000, y: 0 }, bMm: { x: 3000, y: 3000 }, thicknessMm: 200 }).project;
+  project = model.setSchemeWallHeight(project, schemeId, 3000).project;
+  project = { ...project, openings: [{ id: '1', wallId: '1', kind: 'door', atMm: 1000, widthMm: 900, heightMm: 2100, heightAboveFloorMm: 0 }] };
+  const line = (label, offsetMm) => {
+    const made = model.createRoutingLine(project, { label, system: 'power',
+      source: { label: label + ' A', schemeId, position: pos(1000, 1400, offsetMm) },
+      recipients: [{ label: label + ' Б', schemeId, position: pos(5000, 1400, offsetMm) }] });
+    project = made.project;
+    return made.project.routingLines.at(-1).id;
+  };
+  const low = line('Низ', 20), high = line('Верх', 2770);
+  const segmentOf = lineId => {
+    const lineRow = project.routingLines.find(row => row.id === lineId);
+    return project.routingSegments.find(segment => segment.fromNodeId === lineRow.source.nodeId && segment.toNodeId === lineRow.members[0].nodeId);
+  };
+  const problems = geometry.buildRoutingGeometry(project).problems.filter(issue => issue.code === 'passage');
+  assert.equal(problems.some(issue => issue.refs.some(ref => ref.collection === 'routingSegments' && ref.id === segmentOf(low).id)), false, 'кабель в пределах дверного проёма не получает ложное пересечение');
+  assert.ok(problems.some(issue => issue.refs.some(ref => ref.collection === 'routingSegments' && ref.id === segmentOf(high).id)), 'кабель над проёмом требует собственного прохода');
+});

@@ -1,6 +1,6 @@
 import {effectiveMarkGeometry,effectiveMarkPath,effectiveCeilingSurfaces,mountingGeometryStamp} from "../model.js";
 import { routingSeparationBetween, routingSharedSpan } from "./networkData.js";
-import { schemeAnchorOriginMm, findScheme, wallHeightOf, planFractionToMm, markPlace, outlineSlopes, outlineHasCeiling, roomHasFloor, pointInOutline, schemeAnchorOf, outlinesInOrder } from "../model.js";
+import { schemeAnchorOriginMm, findScheme, wallHeightOf, planFractionToMm, markPlace, outlineSlopes, outlineHasCeiling, roomHasFloor, pointInOutline, schemeAnchorOf, outlinesInOrder, openingsInWall } from "../model.js";
 import { slopeProfile, slopesHeightAt, slopePlane } from "../slopes.js";
 import { routingState, routingIssue, routingInputStamp, routingConstraintValid } from "./model.js";
 
@@ -283,6 +283,98 @@ function routingPolylineDistance(first, second) {
   return value;
 }
 
+/** Ближайшая пара отрезков с углом между ними: параллельное соседство и
+ * локальное пересечение — разные монтажные случаи одного числа. */
+function routingSegmentNearest(a, b, c, d) {
+  const sub = (p, q) => ({ x: p.x - q.x, y: p.y - q.y, z: p.z - q.z });
+  const dot = (p, q) => p.x * q.x + p.y * q.y + p.z * q.z;
+  const u = sub(b, a); const v = sub(d, c); const w = sub(a, c);
+  const aa = dot(u, u); const bb = dot(u, v); const cc = dot(v, v); const dd = dot(u, w); const ee = dot(v, w);
+  let best = null;
+  const consider = (p, q) => {
+    const distance = routingXYZDistance(p, q);
+    if (!best || distance < best.distance) best = { distance, p, q };
+  };
+  consider(a, routingClosestPoint(a, c, d)); consider(b, routingClosestPoint(b, c, d));
+  consider(c, routingClosestPoint(c, a, b)); consider(d, routingClosestPoint(d, a, b));
+  const den = aa * cc - bb * bb;
+  if (den > 1e-9) {
+    const s = Math.max(0, Math.min(1, (bb * ee - cc * dd) / den));
+    const t = Math.max(0, Math.min(1, (aa * ee - bb * dd) / den));
+    consider({ x: a.x + s * u.x, y: a.y + s * u.y, z: a.z + s * u.z }, { x: c.x + t * v.x, y: c.y + t * v.y, z: c.z + t * v.z });
+  }
+  const ulen = Math.hypot(u.x, u.y, u.z);
+  const vlen = Math.hypot(v.x, v.y, v.z);
+  const cos = ulen && vlen ? Math.abs(dot(u, v) / (ulen * vlen)) : 0;
+  return { ...best, angleDeg: Math.acos(Math.min(1, cos)) * 180 / Math.PI, lengthFirst: ulen, lengthSecond: vlen };
+}
+
+function routingClosestCablePair(firstSpans, secondSpans) {
+  let best = null;
+  for (const first of firstSpans) for (let i = 1; i < first.points.length; i++) {
+    for (const second of secondSpans) for (let j = 1; j < second.points.length; j++) {
+      const info = routingSegmentNearest(first.points[i - 1], first.points[i], second.points[j - 1], second.points[j]);
+      if (!best || info.distance < best.distance) best = { ...info, segmentId: first.id, otherSegmentId: second.id,
+        pointMm: { x: (info.p.x + info.q.x) / 2, y: (info.p.y + info.q.y) / 2, z: (info.p.z + info.q.z) / 2 } };
+    }
+  }
+  return best;
+}
+
+/** Длина параллельного соседства ближе предела — контекст правила, а не
+ * решение о допустимости. */
+function routingParallelLength(firstSpans, secondSpans, limit) {
+  let total = 0;
+  for (const first of firstSpans) for (let i = 1; i < first.points.length; i++) {
+    const a = first.points[i - 1], b = first.points[i];
+    const ulen = routingXYZDistance(a, b);
+    if (!ulen) continue;
+    let nearest = Infinity, parallel = false;
+    for (const second of secondSpans) for (let j = 1; j < second.points.length; j++) {
+      const info = routingSegmentNearest(a, b, second.points[j - 1], second.points[j]);
+      if (info.distance < nearest) { nearest = info.distance; parallel = info.angleDeg <= 25; }
+    }
+    if (parallel && nearest < limit) total += ulen;
+  }
+  return total;
+}
+
+/** Точки, где полилиния проходит внутри стены (не касается грани). */
+function routingWallInsidePoints(wall, points) {
+  const polygon = routingWallPolygon(wall);
+  if (!polygon.length) return [];
+  const result = [];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    const cuts = [...new Set([0, 1, ...routingLineCuts(a, b, polygon)])].sort((x, y) => x - y);
+    for (let k = 0; k + 1 < cuts.length; k++) {
+      const t = (cuts[k] + cuts[k + 1]) / 2;
+      const point = routingLerp(a, b, t);
+      if (!pointInOutline(point, polygon)) continue;
+      result.push({ ...point, z: a.z + (b.z - a.z) * t });
+    }
+  }
+  return result;
+}
+
+/** Проём покрывает точку стены по положению вдоль неё и по высоте. Граница
+ * проёма — не проём: касание кромки требует собственной проверки. */
+function routingOpeningCovers(project, wall, point) {
+  const length = Math.hypot(wall.bMm.x - wall.aMm.x, wall.bMm.y - wall.aMm.y);
+  if (!(length > 0)) return false;
+  const ux = (wall.bMm.x - wall.aMm.x) / length, uy = (wall.bMm.y - wall.aMm.y) / length;
+  const along = (point.x - wall.aMm.x) * ux + (point.y - wall.aMm.y) * uy;
+  const baseMm = project.routingSettings?.floorDatums?.find(datum => datum.schemeId === wall.schemeId)?.baseMm ?? (project.schemes?.length === 1 ? 0 : null);
+  for (const opening of openingsInWall(project, wall.id)) {
+    const from = Number(opening.atMm), to = from + Number(opening.widthMm);
+    if (!(along > from + ROUTING_EPS_MM && along < to - ROUTING_EPS_MM)) continue;
+    const low = Number.isFinite(baseMm) ? baseMm + Number(opening.heightAboveFloorMm || 0) : Number(opening.heightAboveFloorMm || 0);
+    const high = low + Number(opening.heightMm);
+    if (point.z > low + ROUTING_EPS_MM && point.z < high - ROUTING_EPS_MM) return true;
+  }
+  return false;
+}
+
 function routingWallPolygon(wall) {
   const a = wall.aMm; const b = wall.bMm; const len = Math.hypot(b.x - a.x, b.y - a.y);
   if (!(len > 0)) return [];
@@ -378,9 +470,16 @@ function routingConstraintProblems(project, geometry) {
       const wallOrigin = schemeAnchorOriginMm(project, wall.schemeId);
       const wallPoints = segment.points.map(p => ({ ...p, x: p.x - wallOrigin.x, y: p.y - wallOrigin.y }));
       const measured = wall.heightMm ?? wallHeightOf(project, wall); const zBase = base(wall.schemeId);
-      const polygon = routingWallPolygon(wall);
-      if (!polygon.length || !wallPoints.slice(1).some((end, i) => routingInsideSpan(wallPoints[i], end, polygon, Number.isFinite(zBase) ? zBase : -Infinity, Number.isFinite(measured) && Number.isFinite(zBase) ? zBase + measured : Infinity))) continue;
-      if (!allowPassage(wall.id)) issues.push(routingGeomIssue("passage", "routingSegments", segment.id, "wall:" + wall.id, [{ collection: "walls", id: wall.id }]));
+      const zLow = Number.isFinite(zBase) ? zBase : -Infinity;
+      const zHigh = Number.isFinite(measured) && Number.isFinite(zBase) ? zBase + measured : Infinity;
+      // Проход ищется только там, где полилиния действительно внутри кладки:
+      // касание грани — не сквозное пересечение, а проём по высоте и
+      // положению снимает пересечение только в своих пределах.
+      const inside = routingWallInsidePoints(wall, wallPoints).filter(point => point.z >= zLow - ROUTING_EPS_MM && point.z <= zHigh + ROUTING_EPS_MM);
+      const closed = inside.filter(point => !routingOpeningCovers(project, wall, point));
+      if (!closed.length) continue;
+      if (!allowPassage(wall.id)) issues.push({...routingGeomIssue("passage", "routingSegments", segment.id, "wall:" + wall.id, [{ collection: "walls", id: wall.id }]),
+        evidence: { wallId: wall.id, pointMm: closed[0], openings: openingsInWall(project, wall.id).length }});
     }
   }
   for (const c of constraints.filter(c => c.kind === "requiredPoint")) {
@@ -401,13 +500,35 @@ function routingConstraintProblems(project, geometry) {
       const other = state.routingCables[j];
       const separation = routingSeparationBetween(project,cableSystems(cable),cableSystems(other));
       if (separation.pairs.every(pair=>pair.origin==="same")) continue;
-      const distance = Math.min(...spans.flatMap(a => cableSegments(other).map(b => routingPolylineDistance(a.points, b.points))));
+      const otherSpans = cableSegments(other);
+      const distance = Math.min(...spans.flatMap(a => otherSpans.map(b => routingPolylineDistance(a.points, b.points))));
       if (!Number.isFinite(distance)) continue;
       const limit = separation.distanceMm;
-      if (!Number.isFinite(limit)) issues.push(routingGeomIssue("distanceMissing", "routingCables", cable.id, "systemDistanceMm", [{ collection: "routingCables", id: other.id }]));
-      else if (distance + ROUTING_EPS_MM < limit) issues.push({ ...routingGeomIssue("systemDistance", "routingCables", cable.id, "cable:" + other.id, [{ collection: "routingCables", id: other.id }]), evidence: { distanceMm: distance, limitMm: limit } });
-      const shared = spans.some(a=>cableSegments(other).some(b=>routingSharedSpan(a.points,b.points)));
+      const shared = spans.some(a=>otherSpans.some(b=>routingSharedSpan(a.points,b.points)));
       if(shared && separation.sharedPath!=="allowed")issues.push({...routingGeomIssue(separation.sharedPath==="forbidden"?"sharedPathForbidden":"sharedPathUnknown","routingCables",cable.id,"cable:"+other.id,[{collection:"routingCables",id:other.id}]),severity:separation.sharedPath==="forbidden"?"error":"incomplete"});
+      // Общий путь — отдельное замечание; расстояние для совпавшей геометрии
+      // ничего не говорит о сближении.
+      if (shared) continue;
+      if (!Number.isFinite(limit)) { issues.push(routingGeomIssue("distanceMissing", "routingCables", cable.id, "systemDistanceMm", [{ collection: "routingCables", id: other.id }])); continue; }
+      if (distance + ROUTING_EPS_MM >= limit) continue;
+      const nearest = routingClosestCablePair(spans, otherSpans);
+      const angleDeg = nearest?.angleDeg ?? 0;
+      // Параллельное соседство — принятое ограничение; локальное пересечение
+      // одним числом не решается и остаётся предметом проверки, а не ошибкой.
+      const kind = angleDeg <= 25 ? "parallel" : angleDeg >= 60 ? "crossing" : "oblique";
+      const parallelLengthMm = kind === "parallel" ? routingParallelLength(spans, otherSpans, limit) : 0;
+      const endNodes = new Set([cable.from?.nodeId, cable.to?.nodeId].filter(Boolean));
+      const sharedEquipment = [other.from?.nodeId, other.to?.nodeId].some(id => id && endNodes.has(id));
+      const evidence = { distanceMm: distance, limitMm: limit, angleDeg, parallelLengthMm, kind,
+        segments: [nearest?.segmentId || null, nearest?.otherSegmentId || null], pointMm: nearest?.pointMm || null,
+        rule: "routingSettings.systemDistanceMm", source: "Проектное условие объекта",
+        ...(sharedEquipment ? { equipmentEntry: true } : {}) };
+      if (kind === "parallel") {
+        issues.push({ ...routingGeomIssue("systemDistance", "routingCables", cable.id, "cable:" + other.id, [{ collection: "routingCables", id: other.id }]), evidence });
+      } else {
+        issues.push({ ...routingGeomIssue("distanceCrossing", "routingCables", cable.id, "cable:" + other.id, [{ collection: "routingCables", id: other.id }]),
+          severity: "incomplete", evidence });
+      }
     }
     for (let a = 0; a < spans.length; a++) for (let b = a + 2; b < spans.length; b++) {
       const first = spans[a]; const last = spans[b];

@@ -8,6 +8,7 @@ import { electricalAccessOf, electricalMarkIsPhysical } from "../routing/electri
 import { openRoutingCalculation } from "./routingCalculation.js";
 import { volumeParamsRead, volumeParamsClock, volumeParamsWatch, volumeParamsFlag } from "./volumeParams.js";
 import { volumeSimLive, volumeKeyMove, volumeStanceKey, volumeTouchZone, volumeStickFollow, volumePadVector, volumeTouchLook, volumeClampPitch, VOLUME_STICK_RADIUS, VOLUME_STICK_RUN, VOLUME_TAP_SLOP_PX } from "./volume.js";
+import { volumeRoomKeyAt } from "../volume.js";
 import { volumeNavigationLook, volumeNavigationZoom, volumeNavigationFly } from "../volume/navigation.js";
 import { volumeAroundEye, volumeAroundReach, volumeAroundSpeed, volumeAroundPan, volumeAroundFit, VOLUME_AROUND_PITCH_DEG } from "../volume.js";
 import { gestureWheel, gesturePinchOf, gesturePinchStep } from "../gestures.js";
@@ -187,6 +188,8 @@ function mountRouting(host, api) {
   let volumeRenderer=null;
   let volumeAsked=false;
   let volumeSceneData=null;
+  let volumeOverlayKey="";
+  let volumeOverlayData=null;
   let volumeProject=null;
   let volumeScheme=null;
   let volumeDrag=null;
@@ -972,7 +975,17 @@ function mountRouting(host, api) {
       volumeProject=state.project;volumeScheme=state.schemeId;
     }
     if(!volumeSceneData) return;
-    const overlay=volumeRoutingOverlay(state.project,state.schemeId,{view:{...data,visibleCables:filtered()}});
+    // Кабели соседних помещений — полупрозрачно: в кадре видно, что лежит в
+    // текущей комнате, а что за стеной. Пересборка — только на смену данных,
+    // фильтра, выбора или помещения камеры: движение камеры внутри комнаты
+    // кадр не пересчитывает.
+    const focusRoom=volumeRoomKeyAt(volumeSceneData,freeCamera.eye);
+    const overlayKey=[state.project.id,state.project.updatedAt,state.schemeId,system,status,group,checkStatus,floorFilter,query,state.routingSelection?.id||"",focusRoom].join("|");
+    if(volumeOverlayKey!==overlayKey){
+      volumeOverlayKey=overlayKey;
+      volumeOverlayData=volumeRoutingOverlay(state.project,state.schemeId,{view:{...data,visibleCables:filtered()},rooms:volumeSceneData,focusRoom});
+    }
+    const overlay=volumeOverlayData;
     const scene=volumeSceneData;
     scene.routing=overlay;
     // The physical overlay has its own no-light material; the house renderer

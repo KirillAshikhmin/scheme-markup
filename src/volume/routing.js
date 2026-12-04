@@ -2,9 +2,29 @@ import { buildRoutingView } from "../routing/presentation.js";
 import { routingFloorStamp } from "../routing/geometry.js";
 import { routingSystemList } from "../routing/systemStyle.js";
 import { schemeAnchorOf } from "../model.js";
+import { volumeRoomKeyAt } from "./shapes.js";
+
+function routingSegmentMiddle(points) {
+  if (!points.length) return null;
+  let total = 0;
+  for (let i = 1; i < points.length; i++) total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y, points[i].z - points[i - 1].z);
+  if (!total) return points[0];
+  let along = 0;
+  for (let i = 1; i < points.length; i++) {
+    const length = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y, points[i].z - points[i - 1].z);
+    if (along + length >= total / 2) {
+      const t = (total / 2 - along) / length;
+      return { x: points[i - 1].x + (points[i].x - points[i - 1].x) * t, y: points[i - 1].y + (points[i].y - points[i - 1].y) * t, z: points[i - 1].z + (points[i].z - points[i - 1].z) * t };
+    }
+    along += length;
+  }
+  return points.at(-1);
+}
 
 /** Projection only. World points stay available for parity with plan/PDF;
- * scene translation subtracts the selected physical floor datum and XY origin. */
+ * scene translation subtracts the selected physical floor datum and XY origin.
+ * Каждый участок получает помещение: кадр приглушает чужие помещения, чтобы
+ * линии за стеной не сливались с линиями текущей комнаты. */
 export function volumeRoutingOverlay(project, schemeId, options = {}) {
   const view = options.view || buildRoutingView(project, options.selection, options);
   const floor = view.geometry.floors.find(f=>f.schemeId === schemeId);
@@ -12,18 +32,21 @@ export function volumeRoutingOverlay(project, schemeId, options = {}) {
   const origin = floor?.originMm;
   const local = p => ({x:p.x-origin.x,y:p.y-origin.y,z:p.z-baseMm});
   const visible = view.visibleCables || view.cables;
+  const focusRoom = options.focusRoom ?? null;
   const stack = volumeRoutingFloorPlan(project,schemeId,view.geometry);
   const floors = new Set(stack ? stack.floors.map(f=>f.schemeId) : [schemeId]);
   const segments = !origin || !Number.isFinite(baseMm) ? [] : view.geometry.segments.filter(s=>s.points.length && floors.has(s.schemeId) && floors.has(s.toSchemeId) && visible.some(c=>c.walk.some(step=>step.segmentId === s.id))).map(s=>{
     const cables = visible.filter(c=>c.walk.some(step=>step.segmentId === s.id));
     const issues = (view.geometry.problems || []).filter(issue=>issue.refs.some(ref=>ref.collection==="routingSegments" && ref.id===s.id));
-    return {id:s.id,points:s.points.map(local),systems:routingSystemList(cables.flatMap(c=>c.systems?.length?c.systems:c.system?[c.system]:[])),
+    const points=s.points.map(local);
+    const room=options.rooms ? volumeRoomKeyAt(options.rooms,routingSegmentMiddle(points)) : null;
+    return {id:s.id,points,systems:routingSystemList(cables.flatMap(c=>c.systems?.length?c.systems:c.system?[c.system]:[])),
       selected:cables.some(c=>c.selected),reserve:cables.every(c=>c.status === "reserve"),cableIds:cables.map(c=>c.id),
-      issues:issues.map(issue=>issue.severity)};
+      issues:issues.map(issue=>issue.severity),room,foreign:focusRoom!=null && room!==focusRoom};
   });
   const nodeKinds=["junction","powerSupply","controller","ledFeed"];
   const nodes = !origin || !Number.isFinite(baseMm) ? [] : view.geometry.nodes.filter(n=>n.xyzMm && floors.has(n.schemeId) && view.nodes.some(raw=>raw.id===n.id && nodeKinds.includes(raw.kind))).map(n=>({id:n.id,point:local(n.xyzMm),kind:view.nodes.find(raw=>raw.id===n.id).kind}));
-  return {readonly:true,segmentPoints:view.segmentPointsWorld,segments,nodes,baseMm,originMm:origin,problems:view.problems};
+  return {readonly:true,segmentPoints:view.segmentPointsWorld,segments,nodes,baseMm,originMm:origin,problems:view.problems,focusRoom};
 }
 
 /** Physical stack; unmeasured floors are omitted, never positioned by the visual

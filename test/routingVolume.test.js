@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as model from '../src/model.js';
 import { buildRoutingView } from '../src/routing/presentation.js';
 import { volumeScene } from '../src/volume/scene.js';
+import { volumeRoutingOverlay } from '../src/volume/routing.js';
 
 test('3D overlay читает те же XYZ, возвращает локальные координаты сцены и не меняет стены/свет/проект', () => {
   let project = model.addScheme(model.createProject(),{name:'Этаж',width:1000,height:1000}).project;
@@ -24,4 +25,23 @@ test('3D overlay читает те же XYZ, возвращает локальн
   const missing = model.applyRoutingPatch(project,{settings:{floorDatums:[{schemeId:'1',baseMm:null,slabMm:null}]}}).project;
   const unknown = volumeScene(missing,'1',{routing:{view:buildRoutingView(missing)}});
   assert.deepEqual(unknown.routing.segments,[],'визуальная высота дома не заменяет неизвестный datum');
+});
+
+test('3D помечает чужие помещения: кабели соседних комнат не сливаются с текущей', () => {
+  let project = model.addScheme(model.createProject(),{name:'Этаж',width:1000,height:1000}).project;
+  project = model.setSchemeAnchor(project,'1',{x:100,y:200}).project;
+  project = model.applyRoutingPatch(project,{settings:{floorDatums:[{schemeId:'1',baseMm:0,slabMm:200}]}}).project;
+  project = model.createRoutingLine(project,{label:'Кабель',system:'power',source:{label:'А',schemeId:'1',position:{xMm:1000,yMm:1000,zRef:'floor',offsetMm:500}},recipients:[{label:'Б',schemeId:'1',position:{xMm:4000,yMm:5000,zRef:'floor',offsetMm:500}}]}).project;
+  const rooms = [
+    { roomId: 'A', pointsMm: [{x:0,y:0},{x:6000,y:0},{x:6000,y:6000},{x:0,y:6000}] },
+    { roomId: 'B', pointsMm: [{x:7000,y:0},{x:12000,y:0},{x:12000,y:6000},{x:7000,y:6000}] },
+  ];
+  const view = buildRoutingView(project);
+  const foreign = volumeRoutingOverlay(project,'1',{view,rooms,focusRoom:'B'});
+  assert.equal(foreign.segments[0].foreign,true,'кабель в комнате A приглушается, когда камера в B');
+  assert.equal(foreign.segments[0].room,'A');
+  const own = volumeRoutingOverlay(project,'1',{view,rooms,focusRoom:'A'});
+  assert.equal(own.segments[0].foreign,false,'кабель своей комнаты остаётся ярким');
+  const outside = volumeRoutingOverlay(project,'1',{view,rooms,focusRoom:null});
+  assert.equal(outside.segments[0].foreign,false,'вне помещений приглушать нечего');
 });

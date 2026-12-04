@@ -189,42 +189,48 @@ export function volumeGlMake(THREE) {
   const routingMaterial = new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false, depthTest: false, transparent: true, opacity: .9 });
   const routingLines = new THREE.LineSegments(empty(), routingMaterial);
   routingLines.renderOrder = 6;
+  // Кабели соседних помещений — полупрозрачно: линии за стеной не сливаются
+  // с линиями текущей комнаты и остаются узнаваемыми по цвету системы.
+  const routingFadeMaterial = new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false, depthTest: false, transparent: true, opacity: .22 });
+  const routingFadeLines = new THREE.LineSegments(empty(), routingFadeMaterial);
+  routingFadeLines.renderOrder = 6;
   // Ореолы выбора и ошибки — отдельный слой: они не подменяют цвет системы.
   const routingHaloMaterial = new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false, depthTest: false, transparent: true, opacity: .5 });
   const routingHaloLines = new THREE.LineSegments(empty(), routingHaloMaterial);
   routingHaloLines.renderOrder = 7;
-  world.add(solid, fixtures, land, glass, clearShadow, lines, led, glow, overSolid, overClear, overLines, routingLines, routingHaloLines);
+  world.add(solid, fixtures, land, glass, clearShadow, lines, led, glow, overSolid, overClear, overLines, routingLines, routingFadeLines, routingHaloLines);
   let routingWas = null;
   function routingMesh(overlay) {
     if (routingWas === overlay) return;
     routingWas = overlay;
-    const pos = [];
-    const col = [];
+    const near = { pos: [], col: [] };
+    const fade = { pos: [], col: [] };
     const haloPos = [];
     const haloCol = [];
-    const edge = (a,b,color,list = {pos,col}) => { for (const p of [a,b]) { list.pos.push(p.x*S,p.z*S,p.y*S); list.col.push(...color); } };
+    const edge = (a,b,color,list = near) => { for (const p of [a,b]) { list.pos.push(p.x*S,p.z*S,p.y*S); list.col.push(...color); } };
     const along = (a,b,t) => ({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t});
     // Общий путь разных систем — чередование цвета вдоль отрезка: пучок
     // читается, но каждому кабелю не выдумывается отдельная трасса.
-    const striped = (a,b,colors) => {
+    const striped = (a,b,colors,list) => {
       const parts=Math.max(2,Math.min(24,Math.round(Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)/250)));
-      for(let i=0;i<parts;i++)edge(along(a,b,i/parts),along(a,b,(i+1)/parts),colors[i%colors.length]);
+      for(let i=0;i<parts;i++)edge(along(a,b,i/parts),along(a,b,(i+1)/parts),colors[i%colors.length],list);
     };
     // Резерв — штрих с просветами, а не сплошная линия.
-    const dashed = (a,b,color) => {
+    const dashed = (a,b,color,list) => {
       const parts=Math.max(4,Math.min(24,Math.round(Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)/250)));
-      for(let i=0;i<parts;i++)if(i%3!==2)edge(along(a,b,i/parts),along(a,b,(i+1)/parts),color);
+      for(let i=0;i<parts;i++)if(i%3!==2)edge(along(a,b,i/parts),along(a,b,(i+1)/parts),color,list);
     };
     for (const segment of overlay?.segments || []) {
       const systems=routingSystemList(segment.systems || []);
       const colors=(systems.length?systems:[null]).map(system=>routingSystemRgb(routingSystemPaint(system),"glow"));
       const reserve=segment.reserve===true;
       const errors=(segment.issues || []).includes("error");
+      const list=segment.foreign ? fade : near;
       for (let i=1;i<segment.points.length;i++) {
         const a=segment.points[i-1],b=segment.points[i];
-        if(reserve){for(const color of colors)dashed(a,b,color.map(value=>value*.6));}
-        else if(colors.length>1)striped(a,b,colors);
-        else edge(a,b,colors[0]);
+        if(reserve){for(const color of colors)dashed(a,b,color.map(value=>value*.6),list);}
+        else if(colors.length>1)striped(a,b,colors,list);
+        else edge(a,b,colors[0],list);
         // Ореол: низко над линией, чтобы не спорить с самим путём.
         if(segment.selected)edge({...a,y:a.y+18},{...b,y:b.y+18},[1,.72,.1],{pos:haloPos,col:haloCol});
         else if(errors)edge({...a,y:a.y+18},{...b,y:b.y+18},[.85,.1,.12],{pos:haloPos,col:haloCol});
@@ -237,7 +243,8 @@ export function volumeGlMake(THREE) {
       edge({...p,y:p.y-r},{...p,y:p.y+r},color);
       edge({...p,z:p.z-r},{...p,z:p.z+r},color);
     }
-    swap(routingLines,geometry({pos:new Float32Array(pos),col:new Float32Array(col)},3));
+    swap(routingLines,geometry({pos:new Float32Array(near.pos),col:new Float32Array(near.col)},3));
+    swap(routingFadeLines,geometry({pos:new Float32Array(fade.pos),col:new Float32Array(fade.col)},3));
     swap(routingHaloLines,geometry({pos:new Float32Array(haloPos),col:new Float32Array(haloCol)},3));
   }
 
@@ -587,6 +594,8 @@ export function volumeGlMake(THREE) {
     for (const name of Object.keys(mats)) mats[name].dispose();
     routingLines.geometry.dispose();
     routingMaterial.dispose();
+    routingFadeLines.geometry.dispose();
+    routingFadeMaterial.dispose();
     routingHaloLines.geometry.dispose();
     routingHaloMaterial.dispose();
     roomLighting.drop();
