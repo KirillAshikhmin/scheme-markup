@@ -21,7 +21,7 @@ export function routingNodeLabel(project, node) {
   return host || strings.routing.nodeKinds[node.kind] || strings.routing.node;
 }
 
-/** Address shared by the warnings popover and the workspace. */
+/** Адрес замечания: кабель, линия, узел, участок или метка. */
 export function routingIssueTarget(project, issue) {
   const refs = issue.refs || [], ref = kind => refs.find(r => r.collection === kind)?.id;
   const section = project.routingLedSections?.find(s => s.id === ref("routingLedSections"));
@@ -34,6 +34,39 @@ export function routingIssueTarget(project, issue) {
   return { selection: section ? {kind:"ledSection",id:section.id} : node && ["junction","powerSupply","controller","ledFeed"].includes(node.kind) ? {kind:"node",id:node.id} : cable ? {kind:"cable",id:cable.id} : node ? {kind:"node",id:node.id} : null,
     cableId:cable?.id, lineId:ref("routingLines"), segmentId:segment?.id, nodeId:node?.id,
     schemeId:firstNode?.schemeId || mark?.schemeId || ref("schemes"), field:issue.field || "", terminalId:terminal?.id, issueKey:issue.key };
+}
+
+const ROUTING_ISSUE_RANK = Object.freeze({ error: 0, incomplete: 1, warning: 2 });
+const ROUTING_PLACE_CODES = new Set(["systemDistance", "distanceCrossing", "sharedPathForbidden", "sharedPathUnknown", "passage", "passageStale", "forbidden", "selfIntersection"]);
+
+/** Группировка повторяющихся геометрических замечаний по физическому месту:
+ * считаются места и пары, каждая исходная пара остаётся доступной. */
+export function routingIssueGroups(issues) {
+  const groups = new Map();
+  for (const issue of issues || []) {
+    const evidence = issue.evidence || {};
+    const segments = Array.isArray(evidence.segments) ? evidence.segments.filter(Boolean) : [];
+    const point = evidence.pointMm && Number.isFinite(evidence.pointMm.x) ? evidence.pointMm : null;
+    let key = issue.key || issue.code || "issue";
+    let kind = "row";
+    if (ROUTING_PLACE_CODES.has(issue.code) && (segments.length || point)) {
+      const place = point
+        ? [Math.round(point.x / 500), Math.round(point.y / 500), Math.round((point.z || 0) / 500)].join(",")
+        : segments.slice().sort().join(":");
+      key = issue.code + "|" + place;
+      kind = "place";
+    }
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, code: issue.code, severity: issue.severity || "incomplete", kind, pointMm: point, issues: [] };
+      groups.set(key, group);
+    }
+    group.issues.push(issue);
+    if ((ROUTING_ISSUE_RANK[issue.severity] ?? 3) < (ROUTING_ISSUE_RANK[group.severity] ?? 3)) group.severity = issue.severity;
+    if (!group.pointMm && point) group.pointMm = point;
+  }
+  return [...groups.values()].sort((left, right) =>
+    (ROUTING_ISSUE_RANK[left.severity] ?? 3) - (ROUTING_ISSUE_RANK[right.severity] ?? 3) || right.issues.length - left.issues.length);
 }
 
 function routingViewCheck(project, reports, kind, cable = null) {

@@ -30,7 +30,7 @@ import { routingPlanItems, drawRoutingPlan, hitRoutingPlan, routingPlanLegend, r
 import { ROUTING_SYSTEM_ORDER, routingSystemPaint, routingSystemList } from "../routing/systemStyle.js";
 import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry, routingLedGeometry, routingLedHostGeometry, routingLedHostStamp, routingLedPoint } from "../routing/geometry.js";
 import { validateRouting } from "../routing/checks.js";
-import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel } from "../routing/presentation.js";
+import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups } from "../routing/presentation.js";
 import { canvasCommit } from "../canvas.js";
 import { drawDrawing, drawMeasure, drawingUnitBridge, drawFont, draftSnap } from "../render.js";
 import { createPlanNav } from "../planNav.js";
@@ -208,6 +208,9 @@ function mountRouting(host, api) {
   let panHeld = false;
   let pointPicker = null;
   let notice = "";
+  let issueSeverity = "";
+  let issuePoint = null;
+  let issueScheme = null;
   let planJob = null;
   let proposed = null;
   let automaticProject = null;
@@ -412,6 +415,13 @@ function mountRouting(host, api) {
     drawRoutingPlan(ctx, planItems, view, { editSelection, editing: appAllows("editRouting", state) && !proposed, bounds:area, occupied:markerBoxes });
     const laidLabels = layoutRoutingLabels(labelEntries, { bounds: area, occupied: markerBoxes, measure: label => ctx.measureText(label.text || "").width, lineHeight: 16, reach: 56 });
     drawRoutingLabels(ctx, laidLabels);
+    if (issuePoint && issueScheme === state.schemeId) {
+      const at = bridge.toScreen(issuePoint);
+      ctx.save(); ctx.strokeStyle = "#b42330"; ctx.lineWidth = 2; ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(at.x, at.y, 14, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(at.x - 19, at.y); ctx.lineTo(at.x + 19, at.y); ctx.moveTo(at.x, at.y - 19); ctx.lineTo(at.x, at.y + 19); ctx.stroke();
+      ctx.restore();
+    }
     if (proposed) {
       const origin = schemeAnchorOriginMm(state.project, state.schemeId);
       ctx.save(); ctx.strokeStyle = "#0e7490"; ctx.lineWidth = 3; ctx.setLineDash([6, 5]);
@@ -662,9 +672,48 @@ function mountRouting(host, api) {
 
   function showEnvironment(target) {
     const state = getState(); const project = state.project;
-    const issues = detailBox(words.missingData + " (" + data.problems.length + ")", data.problems.length > 0);
-    for (const issue of data.problems) issues.append(uiButton(issueText(issue), { class: "ui-btn routing-cable routing-error", on: { click: () => focusIssue(issue) } }));
-    target.append(issues);
+    // Замечания: заголовок, количества по серьёзности, фильтр и группы по
+    // физическим местам. Цвет строки — только признак серьёзности, не весь
+    // список красным.
+    const issuesBox = detailBox(words.issues + " (" + data.problems.length + ")", true);
+    const counts = uiEl("p", { class: "routing-issue-counts" });
+    const severityChoice = routingSelectControl([["", words.issueAll], ...Object.entries(words.issueSeverities)], issueSeverity, event => { issueSeverity = event.target.value; drawIssues(); });
+    severityChoice.name = "issueSeverity";
+    const groupList = uiEl("div", { class: "routing-issue-groups" });
+    const drawIssues = () => {
+      const count = severity => data.problems.filter(issue => issue.severity === severity).length;
+      counts.textContent = text("routing.issueCounts", { error: count("error"), incomplete: count("incomplete"), warning: count("warning") });
+      const cableIds = new Set(filtered().map(cable => cable.id));
+      const visible = data.problems.filter(issue => {
+        if (issueSeverity && issue.severity !== issueSeverity) return false;
+        const target = issue.target || routingIssueTarget(project, issue);
+        if (target?.cableId && !cableIds.has(target.cableId)) return false;
+        return true;
+      });
+      const groups = routingIssueGroups(visible);
+      const shown = groups.slice(0, 200);
+      groupList.replaceChildren(...shown.map(group => {
+        const first = group.issues[0];
+        const box = uiEl("details", { class: "routing-issue-group routing-issue-group--" + group.severity });
+        box.append(uiEl("summary", {}, [
+          uiEl("span", { class: "routing-issue-state", text: words.issueSeverities[group.severity] || group.severity }),
+          uiEl("span", { class: "routing-issue-title", text: first.messageKey && text(first.messageKey, first.args) !== first.messageKey ? text(first.messageKey, first.args) : strings.routingOutput.publicIssue }),
+          group.issues.length > 1 ? uiEl("span", { class: "routing-issue-count", text: text("routing.issuePairs", { count: group.issues.length }) }) : null,
+        ].filter(Boolean)));
+        const inner = uiEl("div", { class: "routing-issue-pairs" });
+        if (group.kind === "place") inner.append(uiButton(words.issueShowPlace, { attrs: { "data-routing-issue-place": group.key }, on: { click: () => focusIssue(first) } }));
+        const pairRows = group.issues.slice(0, 40);
+        for (const issue of pairRows) inner.append(uiButton(issueText(issue), { class: "ui-btn routing-issue-pair", on: { click: () => focusIssue(issue) } }));
+        if (group.issues.length > pairRows.length) inner.append(uiEl("p", { class: "routing-note", text: text("routing.issuePairsHidden", { count: group.issues.length - pairRows.length }) }));
+        box.append(inner);
+        return box;
+      }));
+      if (groups.length > shown.length) groupList.append(uiEl("p", { class: "routing-note", text: text("routing.issueGroupsHidden", { count: groups.length - shown.length }) }));
+      if (!visible.length) groupList.append(uiEl("p", { text: words.noIssues }));
+    };
+    drawIssues();
+    issuesBox.append(counts, severityChoice, groupList);
+    target.append(issuesBox);
     const editable = appAllows("editRouting", state);
     const constraints = detailBox(words.constraints);
     for (const c of project.routingConstraints || []) if (!c.schemeId || c.schemeId === state.schemeId) constraints.append(uiButton(c.label || words.constraintKinds[c.kind], { class: "ui-btn routing-cable", attrs: !editable||display!=="plan"?{disabled:""}:{}, on: { click: () => { if (editable) showConstraintForm(c.kind, c); } } }));
@@ -711,6 +760,16 @@ function mountRouting(host, api) {
   function focusIssue(issue) {
     const project = getState().project;
     const target=issue.target || routingIssueTarget(project,issue);
+    // Конкретное место конфликта: для расстояния показываем точку ближайших
+    // участков, а не только выбираем кабель.
+    const evidencePoint=issue.evidence?.pointMm;
+    if(["systemDistance","distanceCrossing"].includes(issue.code) && evidencePoint && Number.isFinite(evidencePoint.x)){
+      const schemeId=target.schemeId || getState().schemeId;
+      const origin=schemeAnchorOriginMm(project,schemeId);
+      issuePoint={x:evidencePoint.x-origin.x,y:evidencePoint.y-origin.y};issueScheme=schemeId;
+      if(getState().schemeId!==schemeId)setState({schemeId});
+      paint();
+    }
     const focusField=()=>{const controls=[...right.querySelectorAll("input,select,textarea")];const input=controls.find(n=>n.name===target.field || n.name===target.field.split(".").at(-1));if(input){input.focus();input.scrollIntoView({block:"center"});}};
     if(form){focusField();return;}
     if(target.selection && ["ledSection","node"].includes(target.selection.kind)) {revealProperties();setState({routingSelection:target.selection,...(target.schemeId?{schemeId:target.schemeId}:{})});queueMicrotask(focusField);return;}
@@ -1434,7 +1493,7 @@ function mountRouting(host, api) {
     }
     const hit = planItems && hitRoutingPlan(planItems, point, view, { handles: appAllows("editRouting", getState()) });
     if (hit?.kind === "segment") { editSelection = { kind: "segment", id: hit.id }; setState({ routingSelection: { kind: "cable", id: hit.cableIds.includes(getState().routingSelection?.id) ? getState().routingSelection.id : hit.cableIds[0] } }); }
-    else if (!hit) { editSelection = null; setState({ routingSelection: null }); }
+    else if (!hit) { editSelection = null; issuePoint = null; issueScheme = null; setState({ routingSelection: null }); }
   });
   canvas.addEventListener("dblclick", event => {
     if (!appAllows("editRouting", getState()) || form || display!=="plan") return;

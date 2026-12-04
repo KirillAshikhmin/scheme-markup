@@ -1560,6 +1560,19 @@ body {
 .routing-plan-legend dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 10px; max-height:260px; overflow:auto; margin:6px 0 0; }
 .routing-plan-legend dt { font-weight:700; }
 .routing-plan-legend dd { margin:0; overflow-wrap:anywhere; }
+/* Замечания: серьёзность — полосой у строки, а не красным текстом всего списка. */
+.routing-issue-counts { margin:0 0 6px; font-weight:600; }
+.routing-issue-groups { display:grid; gap:4px; }
+.routing-issue-group { border:1px solid var(--panel-line); border-left-width:4px; border-radius:6px; background:#fff; }
+.routing-issue-group--error { border-left-color:#b42330; }
+.routing-issue-group--incomplete { border-left-color:#b45309; }
+.routing-issue-group--warning { border-left-color:#64748b; }
+.routing-issue-group summary { display:flex; gap:8px; align-items:baseline; padding:6px 8px; cursor:pointer; }
+.routing-issue-state { flex:none; font-size:11px; text-transform:uppercase; letter-spacing:.02em; color:#475569; }
+.routing-issue-title { flex:1; min-width:0; overflow-wrap:anywhere; }
+.routing-issue-count { flex:none; font-weight:650; color:#475569; }
+.routing-issue-pairs { display:grid; gap:4px; padding:0 8px 8px 12px; }
+.routing-issue-pair { text-align:left; }
 .routing-pane-head, .compact-panel-name, .compact-pane-close { display:none; }
 #app .routing-workspace.is-compact { display:block; position:relative; }
 #app .routing-workspace.is-compact .routing-plan { height:100%; }
