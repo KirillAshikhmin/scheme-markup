@@ -46,3 +46,18 @@ test("схема подключений связывает щит и две на
   assert.deepEqual(diagram.nodes.map(n=>[n.label,n.depth]),[["Щит",0],["Коробка",1],["Нагрузка А",2],["Нагрузка Б",2]]);
   assert.deepEqual(diagram.edges.map(e=>[e.from,e.to,e.label]),[["10","20","A"],["20","30","B"],["20","40","C"]]);
 });
+
+test('план по выбранным системам сужает только листы, журнал остаётся полным', () => {
+  const make = (id, label, system) => ({ id, label, status: 'connected', systems: [system], schemeIds: ['1'],
+    roles: [{ lineId: id, coreMap: [] }], fromLabel: 'Щит', toLabel: 'Коробка',
+    path: { lengthMm: 1000, spans: [{ schemeId: '1', toSchemeId: '1', points: [{ x: 0, y: 0, z: 0 }, { x: 1000, y: 0, z: 0 }] }] } });
+  const view = { status: 'draft', checks: { geometry: { state: 'idle' }, topology: { state: 'idle' } },
+    cables: [make('1', 'Сила', 'power'), make('2', 'Шина', 'dali')], nodes: [],
+    lines: [{ id: '1', label: 'Сила', system: 'power', source: { nodeId: '0' }, members: [] }, { id: '2', label: 'Шина', system: 'dali', source: { nodeId: '0' }, members: [] }],
+    geometry: { floors: [{ schemeId: '1', originMm: { x: 0, y: 0 }, datum: { baseMm: 0 } }], nodes: [] }, problems: [] };
+  const pages = presentation.buildRoutingSheets(view, null, { systems: ['dali'] });
+  const plan = pages.find(page => page.kind === 'plan');
+  assert.deepEqual(plan.routes.map(route => route.label), ['Шина'], 'на плане только выбранная система');
+  const journal = pages.filter(page => page.kind === 'schedule').flatMap(page => page.rows.map(row => row[0]));
+  assert.deepEqual(journal, ['Сила', 'Шина'], 'кабельный журнал не сужен фильтром систем');
+});

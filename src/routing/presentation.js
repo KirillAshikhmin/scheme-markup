@@ -283,12 +283,17 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
     if (selected && !selected.has(schemeId)) continue;
     const floor = {schemeId,originMm,baseMm:datum ? datum.baseMm : view.geometry.floors.length===1 ? 0 : null};
     const subtitle = schemeTitle(schemeId);
-    const routes = view.cables.flatMap(cable=>cable.path.spans.filter(span=>span.schemeId===schemeId || span.toSchemeId===schemeId)
+    // План выбранных систем: тот же состав кабелей, что виден на экране при
+    // фильтре. Журнал и ведомости остаются по всем кабелям.
+    const chosenSystems = new Set(options.systems || []);
+    const routeCables = chosenSystems.size ? view.cables.filter(cable => (cable.systems || []).some(system => chosenSystems.has(system))) : view.cables;
+    const routes = routeCables.flatMap(cable=>cable.path.spans.filter(span=>span.schemeId===schemeId || span.toSchemeId===schemeId)
       .map(span=>({...span,locked:view.geometry.segments?.find(item=>item.id===span.segmentId)?.locked,label:cableLabel(cable),status:cable.status,
         systems:[...new Set(cable.roles.map(role=>lines.get(role.lineId)?.system).filter(Boolean))],
         system:lines.get(cable.roles[0]?.lineId)?.system})));
     for (const section of view.ledSections || []) {
       if (section.schemeId !== schemeId || !section.geometry.points.length) continue;
+      if (chosenSystems.size && !chosenSystems.has("ledDc")) continue;
       routes.push({schemeId,toSchemeId:schemeId,points:section.geometry.points,label:section.label,system:"ledDc",systems:["ledDc"],status:"connected"});
     }
     const routePoints = routes.map(route=>route.points);
@@ -599,7 +604,7 @@ export function buildRoutingOutputSnapshot(source, options = {}) {
   const createdAt=issued?.results.outputCreatedAt || options.createdAt || new Date().toISOString();
   const revision=project.updatedAt || project.createdAt;
   const madeAt=new Date(createdAt).toLocaleDateString("ru-RU");
-  const sheets=options.print===false?[]:buildRoutingSheets(tableView,null,{schemes,schemeIds,madeAt,revision,outputTables:tables});
+  const sheets=options.print===false?[]:buildRoutingSheets(tableView,null,{schemes,schemeIds,madeAt,revision,outputTables:tables,...(options.systems?.length?{systems:options.systems}:{})});
   return routingFreezeOutput({project,createdAt,revision,reports,view:tableView,schedule,tables,sheets});
 }
 

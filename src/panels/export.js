@@ -12,6 +12,7 @@ import { scenarioLibIndex, scenarioLibRefOf } from "../scenarioLib.js";
 import { strings, text } from "../strings.js";
 import { VIEW_LINK_PARAM, viewLinkPack } from "../viewLink.js";
 import { buildRoutingOutputSnapshot, buildRoutingSheets, routingOutputDateTime, routingOutputCsv, routingOutputReports } from "../routing/presentation.js";
+import { ROUTING_SYSTEMS } from "../routing/model.js";
 import { routingWorkspaceChecks } from "../projectChecks.js";
 import {
   elevationPlan,
@@ -1362,17 +1363,25 @@ export function exportRoutingDialog(api, selected = null) {
   const snapshotLabel=uiEl("p",{class:"modal__text"});
   const csvKind=uiEl("select",{class:"ui-select",attrs:{"data-routing-csv-kind":""}});
   const floors=uiEl("fieldset",{},[uiEl("legend",{text:words.pickFloors}),...choices.map(choice=>choice.label)]);
-  const body=uiEl("div",{class:"routing-output-dialog"},[floors,snapshotLabel,uiField(words.csvKind,csvKind),status]);
+  // План по выбранным системам: журнал и ведомости остаются по всем кабелям.
+  const systemChoices=ROUTING_SYSTEMS.map(key=>{
+    const input=uiEl("input",{attrs:{type:"checkbox",checked:"checked","data-routing-system-choice":key}});
+    return {key,input,label:uiEl("label",{class:"ui-check"},[input,uiEl("span",{text:strings.routing.systems[key]})])};
+  });
+  const systems=uiEl("fieldset",{},[uiEl("legend",{text:words.pickSystems}),...systemChoices.map(choice=>choice.label)]);
+  const body=uiEl("div",{class:"routing-output-dialog"},[floors,systems,snapshotLabel,uiField(words.csvKind,csvKind),status]);
   let snapshot=null;
   function selectSnapshot() {
     const schemeIds=choices.filter(choice=>choice.input.checked).map(choice=>choice.scheme.id);
+    const chosenSystems=systemChoices.filter(choice=>choice.input.checked).map(choice=>choice.key);
+    const systemsOption=chosenSystems.length&&chosenSystems.length<ROUTING_SYSTEMS.length?{systems:chosenSystems}:{};
     snapshot=null;status.textContent="";
     if(schemeIds.length){
       try {
         if(selected && schemeIds.length===schemes.length){
-          const sheets=buildRoutingSheets(selected.view,null,{schemes,schemeIds,madeAt:new Date(selected.createdAt).toLocaleDateString("ru-RU"),revision:selected.revision,outputTables:selected.tables});
+          const sheets=buildRoutingSheets(selected.view,null,{schemes,schemeIds,madeAt:new Date(selected.createdAt).toLocaleDateString("ru-RU"),revision:selected.revision,outputTables:selected.tables,...systemsOption});
           snapshot={...selected,sheets};
-        }else snapshot=buildRoutingOutputSnapshot(project,{reports,schemes,schemeIds,readonly:!appAllows("checkRouting",state)});
+        }else snapshot=buildRoutingOutputSnapshot(project,{reports,schemes,schemeIds,readonly:!appAllows("checkRouting",state),...systemsOption});
       } catch(error) {
         status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});
       }
@@ -1431,6 +1440,7 @@ export function exportRoutingDialog(api, selected = null) {
     }
   });
   floors.addEventListener("change",selectSnapshot);
+  systems.addEventListener("change",selectSnapshot);
   selectSnapshot();
 }
 

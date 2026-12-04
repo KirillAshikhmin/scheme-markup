@@ -190,7 +190,14 @@ function routingDaliChecks(project, line, members, wired, issue) {
   routingDaliPaths(wired.graph, issue, [line.source, ...members, ...(supply?.kind === "external" && supplyPort ? [supplyPort] : [])].map(routingPortKey), wired.links, { ...profile, maximumMa: supply?.maximumMa });
 }
 
+// Объект неизменяем: любая правка приходит новым `project`. Повторный
+// полный расчёт того же объекта — чистая трата времени (панель предупреждений
+// спрашивает его на каждую перерисовку). Внешние входы (готовая геометрия,
+// готовые issues, длина кабеля) кэш не используют.
+let routingValidateCache = null;
 export function validateRouting(project, context = {}) {
+  const external = Boolean(context.geometry || context.issues || context.cableLength);
+  if (!external && routingValidateCache?.project === project) return routingValidateCache.issues;
   const geometry = context.geometry || buildRoutingGeometry(project);
   const issues = [...(geometry.problems || []), ...routingLedChecks(project, geometry), ...routingNetworkProblems(project)];
   if(routingContactMode(project))issues.push(...routingTerminalProblems(project));
@@ -288,6 +295,7 @@ export function validateRouting(project, context = {}) {
     if (line.system === "dali") routingDaliChecks(project, line, members, wired, issue);
     else routingModbusChecks(project, line, members, wired, nodes, issue);
   }
+  if (!external) routingValidateCache = { project, issues };
   return issues;
 }
 
