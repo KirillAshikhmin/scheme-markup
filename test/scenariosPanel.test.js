@@ -1,3 +1,4 @@
+import { SCREEN_MODES } from "../src/app.js";
 // Режим «Сценарии»: список, команды над объектом, заготовки, устройства,
 // «Типы без аксессуара» (таск 10 сценариев; истории 1.7, 4.2, 4.22–4.25, 4.27–4.29).
 //
@@ -370,7 +371,8 @@ test("режим подключён: точка монтирования, сти
     assert.ok(strings.history[key] && strings.history[key].length > 0, "нет ярлыка истории " + key);
   }
   const screens = readFileSync(new URL("../src/panels/screens.js", import.meta.url), "utf8");
-  assert.match(screens, /\["drawing", "scheme", "volume", "scenarios"\]/);
+  assert.match(screens, /for \(const screen of SCREEN_MODES\)/);
+  assert.equal(SCREEN_MODES.indexOf("routing"), SCREEN_MODES.indexOf("scenarios") + 1);
 });
 
 // ——— полоса и журнал — сборка «Схемы» (ревью ветки, F1) ———————————————————

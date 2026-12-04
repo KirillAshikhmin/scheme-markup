@@ -1,3 +1,4 @@
+import { routingReconcile } from "./routing/model.js";
 // Формат файла проекта: один zip с project.json, планами в schemes/ и README.txt.
 // Zip пишется и читается здесь же, без библиотек: CompressionStream("deflate-raw")
 // там, где он есть, и «stored» (без сжатия) там, где его нет. Читаются оба варианта.
@@ -428,7 +429,7 @@ function migrateProject(loaded, options = {}) {
     migrateScenarioLib(migrateScenarios(dictionary).project, options.library).project,
   ).project;
   const numbered = thingMarksMigrated(loaded) ? renumbered : migrateThingMarks(renumbered).project;
-  const migrated = migrateDevices(numbered).project;
+  const migrated = routingReconcile(migrateDevices(numbered).project);
   // Миграция могла убрать нечитаемые записи — версия считается по итогу.
   const current = projectFormatVersion(migrated);
   return migrated.formatVersion === current ? migrated : { ...migrated, formatVersion: current };

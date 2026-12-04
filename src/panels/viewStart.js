@@ -1,3 +1,4 @@
+import {openEquipmentWindow} from "./equipment.js";
 import { REVIEW_DRAFT_SETTING, reviewDraftForget } from "../reviewNotes.js";
 // Слот объекта на странице просмотра (таск 02 просмотра; R01.1, R03, R03.1,
 // R03.2, G04, G04.1, G07, G08, G21, G22, R13i.1, R12i.1).
@@ -237,6 +238,10 @@ function mountViewStart(host, api) {
     class: "ui-btn view-head__scenarios",
     on: { click: () => viewScenariosOpen(api) },
   });
+  const equipmentButton=uiIconLabelButton("table",strings.equipmentProject.scheduleTable,{
+    class:"ui-btn view-head__equipment",attrs:{"data-view-equipment":""},
+    on:{click:()=>{if(getState().project?.publicEquipment)openEquipmentWindow(api);}},
+  });
   const picker = uiEl("input", {
     class: "view-head__picker",
     type: "file",
@@ -278,7 +283,7 @@ function mountViewStart(host, api) {
   menuButton.setAttribute("aria-haspopup", "true");
   menuButton.setAttribute("aria-expanded", "false");
   const menu = uiEl("div", { class: "view-menu" }, [menuButton, menuList]);
-  const head = uiEl("div", { class: "view-head mount" }, [nameNode, dateNode, scenariosButton, menu, picker]);
+  const head = uiEl("div", { class: "view-head mount" }, [nameNode, dateNode, scenariosButton, equipmentButton, menu, picker]);
   const header = typeof document !== "undefined" ? document.getElementById("app-header") : null;
   if (header) header.append(head);
 
@@ -307,6 +312,7 @@ function mountViewStart(host, api) {
 
   function renderHead(project) {
     head.hidden = !project;
+    equipmentButton.hidden=!project?.publicEquipment?.groups?.some(group=>group.rows?.length);
     if (!project) {
       if (typeof document !== "undefined") document.title = strings.view.title;
       return;

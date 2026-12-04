@@ -1,3 +1,4 @@
+import {resolveOpeningSections} from "../openingSections.js";
 // «Объём»: пол, потолок, вещи чертежа, лестница, этажи стопкой, двусвет и
 // потолок под его дырой.
 //
@@ -67,6 +68,8 @@ import {
 import { volumeDoorOpen } from "./walls.js";
 import { volumeCurtainShare } from "./sun.js";
 import { volumeModelFaces } from "./marks.js";
+import {effectiveObjectGeometry,effectiveCeilingSurfaces,findScheme,effectiveCurtainGeometry,effectiveMountingInState} from "../model.js";
+import {mountingVolumeFaces,mountingVolumeMap,mountingCurtainFaces} from "./mounting.js";
 
 // ——— пол, потолок, объекты ———————————————————————————————————————————————
 
@@ -121,6 +124,7 @@ export function volumeRooms(project, schemeId) {
     }
     if (!ok || points.length < 3) continue;
     const height = volumeHeightMm(project, schemeId, outline.roomId);
+    if(outline.ceiling||findScheme(project,schemeId)?.ceiling){const surfaces=effectiveCeilingSurfaces(project,schemeId,null,outline.id);if(surfaces.finishedMm!=null&&!surfaces.issues.length){height.mm=surfaces.finishedMm;height.known=true;}}
     const room = outline.roomId ? findRoom(project, outline.roomId) : null;
     rooms.push({
       outlineId: outline.id,
@@ -200,8 +204,9 @@ export function volumeClimateGeometry(project) {
         const areaMm2 = Math.max(0, Number(opening.widthMm) || 0) * Math.max(0, Number(opening.heightMm) || 0);
         const window = !openingWalkThrough(opening.kind);
         const cell = openingVentCell(opening);
-        const ventMm2 = cell ? areaMm2 * (cell.toShare - cell.fromShare) * (cell.topShare - cell.bottomShare) : 0;
-        ways.push({ id: opening.id, a, b, areaMm2, window, leaf: openingOpens(opening.kind), ventMm2 });
+        const resolved=opening.sections?.length?resolveOpeningSections(opening,opening.sections):null;
+        const ventMm2 = resolved?resolved.openableAreaMm2:cell ? areaMm2 * (cell.toShare - cell.fromShare) * (cell.topShare - cell.bottomShare) : 0;
+        ways.push({ id: opening.id, a, b, areaMm2, window, leaf: openingOpens(opening.kind), ventMm2, ...(resolved?{sections:resolved.sections}:{}) });
         if (window && (!a || !b)) rooms.get(a || b).windowsMm2 += areaMm2;
       }
     }
@@ -443,7 +448,18 @@ export function volumeTiltFaces(faces, from, tilt) {
  * Вещь без устройства остаётся как была: хозяина у её граней нет, и светиться
  * ей нечем.
  */
-export function volumeObjectFaces(project, schemeId, object, fallbackHeightMm, out = [], clear = true, open = false) {
+export function volumeObjectFaces(project,schemeId,object,fallbackHeightMm,out=[],clear=true,open=false,openDoorIds=null) {
+ if(object?.curtainInstallation)return mountingCurtainFaces(effectiveCurtainGeometry(project,{kind:"object",id:object.id},open?1:0),VOLUME_OBJECT_RGB,out,{markId:markOfObject(project,object.id)?.id||null,clear});
+ const start=out.length;
+ volumeLegacyObjectFaces(project,schemeId,object,fallbackHeightMm,out,clear,open);
+ if(object?.mounting){
+  const frame=volumeObjectFrame(project,schemeId,object,fallbackHeightMm);
+  const geometry=effectiveMountingInState(project,{kind:"object",id:object.id},openDoorIds);
+  mountingVolumeFaces(out,start,mountingVolumeMap(frame,geometry));
+ }
+ return out;
+}
+function volumeLegacyObjectFaces(project, schemeId, object, fallbackHeightMm, out = [], clear = true, open = false) {
   // Отметка «Прозрачные объекты» (правка после сборки сценариев): «если
   // выключить, то становятся не прозрачными. По умолчанию вкл.» Снята — вещь
   // плотная, как стена; тюль шторы — тело метки, его отметка не трогает.

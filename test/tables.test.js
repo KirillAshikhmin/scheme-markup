@@ -922,7 +922,7 @@ test("лист оборудования, сужённый помещением, 
   assert.equal(tableRowCount(table), 1);
 });
 
-test("подвал оборудования — это закупка: штуки по моделям и производителям", () => {
+test("подвал размещений — прежние записи по моделям и производителям", () => {
   const { box, relay, dimmer } = tablesEquipmentFixture();
   const table = equipmentTable(box.project, null);
 
@@ -936,8 +936,8 @@ test("подвал оборудования — это закупка: штук�
     ],
   );
   assert.equal(table.totalCount, 3);
-  assert.equal(table.totalLabel, "Всего штук");
-  // На несужённом листе закупка сходится с учётом объекта.
+  assert.equal(table.totalLabel, "Всего размещений");
+  // На несужённом листе число записей сходится с прежним счётчиком использования.
   assert.equal(table.totals[1].count, equipmentUsage(box.project, relay));
   assert.equal(table.totals[3].count, equipmentUsage(box.project, dimmer));
 
@@ -985,7 +985,7 @@ test("Markdown и буфер обмена: модель в строке, заг�
   assert.equal(markdown.includes("## Реле двухканальное"), false, "модель снова стала заголовком группы");
   assert.ok(markdown.includes("## Итого"));
   assert.ok(markdown.includes("| — Реле двухканальное (RL-2) | 2 |"));
-  assert.ok(markdown.includes("| Всего штук | 3 |"));
+  assert.ok(markdown.includes("| Всего размещений | 3 |"));
 
   const tsv = toTsv(table).split("\n");
   assert.deepEqual(tsv, [
@@ -1001,7 +1001,7 @@ test("Markdown и буфер обмена: модель в строке, заг�
   assert.equal(rooms[4], "Холл");
 });
 
-test("CSV оборудования — таблица для Excel: те же колонки, закупка за пустой строкой", () => {
+test("CSV размещений — таблица для Excel: прежнее количество явно подписано как размещения", () => {
   const { box } = tablesEquipmentFixture();
   const csv = toCsv(equipmentTable(box.project, { roomId: box.rooms.hall }));
   assert.deepEqual(csv.replace(/^﻿/, "").split("\r\n"), [
@@ -1012,9 +1012,9 @@ test("CSV оборудования — таблица для Excel: те же к
     "Р1;Диммер;;Холл;розетки у кресла;",
     "",
     "Итого",
-    "Производитель;Модель;Штук",
+    "Производитель;Модель;Прежние размещения",
     "Shelly;Диммер;1",
-    "Всего штук;;1",
+    "Всего размещений;;1",
     "",
   ]);
 });

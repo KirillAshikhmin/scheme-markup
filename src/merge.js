@@ -1,3 +1,6 @@
+import {MOUNTING_COLLECTIONS} from "./mountingData.js";
+import { EQUIPMENT_PERSISTED_COLLECTIONS } from "./equipmentStorage.js";
+import { ROUTING_COLLECTIONS, routingReconcile, routingInputStamp } from "./routing/model.js";
 // Слияние двух экземпляров одного объекта. Чистый модуль: ни DOM, ни файлов —
 // на вход два объекта и общий предок (если он есть), на выход слитый объект и
 // перечень того, что разошлось.
@@ -20,6 +23,8 @@
 
 import {
   COMMENT_TYPE_ID,
+  equipmentModelReferences,
+  projectFormatVersion,
   MARK_NUMBER_MAX,
   commentCodeOf,
   idNumberOf,
@@ -49,6 +54,9 @@ import { strings } from "./strings.js";
 // поэтому — коллекция, которой здесь нет, в слитый объект не попадает вовсе,
 // и чертёж напарника пропал бы целиком и молча.
 export const MERGE_ENTITIES = [
+  ...ROUTING_COLLECTIONS,
+  ...EQUIPMENT_PERSISTED_COLLECTIONS,
+  ...MOUNTING_COLLECTIONS,
   "categories",
   "markTypes",
   "rooms",
@@ -90,6 +98,9 @@ const MERGE_ORDERED = [
 // объектов не должно заводить их пустыми: это была бы правка на пустом месте,
 // и два одинаковых файла перестали бы сливаться в «ничего не изменилось».
 const MERGE_OPTIONAL = [
+  ...ROUTING_COLLECTIONS,
+  ...EQUIPMENT_PERSISTED_COLLECTIONS,
+  ...MOUNTING_COLLECTIONS,
   "outlines",
   "equipmentTypes",
   "equipment",
@@ -328,7 +339,7 @@ function mergeLabel(entity, item, typeCodes) {
   if (entity === "schemeObjects") return strings.subjects.schemeObject;
   // У привязки логики имени нет — в отчёте её называет род, как стену.
   if (entity === "logicBindings") return strings.subjects.logicBinding;
-  return item.name || "";
+  return item.label || item.name || "";
 }
 
 // Слияние одной коллекции. Возвращает список сущностей и дописывает в отчёт
@@ -786,7 +797,8 @@ function mergeReferences(merged, report, sources, winner) {
   // ради размещений, которые пережили чистку меток.
   mergeRestore(merged, "equipmentTypes", mergeRefs(merged.equipment, "typeId"), sources, report, winner);
   const placed = merged.placements.filter((placement) => marks.has(placement.markId));
-  mergeRestore(merged, "equipment", mergeRefs(placed, "equipmentId"), sources, report, winner);
+  mergeRestore(merged, "equipment", new Set(equipmentModelReferences({ ...merged, placements: placed }).map(ref => ref.equipmentId)), sources, report, winner);
+  mergeRestore(merged, "equipmentTypes", mergeRefs(merged.equipment, "typeId"), sources, report, winner);
 
   // Вернуть тип модели оказалось неоткуда. Тип у единицы необязателен («тип не
   // заполнен» — не поломка), а ссылка в никуда читается как пустая колонка и
@@ -966,6 +978,33 @@ function mergeIdClash(ours, theirs, base, winner) {
     }
     if (found.length > 0) clashed.set(entity, found);
   }
+  // Новый граф разводится целиком: совпавшая геометрия его узла не даёт
+  // права склеить два физических назначения. Вложенные порты — свой вид.
+  if (ROUTING_COLLECTIONS.some(kind => clashed.has(kind))) {
+    for (const kind of ROUTING_COLLECTIONS) {
+      const known = new Set(mergeList(base, kind).map(item => item.id));
+      const mine = new Set(mergeList(ours, kind).map(item => item.id));
+      const ids = mergeList(theirs, kind).filter(item => mine.has(item.id) && !known.has(item.id)).map(item => item.id);
+      if (ids.length) clashed.set(kind, ids);
+    }
+  }
+  // Совпадение тела порта не склеивает клеммы, добавленные к разным
+  // прежним узлам: владельца сравниваем до переселения номеров.
+  const portList = source => mergeList(source, "routingNodes").flatMap(node => (node.ports || []).map(port => ({ nodeId: node.id, port })));
+  const basePorts = new Set(portList(base).map(entry => entry.port.id));
+  const oursPorts = new Map(portList(ours).map(entry => [entry.port.id, entry]));
+  const clashPorts = portList(theirs).filter(entry => !basePorts.has(entry.port.id) && oursPorts.has(entry.port.id) && (clashed.has("routingNodes") || oursPorts.get(entry.port.id).nodeId !== entry.nodeId || !mergeSame(oursPorts.get(entry.port.id).port, entry.port))).map(entry => entry.port.id);
+  if (clashPorts.length) clashed.set("routingPorts", clashPorts);
+  // A concurrent physical graph moves as a whole; identical display bindings
+  // must not join functions belonging to different newly created units.
+  if (EQUIPMENT_PERSISTED_COLLECTIONS.some(kind => clashed.has(kind))) {
+    for (const kind of [...EQUIPMENT_PERSISTED_COLLECTIONS, "placements"]) {
+      const known = new Set(mergeList(base, kind).map(item => item.id));
+      const mine = new Set(mergeList(ours, kind).map(item => item.id));
+      const ids = mergeList(theirs, kind).filter(item => mine.has(item.id) && !known.has(item.id) && (kind !== "placements" || item.unitId || item.functionId)).map(item => item.id);
+      if (ids.length) clashed.set(kind, ids);
+    }
+  }
   if (clashed.size === 0) return { ours, theirs, reissued: [] };
   // Переезжает проигравший спор: обе стороны считают это из одной пары и
   // приходят к одному ответу.
@@ -1108,6 +1147,26 @@ export function mergeProjects(ours, theirs, base, options = {}) {
   mergeStamp(merged, ours, theirs, winner);
   mergeSite(merged, ours, theirs, winner);
   mergeBuilding(merged, ours, theirs, winner);
+  if (ours.routingVersion === 1 || theirs.routingVersion === 1) {
+    merged.routingVersion = 1;
+    merged.formatVersion = 11;
+    const mine = ours.routingSettings, incoming = theirs.routingSettings, prior = ancestor?.routingSettings;
+    const settings = mine === undefined ? incoming : incoming === undefined ? mine : mergeSame(mine, prior) ? incoming : mergeSame(incoming, prior) ? mine : winner === "theirs" ? incoming : mine;
+    if (settings !== undefined) merged.routingSettings = settings;
+    if (mine !== undefined && incoming !== undefined && !mergeSame(mine, incoming) && !mergeSame(mine, prior) && !mergeSame(incoming, prior)) report.conflicts.push({ code: "bothChanged", entity: "routingSettings", id: ours.id, kept: winner, item: settings, other: settings === mine ? incoming : mine });
+    const reconciled = routingReconcile(merged);
+    for (const kind of ROUTING_COLLECTIONS) {
+      if (!merged[kind]) continue;
+      for (const item of merged[kind]) {
+        const repaired = reconciled[kind].find(record => record.id === item.id);
+        if (routingInputStamp(item) !== routingInputStamp(repaired)) report.conflicts.push({ code: "danglingRef", entity: kind, id: item.id, kept: winner, item: repaired, other: item });
+      }
+    }
+    Object.assign(merged, reconciled);
+    // Снимок проверки не подтверждает граф, чьи части пришли из разных копий.
+    const routingChanged = ROUTING_COLLECTIONS.some(kind => !mergeSame(ours[kind], merged[kind])) || !mergeSame(ours.routingSettings, merged.routingSettings);
+    if (routingChanged) for (const kind of ["routingLines", "routingCables"]) if (merged[kind]) merged[kind] = merged[kind].map(item => ({ ...item, review: { ...item.review, status: "stale" } }));
+  }
   // Ключ проекта сходится. Есть у одного — берут оба: это факт, а не мнение, и
   // после первой же встречи родство перестаёт быть догадкой. Есть у обоих и
   // разные (копии разошлись до появления ключей) — берётся меньший по строке:
@@ -1143,6 +1202,7 @@ export function mergeProjects(ours, theirs, base, options = {}) {
   // проекта и отметки времени, — применяется молча: показывать «приехали
   // правки: 0» и обрывать историю не за что. Работой это не является ни в
   // каком смысле, а ключ до объекта доехать должен.
+  if (EQUIPMENT_PERSISTED_COLLECTIONS.some(kind => (merged[kind] || []).length) || (merged.placements || []).some(row => row.unitId != null || row.functionId != null || row.bindingRole != null)) merged.formatVersion = projectFormatVersion(merged);
   const quiet = mergeSame({ ...ours, key: merged.key, updatedAt: merged.updatedAt }, merged);
 
   return {

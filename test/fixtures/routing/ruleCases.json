@@ -1,0 +1,1450 @@
+[
+  {
+    "id": "ampacityPvc2-Cu2.5-B2",
+    "tableId": "ampacityPvc2",
+    "query": {
+      "continuousDuty": true,
+      "frequencyHz": 50,
+      "installationConfirmed": true,
+      "conductorShapeConfirmed": true,
+      "material": "Cu",
+      "sectionMm2": 2.5,
+      "method": "B2"
+    },
+    "expectedStatus": "value",
+    "expected": 23
+  },
+  {
+    "id": "ampacityPvc2-unknown",
+    "tableId": "ampacityPvc2",
+    "query": {
+      "continuousDuty": true,
+      "frequencyHz": 50,
+      "installationConfirmed": true,
+      "conductorShapeConfirmed": true,
+      "material": "Cu",
+      "sectionMm2": null,
+      "method": "B2"
+    },
+    "expectedStatus": "incomplete",
+    "expected": null
+  },
+  {
+    "id": "ampacityPvc2-alloy",
+    "tableId": "ampacityPvc2",
+    "query": {
+      "continuousDuty": true,
+      "frequencyHz": 50,
+      "installationConfirmed": true,
+      "conductorShapeConfirmed": true,
+      "material": "Al8030_8176",
+      "sectionMm2": 2.5,
+      "method": "B2"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "ampacityPvc2-material-gap",
+    "tableId": "ampacityPvc2",
+    "query": {
+      "continuousDuty": true,
+      "frequencyHz": 50,
+      "installationConfirmed": true,
+      "conductorShapeConfirmed": true,
+      "material": "Al",
+      "sectionMm2": 2.5,
+      "method": "D2"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "ampacityXlpe2-Cu2.5-B2",
+    "tableId": "ampacityXlpe2",
+    "query": {
+      "continuousDuty": true,
+      "frequencyHz": 50,
+      "installationConfirmed": true,
+      "conductorShapeConfirmed": true,
+      "material": "Cu",
+      "sectionMm2": 2.5,
+      "method": "B2"
+    },
+    "expectedStatus": "value",
+    "expected": 30
+  },
+  {
+    "id": "ampacityXlpe2-unknown",
+    "tableId": "ampacityXlpe2",
+    "query": {
+      "continuousDuty": true,
+      "frequencyHz": 50,
+      "installationConfirmed": true,
+      "conductorShapeConfirmed": true,
+      "material": "Cu",
+      "sectionMm2": null,
+      "method": "B2"
+    },
+    "expectedStatus": "incomplete",
+    "expected": null
+  },
+  {
+    "id": "ampacityXlpe2-alloy",
+    "tableId": "ampacityXlpe2",
+    "query": {
+      "continuousDuty": true,
+      "frequencyHz": 50,
+      "installationConfirmed": true,
+      "conductorShapeConfirmed": true,
+      "material": "Al8030_8176",
+      "sectionMm2": 2.5,
+      "method": "B2"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "ampacityXlpe2-material-gap",
+    "tableId": "ampacityXlpe2",
+    "query": {
+      "continuousDuty": true,
+      "frequencyHz": 50,
+      "installationConfirmed": true,
+      "conductorShapeConfirmed": true,
+      "material": "Al",
+      "sectionMm2": 2.5,
+      "method": "D2"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "ampacityPvc3-Cu2.5-B2",
+    "tableId": "ampacityPvc3",
+    "query": {
+      "continuousDuty": true,
+      "frequencyHz": 50,
+      "installationConfirmed": true,
+      "conductorShapeConfirmed": true,
+      "material": "Cu",
+      "sectionMm2": 2.5,
+      "method": "B2"
+    },
+    "expectedStatus": "value",
+    "expected": 20
+  },
+  {
+    "id": "ampacityPvc3-unknown",
+    "tableId": "ampacityPvc3",
+    "query": {
+      "continuousDuty": true,
+      "frequencyHz": 50,
+      "installationConfirmed": true,
+      "conductorShapeConfirmed": true,
+      "material": "Cu",
+      "sectionMm2": null,
+      "method": "B2"
+    },
+    "expectedStatus": "incomplete",
+    "expected": null
+  },
+  {
+    "id": "ampacityPvc3-alloy",
+    "tableId": "ampacityPvc3",
+    "query": {
+      "continuousDuty": true,
+      "frequencyHz": 50,
+      "installationConfirmed": true,
+      "conductorShapeConfirmed": true,
+      "material": "Al8030_8176",
+      "sectionMm2": 2.5,
+      "method": "B2"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "ampacityPvc3-material-gap",
+    "tableId": "ampacityPvc3",
+    "query": {
+      "continuousDuty": true,
+      "frequencyHz": 50,
+      "installationConfirmed": true,
+      "conductorShapeConfirmed": true,
+      "material": "Al",
+      "sectionMm2": 2.5,
+      "method": "D2"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "ampacityXlpe3-Al240-A2",
+    "tableId": "ampacityXlpe3",
+    "query": {
+      "continuousDuty": true,
+      "frequencyHz": 50,
+      "installationConfirmed": true,
+      "conductorShapeConfirmed": true,
+      "material": "Al",
+      "sectionMm2": 240,
+      "method": "A2"
+    },
+    "expectedStatus": "value",
+    "expected": 273
+  },
+  {
+    "id": "ampacityXlpe3-Cu2.5-B2",
+    "tableId": "ampacityXlpe3",
+    "query": {
+      "continuousDuty": true,
+      "frequencyHz": 50,
+      "installationConfirmed": true,
+      "conductorShapeConfirmed": true,
+      "material": "Cu",
+      "sectionMm2": 2.5,
+      "method": "B2"
+    },
+    "expectedStatus": "value",
+    "expected": 26
+  },
+  {
+    "id": "ampacityXlpe3-unknown",
+    "tableId": "ampacityXlpe3",
+    "query": {
+      "continuousDuty": true,
+      "frequencyHz": 50,
+      "installationConfirmed": true,
+      "conductorShapeConfirmed": true,
+      "material": "Cu",
+      "sectionMm2": null,
+      "method": "B2"
+    },
+    "expectedStatus": "incomplete",
+    "expected": null
+  },
+  {
+    "id": "ampacityXlpe3-alloy",
+    "tableId": "ampacityXlpe3",
+    "query": {
+      "continuousDuty": true,
+      "frequencyHz": 50,
+      "installationConfirmed": true,
+      "conductorShapeConfirmed": true,
+      "material": "Al8030_8176",
+      "sectionMm2": 2.5,
+      "method": "B2"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "ampacityXlpe3-material-gap",
+    "tableId": "ampacityXlpe3",
+    "query": {
+      "continuousDuty": true,
+      "frequencyHz": 50,
+      "installationConfirmed": true,
+      "conductorShapeConfirmed": true,
+      "material": "Al",
+      "sectionMm2": 2.5,
+      "method": "D2"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "temperatureAir40",
+    "tableId": "temperatureAir",
+    "query": {
+      "medium": "air",
+      "insulation": "PVC",
+      "ambientC": 40
+    },
+    "expectedStatus": "value",
+    "expected": 0.87
+  },
+  {
+    "id": "temperatureAir65",
+    "tableId": "temperatureAir",
+    "query": {
+      "medium": "air",
+      "insulation": "PVC",
+      "ambientC": 65
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "temperatureAirinterpolation",
+    "tableId": "temperatureAir",
+    "query": {
+      "medium": "air",
+      "insulation": "PVC",
+      "ambientC": 41
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "temperatureAirmedium",
+    "tableId": "temperatureAir",
+    "query": {
+      "medium": null,
+      "insulation": "PVC",
+      "ambientC": 40
+    },
+    "expectedStatus": "incomplete",
+    "expected": null
+  },
+  {
+    "id": "temperatureGround40",
+    "tableId": "temperatureGround",
+    "query": {
+      "medium": "groundDuct",
+      "insulation": "PVC",
+      "ambientC": 40
+    },
+    "expectedStatus": "value",
+    "expected": 0.77
+  },
+  {
+    "id": "temperatureGround65",
+    "tableId": "temperatureGround",
+    "query": {
+      "medium": "groundDuct",
+      "insulation": "PVC",
+      "ambientC": 65
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "temperatureGroundinterpolation",
+    "tableId": "temperatureGround",
+    "query": {
+      "medium": "groundDuct",
+      "insulation": "PVC",
+      "ambientC": 41
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "temperatureGroundmedium",
+    "tableId": "temperatureGround",
+    "query": {
+      "medium": null,
+      "insulation": "PVC",
+      "ambientC": 40
+    },
+    "expectedStatus": "incomplete",
+    "expected": null
+  },
+  {
+    "id": "two-bunched",
+    "tableId": "groupingAir",
+    "query": {
+      "medium": "air",
+      "sameType": true,
+      "equallyLoaded": true,
+      "spacingConditionConfirmed": true,
+      "method": "B2",
+      "arrangement": "bunched",
+      "circuits": 2
+    },
+    "expectedStatus": "value",
+    "expected": 0.8
+  },
+  {
+    "id": "unknown-group",
+    "tableId": "groupingAir",
+    "query": {
+      "medium": "air",
+      "sameType": true,
+      "equallyLoaded": true,
+      "spacingConditionConfirmed": true,
+      "method": "B2",
+      "arrangement": "bunched",
+      "circuits": null
+    },
+    "expectedStatus": "incomplete",
+    "expected": null
+  },
+  {
+    "id": "group-wrong-method",
+    "tableId": "groupingAir",
+    "query": {
+      "medium": "air",
+      "sameType": true,
+      "equallyLoaded": true,
+      "spacingConditionConfirmed": true,
+      "method": "B2",
+      "arrangement": "surfaceSingleLayer",
+      "circuits": 2
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "wood-one",
+    "tableId": "groupingAir",
+    "query": {
+      "medium": "air",
+      "sameType": true,
+      "equallyLoaded": true,
+      "spacingConditionConfirmed": true,
+      "method": "C",
+      "arrangement": "woodCeilingSingleLayer",
+      "circuits": 1
+    },
+    "expectedStatus": "value",
+    "expected": 0.95
+  },
+  {
+    "id": "soil-D1",
+    "tableId": "soilResistivity",
+    "query": {
+      "method": "D1",
+      "soilThermalKmW": 0.5,
+      "depthMm": 800,
+      "soilDrying": false
+    },
+    "expectedStatus": "value",
+    "expected": 1.26
+  },
+  {
+    "id": "soil-D2",
+    "tableId": "soilResistivity",
+    "query": {
+      "method": "D2",
+      "soilThermalKmW": 0.5,
+      "depthMm": 800,
+      "soilDrying": false
+    },
+    "expectedStatus": "value",
+    "expected": 1.88
+  },
+  {
+    "id": "soil-depth",
+    "tableId": "soilResistivity",
+    "query": {
+      "method": "D1",
+      "soilThermalKmW": 0.5,
+      "depthMm": 801,
+      "soilDrying": false
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "soil-dry",
+    "tableId": "soilResistivity",
+    "query": {
+      "method": "D1",
+      "soilThermalKmW": 0.5,
+      "depthMm": 800,
+      "soilDrying": true
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "third-0",
+    "tableId": "harmonics",
+    "query": {
+      "balanced": true,
+      "sameNeutralMaterialAndSection": true,
+      "coreCount": 5,
+      "significantHigherHarmonics": false,
+      "thirdHarmonicPercent": 0
+    },
+    "expectedStatus": "value",
+    "expected": {
+      "factor": 1,
+      "basis": "phase"
+    }
+  },
+  {
+    "id": "third-15",
+    "tableId": "harmonics",
+    "query": {
+      "balanced": true,
+      "sameNeutralMaterialAndSection": true,
+      "coreCount": 5,
+      "significantHigherHarmonics": false,
+      "thirdHarmonicPercent": 15
+    },
+    "expectedStatus": "value",
+    "expected": {
+      "factor": 0.86,
+      "basis": "phase"
+    }
+  },
+  {
+    "id": "third-33",
+    "tableId": "harmonics",
+    "query": {
+      "balanced": true,
+      "sameNeutralMaterialAndSection": true,
+      "coreCount": 5,
+      "significantHigherHarmonics": false,
+      "thirdHarmonicPercent": 33
+    },
+    "expectedStatus": "value",
+    "expected": {
+      "factor": 0.86,
+      "basis": "phase"
+    }
+  },
+  {
+    "id": "third-33.1",
+    "tableId": "harmonics",
+    "query": {
+      "balanced": true,
+      "sameNeutralMaterialAndSection": true,
+      "coreCount": 5,
+      "significantHigherHarmonics": false,
+      "thirdHarmonicPercent": 33.1
+    },
+    "expectedStatus": "value",
+    "expected": {
+      "factor": 0.86,
+      "basis": "neutral"
+    }
+  },
+  {
+    "id": "third-45",
+    "tableId": "harmonics",
+    "query": {
+      "balanced": true,
+      "sameNeutralMaterialAndSection": true,
+      "coreCount": 5,
+      "significantHigherHarmonics": false,
+      "thirdHarmonicPercent": 45
+    },
+    "expectedStatus": "value",
+    "expected": {
+      "factor": 0.86,
+      "basis": "neutral"
+    }
+  },
+  {
+    "id": "third-45.1",
+    "tableId": "harmonics",
+    "query": {
+      "balanced": true,
+      "sameNeutralMaterialAndSection": true,
+      "coreCount": 5,
+      "significantHigherHarmonics": false,
+      "thirdHarmonicPercent": 45.1
+    },
+    "expectedStatus": "value",
+    "expected": {
+      "factor": 1,
+      "basis": "neutral"
+    }
+  },
+  {
+    "id": "third-unbalanced",
+    "tableId": "harmonics",
+    "query": {
+      "balanced": false,
+      "sameNeutralMaterialAndSection": true,
+      "coreCount": 5,
+      "significantHigherHarmonics": false,
+      "thirdHarmonicPercent": 20
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "PE-16",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": true,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 16,
+      "material": "Cu",
+      "peMaterial": "Cu"
+    },
+    "expectedStatus": "value",
+    "expected": {
+      "factor": 1,
+      "minimumMm2": 0
+    }
+  },
+  {
+    "id": "PE-16.1",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": true,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 16.1,
+      "material": "Cu",
+      "peMaterial": "Cu"
+    },
+    "expectedStatus": "value",
+    "expected": {
+      "factor": 0,
+      "minimumMm2": 16
+    }
+  },
+  {
+    "id": "PE-35",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": true,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 35,
+      "material": "Cu",
+      "peMaterial": "Cu"
+    },
+    "expectedStatus": "value",
+    "expected": {
+      "factor": 0,
+      "minimumMm2": 16
+    }
+  },
+  {
+    "id": "PE-35.1",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": true,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 35.1,
+      "material": "Cu",
+      "peMaterial": "Cu"
+    },
+    "expectedStatus": "value",
+    "expected": {
+      "factor": 0.5,
+      "minimumMm2": 0
+    }
+  },
+  {
+    "id": "PE-different",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": false,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 16,
+      "material": "Cu",
+      "peMaterial": "Al"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "PE-Cu25",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": true,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 25,
+      "material": "Cu",
+      "peMaterial": "Cu"
+    },
+    "expectedStatus": "value",
+    "expected": {
+      "factor": 0,
+      "minimumMm2": 16
+    }
+  },
+  {
+    "id": "PE-unknown-materials",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": true,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 25
+    },
+    "expectedStatus": "incomplete",
+    "expected": null,
+    "expectedMissing": [
+      "material",
+      "peMaterial"
+    ]
+  },
+  {
+    "id": "PE-unknown-phase-material",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": true,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 25,
+      "material": null,
+      "peMaterial": "Cu"
+    },
+    "expectedStatus": "incomplete",
+    "expected": null,
+    "expectedMissing": [
+      "material"
+    ]
+  },
+  {
+    "id": "PE-unknown-pe-material",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": true,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 25,
+      "material": "Cu",
+      "peMaterial": null
+    },
+    "expectedStatus": "incomplete",
+    "expected": null,
+    "expectedMissing": [
+      "peMaterial"
+    ]
+  },
+  {
+    "id": "PE-Al25",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": true,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 25,
+      "material": "Al",
+      "peMaterial": "Al"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "PE-steel25",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": true,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 25,
+      "material": "Steel",
+      "peMaterial": "Steel"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "PE-mixed-materials",
+    "tableId": "protectiveSection",
+    "query": {
+      "sameMaterial": true,
+      "role": "PE",
+      "inCableOrCommonEnclosure": true,
+      "phaseSectionMm2": 25,
+      "material": "Cu",
+      "peMaterial": "Al"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "k-300",
+    "tableId": "adiabaticK",
+    "query": {
+      "soldered": false,
+      "durationS": 5,
+      "conductorConditionsConfirmed": true,
+      "material": "Cu",
+      "insulation": "PVC70",
+      "sectionMm2": 300
+    },
+    "expectedStatus": "value",
+    "expected": 115
+  },
+  {
+    "id": "k-300.1",
+    "tableId": "adiabaticK",
+    "query": {
+      "soldered": false,
+      "durationS": 5,
+      "conductorConditionsConfirmed": true,
+      "material": "Cu",
+      "insulation": "PVC70",
+      "sectionMm2": 300.1
+    },
+    "expectedStatus": "value",
+    "expected": 103
+  },
+  {
+    "id": "k-XLPE",
+    "tableId": "adiabaticK",
+    "query": {
+      "soldered": false,
+      "durationS": 5,
+      "conductorConditionsConfirmed": true,
+      "material": "Cu",
+      "insulation": "XLPE_EPR90",
+      "sectionMm2": 6
+    },
+    "expectedStatus": "value",
+    "expected": 143
+  },
+  {
+    "id": "k-too-long",
+    "tableId": "adiabaticK",
+    "query": {
+      "soldered": false,
+      "durationS": 5.1,
+      "conductorConditionsConfirmed": true,
+      "material": "Cu",
+      "insulation": "PVC70",
+      "sectionMm2": 6
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "time-TN120",
+    "tableId": "disconnection",
+    "query": {
+      "currentKind": "AC",
+      "finalScopeConfirmed": true,
+      "circuit": "final",
+      "earthing": "TN",
+      "u0V": 120
+    },
+    "expectedStatus": "value",
+    "expected": 0.8
+  },
+  {
+    "id": "time-TN230",
+    "tableId": "disconnection",
+    "query": {
+      "currentKind": "AC",
+      "finalScopeConfirmed": true,
+      "circuit": "final",
+      "earthing": "TN",
+      "u0V": 230
+    },
+    "expectedStatus": "value",
+    "expected": 0.4
+  },
+  {
+    "id": "time-TN230.1",
+    "tableId": "disconnection",
+    "query": {
+      "currentKind": "AC",
+      "finalScopeConfirmed": true,
+      "circuit": "final",
+      "earthing": "TN",
+      "u0V": 230.1
+    },
+    "expectedStatus": "value",
+    "expected": 0.2
+  },
+  {
+    "id": "time-TT230",
+    "tableId": "disconnection",
+    "query": {
+      "currentKind": "AC",
+      "finalScopeConfirmed": true,
+      "circuit": "final",
+      "earthing": "TT",
+      "u0V": 230
+    },
+    "expectedStatus": "value",
+    "expected": 0.2
+  },
+  {
+    "id": "time-TT400",
+    "tableId": "disconnection",
+    "query": {
+      "currentKind": "AC",
+      "finalScopeConfirmed": true,
+      "circuit": "final",
+      "earthing": "TT",
+      "u0V": 400
+    },
+    "expectedStatus": "value",
+    "expected": 0.07
+  },
+  {
+    "id": "time-IT",
+    "tableId": "disconnection",
+    "query": {
+      "currentKind": "AC",
+      "finalScopeConfirmed": true,
+      "circuit": "final",
+      "earthing": "IT",
+      "u0V": 230
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "time-no-current-scope",
+    "tableId": "disconnection",
+    "query": {
+      "currentKind": "AC",
+      "finalScopeConfirmed": null,
+      "circuit": "final",
+      "earthing": "TN",
+      "u0V": 230
+    },
+    "expectedStatus": "incomplete",
+    "expected": null
+  },
+  {
+    "id": "drop-lighting",
+    "tableId": "voltageDropLimit",
+    "query": {
+      "purpose": "lighting",
+      "origin": "buildingIntake",
+      "steadyState": true
+    },
+    "expectedStatus": "value",
+    "expected": 3
+  },
+  {
+    "id": "drop-other",
+    "tableId": "voltageDropLimit",
+    "query": {
+      "purpose": "other",
+      "origin": "buildingIntake",
+      "steadyState": true
+    },
+    "expectedStatus": "value",
+    "expected": 4
+  },
+  {
+    "id": "drop-elvLighting",
+    "tableId": "voltageDropLimit",
+    "query": {
+      "purpose": "elvLighting",
+      "origin": "elvSupply",
+      "steadyState": true
+    },
+    "expectedStatus": "value",
+    "expected": 10
+  },
+  {
+    "id": "drop-wrong-boundary",
+    "tableId": "voltageDropLimit",
+    "query": {
+      "purpose": "elvLighting",
+      "origin": "buildingIntake",
+      "steadyState": true
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "minimum-Culighting",
+    "tableId": "minimumSection",
+    "query": {
+      "building": "residential",
+      "material": "Cu",
+      "purpose": "lighting"
+    },
+    "expectedStatus": "value",
+    "expected": 1.5
+  },
+  {
+    "id": "minimum-Cusocket",
+    "tableId": "minimumSection",
+    "query": {
+      "building": "residential",
+      "material": "Cu",
+      "purpose": "socket"
+    },
+    "expectedStatus": "value",
+    "expected": 2.5
+  },
+  {
+    "id": "minimum-CusinglePhaseStove",
+    "tableId": "minimumSection",
+    "query": {
+      "building": "residential",
+      "material": "Cu",
+      "purpose": "singlePhaseStove"
+    },
+    "expectedStatus": "value",
+    "expected": 6
+  },
+  {
+    "id": "minimum-Al8030_8176singlePhaseStove",
+    "tableId": "minimumSection",
+    "query": {
+      "building": "residential",
+      "material": "Al8030_8176",
+      "purpose": "singlePhaseStove"
+    },
+    "expectedStatus": "value",
+    "expected": 10
+  },
+  {
+    "id": "minimum-pure-Al",
+    "tableId": "minimumSection",
+    "query": {
+      "building": "residential",
+      "material": "Al",
+      "purpose": "socket"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "mcbCurveC",
+    "tableId": "mcbCurve",
+    "query": {
+      "testConditionsConfirmed": true,
+      "sinusoidal": true,
+      "calibrationC": 30,
+      "frequencyHz": 50,
+      "ratedA": 16,
+      "ratedVoltageV": 230,
+      "breakingCapacityA": 6000,
+      "curve": "C"
+    },
+    "expectedStatus": "value",
+    "expected": {
+      "nonTripMultiplier": 5,
+      "instantTripMultiplier": 10,
+      "instantMaxS": 0.1,
+      "instantExclusive": true,
+      "I2Multiplier": 1.45,
+      "nonTripOverloadMultiplier": 1.13,
+      "overloadTimeBoundaryA": 63,
+      "overloadLowMaxS": 3600,
+      "overloadHighMaxS": 7200
+    }
+  },
+  {
+    "id": "mcbCurvehot",
+    "tableId": "mcbCurve",
+    "query": {
+      "testConditionsConfirmed": true,
+      "sinusoidal": true,
+      "calibrationC": 40,
+      "frequencyHz": 50,
+      "ratedA": 16,
+      "ratedVoltageV": 230,
+      "breakingCapacityA": 6000,
+      "curve": "C"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "mcbCurveDC",
+    "tableId": "mcbCurve",
+    "query": {
+      "testConditionsConfirmed": true,
+      "sinusoidal": true,
+      "calibrationC": 30,
+      "frequencyHz": 0,
+      "ratedA": 16,
+      "ratedVoltageV": 230,
+      "breakingCapacityA": 6000,
+      "curve": "C"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "rcboCurveC",
+    "tableId": "rcboCurve",
+    "query": {
+      "testConditionsConfirmed": true,
+      "sinusoidal": true,
+      "calibrationC": 30,
+      "frequencyHz": 50,
+      "ratedA": 16,
+      "ratedVoltageV": 230,
+      "breakingCapacityA": 6000,
+      "curve": "C"
+    },
+    "expectedStatus": "value",
+    "expected": {
+      "nonTripMultiplier": 5,
+      "instantTripMultiplier": 10,
+      "instantMaxS": 0.1,
+      "instantExclusive": true,
+      "I2Multiplier": 1.45,
+      "nonTripOverloadMultiplier": 1.13,
+      "overloadTimeBoundaryA": 63,
+      "overloadLowMaxS": 3600,
+      "overloadHighMaxS": 7200
+    }
+  },
+  {
+    "id": "rcboCurvehot",
+    "tableId": "rcboCurve",
+    "query": {
+      "testConditionsConfirmed": true,
+      "sinusoidal": true,
+      "calibrationC": 40,
+      "frequencyHz": 50,
+      "ratedA": 16,
+      "ratedVoltageV": 230,
+      "breakingCapacityA": 6000,
+      "curve": "C"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "rcboCurveDC",
+    "tableId": "rcboCurve",
+    "query": {
+      "testConditionsConfirmed": true,
+      "sinusoidal": true,
+      "calibrationC": 30,
+      "frequencyHz": 0,
+      "ratedA": 16,
+      "ratedVoltageV": 230,
+      "breakingCapacityA": 6000,
+      "curve": "C"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "rccbAc30",
+    "tableId": "rccbAc",
+    "query": {
+      "waveform": "sine",
+      "conditionsConfirmed": true,
+      "delay": "general",
+      "deltaMa": 30,
+      "testMultiplier": 1
+    },
+    "expectedStatus": "value",
+    "expected": 0.3
+  },
+  {
+    "id": "rccbAcunknown",
+    "tableId": "rccbAc",
+    "query": {
+      "waveform": "sine",
+      "conditionsConfirmed": true,
+      "delay": "general",
+      "deltaMa": null,
+      "testMultiplier": 1
+    },
+    "expectedStatus": "incomplete",
+    "expected": null
+  },
+  {
+    "id": "rccbAc5x30",
+    "tableId": "rccbAc",
+    "query": {
+      "waveform": "sine",
+      "conditionsConfirmed": true,
+      "delay": "general",
+      "deltaMa": 30,
+      "testMultiplier": 5
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "rccbAcS",
+    "tableId": "rccbAc",
+    "query": {
+      "waveform": "sine",
+      "conditionsConfirmed": true,
+      "delay": "S",
+      "deltaMa": 100,
+      "testMultiplier": 1,
+      "ratedA": 25
+    },
+    "expectedStatus": "value",
+    "expected": 0.5
+  },
+  {
+    "id": "rccbAcSsmall",
+    "tableId": "rccbAc",
+    "query": {
+      "waveform": "sine",
+      "conditionsConfirmed": true,
+      "delay": "S",
+      "deltaMa": 100,
+      "testMultiplier": 1,
+      "ratedA": 16
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "rcboAc30",
+    "tableId": "rcboAc",
+    "query": {
+      "waveform": "sine",
+      "conditionsConfirmed": true,
+      "delay": "general",
+      "deltaMa": 30,
+      "testMultiplier": 1
+    },
+    "expectedStatus": "value",
+    "expected": 0.3
+  },
+  {
+    "id": "rcboAcunknown",
+    "tableId": "rcboAc",
+    "query": {
+      "waveform": "sine",
+      "conditionsConfirmed": true,
+      "delay": "general",
+      "deltaMa": null,
+      "testMultiplier": 1
+    },
+    "expectedStatus": "incomplete",
+    "expected": null
+  },
+  {
+    "id": "rcboAc5x30",
+    "tableId": "rcboAc",
+    "query": {
+      "waveform": "sine",
+      "conditionsConfirmed": true,
+      "delay": "general",
+      "deltaMa": 30,
+      "testMultiplier": 5
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "rcboAcS",
+    "tableId": "rcboAc",
+    "query": {
+      "waveform": "sine",
+      "conditionsConfirmed": true,
+      "delay": "S",
+      "deltaMa": 100,
+      "testMultiplier": 1,
+      "ratedA": 25
+    },
+    "expectedStatus": "value",
+    "expected": 0.5
+  },
+  {
+    "id": "rcboAcSsmall",
+    "tableId": "rcboAc",
+    "query": {
+      "waveform": "sine",
+      "conditionsConfirmed": true,
+      "delay": "S",
+      "deltaMa": 100,
+      "testMultiplier": 1,
+      "ratedA": 16
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "rccbPulsating30",
+    "tableId": "rccbPulsating",
+    "query": {
+      "waveform": "halfWave",
+      "delay": "general",
+      "conditionsConfirmed": true,
+      "deltaMa": 30,
+      "testMultiplier": 1.4
+    },
+    "expectedStatus": "value",
+    "expected": 0.3
+  },
+  {
+    "id": "rccbPulsatingmissing",
+    "tableId": "rccbPulsating",
+    "query": {
+      "waveform": "halfWave",
+      "delay": "general",
+      "conditionsConfirmed": true,
+      "deltaMa": 30,
+      "testMultiplier": null
+    },
+    "expectedStatus": "incomplete",
+    "expected": null
+  },
+  {
+    "id": "rccbPulsating10x4",
+    "tableId": "rccbPulsating",
+    "query": {
+      "waveform": "halfWave",
+      "delay": "general",
+      "conditionsConfirmed": true,
+      "deltaMa": 10,
+      "testMultiplier": 4
+    },
+    "expectedStatus": "value",
+    "expected": 0.15
+  },
+  {
+    "id": "rcboPulsating30",
+    "tableId": "rcboPulsating",
+    "query": {
+      "waveform": "halfWave",
+      "delay": "general",
+      "conditionsConfirmed": true,
+      "deltaMa": 30,
+      "testMultiplier": 1.4
+    },
+    "expectedStatus": "value",
+    "expected": 0.3
+  },
+  {
+    "id": "rcboPulsatingmissing",
+    "tableId": "rcboPulsating",
+    "query": {
+      "waveform": "halfWave",
+      "delay": "general",
+      "conditionsConfirmed": true,
+      "deltaMa": 30,
+      "testMultiplier": null
+    },
+    "expectedStatus": "incomplete",
+    "expected": null
+  },
+  {
+    "id": "rcboPulsating10x4",
+    "tableId": "rcboPulsating",
+    "query": {
+      "waveform": "halfWave",
+      "delay": "general",
+      "conditionsConfirmed": true,
+      "deltaMa": 10,
+      "testMultiplier": 4
+    },
+    "expectedStatus": "value",
+    "expected": 0.15
+  },
+  {
+    "id": "rccb-lowDelta-known",
+    "tableId": "rccbPulsating",
+    "query": {
+      "waveform": "halfWave",
+      "delay": "general",
+      "conditionsConfirmed": true,
+      "deltaMa": 10,
+      "testMultiplier": 2
+    },
+    "expectedStatus": "value",
+    "expected": 0.3
+  },
+  {
+    "id": "rcbo-lowDelta-ambiguous",
+    "tableId": "rcboPulsating",
+    "query": {
+      "waveform": "halfWave",
+      "delay": "general",
+      "conditionsConfirmed": true,
+      "deltaMa": 10,
+      "testMultiplier": 2
+    },
+    "expectedStatus": "incomplete",
+    "expected": null
+  },
+  {
+    "id": "dali-max",
+    "tableId": "daliLimits",
+    "query": {
+      "protocol": "DALI",
+      "conditionsConfirmed": true,
+      "parameter": "maximumSupplyMa"
+    },
+    "expectedStatus": "value",
+    "expected": 250
+  },
+  {
+    "id": "dali-distance",
+    "tableId": "daliLimits",
+    "query": {
+      "protocol": "DALI",
+      "conditionsConfirmed": true,
+      "parameter": "farthestDistanceM",
+      "sectionMm2": 1.5,
+      "busMaximumMa": 250,
+      "metric": "farthestPair"
+    },
+    "expectedStatus": "value",
+    "expected": 300
+  },
+  {
+    "id": "dali-distance-unspecified",
+    "tableId": "daliLimits",
+    "query": {
+      "protocol": "DALI",
+      "conditionsConfirmed": true,
+      "parameter": "farthestDistanceM"
+    },
+    "expectedStatus": "incomplete",
+    "expected": null
+  },
+  {
+    "id": "dali-protocol",
+    "tableId": "daliLimits",
+    "query": {
+      "protocol": "modbusRtu",
+      "conditionsConfirmed": true,
+      "parameter": "maximumSupplyMa"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "modbus-address",
+    "tableId": "modbusLimits",
+    "query": {
+      "protocol": "modbusRtu",
+      "conditionsConfirmed": true,
+      "parameter": "addressMax"
+    },
+    "expectedStatus": "value",
+    "expected": 247
+  },
+  {
+    "id": "modbus-trunk",
+    "tableId": "modbusLimits",
+    "query": {
+      "protocol": "modbusRtu",
+      "conditionsConfirmed": true,
+      "parameter": "trunkM",
+      "baud": 9600,
+      "wireAwg": 26,
+      "configuration": "ordinary"
+    },
+    "expectedStatus": "value",
+    "expected": 1000
+  },
+  {
+    "id": "modbus-too-fast",
+    "tableId": "modbusLimits",
+    "query": {
+      "protocol": "modbusRtu",
+      "conditionsConfirmed": true,
+      "parameter": "trunkM",
+      "baud": 19200,
+      "wireAwg": 26,
+      "configuration": "ordinary"
+    },
+    "expectedStatus": "unsupported",
+    "expected": null
+  },
+  {
+    "id": "modbus-protocol",
+    "tableId": "modbusLimits",
+    "query": {
+      "protocol": null,
+      "conditionsConfirmed": true,
+      "parameter": "addressMax"
+    },
+    "expectedStatus": "incomplete",
+    "expected": null
+  }
+]

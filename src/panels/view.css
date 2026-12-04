@@ -265,3 +265,6 @@
 #app.is-mobile .view-head__date {
   display: none;
 }
+
+.view-head__equipment { flex: none; }
+.view-head__equipment[hidden] { display: none; }

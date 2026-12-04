@@ -1,3 +1,5 @@
+import { validateRouting, routingIssueState } from "../routing/checks.js";
+import { routingIssueTarget } from "../routing/presentation.js";
 // Предупреждения объекта: всё, что нашёл `model.validate`, одним списком со
 // счётчиком в шапке.
 //
@@ -24,12 +26,14 @@ import {
   applyTypeViewOffers,
   closeTypeKindReview,
   findGroup,
+  findLogicBinding,
   findMark,
   findOutline,
   findPlacement,
   findRoom,
   findScenario,
   findScheme,
+  findSchemeObject,effectiveObjectGeometry,planMmToFraction,
   findType,
   problemAccepted,
   markPlaceHolder,
@@ -41,12 +45,13 @@ import {
   updateType,
   validate,
 } from "../model.js";
-import { PROJECT_CHECK_CODES, createProjectCheckSession } from "../projectChecks.js";
+import { PROJECT_CHECK_CODES, createProjectCheckSession, routingWorkspaceChecks } from "../projectChecks.js";
 import { strings, text } from "../strings.js";
 import { canvasCommit } from "../canvas.js";
 import { uiButton, uiDialogDepth, uiEl, uiIcon, uiIconButton } from "./ui.js";
 // Подводит холст к метке — тем же занят поиск в шапке и список меток.
 import { marksCenteredView } from "./marks.js";
+import { editLogicBindingService } from "./deviceSettings.js";
 // Переключатель вида типа — тот же, что в справочнике: два вида, две кнопки.
 import { typesKindSwitch } from "./types.js";
 // Картинка изображения в клетке — тот же кирпич, которым рисуются плитки
@@ -90,6 +95,26 @@ export const WARNING_TARGETS = {
   checkMissingEquipment: "mark",
   checkMissingLightControl: "mark",
   checkFurnitureOverlap: "mark",
+  checkFurnitureGeometry: "mark",
+  mountingMarkInvalid: "mark",
+  sensorSectionInvalid: "mark",
+  curtainMarkIncomplete: "mark",
+  mountingObjectInvalid: "object",
+  curtainObjectIncomplete: "object",
+  ceilingSchemeInvalid: "scheme",
+  ceilingOutlineInvalid: "outline",
+  openingSectionInvalid: "openingSection",
+  mountingConnectionInvalid: "connection",
+  objectVolumeInvalid: "objectVolume",
+  objectMountSectionInvalid: "mountSection",
+  curtainRowInvalid: "curtainRow",
+  checkMountSectionAccess: "mark",
+  checkMountSectionUnknown: "mark",
+  checkServiceAccess: "object",
+  checkServiceUnknown: "object",
+  checkAirflow: "object",
+  checkAirflowUnknown: "object",
+
   outlineWithoutScheme: "outline",
   outlineWithoutRoom: "outline",
   shortOutline: "outline",
@@ -110,6 +135,7 @@ export const WARNING_TARGETS = {
   // `warningScreenPatch`).
   scenarioDeviceMissing: "scenario",
   scenarioServiceMissing: "scenario",
+  bindingServiceMissing: "logicBinding",
 };
 
 // Ошибки сверху, вопросы о виде снизу: сперва то, что сломано, потом то, что
@@ -175,6 +201,20 @@ function warningTypePlace(project, typeId, code) {
 export function warningPlace(project, problem) {
   if (!project || !problem || !problem.ref) return null;
   const target = WARNING_TARGETS[problem.code];
+  if(target==="object"){
+    const object=findSchemeObject(project,problem.ref);
+    const geometry=object&&effectiveObjectGeometry(project,object);
+    return object?{markId:null,typeId:null,objectId:object.id,schemeId:object.schemeId,point:geometry.pointMm?planMmToFraction(project,object.schemeId,geometry.pointMm):null,recommendation:true}:null;
+  }
+  const installationCollection={openingSection:"openingSections",connection:"mountingConnections",objectVolume:"objectVolumes",mountSection:"objectMountSections",curtainRow:"curtainRows"}[target];
+  if(installationCollection){
+    const row=(project[installationCollection]||[]).find(r=>r.id===problem.ref);
+    if(row?.markId)return warningMarkPlace(project,row.markId);
+    if(row?.objectId)return warningPlace(project,{code:"mountingObjectInvalid",ref:row.objectId});
+    const opening=row?.openingId&&project.openings?.find(o=>o.id===row.openingId);
+    const wall=opening&&project.walls?.find(w=>w.id===opening.wallId);
+    return wall?{markId:null,typeId:null,schemeId:wall.schemeId,point:null}:null;
+  }
   if (target === "mark") {
     const place = warningMarkPlace(project, problem.ref);
     return place && PROJECT_CHECK_CODES.includes(problem.code) ? { ...place, recommendation: true } : place;
@@ -213,6 +253,11 @@ export function warningPlace(project, problem) {
   if (target === "placement") {
     const placement = findPlacement(project, problem.ref);
     return placement ? warningMarkPlace(project, placement.markId) : null;
+  }
+  if (target === "logicBinding") {
+    const binding = findLogicBinding(project, problem.ref);
+    if (!binding) return null;
+    return { ...(warningMarkPlace(project, binding.markId) || { markId: null, typeId: null, schemeId: null, point: null }), bindingId: binding.id, scenarioId: binding.scenarioId };
   }
   if (target === "scenario") {
     const scenario = findScenario(project, problem.ref);
@@ -310,14 +355,22 @@ export function warningsModel(project, recommendations = []) {
     });
   }
 
-  const total = groups.reduce((sum, group) => sum + group.count, 0);
+  const routingIssues = project.routingVersion ? [...new Map(validateRouting(project).map(issue=>[issue.key,issue])).values()] : [];
+  const total = groups.reduce((sum, group) => sum + group.count, 0) + routingIssues.length;
   // Принятые ошибки видно отдельно от принятых предупреждений: «принял и
   // забыл» не должно навсегда спрятать порванную связь.
   const accepted = acceptedProblems(project).map((record) => ({
     ...record,
     level: PROJECT_CHECK_CODES.includes(record.code) ? "ask" : record.kind === "warning" ? "warning" : "error",
   }));
-  return { total, level: total === 0 ? "ok" : groups[0].level, groups, accepted };
+  return { total, level: total === 0 ? "ok" : groups[0]?.level || (routingIssues.some(i=>i.severity==="error") ? "error":"warning"), groups, accepted, routingIssues };
+}
+
+/** Адресный переход открывает выбранную привязку, включая выключенную. */
+export function warningEditBinding(api, place, options = {}) {
+  const before = api.getState().project;
+  if (!before || !place?.bindingId) return Promise.resolve(false);
+  return editLogicBindingService({ before, bindingId: place.bindingId, getProject: () => api.getState().project, canEdit: () => appAllows("editScenarios", api.getState()), ask: options.ask, commit: options.commit || (project => canvasCommit(before, project, strings.history.logicBindingService)) });
 }
 
 function mountWarningsPanel(host, api) {
@@ -392,6 +445,10 @@ function mountWarningsPanel(host, api) {
     // оказалась бы ровно под ним. Открыть его снова — один клик по счётчику,
     // и он на прежнем месте.
     setOpen(false);
+    if (place.bindingId) {
+      warningEditBinding(api, place).catch(reportAppError);
+      return;
+    }
     pending = place;
     queueMicrotask(() => {
       if (pending === place && center(place)) pending = null;
@@ -741,6 +798,19 @@ function mountWarningsPanel(host, api) {
       }),
       uiEl("p", { class: "warnings__why", text: strings.projectChecks[status] }),
     ]);
+    if(state.project.routingVersion && appAllows("viewRouting",state)) {
+      const routing=uiEl("div",{class:"warnings__section"});
+      routing.append(uiButton(strings.routing.check,{class:"ui-btn ui-btn--wide",on:{click:()=>{routingWorkspaceChecks.run(getState().project);refresh(getState());}}}));
+      const reports=routingWorkspaceChecks.reports(state.project);
+      for(const kind of ["geometry","topology"]){const chosen=reports.filter(r=>r.kind===kind),states=chosen.map(r=>routingIssueState(state.project,r));const status=!states.length?"idle":states.every(s=>s==="current")?"current":"stale";routing.append(uiEl("p",{class:"warnings__why",text:strings.routing.checkKinds[kind]+" · "+strings.routing.checkStates[status]}));}
+      routing.append(uiEl("p",{class:"warnings__why",text:strings.routing.checkKinds.electrical+" · "+strings.routing.electricalNotRun}));
+      for(const issue of model.routingIssues || [])routing.append(uiButton(text(issue.messageKey,issue.args),{class:"ui-btn ui-btn--wide routing-error",on:{click:()=>{
+        const target=routingIssueTarget(getState().project,issue);setOpen(false);setScreen("routing");
+        setState({routingSelection:target.selection,...(target.schemeId?{schemeId:target.schemeId}:{})});
+        queueMicrotask(()=>document.dispatchEvent(new window.CustomEvent("routing-issue",{detail:issue})));
+      }}}));
+      analysis.append(routing);
+    }
     if (model.total === 0) {
       const icon = uiIcon("ok");
       icon.classList.add("warnings__okIcon");

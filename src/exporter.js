@@ -6,7 +6,12 @@
 // Своего рисования меток здесь нет и быть не должно.
 //
 // Zip берётся из `projectFile.writeZip` — второй реализации zip в сборке нет.
+import {documentPrintTable} from "./documentLayout.js";
 import {
+  drawingBoundsMm,
+  labelOf,
+  effectiveMarkPlace,
+  planFractionToMm,
   findGroup,
   findRoom,
   outlinesInOrder,
@@ -21,7 +26,11 @@ import {
 } from "./model.js";
 import {
   ELEVATION_UNIT_MM,
+  FONT_SYSTEM,
+  fontFamilyOf,
   drawElevation,
+  drawDrawing,
+  drawingUnitBridge,
   drawFont,
   drawFontReady,
   drawScheme,
@@ -38,6 +47,8 @@ import { pdfDocument, pdfImage } from "./pdf.js";
 import { projectFileName, writeZip } from "./projectFile.js";
 import { pngWithDpi } from "./pngDpi.js";
 import { tableSections, tableRowCount } from "./tables.js";
+import { layoutRoutingLabels, drawRoutingLabels } from "./routing/render.js";
+import { routingOutputCell } from "./routing/presentation.js";
 import {
   GOST_DPI_SCALE_DEFAULT,
   GOST_LINE_MM,
@@ -187,6 +198,348 @@ async function exportPage(canvas, mm) {
 export function exportPdf(pages, meta = {}) {
   const bytes = pdfDocument(pages, { ...meta, producer: strings.app.title });
   return new Blob([bytes], { type: "application/pdf" });
+}
+
+// Координаты трасс уже вычислены для рабочей модели. На листе меняется
+// только проекция общих XY в систему выбранного этажа и масштаб растра.
+const ROUTING_PAGE_MM = Object.freeze({ width:297, height:210 });
+const ROUTING_PAGE_PX = 5;
+const ROUTING_PAGE_MARGIN = 58;
+const ROUTING_PAGE_DETAILS_RULE = 83;
+const ROUTING_TABLE_TOP = 181;
+
+const routingPrintFont = (size,weight) => drawFont(size,weight,fontFamilyOf(FONT_SYSTEM));
+const ROUTING_ROUTE_COLOR = {power:"#1d4f97",signal:"#655018",dali:"#06756a",modbusRtu:"#862e8f",ledDc:"#ad365f"};
+const ROUTING_TABLE_WIDTHS = {
+  routeLegend:[.08,.32,.46,.14],
+  journal:[.12,.094,.057,.065,.056,.062,.066,.07,.069,.07,.19,.081],
+  procurement:[.27,.09,.075,.075,.075,.104,.098,.10,.113],
+  powerGroups:[.10,.10,.25,.12,.09,.14,.20],
+  consumers:[.09,.14,.12,.10,.15,.07,.19,.14],
+  junctions:[.12,.12,.12,.12,.20,.16,.16],
+  ioBindings:[.20,.20,.13,.10,.17,.20],
+  electricalChecks:[.20,.16,.64],
+  equipmentDrivers:[.16,.11,.11,.16,.16,.30],
+  equipmentDriverChannels:[.17,.17,.12,.10,.14,.30],
+  equipmentBoards:[.15,.10,.10,.10,.12,.10,.15,.18],
+  equipmentBoardHeat:[.15,.11,.11,.11,.11,.13,.16,.12],
+  equipmentBoardAllocations:[.18,.24,.22,.12,.12,.12],
+  equipmentBoardChecks:[.20,.16,.64],
+  sources:[.4,.6],
+  results:[.15,.16,.10,.13,.17,.29],
+  values:[.27,.28,.10,.09,.10,.16],
+  calculation:[.12,.18,.15,.23,.10,.09,.13],
+  heights:[.19,.17,.25,.25,.14], passages:[.15,.15,.21,.21,.13,.15],
+  connections:[.14,.21,.14,.21,.30], schedule:[.19,.17,.19,.19,.13,.13], problems:[.18,.22,.60],
+
+};
+
+function exportRoutingHeader(ctx, width, height, sheet, project, index, total) {
+  const words = strings.routingOutput;
+  const margin = ROUTING_PAGE_MARGIN;
+  ctx.fillStyle="#ffffff";
+  ctx.fillRect(0,0,width,height);
+  ctx.fillStyle="#14263c";
+  ctx.font=routingPrintFont(36,700);
+  ctx.fillText(sheet.title,margin,79,width-margin*2);
+  ctx.font=routingPrintFont(21);
+  const subtitleLines=sheet.subtitleLines||[[project.name,sheet.subtitle].filter(Boolean).join(" · ")];
+  subtitleLines.forEach((line,index)=>ctx.fillText(line,margin,111+index*26,sheet.subtitleLines?undefined:width-margin*2));
+  ctx.font=routingPrintFont(18,650);
+  ctx.fillStyle=sheet.state==="draft" ? "#a01e28" : "#15503e";
+  const state = sheet.state==="draft" ? strings.routing.checkStatuses.draft : words.checked;
+  ctx.fillText(state+(sheet.electricalState && sheet.electricalState!=="draft" ? " · "+strings.routing.checkKinds.electrical+" · "+words.states[sheet.electricalState] : ""),margin,142+(subtitleLines.length-1)*26,width-margin*2);
+  ctx.fillStyle="#607086";
+  ctx.fillRect(margin,height-ROUTING_PAGE_DETAILS_RULE,width-margin*2,1);
+  ctx.font=routingPrintFont(17);
+  const pageDetails = [text("routingOutput.date",{date:sheet.madeAt || "—"}),text("routingOutput.revision",{revision:sheet.revision || "—"}),
+    text("routingOutput.sheet",{page:index+1,count:total})].join("     •     ");
+  ctx.fillText(pageDetails,margin,height-50,width-margin*2);
+}
+
+function routingPdfView(project, sheet, image, width, height) {
+  const origin = sheet.floor.originMm || {x:0,y:0};
+  const local = p => ({x:p.x-origin.x,y:p.y-origin.y});
+  const points = [...sheet.routePoints.flat(),...sheet.passages.map(p=>p.point).filter(Boolean)].map(local);
+  const bounds = drawingBoundsMm(project,sheet.floor.schemeId);
+  if (bounds) points.push({x:bounds.minX,y:bounds.minY},{x:bounds.maxX,y:bounds.maxY});
+  const imageCorners = image ? [{x:0,y:0},{x:1,y:0},{x:0,y:1},{x:1,y:1}].map(p=>planFractionToMm(project,sheet.floor.schemeId,p)) : [];
+  if (imageCorners.every(Boolean)) points.push(...imageCorners);
+  if (!points.length) points.push({x:0,y:0},{x:1000,y:1000});
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  for (const {x,y} of points) { minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y); }
+  const box={x:ROUTING_PAGE_MARGIN+22,y:191,width:width-2*(ROUTING_PAGE_MARGIN+22),height:height-366};
+  const zoom=Math.min(box.width/Math.max(1,maxX-minX),box.height/Math.max(1,maxY-minY));
+  const view={zoom,offsetX:box.x+(box.width-(maxX-minX)*zoom)/2-minX*zoom,offsetY:box.y+(box.height-(maxY-minY)*zoom)/2-minY*zoom};
+  const bridge=drawingUnitBridge(view);
+  return {bridge,screen:p=>bridge.toScreen(local(p)),imageCorners};
+}
+
+function exportRoutingPlan(ctx, project, sheet, image, width, height) {
+  const margin=ROUTING_PAGE_MARGIN;
+  const {bridge,screen,imageCorners}=routingPdfView(project,sheet,image,width,height);
+  if (image && imageCorners.every(Boolean)) {
+    const [a,b,c]=imageCorners.map(p=>bridge.toScreen(p));
+    ctx.save();
+    ctx.globalAlpha=.36;
+    ctx.transform((b.x-a.x)/image.width,(b.y-a.y)/image.width,(c.x-a.x)/image.height,(c.y-a.y)/image.height,a.x,a.y);
+    ctx.drawImage(image,0,0);
+    ctx.restore();
+  }
+  drawDrawing(ctx,{project,schemeId:sheet.floor.schemeId,bridge,letters:false});
+  ctx.font=routingPrintFont(15);
+  const occupied=[];
+  ctx.fillStyle="#4e586a";
+  for (const mark of project.marks || []) {
+    if (!sheet.markIds.includes(mark.id)) continue;
+    const mm=effectiveMarkPlace(project,mark)?.atMm;
+    if (!mm) continue;
+    const p=bridge.toScreen(mm);
+    ctx.fillRect(p.x-2,p.y-2,4,4);
+    const label=labelOf(project,mark.id);
+    ctx.fillText(label,p.x+5,p.y-5,130);
+    occupied.push({x:p.x+3,y:p.y-21,width:Math.min(130,ctx.measureText(label).width)+4,height:19});
+  }
+  const systems = new Set();
+  for (const route of sheet.routes) {
+    if (route.points.length<2) continue;
+    const points=route.points.map(screen);
+    const color=ROUTING_ROUTE_COLOR[route.system] || "#334155";
+    if (route.system) systems.add(route.system);
+    ctx.beginPath();
+    points.forEach((p,i)=>i ? ctx.lineTo(p.x,p.y) : ctx.moveTo(p.x,p.y));
+    ctx.lineWidth=3;
+    ctx.strokeStyle=color;
+    ctx.setLineDash(route.status==="reserve" || route.schemeId!==route.toSchemeId ? [9,6] : []);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    occupied.push(...points.map(p=>({x:p.x-10,y:p.y-10,width:20,height:20})));
+  }
+  ctx.font=routingPrintFont(16,650);
+  const annotations=(sheet.annotations||[]).map(item=>({...item,point:screen(item.point)}));
+  drawRoutingLabels(ctx,layoutRoutingLabels(annotations,{bounds:{x:margin,y:173,width:width-2*margin,height:height-350},occupied,measure:label=>ctx.measureText(label).width,lineHeight:24}));
+  sheet.passages.forEach(passage=>{
+    if (!passage.point) return;
+    const p=screen(passage.point);
+    ctx.strokeStyle=passage.confirmed ? "#007265" : "#bb4822";
+    ctx.lineWidth=3;
+    ctx.strokeRect(p.x-8,p.y-8,16,16);
+    ctx.fillStyle=ctx.strokeStyle;
+
+  });
+  const metric = value=>Number.isFinite(value) ? value : "—";
+  const notes = [
+    text("routingOutput.base",{height:metric(sheet.floor.baseMm)}),
+    text("routingOutput.anchor",{x:metric(sheet.floor.originMm?.x),y:metric(sheet.floor.originMm?.y)}),
+    strings.routingOutput.routeLegend,
+  ];
+  ctx.fillStyle="#172e46";
+  ctx.font=routingPrintFont(18);
+  ctx.fillText(notes.join("    •    "),margin,height-145,width-margin*2);
+  let legendX=margin;
+  for (const system of systems) {
+    const label=strings.routing.systems[system];
+    ctx.fillStyle=ROUTING_ROUTE_COLOR[system];
+    ctx.fillRect(legendX,height-127,20,4);
+    ctx.fillText(label,legendX+27,height-121);
+    legendX+=ctx.measureText(label).width+48;
+  }
+  ctx.fillStyle="#172e46";
+  ctx.fillText(strings.routingOutput.legend,legendX,height-121,width-margin-legendX);
+  ctx.fillText(strings.routingOutput.scale,margin,height-97,width-margin*2);
+}
+
+function exportRoutingDiagram(ctx, sheet, width, height) {
+  const words=strings.routingOutput;
+  const margin=ROUTING_PAGE_MARGIN;
+  const color=ROUTING_ROUTE_COLOR[sheet.system] || "#334155";
+  const columns=new Map();
+  for (const node of sheet.nodes) {
+    if (!columns.has(node.depth)) columns.set(node.depth,[]);
+    columns.get(node.depth).push(node);
+  }
+  const depth=Math.max(0,...columns.keys());
+  const spacing=(width-margin*2)/(depth+1);
+  const boxWidth=Math.min(220,spacing*.74);
+  const boxHeight=59;
+  const byId=new Map();
+  for (const [level,nodes] of columns) {
+    const step=Math.min(104,(height-285)/nodes.length);
+    nodes.forEach((node,index)=>byId.set(node.id,{...node,
+      x:margin+spacing*(level+.5),y:height/2+36+(index-(nodes.length-1)/2)*step}));
+  }
+  ctx.strokeStyle=color;
+  ctx.lineWidth=2.5;
+  ctx.font=routingPrintFont(16,550);
+  ctx.textAlign="center";
+  for (const edge of sheet.edges) {
+    const from=byId.get(edge.from),to=byId.get(edge.to);
+    if (!from || !to) continue;
+    const direction=to.x<from.x ? -1 : 1;
+    const a=from.x+direction*boxWidth/2,b=to.x-direction*boxWidth/2;
+    const forward=from.x!==to.x;
+    const midpoint=forward ? (a+b)/2 : from.x+boxWidth/2+16;
+    ctx.setLineDash(edge.status==="reserve" ? [6,5] : []);
+    ctx.beginPath();
+    ctx.moveTo(a,from.y);
+    ctx.lineTo(midpoint,from.y);
+    ctx.lineTo(midpoint,to.y);
+    const end=forward ? b : to.x+boxWidth/2;
+    ctx.lineTo(end,to.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(end,to.y);
+    const tip=forward ? -direction*8 : 8;
+    ctx.lineTo(end+tip,to.y-5);
+    ctx.moveTo(end,to.y);
+    ctx.lineTo(end+tip,to.y+5);
+    ctx.stroke();
+    const y=to.y-8;
+    const labelWidth=Math.min(210,ctx.measureText(edge.label).width+12);
+    ctx.fillStyle="#fff";
+    ctx.fillRect(midpoint-labelWidth/2,y-16,labelWidth,20);
+    ctx.fillStyle=color;
+    ctx.fillText(edge.label,midpoint,y,labelWidth-6);
+  }
+  for (const node of byId.values()) {
+    const left=node.x-boxWidth/2, top=node.y-boxHeight/2;
+    ctx.fillStyle=node.kind==="junction" ? "#d7ecf5" : node.source ? "#e2edf9" : "#f1f5f9";
+    ctx.fillRect(left,top,boxWidth,boxHeight);
+    ctx.strokeStyle=node.kind==="missing" ? "#b84740" : color;
+    ctx.strokeRect(left,top,boxWidth,boxHeight);
+    ctx.fillStyle="#14263c";
+    ctx.font=routingPrintFont(17,650);
+    ctx.fillText(node.label,node.x,node.y-1,boxWidth-14);
+    const kind=node.source ? strings.routing.source : node.kind==="junction" ? strings.routing.junction : strings.routing.nodeKinds[node.kind];
+    if (kind && kind!==node.label) {
+      ctx.font=routingPrintFont(13);
+      ctx.fillText(kind,node.x,node.y+17,boxWidth-14);
+    }
+  }
+  ctx.textAlign="start";
+  ctx.fillStyle="#43566b";
+  ctx.font=routingPrintFont(17);
+  const hint=sheet.edges.length ? (sheet.continued ? words.diagramContinued : words.diagramLegend) : words.diagramEmpty;
+  ctx.fillText(hint,margin,height-105,width-2*margin);
+}
+
+function routingPdfWrap(ctx, value, width) {
+  return String(value ?? "—").split("\n").flatMap(line => {
+    const result=[];
+    let part="";
+    for (const chunk of line.split(/(\s+)/)) {
+      if (part && ctx.measureText(part+chunk).width>width) { result.push(part.trimEnd()); part=""; }
+      for (const char of chunk) {
+        if (part && ctx.measureText(part+char).width>width) { result.push(part.trimEnd()); part=""; }
+        part+=char;
+      }
+    }
+    return [...result,part.trimEnd()];
+  });
+}
+
+function routingPdfTable(sheet, width, height, project) {
+  const ctx=exportCanvas(1,1).getContext("2d");
+  ctx.font=routingPrintFont(18);
+  const span=width-ROUTING_PAGE_MARGIN*2;
+  ctx.font=routingPrintFont(21);
+  const subtitleLines=routingPdfWrap(ctx,[project.name,sheet.subtitle].filter(Boolean).join(" · "),span);
+  const tableTop=ROUTING_TABLE_TOP+(subtitleLines.length-1)*26;
+  sheet={...sheet,subtitleLines,tableTop};
+  const weights=ROUTING_TABLE_WIDTHS[sheet.kind].slice(0,sheet.headers.length);
+  const total=weights.reduce((sum,weight)=>sum+weight,0);
+  const columns=weights.map(weight=>span*weight/total);
+  const headerSize=sheet.kind==="journal"?14:16;
+  ctx.font=routingPrintFont(headerSize,650);
+  const tableHeader=sheet.headers.map((value,index)=>routingPdfWrap(ctx,value,columns[index]-24));
+  const headerHeight=Math.max(...tableHeader.map(lines=>lines.length))*23+18;
+  const capacity=height-ROUTING_PAGE_DETAILS_RULE-tableTop-headerHeight-4;
+  if(capacity<50)throw new Error(strings.routingOutput.headerTooLong);
+  ctx.font=routingPrintFont(18);
+  const rowPadding=sheet.kind==="connections" ? 23 : 14;
+  const pages=[];
+  let rows=[], used=0;
+  for (const row of sheet.rows) {
+    let cells=row.map((value,i)=>routingPdfWrap(ctx,routingOutputCell(value),columns[i]-24));
+    // A very long cell continues together with the rest of its row and its
+    // named designation. The header is redrawn on every physical PDF page.
+    while (cells.some(cell=>cell.length)) {
+      const lineCount=Math.max(...cells.map(cell=>cell.length));
+      const count=Math.min(lineCount,Math.floor((capacity-rowPadding)/23));
+      const rowHeight=count*23+rowPadding;
+      if (used+rowHeight>capacity && rows.length) { pages.push({...sheet,columns,tableHeader,headerHeight,headerSize,tableRows:rows}); rows=[];used=0; }
+      const portion=cells.map(cell=>cell.slice(0,count));
+      rows.push({cells:portion,height:rowHeight});
+      used+=rowHeight;
+      cells=cells.map(cell=>cell.slice(count));
+      if (!cells[0].length && cells.slice(1).some(cell=>cell.length)) cells[0]=portion[0];
+    }
+  }
+  if (rows.length) pages.push({...sheet,columns,tableHeader,headerHeight,headerSize,tableRows:rows});
+  return pages;
+}
+
+function exportRoutingTable(ctx, sheet) {
+  let y=sheet.tableTop||ROUTING_TABLE_TOP;
+  const margin=ROUTING_PAGE_MARGIN;
+  const width=sheet.columns.reduce((sum,column)=>sum+column,0);
+  const drawRow=(cells,height,fill,header)=>{
+    ctx.fillStyle=fill;
+    ctx.fillRect(margin,y,width,height);
+    ctx.font=routingPrintFont(header ? sheet.headerSize : 18,header ? 650 : 400);
+    let x=margin;
+    cells.forEach((lines,i)=>{
+      const column=sheet.columns[i];
+      if (!header && sheet.kind==="connections" && [1,3].includes(i)) {
+        ctx.fillStyle="#e1eaf4";
+        ctx.fillRect(x+5,y+5,column-10,height-10);
+        ctx.strokeStyle="#9cb2c7";
+        ctx.strokeRect(x+5,y+5,column-10,height-10);
+      }
+      if (!header && sheet.kind==="connections" && i===2) {
+        ctx.beginPath();
+        ctx.moveTo(x+1,y+height-15);
+        ctx.lineTo(x+column-7,y+height-15);
+        ctx.lineTo(x+column-14,y+height-20);
+        ctx.moveTo(x+column-7,y+height-15);
+        ctx.lineTo(x+column-14,y+height-10);
+        ctx.strokeStyle="#59738a";
+        ctx.stroke();
+      }
+      ctx.fillStyle=header ? "#fff" : "#172e46";
+      for (const [index,line] of lines.entries()) ctx.fillText(line,x+12,y+25+index*23,column-24);
+      if (i) {
+        ctx.fillStyle=header ? "#607891" : "#dbe3ec";
+        ctx.fillRect(x,y,1,height);
+      }
+      x+=column;
+    });
+    y+=height;
+  };
+  drawRow(sheet.tableHeader,sheet.headerHeight,"#25425d",true);
+  for (const [i,row] of sheet.tableRows.entries()) {
+    drawRow(row.cells,row.height,i%2 ? "#edf3f8" : "#f8fafc",false);
+  }
+}
+
+export async function exportRoutingPdf(project, sheets, options = {}) {
+  if (!sheets.length) throw new Error(strings.routingOutput.empty);
+  await drawFontReady();
+  const {width,height}=ROUTING_PAGE_MM;
+  const px={width:width*ROUTING_PAGE_PX,height:height*ROUTING_PAGE_PX};
+  const physical=sheets.flatMap(sheet=>sheet.headers ? routingPdfTable(sheet,px.width,px.height,project) : [sheet]);
+  const pages=[];
+  for (const [index,sheet] of physical.entries()) {
+    const canvas=exportCanvas(px.width,px.height);
+    const ctx=canvas.getContext("2d");
+    exportRoutingHeader(ctx,px.width,px.height,sheet,project,index,physical.length);
+    if (sheet.kind==="plan") exportRoutingPlan(ctx,project,sheet,options.images?.get(sheet.floor.schemeId)?.image,px.width,px.height);
+    else if (sheet.kind==="diagram") exportRoutingDiagram(ctx,sheet,px.width,px.height);
+    else exportRoutingTable(ctx,sheet);
+    pages.push(await exportPage(canvas,ROUTING_PAGE_MM));
+  }
+  return exportPdf(pages,{title:[project.name,strings.routingOutput.title].filter(Boolean).join(" · ")});
 }
 
 // Область выгрузки в пикселях плана: вся схема или прямоугольник, который
@@ -553,7 +906,7 @@ function exportMeasure(ctx, table) {
     for (const row of section.rows) {
       row.cells.forEach((cell, index) => {
         const value = String(cell == null ? "" : cell);
-        const width = ctx.measureText(value).width;
+        const width = table.kind==="electricalSchedule"?Math.max(...value.split("\n").map(line=>ctx.measureText(line).width)):ctx.measureText(value).width;
         if (width > widths[index]) widths[index] = width;
       });
     }
@@ -586,8 +939,10 @@ function exportClipToWidth(ctx, value, limitPx) {
 // Раскладка таблицы в единицах вёрстки: ширины колонок по самому длинному
 // значению, высота — по числу строк и заголовков групп.
 function exportTableLayout(table, options = {}) {
-  const widths = exportMeasure(exportProbe(), table);
-  const sections = tableSections(table);
+  const probe=exportProbe();
+  const widths = exportMeasure(probe, table);
+  probe.font=drawFont(EXPORT_TABLE.font);
+  const sections = tableSections(table.kind==="electricalSchedule"?documentPrintTable(table,widths.map(w=>w-EXPORT_TABLE.cellGap),s=>probe.measureText(s).width):table);
   const title = options.title || table.title || "";
   const room = options.room != null ? options.room : table.room || "";
   const note = options.note != null ? options.note : table.note || "";
@@ -978,7 +1333,7 @@ export function exportTableNode(table, options = {}) {
   // вернуть полоску («полоску если убрал сейчас, то верни»), и она делит лист
   // на строки даже там, где уже не называет категорию.
   const mono = options.mono === true;
-  const doc = exportNode("div", mono ? "print-doc print-doc--mono" : "print-doc");
+  const doc = exportNode("div", (mono ? "print-doc print-doc--mono" : "print-doc")+(table.kind==="electricalSchedule"?" print-doc--electrical":""));
   const head = exportNode("header", "print-doc__head");
   head.append(exportNode("h1", "print-doc__title", options.title || table.title || ""));
   const room = options.room != null ? options.room : table.room || "";
@@ -1517,7 +1872,7 @@ function gostTableLines(table) {
   const lines = [];
   for (const section of tableSections(table)) {
     if (section.title) lines.push({ kind: "group", title: section.title, color: section.color, level: section.level || 1 });
-    for (const row of section.rows) lines.push({ kind: "row", cells: row.cells, color: row.color });
+    for (const row of section.rows) lines.push({ kind: "row", cells: row.cells, color: row.color,...(table.kind==="electricalSchedule"?{recordId:row.recordId,continuation:row.continuation,last:row.last}:{}) });
   }
   const totals = Array.isArray(table.totals) ? table.totals : [];
   if (totals.length > 0) {
@@ -1533,6 +1888,7 @@ function gostTableLines(table) {
 // чертеже идёт во всю рамку: узкая полоска посреди листа читалась бы как
 // обрыв, а отданный одной колонке остаток перекосил бы её на треть листа.
 function gostTableColumns(table, widthMm) {
+  if(table.kind==="electricalSchedule"){const weights=[16,30,30,62,20,30,50,40,65],sum=weights.reduce((a,b)=>a+b,0);return weights.map(w=>w/sum*widthMm);}
   const ctx = exportProbe();
   const probe = 100;
   const measure = (value, bold) => {
@@ -1561,13 +1917,33 @@ function gostTableColumns(table, widthMm) {
  * страница текста влезает в A4, который единственный и печатают.
  */
 export function gostTablePages(table, options = {}) {
-  const sheet = gostSheetSize(options.format === "auto" || !options.format ? "A4" : options.format, options.orientation);
-  const lines = gostTableLines(table);
-  const pages = gostPaginate(lines.length, sheet, { rowMm: GOST_TABLE.row }).map((page) => ({
+  const electrical=table.kind==="electricalSchedule";
+  const sheet = gostSheetSize(options.format === "auto" || !options.format ? (electrical?"A3":"A4") : options.format, options.orientation||(electrical?"landscape":undefined));
+  const columns=electrical?gostTableColumns(table,gostField(sheet,"form5").width):null;
+  let printed=table;
+  if(electrical){
+    const probe=typeof document==="undefined"?null:exportProbe();
+    if(probe)probe.font=drawFont(GOST_TABLE.font*20);
+    printed=documentPrintTable(table,columns.map(w=>w-GOST_TABLE.pad*2),s=>probe?probe.measureText(s).width/20:s.length*GOST_TABLE.font*.6);
+  }
+  const lines = gostTableLines(printed);
+  let pages = gostPaginate(lines.length, sheet, { rowMm: GOST_TABLE.row }).map((page) => ({
     form: page.form,
     lines: lines.slice(page.from, page.to),
   }));
-  return { sheet, pages };
+  if(electrical&&lines.length){
+    const capacities=gostPaginate(1000,sheet,{rowMm:GOST_TABLE.row}).slice(0,2).map(p=>p.to-p.from);
+    pages=[];let from=0;
+    while(from<lines.length){
+      let to=Math.min(lines.length,from+capacities[pages.length?1:0]);
+      if(to<lines.length&&lines[to].recordId===lines[to-1].recordId){
+        let start=to-1;while(start>from&&lines[start-1].recordId===lines[to].recordId)start--;
+        if(start>from)to=start;
+      }
+      pages.push({form:pages.length?"form6":"form5",lines:lines.slice(from,to)});from=to;
+    }
+  }
+  return { sheet, pages,...(columns?{columns}: {}) };
 }
 
 /**
@@ -1584,10 +1960,11 @@ export async function gostTablePng(table, page, plan, options = {}) {
   // Отметка «чёрно-белый» и здесь та же: рамка со штампом и сетка таблицы и
   // так чёрные, перекрашиваются заголовок разбивки и полоска категории.
   const ctx = monoOf(canvas.getContext("2d"), options.mono);
-  drawGostFrame(ctx, sheet, mm);
+  ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);
+  if(options.frame!==false)drawGostFrame(ctx, sheet, mm);
 
   const field = gostField(sheet, page.form);
-  const widths = plan.columns;
+  const widths = plan.columns||gostTableColumns(table,field.width);
   const bodyWidth = widths.reduce((total, width) => total + width, 0);
   ctx.strokeStyle = "#000000";
   ctx.fillStyle = "#1f2328";
@@ -1664,11 +2041,11 @@ export async function gostTablePng(table, page, plan, options = {}) {
     }
     drawCells(item.cells, false);
     columnLines(y);
-    line(field.x, y + GOST_TABLE.row, field.x + bodyWidth, y + GOST_TABLE.row, GOST_THIN_MM);
+    if(table.kind!=="electricalSchedule"||item.last||item===page.lines.at(-1))line(field.x, y + GOST_TABLE.row, field.x + bodyWidth, y + GOST_TABLE.row, GOST_THIN_MM);
     y += GOST_TABLE.row;
   }
 
-  drawGostStamp(
+  if(options.frame!==false)drawGostStamp(
     ctx,
     sheet,
     page.form,
@@ -1749,10 +2126,11 @@ export async function gostPrintSheets(blobs) {
  * одним и тем же `gostTablePng`, развилка у них одна и живёт в `exportOut`.
  */
 export async function gostTableSheets(table, options = {}) {
+  await drawFontReady();
   const plan = gostTablePages(table, options);
   // Ширины колонок считаются один раз на все листы: разные ширины на соседних
   // листах одной таблицы читались бы как две разные таблицы.
-  const columns = gostTableColumns(table, gostField(plan.sheet, "form5").width);
+  const columns = plan.columns||gostTableColumns(table, gostField(plan.sheet, "form5").width);
   const blobs = [];
   for (let index = 0; index < plan.pages.length; index += 1) {
     blobs.push(

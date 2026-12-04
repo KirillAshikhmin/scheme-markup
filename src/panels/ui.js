@@ -86,6 +86,7 @@ export function uiSignCell(icon, { length = UI_SIGN.length, cell = null } = {}) 
 // в клетке 24×24 и тянется за цветом кнопки (`currentColor` в стилях).
 const UI_SVG_NS = "http://www.w3.org/2000/svg";
 const UI_ICONS = {
+  table: ["M4 5h16v14H4z", "M4 10h16", "M10 5v14", "M4 14.5h16"],
   review: ["M4 5h16v12H9l-5 4V5z", "M8 9h8", "M8 13h5"],
   undo: ["M7 10h9a4.5 4.5 0 0 1 0 9h-5", "M10.5 6 6.5 10l4 4"],
   redo: ["M17 10H8a4.5 4.5 0 0 0 0 9h5", "M13.5 6 17.5 10l-4 4"],
@@ -609,6 +610,7 @@ function uiReturnFocus(entry) {
 }
 
 export function uiModal(options) {
+  for (const menu of document.getElementById("project-actions")?.querySelectorAll(".file__projectMenu[open]") || []) menu.open = false;
   const host = document.getElementById("dialog-host");
   const actions = options.actions || [];
   const card = uiEl("div", { class: "modal", attrs: { tabindex: "-1" } }, [

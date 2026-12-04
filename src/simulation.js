@@ -1061,7 +1061,7 @@ export function createSimulation(options = {}) {
     press: (markId, service, press) => act({ kind: "press", markId, service, press }),
     command: (said) => act({ kind: "command", text: typeof said === "string" ? said : String(said ?? ""), cause: "web" }),
     presence: (roomIds) => act({ kind: "presence", roomIds: simList(roomIds) }),
-    door: (openingId, open) => act({ kind: "door", openingId, open: open === true }),
+    door: (openingId, open, sectionId=null) => act({ kind: "door", openingId, open: open === true,...(sectionId?{sectionId}:{}) }),
     value,
     live,
     climate: () => climate,
@@ -1260,8 +1260,8 @@ export function simPresence(roomIds) {
 }
 
 /** Дверь открыли или закрыли — датчик открытия ходит вместе с ней. */
-export function simDoor(openingId, open) {
-  return simSessionOf().door(openingId, open);
+export function simDoor(openingId, open, sectionId=null) {
+  return simSessionOf().door(openingId, open, sectionId);
 }
 
 /** «Запустить» у сценария (как «Тестовый запуск» Sprut). */

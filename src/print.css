@@ -7,6 +7,9 @@
   display: none;
 }
 
+.print-doc--electrical .print-doc__table td { white-space: pre-line; vertical-align: top; }
+.print-doc--electrical .print-doc__table { min-width: 1120px; }
+
 .print-doc {
   background: #ffffff;
   color: #1f2328;
@@ -245,7 +248,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  min-width: 520px;
+  min-width: 0;
 }
 
 .export__controls {

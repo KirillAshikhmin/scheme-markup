@@ -15,13 +15,11 @@ function mountWorkspace(host, api) {
   const rooms = document.getElementById("workspace-room-properties");
   const marks = document.getElementById("workspace-mark-properties");
   const tools = document.getElementById("workspace-dock-tools");
-  const common = document.getElementById("workspace-dock-common");
   const toolbar = document.getElementById("workspace-tool-dock");
   const nav = document.getElementById("workspace-nav");
   // Переносим сами узлы с обработчиками; на телефоне возвращаем точно на место.
   const moves = [
     ["panel-tools", tools, "scheme"], ["panel-draw-tools", tools, "drawing"],
-    ["header-measure", common], ["header-links", common, null, nav],
     ["header-search", null, null, nav],
   ].map(([id, target, screen, mobileTarget]) => {
     const node = document.getElementById(id);
@@ -44,7 +42,8 @@ function mountWorkspace(host, api) {
   document.getElementById("workspace-focus")?.append(focus);
   function syncFocus() {
     const state = api.getState();
-    focus.hidden = state.layout !== "desktop" || state.screen === "scenarios";
+    focus.hidden = false;
+    focus.disabled = state.layout !== "desktop" || state.screen === "scenarios" || !state.project;
     const active = PANEL_SIDES.every(panelHidden);
     focus.title = active ? strings.workspace.restorePanels : strings.workspace.focus;
     focus.setAttribute("aria-label", focus.title);
@@ -60,9 +59,9 @@ function mountWorkspace(host, api) {
   if (header) new ResizeObserver(() => {
     app.style.setProperty("--workspace-header-inset", `${header.offsetHeight + 6}px`);
   }).observe(header);
-  const simulation = document.getElementById("sim-bar");
+  const simulation = document.getElementById("workspace-status");
   if (simulation) new ResizeObserver(() => {
-    app.style.setProperty("--workspace-sim-inset", simulation.hidden ? "8px" : `${simulation.offsetHeight + 24}px`);
+    app.style.setProperty("--workspace-status-height", `${simulation.offsetHeight}px`);
   }).observe(simulation);
   const render = () => {
     const state = api.getState();

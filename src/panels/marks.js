@@ -1,3 +1,5 @@
+import {mountingMarkButton} from "./mounting.js";
+import { electricalMarkButton } from "./electricalProject.js";
 // Список меток схемы: обозначение, помещение, расположение и комментарий —
 // правятся прямо в строке.
 //
@@ -46,6 +48,7 @@ import {
   markLengthMeters,
   markRoomManual,
   markSizes,
+  effectiveMarkPlace,
   markWall,
   markWallAlong,
   markWallManual,
@@ -59,6 +62,7 @@ import {
   setMarkCurtainSide,
   setMarkDevice,
   setMarkDimensions,
+  setEffectiveMarkDimensions,
   setMarkFreeNumber,
   setMarkHanging,
   setMarkReveal,
@@ -87,6 +91,7 @@ import { openMarkControlsPicker } from "./markControls.js";
 import { openEquipmentWindow } from "./equipment.js";
 import { markSizesSummary, openMarkSizesPicker } from "./markSizes.js";
 import {
+  commitDeviceServiceChange,
   deviceMarkAid,
   deviceMarkField,
   deviceMarkPatch,
@@ -570,7 +575,8 @@ export function marksRowModel(project, row, options = {}) {
   const controllers = options.controllers instanceof Map ? options.controllers : new Map();
   // Размеры по лестнице наследования (таск 243): один спрос на строку, и число
   // с тем, откуда оно, приходят вместе.
-  const sizes = markSizes(project, mark);
+  const effectivePlace = effectiveMarkPlace(project,mark);
+  const sizes = effectivePlace.sizes;
   head.fields = {
     number: mark.number,
     equipment: placementsAt(project, mark.id).length,
@@ -594,7 +600,7 @@ export function marksRowModel(project, row, options = {}) {
     // выделено, унаследованное читается. `sizesInherited` — есть ли в строке
     // хоть одно число в скобках: по нему кнопка добавляет к подсказке, что
     // скобки значат, и молчит об этом там, где скобок нет.
-    sizes: markSizesSummary(sizes, markAxisSeat(project, mark)),
+    sizes: markSizesSummary(sizes, effectivePlace.orientation||markAxisSeat(project, mark)),
     sizesOwn: markHasDimensions(mark),
     sizesInherited: MARK_DIMENSION_FIELDS.some((field) => sizes[field + "From"] === "type" || sizes[field + "From"] === "group"),
     // Аксессуар метки (таск 03 сценариев): сводка и пометка «своя настройка».
@@ -1014,10 +1020,12 @@ function mountMarksPanel(host, api) {
     if (!mark) return;
     // Окно закрыли, ничего не изменив: шага истории быть не должно — иначе
     // Ctrl+Z отменял бы пустоту.
-    const before = markDimensions(mark);
+    const place=effectiveMarkPlace(fresh.project,mark);
+    const before = markDimensions(place.object||mark.mounting?place.sizes:mark);
     if (MARK_DIMENSION_FIELDS.every((field) => before[field] === picked[field])) return;
     try {
-      canvasCommit(fresh.project, setMarkDimensions(fresh.project, markId, picked).project, strings.history.markSizes);
+      if(fresh.project!==state.project)throw new Error(strings.mounting.stale);
+      canvasCommit(fresh.project, setEffectiveMarkDimensions(fresh.project, markId, picked).project, strings.history.markSizes);
     } catch (error) {
       fail(error);
     }
@@ -1060,26 +1068,29 @@ function mountMarksPanel(host, api) {
     const fresh = getState();
     if (!fresh.project || !findMark(fresh.project, markId)) return;
     try {
-      if (answer.reset) {
-        const next = setMarkDevice(fresh.project, markId, undefined);
-        if (next.project !== fresh.project) canvasCommit(fresh.project, next.project, strings.history.markDeviceReset);
-        return;
-      }
+      if (fresh.project !== state.project) throw new Error(strings.deviceServiceMapping.stale);
       const typeProfile = typeDeviceOf(fresh.project, findMark(fresh.project, markId).typeId);
-      const next = setMarkDevice(fresh.project, markId, deviceMarkPatch(typeProfile, answer.draft));
-      if (next.project !== fresh.project) canvasCommit(fresh.project, next.project, strings.history.markDevice);
+      const next = setMarkDevice(fresh.project, markId, answer.reset ? undefined : deviceMarkPatch(typeProfile, answer.draft));
+      const label = answer.reset ? strings.history.markDeviceReset : strings.history.markDevice;
+      await commitDeviceServiceChange({ before: fresh.project, after: next.project, getProject: () => getState().project,
+        canEdit: () => appAllows("editMarks", getState()) && Boolean(getState().project && findMark(getState().project, markId)) && !markDeviceLeader(getState().project, markId),
+        commit: project => canvasCommit(fresh.project, project, label),
+      });
     } catch (error) {
       fail(error);
     }
   }
 
-  // «Вернуть как у типа» прямо из строки: то же, что кнопка окна.
-  function resetDevice(markId) {
+  // «Вернуть как у типа» прямо из строки: то же сопоставление и один commit.
+  async function resetDevice(markId) {
     const state = getState();
     if (!state.project || !appAllows("editMarks", state)) return;
     try {
       const next = setMarkDevice(state.project, markId, undefined);
-      if (next.project !== state.project) canvasCommit(state.project, next.project, strings.history.markDeviceReset);
+      await commitDeviceServiceChange({ before: state.project, after: next.project, getProject: () => getState().project,
+        canEdit: () => appAllows("editMarks", getState()) && Boolean(getState().project && findMark(getState().project, markId)) && !markDeviceLeader(getState().project, markId),
+        commit: project => canvasCommit(state.project, project, strings.history.markDeviceReset),
+      });
     } catch (error) {
       fail(error);
     }
@@ -1494,6 +1505,8 @@ function mountMarksPanel(host, api) {
         controlsButton,
         equipmentButton,
         sizesButton,
+        electricalMarkButton(state, api, mark.id),
+        view.fields ? mountingMarkButton(state,api,mark.id) : null,
         deviceButton,
         // Обратная сторона связи — строкой и только для чтения: стоя у
         // светильника, надо видеть, какой выключатель его включает, а правится

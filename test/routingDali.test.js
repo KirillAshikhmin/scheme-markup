@@ -1,0 +1,42 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as checks from "../src/routing/checks.js";
+
+test("DALI uses independent address spaces, including address 0, and counts only active current", () => {
+  const source = { nodeId: "1", portId: "1" };
+  const members = [
+    { nodeId: "2", portId: "2", dali: { currentMa: 6, passport: "Fixture", units: [{ kind: "gear", address: 0 }] } },
+    { nodeId: "3", portId: "3", dali: { currentMa: 6, passport: "Fixture", units: [{ kind: "device", address: 0, instances: [{ number: 0 }, { number: 1 }] }] } },
+  ];
+  const project = {
+    routingNodes: [source, ...members].map(point => ({ id: point.nodeId, ports: [{ id: point.portId, kind: "dali" }] })),
+    routingLines: [{ id: "1", label: "DALI", system: "dali", source, members, settings: { dali: { supply: { kind: "integrated", guaranteedMa: 10, maximumMa: 10, source: "Fixture" } } } }],
+    routingCables: members.map((to, i) => ({ id: String(i + 1), from: source, to, status: "connected", roles: [{ lineId: "1", coreMap: [] }] })),
+  };
+  const issues = () => checks.validateRouting?.(project, { geometry: { problems: [] }, cableLength: () => 100 }) || [];
+  assert.equal(issues().some(issue => issue.code === "dali.duplicateAddress"), false);
+  assert.equal(issues().find(issue => issue.code === "dali.current")?.evidence.currentMa, 12);
+  members[1].dali.units[0] = { kind: "gear", address: 0 };
+  assert.equal(issues().find(issue => issue.code === "dali.duplicateAddress")?.refs.filter(ref => ref.collection === "routingPorts").length, 2);
+  project.routingCables[1].status = "reserve";
+  assert.equal(issues().some(issue => ["dali.current", "dali.duplicateAddress"].includes(issue.code)), false);
+  delete members[0].dali.currentMa;
+  assert.equal(issues().find(issue => issue.code === "dali.current")?.severity, "incomplete");
+});
+
+test("coincident gateway ports and equal addresses stay separate, only identical port references conflict", () => {
+  const endpoints = [{ nodeId: "1", portId: "1" }, { nodeId: "1", portId: "2" }, { nodeId: "2", portId: "3" }, { nodeId: "3", portId: "4" }];
+  const member = endpoint => ({ ...endpoint, dali: { units: [{ kind: "gear", address: 0 }], currentMa: 0, passport: "Fixture" } });
+  const node = (id, ports) => ({ id, position: { xMm: 0, yMm: 0 }, ports: ports.map(id => ({ id, kind: "dali" })) });
+  const line = (id, source, to) => ({ id, label: id, system: "dali", source, members: [member(to)], settings: {} });
+  const routingLines = [line("1", endpoints[0], endpoints[2]), line("2", endpoints[1], endpoints[3])];
+  const project = {
+    routingLines, routingNodes: [node("1", ["1", "2"]), node("2", ["3"]), node("3", ["4"])],
+    routingCables: routingLines.map(({ id, source, members }) => ({ id, from: source, to: members[0], status: "connected", roles: [{ lineId: id, coreMap: [] }] })),
+  };
+  const issues = () => checks.validateRouting(project, { geometry: { problems: [] }, cableLength: () => 100 });
+  assert.equal(issues().filter(issue => ["dali.duplicateAddress", "dali.duplicatePort", "dali.disconnected"].includes(issue.code)).length, 0);
+  routingLines[1].source = endpoints[0];
+  assert.equal(issues().filter(issue => issue.code === "dali.duplicatePort").length, 2);
+  assert.equal(issues().filter(issue => issue.code === "dali.disconnected").length, 1);
+});

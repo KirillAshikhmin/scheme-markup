@@ -687,7 +687,9 @@ test("у обзора нет ни своей цели, ни своей скор�
   assert.ok(body.includes("speed"), "полёт камеры считает скорость сам");
   assert.ok(!/\d{3,}/.test(body), "в полёте камеры завелось своё число: " + body);
   // **Пол — то же правило, что у прыжка**, и зовётся оно по имени.
-  assert.ok(/volumeGroundMm\(around\.eye\.z/.test(body), "камера держится у земли своим правилом");
+  const navigation = stripComments(readFileSync(new URL("../src/volume/navigation.js", import.meta.url), "utf8"));
+  assert.ok(body.includes("volumeNavigationFly("), "free camera delegates movement to the shared rule");
+  assert.ok(/volumeGroundMm\(camera\.eye\.z/.test(navigation), "камера держится у земли своим правилом");
   // **Стены обзор не спрашивает вовсе**: `volumeStep` зовётся один раз, в ветке
   // первого лица, и отметка `ghost` до камеры не доходит.
   assert.equal((code.match(/volumeStep\(/g) || []).length, 1, "шаг со столкновениями зовётся не единожды");
@@ -864,7 +866,9 @@ test("поворот взгляда считает одно место на об
   assert.ok(!/aroundSpin/.test(code), "орбитальный поворот обзора вернулся");
   // **Разбор один.** Мера поворота мышью встречается в поле ровно дважды —
   // ввоз и единственный счёт: заведись второй, виды разошлись бы молча.
-  assert.equal((code.match(/VOLUME_LOOK_DEG_PX/g) || []).length, 2, "у поворота мышью завёлся второй разбор");
+  const navigation = stripComments(readFileSync(new URL("../src/volume/navigation.js", import.meta.url), "utf8"));
+  assert.equal((code.match(/volumeNavigationLook/g) || []).length, 2, "look is imported and called once");
+  assert.equal((navigation.match(/VOLUME_LOOK_DEG_PX/g) || []).length, 2, "у поворота мышью завёлся второй разбор");
   // Поворот обзора **места не трогает**: `aroundTurn` отдаёт прежнее место.
   assert.ok(/function aroundTurn\(yaw, pitch\) \{\s*aroundSet\(around\.eye, yaw, pitch\);/.test(code), "поворот обзора двигает камеру");
   // Мера обзора не хранится как выбор: её пишет только `aroundSet`.

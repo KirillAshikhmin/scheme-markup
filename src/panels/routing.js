@@ -1,0 +1,1413 @@
+import {openEquipmentNodeUnit} from "./equipmentElectrical.js";
+import { openEquipmentWindow } from "./equipment.js";
+import { routingCableCoreDialog, routingTerminalDialog, routingPortSignalsDialog, routingTraceDialog, routingTraceLinesForMark } from "./routingTerminals.js";
+import { routingNetworkDialog, routingSeparationDialog } from "./routingNetwork.js";
+import { routingJunctionPatch, splitCableAtJunction } from "../routing/junctions.js";
+import { openElectricalProject } from "./electricalProject.js";
+import { electricalAccessOf, electricalMarkIsPhysical } from "../routing/electricalProject.js";
+import { openRoutingCalculation } from "./routingCalculation.js";
+import { volumeParamsRead, volumeParamsClock, volumeParamsWatch } from "./volumeParams.js";
+import { volumeSimLive, volumeKeyMove, volumeStanceKey, volumeTouchZone, volumeStickFollow, volumePadVector, volumeTouchLook, volumeClampPitch, VOLUME_STICK_RADIUS, VOLUME_STICK_RUN, VOLUME_TAP_SLOP_PX } from "./volume.js";
+import { volumeNavigationLook, volumeNavigationZoom, volumeNavigationFly } from "../volume/navigation.js";
+import { volumeAroundEye, volumeAroundReach, volumeAroundSpeed, volumeAroundPan, volumeAroundFit, VOLUME_AROUND_PITCH_DEG } from "../volume.js";
+import { gestureWheel, gesturePinchOf, gesturePinchStep } from "../gestures.js";
+import { simLive, simWatch } from "../simulation.js";
+import { volumeLiveLight, volumeMeshLamps, volumeMood, volumeSiteOf } from "../volume.js";
+import { volumeClockStamp, volumeDayDateOf, volumeDayTimes } from "../clockMath.js";
+import { volumeScene, volumeStackScene } from "../volume/scene.js";
+import { volumeRoutingOverlay, volumeRoutingFloorPlan } from "../volume/routing.js";
+import { volumeGlLoad, volumeGlMake } from "../volumeGl.js";
+import { routingWorkspaceChecks } from "../projectChecks.js";
+import { measureAdd, measureAim, measureEnds, measureDrop, measureKeyOf, measureDrawingLines } from "../measure.js";
+import { buildRoutingInput, planRouting } from "../routing/planner.js";
+import { routingCableContacts, routingConnectionsButton, routingConnectionsPicker, routingBusDialog, routingBusCableDialog } from "./routingConnections.js";
+import { PANEL_IDS, registerPanel, appAllows, panelHidden, setPanelHidden, setScreen } from "../app.js";
+import { createRoutingLine, setRoutingLedFeeds, applyRoutingPatch, applyRoutingProposal, routingInputStamp, findScheme, schemesInOrder, labelOf, markSizes, markPlace, effectiveMarkPlace,effectiveMarkGeometry, planFractionToMm, drawingBoundsMm, schemeAnchorOriginMm, setSchemeAnchor, setSchemeWallHeight, schemeAnchorOf, wallHeightOf, nextIds, wallCornerTargets } from "../model.js";
+import { ROUTING_SYSTEMS, routingIssue } from "../routing/model.js";
+import { routingEditPatch, routingAffectedCables } from "../routing/editing.js";
+import { routingPlanItems, drawRoutingPlan, hitRoutingPlan, routingPlanLegend } from "../routing/render.js";
+import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry, routingLedGeometry, routingLedHostGeometry, routingLedHostStamp, routingLedPoint } from "../routing/geometry.js";
+import { validateRouting } from "../routing/checks.js";
+import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel } from "../routing/presentation.js";
+import { canvasCommit } from "../canvas.js";
+import { drawDrawing, drawMeasure, drawingUnitBridge, drawFont, draftSnap } from "../render.js";
+import { createPlanNav } from "../planNav.js";
+import { getImage } from "../store.js";
+import { strings, text } from "../strings.js";
+import { uiEl, uiButton, uiIconButton, uiField, uiTypingTarget, uiFieldTarget, uiSpaceTarget, uiDialogDepth } from "./ui.js";
+
+function routingSelectControl(options, value, change) {
+  const select = uiEl("select", { class: "ui-select", on: change ? { change } : {} });
+  for (const [id, label] of options) select.append(uiEl("option", { value: id, text: label }));
+  select.value = value;
+  return select;
+}
+
+function routingLedEquipmentChoice(choices,value,missingLabel,name) {
+  const selected=value??"",rows=[...choices];
+  if(selected!==""&&!rows.some(([id])=>id===selected))rows.push([selected,missingLabel(selected)]);
+  const control=routingSelectControl(rows,selected);control.name=name;return control;
+}
+function routingLedEquipmentUnitPhysical(project,unit) {
+  if(unit.location?.markId!=null&&!electricalMarkIsPhysical(project,unit.location.markId))return false;
+  if(unit.location?.routingNodeId!=null){
+    const node=project.routingNodes?.find(row=>row.id===unit.location.routingNodeId);
+    if(!node||node.host?.markId&&!electricalMarkIsPhysical(project,node.host.markId))return false;
+  }
+  return true;
+}
+function routingLedEquipmentFunctionRows(project,nodeId,portId,signal) {
+  const node=project.routingNodes?.find(row=>row.id===nodeId);
+  return (project.equipmentFunctions||[]).filter(fn=>["input","output"].includes(fn.kind)&&project.equipmentUnits?.some(unit=>unit.id===fn.unitId&&routingLedEquipmentUnitPhysical(project,unit))&&(!node?.host?.markId||electricalMarkIsPhysical(project,node.host.markId))&&(node?.data?.equipmentUnitId==null||node.data.equipmentUnitId===fn.unitId)&&fn.endpoints?.some(end=>end.nodeId===nodeId&&end.portId===portId&&(!signal||end.signal==null||end.signal===signal))).map(fn=>[fn.id,(project.equipmentUnits.find(unit=>unit.id===fn.unitId)?.label||"")+" · "+fn.label+" (#"+fn.id+")"]);
+}
+/** The actual LED form uses this editor; reading it does not allocate IDs or change ports. */
+export function routingLedEquipmentFields(project,section=null,options={}) {
+  const words=strings.routing,w=strings.electricalProject,editable=options.editable!==false;
+  const element=uiEl("div",{class:"routing-led-feeds",attrs:{"data-routing-led-equipment":""}});
+  const unknown=id=>text("routing.ledFunctionMapUnknown",{id});
+  const units=(project.equipmentUnits||[]).filter(unit=>unit.kind==="linearMaterial"&&routingLedEquipmentUnitPhysical(project,unit));
+  const unit=routingLedEquipmentChoice([["",words.unassigned],...units.map(row=>[row.id,row.label+" (#"+row.id+")"])],section?.equipmentUnitId,id=>text("routing.ledEquipmentMissing",{id}),"led.equipmentUnitId");unit.disabled=!editable;
+  element.append(uiField(words.ledEquipmentUnit,unit),uiEl("h4",{text:words.ledFunctionLinks}),uiEl("p",{class:"routing-note",text:words.ledFunctionLinksHint}));
+  const list=uiEl("div",{class:"routing-led-feed-list",attrs:{"data-routing-led-channel-map":""}});const rows=[];let serial=0;
+  const nodeIds=()=>options.nodeIds?options.nodeIds():[section?.powerSupplyNodeId,section?.controllerNodeId,...(section?.feedNodeIds||[])].filter(Boolean);
+  const replace=(control,choices)=>{const value=control.value;const entries=[...choices];if(value&&!entries.some(([id])=>id===value))entries.push([value,unknown(value)]);control.replaceChildren(...entries.map(([value,text])=>uiEl("option",{value,text})));control.value=value;};
+  const add=(prior={},index=null)=>{
+    const row={index,removed:false,prior,element:uiEl("fieldset",{class:"routing-led-feed",attrs:{"data-led-map-row":index==null?"new-"+(++serial):String(index)}})};
+    row.node=routingLedEquipmentChoice([["",words.unassigned],...(project.routingNodes||[]).filter(node=>nodeIds().includes(node.id)).map(node=>[node.id,node.label||node.id])],prior.nodeId,unknown,"led.channelMap.nodeId");
+    row.port=routingLedEquipmentChoice([["",words.unassigned],...(project.routingNodes?.find(node=>node.id===prior.nodeId)?.ports||[]).map(port=>[port.id,port.label||port.id])],prior.portId,unknown,"led.channelMap.portId");
+    row.channel=uiEl("input",{class:"ui-input",type:"text",value:prior.channel??"",attrs:{name:"led.channelMap.channel"}});
+    row.signal=routingLedEquipmentChoice([["",words.unassigned],...(project.routingNodes?.find(node=>node.id===prior.nodeId)?.ports?.find(port=>port.id===prior.portId)?.signals||[]).map(contact=>[contact.signal,contact.signal])],prior.signal,unknown,"led.channelMap.signal");
+    row.fn=routingLedEquipmentChoice([["",w.functionUnbound],...routingLedEquipmentFunctionRows(project,prior.nodeId,prior.portId,prior.signal)],prior.functionId,id=>text("electricalProject.functionMissing",{id}),"led.channelMap.functionId");
+    const refresh=()=>{
+      replace(row.node,[["",words.unassigned],...(project.routingNodes||[]).filter(node=>nodeIds().includes(node.id)).map(node=>[node.id,node.label||node.id])]);
+      const node=project.routingNodes?.find(node=>node.id===row.node.value);replace(row.port,[["",words.unassigned],...(node?.ports||[]).map(port=>[port.id,port.label||port.id])]);
+      const port=node?.ports?.find(port=>port.id===row.port.value);replace(row.signal,[["",words.unassigned],...(port?.signals||[]).map(contact=>[contact.signal,contact.signal])]);
+      replace(row.fn,[["",w.functionUnbound],...routingLedEquipmentFunctionRows(project,row.node.value,row.port.value,row.signal.value)]);
+    };
+    row.refresh=refresh;row.node.addEventListener("change",refresh);row.port.addEventListener("change",refresh);row.signal.addEventListener("change",refresh);
+    row.element.append(uiField(words.ledFunctionMapNode,row.node),uiField(words.ledFunctionMapPort,row.port),uiField(words.ledFunctionMapChannel,row.channel),uiField(words.ledFunctionMapSignal,row.signal),uiField(w.equipmentFunction,row.fn));
+    const remove=uiButton(words.ledFunctionMapRemove,{attrs:{"data-led-map-remove":""},on:{click:()=>{row.removed=true;row.element.remove();}}});remove.disabled=!editable;row.element.append(remove);
+    for(const control of [row.node,row.port,row.channel,row.signal,row.fn])control.disabled=!editable;
+    if(index==null)for(const control of [row.node,row.port,row.channel])control.required=true;
+    rows.push(row);list.append(row.element);return row;
+  };
+  for(const [index,row] of (section?.channelMap||[]).entries())add(row,index);
+  const addButton=uiButton(words.ledFunctionMapAdd,{attrs:{"data-led-map-add":""},on:{click:()=>add().node.focus()}});addButton.disabled=!editable;element.append(list,addButton);
+  return {element,refresh:()=>rows.filter(row=>!row.removed).forEach(row=>row.refresh()),read:()=>({equipmentUnitId:unit.value||null,channelRows:rows.map(row=>({...((row.index==null)?{}:{index:row.index}),...(row.removed?{remove:true}:{nodeId:row.node.value,portId:row.port.value,channel:row.channel.value,signal:row.signal.value,functionId:row.fn.value})}))})};
+}
+function routingLedEquipmentPrepared(project,section,assignment={}) {
+  const problems=[];const previous=section.channelMap||[];const mapped=[];const seen=new Set();const editedChannels=new Set();
+  const fail=field=>problems.push(routingIssue("input",field,[{collection:"routingLedSections",id:section.id}]));
+  const next={...section};
+  if(Object.hasOwn(assignment,"equipmentUnitId")){
+    const id=assignment.equipmentUnitId||null;
+    if(id!== (section.equipmentUnitId??null)){
+      if(id){const units=(project.equipmentUnits||[]).filter(unit=>unit.id===id);const unit=units.length===1?units[0]:null;if(!unit||unit.kind!=="linearMaterial"||!routingLedEquipmentUnitPhysical(project,unit))fail("equipmentUnitId");else next.equipmentUnitId=id;}
+      else delete next.equipmentUnitId;
+    }
+  }
+  if(!Object.hasOwn(assignment,"channelRows"))return {section:next,problems};
+  if(!Array.isArray(assignment.channelRows)){fail("channelMap");return {section:next,problems};}
+  for(const input of assignment.channelRows){
+    const existing=input.index!=null;
+    if(existing&&(!Number.isInteger(input.index)||!previous[input.index]||seen.has(input.index))){fail("channelMap.index");continue;}
+    if(existing)seen.add(input.index);if(input.remove)continue;
+    const old=existing?previous[input.index]:{};const row={...old};
+    for(const key of ["nodeId","portId","channel","signal","functionId"]){
+      if(!Object.hasOwn(input,key))continue;
+      if(typeof input[key]!=="string"&&input[key]!==null){fail("channelMap."+key);continue;}
+      const value=input[key]??"";
+      if(value===(old[key]??""))continue;
+      if(["signal","functionId"].includes(key)&&value==="")delete row[key];else row[key]=value.trim();
+    }
+    const changed=["nodeId","portId","channel","signal"].some(key=>row[key]!==old[key]);
+    const changedFunction=row.functionId!==old.functionId;
+    const assigning=changedFunction&&row.functionId!=null;
+    if(!existing||changed||assigning){
+      editedChannels.add(JSON.stringify([row.nodeId,row.channel]));
+      const node=project.routingNodes?.find(node=>node.id===row.nodeId),port=node?.ports?.find(port=>port.id===row.portId);
+      if(!node||!port||![section.powerSupplyNodeId,section.controllerNodeId,...(section.feedNodeIds||[])].includes(node.id)||node.host?.markId&&!electricalMarkIsPhysical(project,node.host.markId))fail("channelMap.portId");
+      if(typeof row.channel!=="string"||!row.channel.trim())fail("channelMap.channel");
+      if(row.signal!=null&&!port?.signals?.some(contact=>contact.signal===row.signal))fail("channelMap.signal");
+      if(row.functionId!=null&&!routingLedEquipmentFunctionRows(project,row.nodeId,row.portId,row.signal).some(([id])=>id===row.functionId))fail("channelMap.functionId");
+    }
+    mapped.push(row);
+  }
+  if(previous.some((_row,index)=>!seen.has(index)))fail("channelMap.index");
+  for(const key of editedChannels)if(mapped.filter(row=>JSON.stringify([row.nodeId,row.channel])===key).length>1)fail("channelMap.channel");
+  next.channelMap=mapped;return {section:next,problems};
+}
+/** Both model writes are private drafts; the caller records one final history step. */
+export function routingLedEquipmentSave(project,input,assignment={}) {
+  const drafted=setRoutingLedFeeds(project,input);
+  if(drafted.problems.length)return drafted;
+  const section=input.sectionId?drafted.project.routingLedSections.find(row=>row.id===input.sectionId):drafted.project.routingLedSections.at(-1);
+  if(!section)return {project,changed:false,problems:[routingIssue("input","sectionId")]};
+  const prepared=routingLedEquipmentPrepared(drafted.project,section,assignment);
+  if(prepared.problems.length)return {project,changed:false,problems:prepared.problems};
+  const final=routingInputStamp(section)===routingInputStamp(prepared.section)?drafted:applyRoutingPatch(drafted.project,{put:{routingLedSections:[prepared.section]}},{expectedStamp:routingInputStamp(drafted.project)});
+  if(final.problems.length)return {project,changed:false,problems:final.problems};
+  return {...final,changed:routingInputStamp(final.project)!==routingInputStamp(project)};
+}
+
+function mountRouting(host, api) {
+  const { getState, setState, subscribe } = api;
+  const words = strings.routing;
+  const left = uiEl("aside", { class: "routing-pane routing-lines" });
+  const middle = uiEl("div", { class: "routing-plan" });
+  const right = uiEl("aside", { class: "routing-pane routing-properties" });
+  const root = uiEl("div", { class: "routing-workspace" }, [left, middle, right]);
+  const canvas = uiEl("canvas", { class: "routing-canvas", attrs: { tabindex: "0", "aria-label": words.title } });
+  const note = uiEl("p", { text: words.draft });
+  const hint=uiEl("details",{class:"routing-plan-note"},[uiEl("summary",{text:words.planHelp}),note]);
+  const legendRows=uiEl("dl"),legend=uiEl("details",{class:"routing-plan-legend"},[uiEl("summary",{text:strings.routingOutput.routeLegend}),legendRows]);
+  let legendStamp="";
+  const compactMedia=window.matchMedia("(max-width: 860px)");
+  const compact=()=>getState().layout!=="desktop"||compactMedia.matches;
+  const dock = uiEl("div", { class: "routing-dock" });
+  middle.append(canvas, hint, legend, dock);
+  host.append(root);
+  let view = { zoom: .1, offsetX: 40, offsetY: 40 };
+  let viewKey = "";
+  let form = null;
+  let propertyFormKey=null;
+  let pickEndpoint = null;
+  let data = null;
+  let image = null;
+  let imageKey = null;
+  let query = "";
+  let system = "";
+  let status = "";
+  let group = "";
+  let checkStatus = "";
+  let floorFilter = "";
+  let display="plan";
+  const measuring = () => getState().measuring === true;
+  let volumeRenderer=null;
+  let volumeAsked=false;
+  let volumeSceneData=null;
+  let volumeProject=null;
+  let volumeScheme=null;
+  let volumeDrag=null;
+  let freeCamera={eye:{x:3000,y:2500,z:7000},yaw:-2.2,pitch:VOLUME_AROUND_PITCH_DEG*Math.PI/180};
+  let volumeWheelStreak=null;
+  let volumePinch=null;
+  let volumeStick=null;
+  let volumePad=null;
+  let volumeFrame=0;
+  let volumeTime=0;
+  const volumeKeys=new Set(),volumeTouches=new Map();
+  root.dataset.display=display; root.dataset.pane="";
+  let editSelection = null;
+  let gesture = null;
+  let planItems = null;
+  let panHeld = false;
+  let pointPicker = null;
+  let notice = "";
+  let planJob = null;
+  let proposed = null;
+  let automaticProject = null;
+  const fingers = new Map();
+  const views = new Map();
+  const nav = createPlanNav({ getView: () => view, setView: next => { view = next; views.set(viewKey, view); paint(); }, clampZoom: zoom => Math.max(.002, Math.min(5, zoom)), box: () => ({ width: canvas.clientWidth, height: canvas.clientHeight }) });
+  const pointOf = event => { const box = canvas.getBoundingClientRect(); return { x: event.clientX - box.left, y: event.clientY - box.top }; };
+  const filtered = (source = data) => (source?.cables || []).filter(c => (!system || c.systems.includes(system)) && (!status || c.status === status) && (!group || c.groups.includes(group)) && (!checkStatus || c.checkStatus === checkStatus) && (!floorFilter || c.schemeIds.includes(floorFilter)) && [c.label,c.fromLabel,c.toLabel,...c.groups].join(" ").toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+
+  function stopPlanning() {
+    if (planJob) planJob.controller.abort();
+    planJob = null;
+    proposed = null;
+    paint();
+  }
+
+  function showPlanner(ids = null, automatic = false) {
+    const initial = getState();
+    if (!appAllows("editRouting", initial) || display!=="plan") return;
+    if (!data.cables.length) { cancelForm(false); showForm({ planAfterCreate: true }); return; }
+    stopPlanning(); cancelForm(false); revealProperties();
+    form = uiEl("form", { class: "routing-form", attrs: { "data-routing-planner": "" } });
+    const editor = form;
+    const chosen = new Set(ids || (initial.routingSelection?.id ? [initial.routingSelection.id] : filtered().map(c => c.id)));
+    const choices = new Map();
+    const visible = data.cables.filter(c => chosen.has(c.id) || filtered().some(item => item.id === c.id));
+    const source = visible.length ? visible : data.cables;
+    const controls = uiEl("div");
+    const selectedLines = data.lines.filter(l => data.cables.some(c => chosen.has(c.id) && c.roles.some(r => r.lineId === l.id)));
+    const profile = routingSelectControl(Object.entries(words.plannerProfiles), selectedLines.length && selectedLines.every(l => l.settings.mount) ? "existing" : "floor");
+    profile.name = "plannerProfile";
+    const connections = routingSelectControl(Object.entries(words.plannerConnectionModes), selectedLines.some(l => l.system === "modbusRtu" && !l.settings.modbus?.segments?.length || l.topology === "chain") ? "auto" : "keep");
+    connections.name = "plannerConnections";
+    const offset = numberInput(0, "plannerOffset"); offset.min = "0";
+    const resultBox = uiEl("div", { attrs: { "data-routing-proposal": "" } });
+    const progress = uiEl("p", { attrs: { role: "status", "aria-live": "polite", "data-routing-progress": "" } });
+    const error = errorNode();
+    const build = uiEl("button", { class: "ui-btn ui-btn--primary", type: "submit", text: words.plannerBuild });
+    const stop = uiButton(words.plannerStop, { attrs: { "data-routing-stop": "" }, on: { click: () => { stopPlanning(); build.disabled = false; progress.textContent = words.plannerCancelled; resultBox.replaceChildren(); } } });
+    const invalidate = () => { stopPlanning(); resultBox.replaceChildren(); progress.textContent = ""; build.disabled = false; };
+    for (const cable of source) {
+      const check = uiEl("input", { type: "checkbox", attrs: { "data-routing-plan-cable": cable.id } }); check.checked = chosen.has(cable.id);
+      check.addEventListener("change", invalidate); choices.set(cable.id, check);
+      controls.append(uiField(cable.label, check));
+    }
+    const offsetField = uiField(words.offset, offset);
+    const updateProfile = () => { offsetField.hidden = profile.value === "existing"; offset.required = profile.value !== "existing"; invalidate(); };
+    connections.addEventListener("change", invalidate); profile.addEventListener("change", updateProfile); offset.addEventListener("input", invalidate); updateProfile();
+    editor.append(uiEl("h3", { text: words.plannerTitle }), uiEl("p", { text: words.plannerHint }), uiEl("h4", { text: words.plannerChoose }),
+      uiButton(words.plannerAll, { on: { click: () => { choices.forEach(c => { c.checked = true; }); invalidate(); } } }),
+      uiButton(words.plannerNone, { on: { click: () => { choices.forEach(c => { c.checked = false; }); invalidate(); } } }), controls,
+      uiField(words.plannerProfile, profile), offsetField, uiField(words.plannerConnections, connections), uiEl("p", { text: words.plannerConnectionsFixed }), build, stop, progress, error, resultBox,
+      uiButton(words.cancel, { on: { click: () => { stopPlanning(); cancelForm(); } } }));
+    editor.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (!appAllows("editRouting", getState()) || !offset.reportValidity()) return;
+      stopPlanning(); error.textContent = ""; resultBox.replaceChildren();
+      const before = getState().project;
+      const cableIds = [...choices].filter(([, c]) => c.checked).map(([id]) => id);
+      const mount = profile.value === "existing" ? null : { zRef: profile.value === "ceiling" ? "ceiling" : "floor", offsetMm: numberValue(offset), ...(profile.value === "wall" ? { surface: "wall" } : {}) };
+      const { input } = buildRoutingInput(before, { cableIds, connections: connections.value, ...(mount ? { mount } : {}) });
+      const job = { controller: new AbortController(), project: before }; planJob = job; build.disabled = true;
+      progress.textContent = text("routing.plannerProgress", { done: 0, total: cableIds.length });
+      try {
+        const proposal = await planRouting(input, { signal: job.controller.signal, onProgress: value => {
+          if (planJob !== job) return;
+          if (getState().project !== before || !appAllows("editRouting", getState())) { job.controller.abort(); return; }
+          progress.textContent = text("routing.plannerProgress", { done: value.completed, total: value.total });
+        } });
+        if (planJob !== job || form !== editor) return;
+        build.disabled = false;
+        if (getState().project !== before) { error.textContent = words.problems.stale; return; }
+        if (proposal.status === "cancelled") { progress.textContent = words.plannerCancelled; return; }
+        for (const issue of proposal.diagnostics) resultBox.append(uiButton(issueText(issue), { class: "ui-btn routing-error", on: { click: () => focusIssue(issue) } }));
+        for (const pair of proposal.unrouted) resultBox.append(uiEl("p", { class: "routing-error", text: text("routing.plannerUnrouted", { label: before.routingCables.find(c => c.id === pair.cableId)?.label || pair.cableId }) }));
+        if (proposal.status !== "ready") { progress.textContent = words.problems.plannerBlocked; return; }
+        proposed = proposal; paint(); progress.textContent = words.plannerPreview;
+        const millimetres = value => Number.isFinite(value) ? new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(value / 1000) : words.unknown;
+        for (const route of proposal.preview.routes) {
+          const cable = data.cables.find(c => c.id === route.cableId);
+          resultBox.append(uiEl("p", { text: text("routing.plannerRoute", { label: cable?.label || route.cableId, before: millimetres(cable?.path.lengthMm), after: millimetres(route.lengthMm) }) }),
+            uiEl("p", { text: text("routing.plannerCost", { length: millimetres(route.cost[0]), passages: route.cost[1], bends: route.cost[2] }) }));
+        }
+        if (proposal.preview.connections.length) resultBox.append(uiEl("h4", { text: words.plannerConnectionChanges }));
+        const endLabel = end => { const node = before.routingNodes.find(n => n.id === end.nodeId); return (node?.label || words.node) + " / " + (node?.ports?.find(p => p.id === end.portId)?.label || words.unknown); };
+        for (const change of proposal.preview.connections) resultBox.append(uiEl("p", { attrs: { "data-routing-connection-change": change.cableId }, text: text("routing.plannerConnectionChange", { label: before.routingCables.find(c => c.id === change.cableId)?.label || change.cableId, before: endLabel(change.before.from) + " / " + endLabel(change.before.to), after: endLabel(change.after.from) + " / " + endLabel(change.after.to) }) }));
+        const confirmations = [];
+        if (proposal.requiredConfirmations.length) resultBox.append(uiEl("h4", { text: words.plannerConfirmations }), uiEl("p", { text: words.passageNote }));
+        for (const [index, required] of proposal.requiredConfirmations.entries()) {
+          const box = uiEl("fieldset");
+          const width = numberInput(required.geometry.widthMm, "passageWidth" + index), height = numberInput(required.geometry.heightMm, "passageHeight" + index);
+          width.min = ".001"; height.min = ".001";
+          const check = uiEl("input", { type: "checkbox", attrs: { required: "", "data-routing-confirm-passage": required.constraintId } });
+          const g = required.geometry;
+          box.append(uiEl("legend", { text: text("routing.plannerHole", { number: index + 1 }) }), uiEl("p", { text: text("routing.plannerPassageAt", { x1: Math.round(g.entry.xMm), y1: Math.round(g.entry.yMm), x2: Math.round(g.exit.xMm), y2: Math.round(g.exit.yMm) }) }), uiField(words.passageWidth, width), uiField(words.passageHeight, height), uiField(words.confirmPassage, check));
+          resultBox.append(box); confirmations.push({ required, width, height, check });
+        }
+        const accept = uiButton(words.plannerApply, { class: "ui-btn ui-btn--primary", attrs: { "data-routing-accept": "" }, on: { click: () => {
+          const state = getState();
+          if (!appAllows("editRouting", state)) { error.textContent = words.readonly; return; }
+          if (!editor.reportValidity()) return;
+          accept.disabled = true;
+          const result = applyRoutingProposal(state.project, { ...proposal, confirmations: confirmations.map(c => ({ constraintId: c.required.constraintId, confirmed: c.check.checked, widthMm: numberValue(c.width), heightMm: numberValue(c.height) })) });
+          if (result.problems.length) { error.textContent = result.problems.map(issueText).join(" "); accept.disabled = false; return; }
+          stopPlanning(); form = null; editSelection = null;
+          if (result.changed) canvasCommit(state.project, result.project, words.plannerApplied); else showProperties();
+        } } });
+        resultBox.append(uiEl("p", { text: words.plannerGeometryOnly }), accept);
+      } catch (failure) { if (planJob === job) { error.textContent = failure.message; build.disabled = false; } }
+    });
+    right.replaceChildren(editor); syncPaneClose();
+    if (automatic) editor.requestSubmit();
+  }
+
+  function fit() {
+    if(display==="volume"){fitVolume();return;}
+    const state = getState();
+    if (!state.project || !state.schemeId) return;
+    const bounds = drawingBoundsMm(state.project, state.schemeId) || {};
+    const points = (data?.nodes || []).filter(node => node.schemeId === state.schemeId).map(node => ({ x: node.position.xMm, y: node.position.yMm }));
+    points.push({ x: bounds.minX || 0, y: bounds.minY || 0 }, { x: bounds.maxX || 6000, y: bounds.maxY || 5000 });
+    const xs = points.map(point => point.x);
+    const ys = points.map(point => point.y);
+    const minX = Math.min(...xs);
+    const minY = Math.min(...ys);
+    const width = Math.max(1000, Math.max(...xs) - minX);
+    const height = Math.max(1000, Math.max(...ys) - minY);
+    const zoom = Math.min((canvas.clientWidth - 90) / width, (canvas.clientHeight - 100) / height);
+    view = { zoom: Math.max(.002, zoom), offsetX: 45 - minX * zoom, offsetY: 45 - minY * zoom };
+    views.set(viewKey, view);
+    paint();
+  }
+
+  function paint() {
+    const state = getState();
+    if (state.screen !== "routing" || !state.project || !state.schemeId || !data?.geometry) return;
+    const dpr = window.devicePixelRatio || 1;
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    if (!width || !height) return;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(0, 0, width, height);
+    if(display==="volume"){paintVolume(ctx,width,height,dpr);return;}
+    const bridge = drawingUnitBridge(view);
+    const scheme = findScheme(state.project, state.schemeId);
+    if (image && scheme) {
+      const corners = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }].map(point => planFractionToMm(state.project, state.schemeId, point));
+      if (corners.every(Boolean)) {
+        const [a, b, c] = corners.map(point => bridge.toScreen(point));
+        ctx.save();
+        ctx.transform((b.x - a.x) / image.width, (b.y - a.y) / image.width, (c.x - a.x) / image.height, (c.y - a.y) / image.height, a.x, a.y);
+        ctx.globalAlpha = .6;
+        ctx.drawImage(image, 0, 0);
+        ctx.restore();
+      }
+    }
+    drawDrawing(ctx, { project: state.project, schemeId: state.schemeId, bridge, letters: false });
+    ctx.font = drawFont(12);
+    const labelObstacles=[];
+    for (const mark of state.project.marks || []) {
+      if (mark.schemeId !== state.schemeId) continue;
+      const place = markPlace(state.project, mark);
+      const mm = place.atMm;
+      if (!mm) continue;
+      const point = bridge.toScreen(mm);
+      ctx.fillStyle = "#64748b";
+      ctx.beginPath(); ctx.arc(point.x, point.y, 3, 0, Math.PI * 2); ctx.fill();
+      const label=labelOf(state.project, mark.id);
+      ctx.fillText(label, point.x + 6, point.y - 6);
+      labelObstacles.push({x:point.x+4,y:point.y-19,width:ctx.measureText(label).width+4,height:15});
+    }
+    for (const node of data.nodes.filter(n=>n.schemeId===state.schemeId && ["junction","powerSupply","controller","ledFeed"].includes(n.kind))) {
+      const p=bridge.toScreen({x:node.position.xMm,y:node.position.yMm});
+      ctx.fillStyle=state.routingSelection?.kind==="node" && state.routingSelection.id===node.id?"#ea580c":"#9d247a";
+      ctx.fillRect(p.x-7,p.y-7,14,14);ctx.fillText(node.label || words.nodeKinds[node.kind],p.x+10,p.y-10);
+    }
+    for(const section of data.ledSections) if(state.project.marks.find(m=>m.id===section.markId)?.schemeId===state.schemeId && section.geometry.points.length){
+      const origin=schemeAnchorOriginMm(state.project,state.schemeId);ctx.strokeStyle="#9333ea";ctx.lineWidth=4;ctx.beginPath();
+      section.geometry.points.forEach((p,i)=>{const at=bridge.toScreen({x:p.x-origin.x,y:p.y-origin.y});if(i)ctx.lineTo(at.x,at.y);else ctx.moveTo(at.x,at.y);});ctx.stroke();
+    }
+    const measured=measuring() && measureEnds("drawing",measureKeyOf(state));
+    if(measured?.from && measured.to)drawMeasure(ctx,bridge.toScreen(measured.from),bridge.toScreen(measured.to),measureDrawingLines(measured.from,measured.to));
+    const shown = gesture?.previewData || data;
+    planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, state.routingSelection?.id);
+    const legendItems=routingPlanLegend(planItems),nextLegend=JSON.stringify(legendItems);
+    if(nextLegend!==legendStamp){legendStamp=nextLegend;legendRows.replaceChildren(...legendItems.flatMap(row=>[uiEl("dt",{text:row.mark}),uiEl("dd",{text:row.description})]));}
+    legend.hidden=!legendItems.length;
+    drawRoutingPlan(ctx, planItems, view, { editSelection, editing: appAllows("editRouting", state) && !proposed,
+      bounds:{x:8,y:48,width:Math.max(0,width-16),height:Math.max(0,height-dock.getBoundingClientRect().height-74)},occupied:labelObstacles });
+    if (proposed) {
+      const origin = schemeAnchorOriginMm(state.project, state.schemeId);
+      ctx.save(); ctx.strokeStyle = "#0e7490"; ctx.lineWidth = 3; ctx.setLineDash([6, 5]);
+      for (const route of proposed.preview.routes) for (const span of route.spans || []) {
+        if (![span.schemeId, span.toSchemeId].includes(state.schemeId)) continue;
+        ctx.beginPath(); span.points.forEach((p, i) => { const x = view.offsetX + (p.x - origin.x) * view.zoom, y = view.offsetY + (p.y - origin.y) * view.zoom; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      for (const passage of proposed.requiredConfirmations) if (passage.schemeId === state.schemeId) {
+        const at = passage.geometry.entry; ctx.beginPath(); ctx.arc(view.offsetX + at.xMm * view.zoom, view.offsetY + at.yMm * view.zoom, 10, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  function showProperties() {
+    if (form) return;
+    propertyFormKey=null;
+    right.replaceChildren(); syncPaneClose();
+    if(data?.selection?.kind==="node" && data.selected){showNodeForm(data.selected.kind,data.selected);return;}
+    if(data?.selection?.kind==="ledSection" && data.selected){showLedForm(data.selected);return;}
+    const cable = data?.selection?.kind==="cable" ? data.selected : null;
+    if (!cable) { right.append(uiEl("p", { text: words.select })); return; }
+    right.append(uiEl("h3", { text: cable.label }), uiEl("p", { text: (cable.fromLabel || words.missing) + " → " + (cable.toLabel || words.missing) }), uiEl("p", { text: cable.path.lengthMm === null ? words.missing : text("routing.length", { value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(cable.path.lengthMm / 1000) }) }), uiEl("p", { text: words[cable.status] }));
+    const contacts = routingCableContacts(api, cable);
+    if (contacts) right.append(contacts);
+    const actions=uiEl("div",{class:"routing-panel-actions",attrs:{role:"group","aria-label":words.panelActions}});right.append(actions);
+    actions.append(uiButton(strings.routingTerminals.coresTitle,{attrs:{"data-routing-core-open":cable.id},on:{click:()=>routingCableCoreDialog(api,cable.id)}}));
+    const bus = data.lines.find(line => ["dali", "modbusRtu"].includes(line.system) && cable.roles.some(role => role.lineId === line.id));
+    if (bus) actions.append(
+      uiButton(text("routingBus.title", { system: words.systems[bus.system] }), { attrs: { "data-routing-bus": bus.id }, on: { click: () => routingBusDialog(api, bus.id) } }),
+      uiButton(strings.routingBus.cable, { attrs: { "data-routing-bus-cable": cable.id }, on: { click: () => routingBusCableDialog(api, cable.id, bus) } }),
+    );
+    for(const line of data.lines.filter(l=>["ethernet","signal"].includes(l.system)&&cable.roles.some(r=>r.lineId===l.id)))actions.append(uiButton(line.system==="ethernet"?strings.routingNetwork.ethernet:strings.routingNetwork.contact,{attrs:{"data-routing-network":line.id},on:{click:()=>routingNetworkDialog(api,line.id)}}));
+    for (const markId of new Set([cable.fromMarkId, cable.toMarkId].filter(Boolean))) {
+      const button = routingConnectionsButton(getState(), api, markId, { showCable: showConnectionCable });
+      if (button) {
+        button.textContent += " · " + labelOf(getState().project, markId);
+        actions.append(button);
+      }
+      if(routingTraceLinesForMark(getState().project,markId).length)actions.append(uiButton(strings.routingTerminals.traceTitle+" · "+labelOf(getState().project,markId),{attrs:{"data-routing-trace-mark":markId},on:{click:()=>routingTraceDialog(api,{markId})}}));
+    }
+    for (const issue of cable.path.problems) right.append(uiEl("p", { class: "routing-error", text: text(issue.messageKey, issue.args) }));
+    if (appAllows("editRouting", getState())) {
+      actions.append(uiButton(words.plannerBuild, { attrs: { "data-routing-plan-selected": "" }, on: { click: () => showPlanner([cable.id]) } }));
+      actions.append(uiButton(strings.electricalProject.split,{attrs:{"data-routing-junction":cable.id},on:{click:()=>showJunctionForm(cable.id,editSelection?.kind==="segment"?editSelection.id:null)}}));
+      actions.append(uiButton(strings.routingCalculation.passports,{attrs:{"data-routing-cable-passports":cable.id},on:{click:()=>openRoutingCalculation(api,{cableId:cable.id})}}));
+      showRouteEditor(cable);
+      right.append(uiButton(words.delete, { class: "ui-btn ui-btn--danger", on: { click: () => {
+        const state = getState();
+        const result = applyRoutingPatch(state.project, { remove: { routingCables: [cable.id] } });
+        if (result.changed) canvasCommit(state.project, result.project, words.delete, { patch: { routingSelection: null } });
+      } } }));
+    }
+  }
+
+  function showConnectionCable(row) {
+    const cable = data.cables.find(item => item.id === row.cableId);
+    if (!cable) return;
+    revealProperties();
+    setState({ routingSelection: { kind: "cable", id: cable.id }, ...(row.node?.schemeId ? { schemeId: row.node.schemeId } : {}) });
+  }
+
+  function showList() {
+    const state = getState();
+    left.replaceChildren(uiEl("h2", { text: words.title })); syncPaneClose();
+    const actions=uiEl("div",{class:"routing-panel-actions",attrs:{role:"group","aria-label":words.panelActions}});
+    if(appAllows("viewRouting",state))actions.append(uiButton(strings.routingCalculation.passports,{attrs:{"data-routing-passports":""},on:{click:()=>openRoutingCalculation(api)}}),uiButton(strings.routingCalculation.journal,{attrs:{"data-routing-journal":""},on:{click:()=>openRoutingCalculation(api,{page:"journal"})}}),uiButton(strings.routingCalculation.allowances,{attrs:{"data-routing-allowances":""},on:{click:()=>openRoutingCalculation(api,{page:"allowances"})}}));
+    const schemes = routingSelectControl(schemesInOrder(state.project).map(scheme => [scheme.id, scheme.name]), state.schemeId, event => setState({ schemeId: event.target.value }));
+    const search = uiEl("input", { class: "ui-input", type:"search", value: query, placeholder: words.search, attrs: { "aria-label": words.search }, on: { input: event => { query = event.target.value; showRows(); paint(); } } });
+    const systems = routingSelectControl([["", words.all], ...ROUTING_SYSTEMS.map(key => [key, words.systems[key]])], system, event => { system = event.target.value; showRows(); paint(); });
+    const statuses = routingSelectControl([["", words.allStatuses], ["connected", words.connected], ["reserve", words.reserve]], status, event => { status = event.target.value; showRows(); paint(); });
+    if (appAllows("editRouting", state) || state.project.routingNodes?.length) actions.append(uiButton(strings.routingConnections.title, { on: { click: () => routingConnectionsPicker(api, showConnectionCable) } }));
+    if(appAllows("viewRouting",state))actions.append(uiButton(strings.equipmentProject.title,{attrs:{"data-equipment-open":""},on:{click:()=>openEquipmentWindow(api)}}));
+    if(appAllows("editRouting",state))for(const page of ["groups","consumers","nodes"])actions.append(uiButton(strings.electricalProject[page],{attrs:{"data-electrical-open":page},on:{click:()=>openElectricalProject(api,{page,onRouteGroup:showGroupRoutes,onNode:id=>{const node=getState().project.routingNodes?.find(n=>n.id===id);if(node){cancelForm(false);revealProperties();setState({routingSelection:{kind:"node",id},schemeId:node.schemeId});}},onBranch:showJunctionBranch})}}));
+    left.append(actions);
+    const floorChoice=routingSelectControl([["",words.allFloors],...schemesInOrder(state.project).map(s=>[s.id,s.name])],floorFilter,event=>{floorFilter=event.target.value;showRows();paint();});floorChoice.name="floorFilter";
+    const groups=routingSelectControl([["",words.allGroups],...data.groups.map(g=>[g,g])],group,event=>{group=event.target.value;showRows();paint();});groups.name="groupFilter";
+    const checked=routingSelectControl([["",words.allChecks],...Object.entries(words.checkStatuses)],checkStatus,event=>{checkStatus=event.target.value;showRows();paint();});checked.name="checkFilter";
+    systems.name="systemFilter";statuses.name="reserveFilter";
+    left.append(uiField(words.floor,schemes),search,uiEl("div",{class:"routing-filters"},[uiField(words.filterFloor,floorChoice),uiField(words.system,systems),uiField(words.group,groups),uiField(words.reserveFilter,statuses),uiField(words.checkStatus,checked)]));
+    const checkBox=detailBox(words.checkTitle,true);
+    for(const kind of ["geometry","topology","electrical"]){const check=data.checks[kind];checkBox.append(uiEl("p",{attrs:{"data-routing-check-state":kind},text:words.checkKinds[kind]+" · "+strings.routingOutput.states[routingOutputCheckState(check)]}));}
+
+    const rows = uiEl("div", { class: "routing-rows" });
+    left.append(rows);
+    function showRows() {
+      rows.replaceChildren();
+      if (data.empty) rows.append(uiEl("p", { text: words.empty }));
+      if(!data.empty && !filtered().length)rows.append(uiEl("p",{text:words.noResults}));
+      for (const cable of filtered()) rows.append(uiButton(cable.label + " · " + words[cable.status]+" · "+words.checkStatuses[cable.checkStatus], { class: "ui-btn routing-cable" + (cable.selected ? " is-on" : ""), attrs: { "data-routing-cable": cable.id, "aria-pressed": String(cable.selected) }, on: { click: () => {cancelForm(false);editSelection=null;revealProperties();setState({ routingSelection: { kind: "cable", id: cable.id }, ...(cable.schemeId && cable.schemeId !== "0" ? { schemeId: cable.schemeId } : {}) });} } }));
+    }
+    showRows();left.append(checkBox);
+    const led=detailBox(words.ledTitle,true);
+    if(appAllows("editRouting",state)) {
+      const createActions=uiEl("div",{class:"routing-panel-actions",attrs:{role:"group","aria-label":words.ledTitle}});
+      for(const kind of ["junction","powerSupply","controller"])createActions.append(uiButton(words.addNode[kind],{attrs:{"data-routing-create-node":kind},on:{click:()=>showNodeForm(kind)}}));
+      createActions.append(uiButton(words.addLed,{attrs:{"data-routing-create-led":""},on:{click:()=>showLedForm()}}));
+      createActions.append(uiButton(words.equipmentZone,{attrs:{"data-routing-create-zone":""},on:{click:()=>showConstraintForm("equipmentZone")}}));led.append(createActions);
+    }
+    led.append(uiButton(strings.routingPlacement.title,{attrs:{"data-routing-placement":""},on:{click:()=>openRoutingCalculation(api,{page:"placement"})}}));
+    for(const node of data.nodes.filter(n=>["junction","powerSupply","controller","ledFeed"].includes(n.kind)))led.append(uiButton(node.label || words.nodeKinds[node.kind],{class:"ui-btn routing-cable",attrs:{"data-routing-node-select":node.id},on:{click:()=>{cancelForm(false);setState({routingSelection:{kind:"node",id:node.id},schemeId:node.schemeId});revealProperties();}}}));
+    for(const section of data.ledSections)led.append(uiButton(labelOf(state.project,section.markId)+" · "+section.start.alongMm+"–"+section.end.alongMm+" "+words.mm,{class:"ui-btn routing-cable",attrs:{"data-routing-led-select":section.id},on:{click:()=>{cancelForm(false);setState({routingSelection:{kind:"ledSection",id:section.id},schemeId:state.project.marks.find(m=>m.id===section.markId)?.schemeId || state.schemeId});revealProperties();}}}));
+    left.append(led);
+    showEnvironment(left);
+  }
+
+  const numberValue = input => input.value.trim() === "" ? null : Number(input.value);
+  const numberInput = (value, name, required = true) => uiEl("input", { class: "ui-input", type: "number", value: value ?? "", attrs: { name, step: "any", ...(required ? { required: "" } : {}) } });
+  const errorNode = () => uiEl("p", { class: "routing-error", attrs: { role: "alert" } });
+  const submitButton = () => uiEl("button", { class: "ui-btn ui-btn--primary", type: "submit", text: words.apply });
+  const issueText = issue => (issue.messageKey.startsWith("routingBus.") ? strings.routingBus.severity[issue.severity] + " · " : "") + text(issue.messageKey, issue.args) + (issue.evidence?.distanceMm != null ? " " + text("routing.distanceConflict", { value: Math.round(issue.evidence.distanceMm), limit: issue.evidence.limitMm }) : "");
+  const detailBox = (label, open = false) => uiEl("details", { attrs: open ? { open: "" } : {} }, [uiEl("summary", { text: label })]);
+
+  function syncPaneClose() {
+    for(const pane of [left,right]) if(!pane.querySelector(":scope > .routing-pane-head")) {
+      pane.prepend(uiEl("div",{class:"routing-pane-head"},[uiButton(words.close,{on:{click:()=>{root.dataset.pane="";canvas.focus();}}})]));
+    }
+  }
+
+  function revealProperties() {
+    root.dataset.pane="properties";
+    root.classList.remove("is-plan-only");
+    if (getState().layout === "desktop") { setPanelHidden("left", false); setPanelHidden("right", false); }
+  }
+
+  function commitPatch(patch, label, error, selection = null) {
+    const state = getState();
+    if (!appAllows("editRouting", state) || display!=="plan") { if (error) error.textContent = words.readonly; return false; }
+    const result = applyRoutingPatch(state.project, patch);
+    if (result.problems.length) { if (error) error.textContent = result.problems.map(issueText).join(" "); return false; }
+    if (!result.changed) return true;
+    editSelection = selection || editSelection;
+    form = null; pointPicker = null; pickEndpoint = null;
+    canvasCommit(state.project, result.project, label);
+    return true;
+  }
+
+  function applyEdit(command, error) {
+    const state = getState();
+    if (!appAllows("editRouting", state) || display!=="plan") { if (error) error.textContent = words.readonly; return false; }
+    const result = routingEditPatch(state.project, command);
+    if (!result.patch) { if (error) error.textContent = result.problems.map(issueText).join(" "); return false; }
+    return commitPatch(result.patch, words.moved, error, result.selection);
+  }
+
+  function heightFields(target, initial, title, command) {
+    const box = detailBox(title);
+    const editor = uiEl("form", { class: "routing-form" });
+    const ref = routingSelectControl(Object.entries(words.zRefs), initial?.zRef || "floor");
+    const offset = numberInput(initial?.offsetMm, "offsetMm");
+    const limitOffset = () => { if (ref.value === "absolute") offset.removeAttribute("min"); else offset.min = "0"; }; limitOffset(); ref.addEventListener("change", limitOffset);
+    const error = errorNode();
+    editor.append(uiField(words.zRef, ref), uiField(words.offset, offset));
+    if (command.lineId) editor.append(uiEl("p", { text: words.groupHeightHint }));
+    editor.append(error, submitButton());
+    editor.addEventListener("submit", event => {
+      event.preventDefault();
+      if (editor.reportValidity() && !applyEdit({ kind: "height", ...command, zRef: ref.value, offsetMm: numberValue(offset) }, error)) offset.focus();
+    });
+    box.append(editor); target.append(box);
+  }
+
+  function showRouteEditor(cable) {
+    const project = getState().project;
+    const ownedSegments = new Set(cable.walk.map(step => step.segmentId));
+    const ownedNodes = new Set(project.routingSegments.filter(s => ownedSegments.has(s.id)).flatMap(s => [s.fromNodeId, s.toNodeId]));
+    if (editSelection && !(editSelection.kind === "node" ? ownedNodes : ownedSegments).has(editSelection.id)) editSelection = null;
+    const segment = editSelection?.kind === "segment" ? project.routingSegments?.find(s => s.id === editSelection.id) : null;
+    const node = editSelection?.kind === "node" ? project.routingNodes?.find(n => n.id === editSelection.id) : null;
+    const segments = project.routingSegments.filter(s => cable.walk.some(step => step.segmentId === s.id));
+    const affected = routingAffectedCables(project, node ? { nodeIds: [node.id] } : { segmentIds: segment ? [segment.id] : segments.map(s => s.id) });
+    right.append(uiEl("p", { text: text("routing.affected", { labels: project.routingCables.filter(c => affected.includes(c.id)).map(c => c.label).join(", ") }), attrs: { "data-routing-affected": "" } }));
+    const error = errorNode();
+    if (affected.length > 1) right.append(uiButton(words.detach, { attrs: { "data-routing-detach": "" }, on: { click: () => applyEdit({ kind: "detach", cableId: cable.id }, error) } }));
+    const line = project.routingLines?.find(line => line.id === cable.roles[0]?.lineId);
+    if (line) {
+      const groupForm=uiEl("form",{class:"routing-form"}); const groupInput=uiEl("input",{class:"ui-input",value:line.settings.group || "",attrs:{name:"group"}});
+      groupForm.append(uiField(words.group,groupInput),submitButton());
+      groupForm.addEventListener("submit",event=>{event.preventDefault();commitPatch({put:{routingLines:[{...line,settings:{...line.settings,group:groupInput.value}}]}},words.groupSaved,error);});right.append(groupForm);
+      heightFields(right, line.settings.mount, words.groupHeight, { lineId: line.id });
+    }
+    const choose = routingSelectControl([["", words.noSelection], ...segments.map((s, i) => [s.id, words.segment + " " + (i + 1)])], segment?.id || "", event => { editSelection = event.target.value ? { kind: "segment", id: event.target.value } : null; showProperties(); paint(); });
+    right.append(uiField(words.segment, choose));
+    if (node?.position) {
+      const editor = uiEl("form", { class: "routing-form", attrs: { "data-routing-node": node.id } });
+      const x = numberInput(node.position.xMm, "xMm"); const y = numberInput(node.position.yMm, "yMm");
+      const height = numberInput(node.position.offsetMm, "offsetMm");
+      const ref = routingSelectControl(Object.entries(words.zRefs), node.position.zRef);
+      const limitHeight = () => { if (ref.value === "absolute") height.removeAttribute("min"); else height.min = "0"; }; limitHeight(); ref.addEventListener("change", limitHeight);
+      const scheme = routingSelectControl(schemesInOrder(project).map(s => [s.id, s.name]), node.schemeId);
+      editor.append(uiEl("h3", { text: node.label || words.node }), uiField(words.floor, scheme), uiField(words.x, x), uiField(words.y, y), uiField(words.zRef, ref), uiField(words.offset, height), error, submitButton());
+      editor.addEventListener("submit", event => { event.preventDefault(); if (editor.reportValidity()) applyEdit({ kind: "movePoint", nodeId: node.id, schemeId: scheme.value, xMm: numberValue(x), yMm: numberValue(y), zRef: ref.value, offsetMm: numberValue(height) }, error); });
+      editor.append(uiButton(words.pick, { on: { click: () => { pointPicker = p => { x.value = p.x; y.value = p.y; pointPicker = null; height.focus(); }; note.textContent = words.picking; canvas.focus(); } } }));
+      if (node.kind === "waypoint") editor.append(uiButton(words.removeBend, { attrs: { "data-routing-remove-bend": "" }, on: { click: () => applyEdit({ kind: "removeBend", nodeId: node.id }, error) } }));
+      right.append(editor);
+    } else if (segment) {
+      const editor = uiEl("form", { class: "routing-form", attrs: { "data-routing-segment": segment.id } });
+      const dx = numberInput(0, "dxMm"); const dy = numberInput(0, "dyMm");
+      editor.append(uiField(words.deltaX, dx), uiField(words.deltaY, dy), error, submitButton());
+      editor.addEventListener("submit", event => { event.preventDefault(); if (editor.reportValidity()) applyEdit({ kind: "moveSegment", segmentId: segment.id, dxMm: numberValue(dx), dyMm: numberValue(dy) }, error); });
+      editor.append(uiButton(strings.electricalProject.split,{attrs:{"data-routing-segment-junction":segment.id},on:{click:()=>showJunctionForm(cable.id,segment.id)}}));
+      editor.append(uiButton(segment.locked ? words.unlock : words.lock, { attrs: { "data-routing-lock": "" }, on: { click: () => applyEdit({ kind: "lock", segmentIds: [segment.id], locked: !segment.locked }, error) } }));
+      const from = project.routingNodes.find(n => n.id === segment.fromNodeId); const to = project.routingNodes.find(n => n.id === segment.toNodeId);
+      if (from?.position && to?.position) editor.append(uiButton(words.insertBend, { attrs: { "data-routing-insert": "" }, on: { click: () => applyEdit({ kind: "insertBend", segmentId: segment.id, schemeId: getState().schemeId, position: midpointPosition(project, segment) }, error) } }));
+      heightFields(right, from?.position, words.nodeHeight, { segmentIds: [segment.id] });
+      const passages = (project.routingConstraints || []).filter(c => c.kind === "passage");
+      const passage = routingSelectControl([["", words.noPassage], ...passages.map((c, i) => [c.id, (c.label || words.constraintKinds.passage + " " + (i + 1)) + " · " + (c.confirmation.confirmed && c.confirmation.geometryStamp === routingPassageStamp(project, c) ? words.confirmed : words.unconfirmed)])], segment.passageId === "0" ? "" : segment.passageId || "", event => {
+        const copy = { ...segment }; if (event.target.value) copy.passageId = event.target.value; else delete copy.passageId;
+        commitPatch({ put: { routingSegments: [copy] } }, words.assignPassage, error);
+      });
+      editor.append(uiField(words.assignPassage, passage), uiButton(words.constraintKinds.passage, { on: { click: () => showConstraintForm("passage") } }));
+      right.append(editor);
+    } else right.append(uiEl("p", { text: words.editHint }), error);
+  }
+
+  function midpointPosition(project, segment) {
+    const a = project.routingNodes.find(n => n.id === segment.fromNodeId); const b = project.routingNodes.find(n => n.id === segment.toNodeId);
+    const same = a.schemeId === b.schemeId && a.position.zRef === b.position.zRef;
+    const geom = same ? null : buildRoutingGeometry(project);
+    const world = id => geom.nodes.find(n => n.id === id)?.xyzMm?.z;
+    const origin = schemeAnchorOriginMm(project, getState().schemeId);
+    const first = geom?.nodes.find(n => n.id === a.id)?.xyzMm;
+    const last = geom?.nodes.find(n => n.id === b.id)?.xyzMm;
+    return { xMm: !same && first && last ? (first.x + last.x) / 2 - origin.x : (a.position.xMm + b.position.xMm) / 2, yMm: !same && first && last ? (first.y + last.y) / 2 - origin.y : (a.position.yMm + b.position.yMm) / 2, zRef: same ? a.position.zRef : "absolute", offsetMm: same ? (a.position.offsetMm + b.position.offsetMm) / 2 : Number.isFinite(world(a.id)) && Number.isFinite(world(b.id)) ? (world(a.id) + world(b.id)) / 2 : null };
+  }
+
+  function showEnvironment(target) {
+    const state = getState(); const project = state.project;
+    const issues = detailBox(words.missingData + " (" + data.problems.length + ")", data.problems.length > 0);
+    for (const issue of data.problems) issues.append(uiButton(issueText(issue), { class: "ui-btn routing-cable routing-error", on: { click: () => focusIssue(issue) } }));
+    target.append(issues);
+    const editable = appAllows("editRouting", state);
+    const constraints = detailBox(words.constraints);
+    for (const c of project.routingConstraints || []) if (!c.schemeId || c.schemeId === state.schemeId) constraints.append(uiButton(c.label || words.constraintKinds[c.kind], { class: "ui-btn routing-cable", attrs: !editable||display!=="plan"?{disabled:""}:{}, on: { click: () => { if (editable) showConstraintForm(c.kind, c); } } }));
+    if (editable) constraints.append(uiButton(words.newConstraint, { attrs: { "data-routing-constraint": "" }, on: { click: () => showConstraintForm("forbiddenZone") } }));
+    target.append(constraints);
+    if (!editable) return;
+    const floor = detailBox(words.floorSettings); const editor = uiEl("form", { class: "routing-form", attrs: { "data-routing-floor": "" } });
+    const datum = project.routingSettings?.floorDatums?.find(d => d.schemeId === state.schemeId);
+    const anchor = schemeAnchorOf(project, state.schemeId);
+    const base = numberInput(datum ? datum.baseMm : project.schemes.length === 1 ? 0 : null, "baseMm", false);
+    const slab = numberInput(datum?.slabMm, "slabMm", false); slab.min = "0";
+    const existingHeight = wallHeightOf(project, { schemeId: state.schemeId });
+    const height = numberInput(existingHeight, "ceilingMm", false); height.min = "0";
+    const x = numberInput(anchor?.x, "anchorX", false); const y = numberInput(anchor?.y, "anchorY", false);
+    const check = uiEl("input", { type: "checkbox", attrs: { name: "alignmentConfirmed" } }); check.checked = !!(datum?.alignmentConfirmed && datum.geometryStamp === routingFloorStamp(project, state.schemeId));
+    const error = errorNode();
+    editor.append(uiEl("p", { text: words.localBase }), uiEl("p", { text: words.localHeight }), uiField(words.floorBase, base), uiField(words.slab, slab), uiField(words.measuredHeight, height), uiField(words.anchorX, x), uiField(words.anchorY, y), uiField(words.alignment, check), error, submitButton());
+    for (const input of [x, y]) input.addEventListener("input", () => { check.checked = false; });
+    editor.addEventListener("submit", event => {
+      event.preventDefault(); if (!editor.reportValidity()) return;
+      try {
+        const before = getState().project;
+        if (before !== project) { error.textContent = words.problems.stale; return; }
+        // Настройка общей отметки не переустанавливает высоту чертежа.
+        const enteredHeight = numberValue(height);
+        let after = enteredHeight === existingHeight ? before : setSchemeWallHeight(before, state.schemeId, enteredHeight).project;
+        after = setSchemeAnchor(after, state.schemeId, { x: numberValue(x), y: numberValue(y) }).project;
+        if (check.checked && !schemeAnchorOf(after, state.schemeId)) { error.textContent = words.problems.alignment; x.focus(); return; }
+        const newDatum = { schemeId: state.schemeId, baseMm: numberValue(base), slabMm: numberValue(slab), alignmentConfirmed: check.checked, geometryStamp: routingFloorStamp(after, state.schemeId) };
+        const result = applyRoutingPatch(after, { settings: { ...after.routingSettings, floorDatums: [...(after.routingSettings?.floorDatums || []).filter(d => d.schemeId !== state.schemeId), newDatum] } });
+        if (result.problems.length) { error.textContent = result.problems.map(issueText).join(" "); return; }
+        canvasCommit(before, result.project, words.floorSaved);
+      } catch (failure) { error.textContent = failure.message; }
+    });
+    editor.append(uiButton(words.scaleAction, { on: { click: () => setScreen("scheme") } }));
+    floor.append(editor); target.append(floor);
+    const distance = detailBox(words.systemDistance); const distanceForm = uiEl("form", { class: "routing-form" });
+    const value = numberInput(project.routingSettings?.systemDistanceMm, "systemDistanceMm", false); value.min = "0";
+    const distanceError = errorNode(); distanceForm.append(uiEl("p", { text: words.distanceHint }), uiField(words.systemDistance, value), distanceError, submitButton());
+    distanceForm.addEventListener("submit", event => { event.preventDefault(); if (distanceForm.reportValidity()) commitPatch({ settings: { ...getState().project.routingSettings, systemDistanceMm: numberValue(value) } }, words.distanceSaved, distanceError); });
+    distance.append(distanceForm,uiButton(strings.routingNetwork.separation,{attrs:{"data-network-separation-open":""},on:{click:()=>routingSeparationDialog(api)}})); target.append(distance);
+  }
+
+  function focusIssue(issue) {
+    const project = getState().project;
+    const target=issue.target || routingIssueTarget(project,issue);
+    const focusField=()=>{const controls=[...right.querySelectorAll("input,select,textarea")];const input=controls.find(n=>n.name===target.field || n.name===target.field.split(".").at(-1));if(input){input.focus();input.scrollIntoView({block:"center"});}};
+    if(form){focusField();return;}
+    if(target.selection && ["ledSection","node"].includes(target.selection.kind)) {revealProperties();setState({routingSelection:target.selection,...(target.schemeId?{schemeId:target.schemeId}:{})});queueMicrotask(focusField);return;}
+    const constraintRef = issue.refs.find(ref => ref.collection === "routingConstraints");
+    const constraint = constraintRef && project.routingConstraints?.find(c => c.id === constraintRef.id);
+    if (constraint && appAllows("editRouting", getState())) { showConstraintForm(constraint.kind, constraint); revealProperties(); return; }
+    const node = issue.refs.find(ref => ref.collection === "routingNodes");
+    const segment = issue.refs.find(ref => ref.collection === "routingSegments");
+    const cableRef = issue.refs.find(ref => ref.collection === "routingCables");
+    const lineRef = issue.refs.find(ref => ref.collection === "routingLines");
+    const affected = routingAffectedCables(project, { nodeIds: node ? [node.id] : [], segmentIds: segment ? [segment.id] : [] });
+    const cable = project.routingCables?.find(c => c.id === cableRef?.id || affected.includes(c.id) || c.roles.some(role => role.lineId === lineRef?.id));
+    editSelection = node ? { kind: "node", id: node.id } : segment ? { kind: "segment", id: segment.id } : null;
+    const schemeId = node ? project.routingNodes.find(n => n.id === node.id)?.schemeId : segment ? project.routingNodes.find(n => n.id === project.routingSegments.find(s => s.id === segment.id)?.fromNodeId)?.schemeId : null;
+    if (cable) setState({ routingSelection: { kind: "cable", id: cable.id }, ...(schemeId ? { schemeId } : {}) });
+    revealProperties();
+    if (lineRef && issue.messageKey.startsWith("routingBus.")) routingBusDialog(api, lineRef.id);
+    else queueMicrotask(focusField);
+  }
+
+  function showConstraintForm(kind, existing = null) {
+    const state = getState(); if (!appAllows("editRouting", state) || display!=="plan") return;
+    cancelGesture();
+    const initial = state.project; const schemeId = existing?.schemeId || state.schemeId;
+    const id = existing?.id || nextIds(initial, "routingConstraints", 1).ids[0];
+    const editor = uiEl("form", { class: "routing-form", attrs: { "data-routing-constraint-form": kind } });
+    form = editor; pickEndpoint = null; pointPicker = null;
+    const kindSelect = routingSelectControl(Object.entries(words.constraintKinds).filter(([k]) => k !== "equipmentZone" || kind === k), kind, event => showConstraintForm(event.target.value));
+    const label = uiEl("input", { class: "ui-input", value: existing?.label || "", attrs: { name: "constraintLabel" } });
+    const systemInput = routingSelectControl([["", words.all], ...ROUTING_SYSTEMS.map(k => [k, words.systems[k]])], existing?.settings.system || "");
+    const error = errorNode();
+    const confirm = uiEl("input", { type: "checkbox", attrs: { name: "confirmed" } });
+    confirm.checked = !!(existing?.confirmation.confirmed && existing.confirmation.geometryStamp === routingPassageStamp(initial, existing));
+    const g = existing?.geometry || {};
+    editor.append(uiEl("h3", { text: words.constraints }), uiField(words.constraintKind, kindSelect), uiField(words.label, label));
+    if (kind !== "passage") editor.append(uiField(words.system, systemInput));
+    function positionFields(title, value, targetScheme = () => schemeId) {
+      const box = uiEl("fieldset", {}, [uiEl("legend", { text: title })]);
+      const x = numberInput(value?.xMm, title + "X"); const y = numberInput(value?.yMm, title + "Y");
+      const z = numberInput(value?.offsetMm, title + "Z"); const ref = routingSelectControl(Object.entries(words.zRefs), value?.zRef || "floor");
+      box.append(uiField(words.x, x), uiField(words.y, y), uiField(words.zRef, ref), uiField(words.offset, z));
+      box.append(uiButton(words.pick, { on: { click: () => {
+        pointPicker = p => { x.value = p.x; y.value = p.y; pointPicker = null; confirm.checked = false; z.focus(); note.textContent = words.editHint; };
+        if (getState().schemeId !== targetScheme()) setState({ schemeId: targetScheme() });
+        note.textContent = words.picking; canvas.focus();
+      } } }));
+      editor.append(box);
+      return () => ({ xMm: numberValue(x), yMm: numberValue(y), zRef: ref.value, offsetMm: numberValue(z) });
+    }
+    let readGeometry; let readSettings = () => ({ system: systemInput.value });
+    let assign = null;
+    if (["forbiddenZone", "equipmentZone"].includes(kind)) {
+      const pointRows = uiEl("div"); const vertices = [];
+      const addVertex = value => {
+        const x = numberInput(value?.x, "vertexX"); const y = numberInput(value?.y, "vertexY");
+        const row = uiEl("fieldset", {}, [uiField(words.x, x), uiField(words.y, y)]);
+        const item = { x, y, row }; vertices.push(item);
+        row.append(uiButton(words.removeVertex, { on: { click: () => { vertices.splice(vertices.indexOf(item), 1); row.remove(); } } })); pointRows.append(row);
+      };
+      for (const p of g.pointsMm || []) addVertex(p);
+      const full = uiEl("input", { type: "checkbox", attrs: { name: "fullHeight" } }); full.checked = existing ? existing.settings.fullHeight === true : true;
+      const min = numberInput(g.minZMm, "minZMm"); const max = numberInput(g.maxZMm, "maxZMm");
+      const toggle = () => { min.disabled = full.checked; max.disabled = full.checked; }; toggle(); full.addEventListener("change", toggle);
+      editor.append(uiEl("p", { text: words.pickZone }), pointRows, uiButton(words.addVertex, { attrs: { "data-routing-pick-zone": "" }, on: { click: () => { pointPicker = p => addVertex(p); note.textContent = words.pickZone; canvas.focus(); } } }), uiButton(words.pickCancel, { on: { click: () => { pointPicker = null; note.textContent = words.editHint; } } }), uiField(kind === "equipmentZone" ? strings.routingPlacement.fullHeight : words.fullHeight, full), uiField(words.minZ, min), uiField(words.maxZ, max));
+      readGeometry = () => ({ pointsMm: vertices.map(p => ({ x: numberValue(p.x), y: numberValue(p.y) })), ...(!full.checked ? { minZMm: numberValue(min), maxZMm: numberValue(max) } : {}) });
+      readSettings = () => ({ ...existing?.settings, system: systemInput.value, fullHeight: full.checked });
+      if(kind === "equipmentZone") {
+        const pw=strings.routingPlacement,cw=strings.routingCalculation,settings=existing?.settings||{};
+        const position=positionFields(pw.position,settings.position);
+        const box=uiEl("fieldset",{},[uiEl("legend",{text:pw.conditions})]),controls={};
+        for(const key of ["widthMm","depthMm","heightMm","ambientC"]){const control=numberInput(settings[key],"zone."+key,false);controls[key]=control;box.append(uiField(cw.fields[key],control));}
+        const cooling=uiEl("input",{class:"ui-input",value:settings.cooling||"",attrs:{name:"zone.cooling"}});
+        const access=routingSelectControl([["",cw.unknown],["true",cw.yes],["false",cw.no]],settings.accessible==null?"":String(settings.accessible));access.name="zone.accessible";
+        box.append(uiField(cw.fields.cooling,cooling),uiField(pw.accessible,access));editor.append(box);
+        readSettings=()=>({...settings,system:systemInput.value,fullHeight:full.checked,position:position(),...Object.fromEntries(Object.entries(controls).map(([key,control])=>[key,numberValue(control)])),cooling:cooling.value,accessible:access.value===""?null:access.value==="true"});
+      }
+    } else if (kind === "requiredPoint") {
+      const position = positionFields(words.constraintKinds.requiredPoint, g.position || initial.routingNodes?.find(n => n.id === g.nodeId)?.position);
+      const tolerance = numberInput(existing?.settings.toleranceMm ?? 0, "toleranceMm"); tolerance.min = "0";
+      editor.append(uiField(words.tolerance, tolerance));
+      readGeometry = () => ({ position: position() }); readSettings = () => ({ system: systemInput.value, toleranceMm: numberValue(tolerance) });
+    } else {
+      const walls = (initial.walls || []).filter(w => w.schemeId === schemeId);
+      const wall = routingSelectControl([["", words.slabPassage], ...walls.map(w => [w.id, text("routing.wallAt", { x1: w.aMm.x, y1: w.aMm.y, x2: w.bMm.x, y2: w.bMm.y })])], g.wallId || "");
+      const next = routingSelectControl(schemesInOrder(initial).filter(s => s.id !== schemeId).map(s => [s.id, s.name]), g.toSchemeId || initial.schemes.find(s => s.id !== schemeId)?.id || "");
+      next.disabled = !!wall.value; wall.addEventListener("change", () => { next.disabled = !!wall.value; confirm.checked = false; });
+      editor.append(uiEl("p", { text: words.passageNote }), uiField(words.wall, wall), uiField(words.nextFloor, next));
+      const entry = positionFields(words.passageEntry, g.entry);
+      const exit = positionFields(words.passageExit, g.exit, () => wall.value ? schemeId : next.value);
+      const width = numberInput(g.widthMm, "widthMm"); const height = numberInput(g.heightMm, "heightMm"); width.min = "0.001"; height.min = "0.001";
+      const allSegments = initial.routingSegments || [];
+      assign = routingSelectControl([["", words.noPassage], ...allSegments.map((s, i) => [s.id, (initial.routingCables || []).filter(c => c.walk.some(step => step.segmentId === s.id)).map(c => c.label).join(" / ") + " · " + words.segment + " " + (i + 1)])], editSelection?.kind === "segment" ? editSelection.id : allSegments.find(s => s.passageId === id)?.id || "");
+      editor.append(uiField(words.passageWidth, width), uiField(words.passageHeight, height), uiField(words.segment, assign), uiField(words.confirmPassage, confirm));
+      readGeometry = () => ({ ...(wall.value ? { wallId: wall.value } : { toSchemeId: next.value }), entry: entry(), exit: exit(), widthMm: numberValue(width), heightMm: numberValue(height) });
+      readSettings = () => ({});
+      editor.addEventListener("input", event => { if (event.target !== confirm && event.target !== label) confirm.checked = false; });
+    }
+    editor.append(error, submitButton(), uiButton(words.cancel, { on: { click: cancelForm } }));
+    if (existing) editor.append(uiButton(words.deleteConstraint, { class: "ui-btn ui-btn--danger", on: { click: () => commitPatch({ remove: { routingConstraints: [existing.id] } }, words.deleteConstraint, error) } }));
+    editor.addEventListener("submit", event => {
+      event.preventDefault(); if (!editor.reportValidity()) return;
+      if (getState().project !== initial) { error.textContent = words.problems.stale; return; }
+      const record = { id, label: label.value, kind, schemeId, geometry: readGeometry(), settings: readSettings(), confirmation: { confirmed: kind === "passage" && confirm.checked } };
+      if (record.confirmation.confirmed) record.confirmation.geometryStamp = routingPassageStamp(initial, record);
+      const put = { routingConstraints: [record] };
+      if (assign?.value) put.routingSegments = [{ ...initial.routingSegments.find(s => s.id === assign.value), passageId: id }];
+      const result = applyRoutingPatch(initial, { put });
+      if (result.problems.length) { error.textContent = result.problems.map(issueText).join(" "); (editor.querySelector("[name=vertexX]") || editor.querySelector("input[type=number]") || label).focus(); return; }
+      if (record.confirmation.confirmed) {
+        const issue = buildRoutingGeometry(result.project).problems.find(p => p.refs.some(r => r.collection === "routingConstraints" && r.id === id) && ["position", "passageHost", "slab"].includes(p.code));
+        if (issue) { error.textContent = issueText(issue); confirm.focus(); return; }
+      }
+      commitPatch({ put }, words.constraintSaved, error);
+    });
+    right.replaceChildren(editor); syncPaneClose(); revealProperties(); label.focus();
+  }
+
+  function cancelGesture() {
+    if (!gesture) return;
+    gesture = null; notice = ""; fingers.clear(); nav.dragEnd(); nav.pinchEnd(); paint();
+  }
+
+  function routingReportsNow() {
+    const state = getState();
+    return appAllows("checkRouting",state) ? routingWorkspaceChecks.reports(state.project) : state.project.routingReports || [];
+  }
+  function refreshView(source = getState().project) {
+    return buildRoutingView(source,getState().routingSelection,{reports:routingReportsNow(),readonly:!appAllows("checkRouting",getState()),filters:{query,system,group,reserve:status,status:checkStatus,schemeId:floorFilter}});
+  }
+  function togglePane(name) { root.classList.remove("is-plan-only");root.dataset.pane = root.dataset.pane === name ? "" : name; }
+  function runChecks() {
+    const state = getState();
+    if (!appAllows("checkRouting",state)) return;
+    routingWorkspaceChecks.run(state.project);
+    render();
+  }
+
+  function volumeGround() { return volumeSceneData?.stackMm?.bottomMm ?? volumeSceneData?.groundMm ?? 0; }
+  function volumeZoomBy(factor) { freeCamera = volumeNavigationZoom(freeCamera, factor, volumeGround()); }
+  function volumeSlideBy(x, y) {
+    const moved = volumeAroundPan({...freeCamera, distance:volumeAroundReach(freeCamera.eye,freeCamera.pitch)},
+      {width:canvas.clientWidth,height:canvas.clientHeight},x,y);
+    freeCamera = {...freeCamera,eye:{...freeCamera.eye,x:freeCamera.eye.x+moved.dx,y:freeCamera.eye.y+moved.dy}};
+  }
+  function stopVolumeNavigation() {
+    volumeKeys.clear(); volumeTouches.clear(); volumeStick=null; volumePad=null; volumeDrag=null; volumePinch=null;
+    if(volumeFrame)cancelAnimationFrame(volumeFrame);volumeFrame=0;
+  }
+  function volumeSchedule() {
+    if(volumeFrame)return;
+    volumeTime=performance.now(); volumeFrame=requestAnimationFrame(volumeStepFrame);
+  }
+  function volumeStepFrame(now) {
+    volumeFrame=0;
+    if(display!=="volume" || getState().screen!=="routing" || uiDialogDepth()) { stopVolumeNavigation(); return; }
+    const seconds=Math.min(.1,Math.max(0,(now-volumeTime)/1000));volumeTime=now;
+    let forward=volumePad?.forward||0,side=volumePad?.side||0,turn=0,run=volumePad?.run===true;
+    for(const code of volumeKeys) {
+      if(code==="ShiftLeft"||code==="ShiftRight"){run=true;continue;}
+      const move=volumeKeyMove(code);if(move){forward+=move.forward;side+=move.side;turn+=move.turn;}
+    }
+    const lift=Number(volumeKeys.has("Space"))-Number(volumeKeys.has("ControlLeft")||volumeKeys.has("ControlRight"));
+    const speed=volumeAroundSpeed(volumeAroundReach(freeCamera.eye,freeCamera.pitch),run)*seconds;
+    freeCamera={...freeCamera,yaw:freeCamera.yaw+Math.max(-1,Math.min(1,turn))*seconds*2.2};
+    const length=Math.hypot(forward,side),scale=length?Math.min(1,length)/length*speed:0;
+    freeCamera=volumeNavigationFly(freeCamera,{forward,side,scale,speed,lift},volumeGround());
+    if(forward||side||turn||lift)paint();
+    if(volumeKeys.size||volumePad)volumeFrame=requestAnimationFrame(volumeStepFrame);
+  }
+  function volumePointerDown(event,point) {
+    if(event.button!==0)return;
+    if(event.pointerType==="touch"){
+      event.preventDefault();
+      if(volumeTouchZone(point.x,canvas.clientWidth)==="move"&&!volumeStick){
+        volumeStick={id:event.pointerId,base:point,start:point};return;
+      }
+      if(volumeTouches.size>=2)return;
+      volumeTouches.set(event.pointerId,{...point,start:point,moved:false});
+      if(volumeTouches.size===2)volumePinch=gesturePinchOf(volumeTouches.values());
+    }else volumeDrag={id:event.pointerId,point};
+  }
+  function volumePointerMove(event,point) {
+    if(volumeStick?.id===event.pointerId){
+      const next=volumeStickFollow(volumeStick.base,point,VOLUME_STICK_RADIUS);volumeStick.base=next.base;
+      if(Math.hypot(point.x-volumeStick.start.x,point.y-volumeStick.start.y)<=VOLUME_TAP_SLOP_PX&&!volumePad)return;
+      const move=volumePadVector(next.dx,next.dy,VOLUME_STICK_RADIUS);
+      volumePad={...move,run:Math.hypot(move.forward,move.side)>=VOLUME_STICK_RUN};volumeSchedule();return;
+    }
+    const old=volumeTouches.get(event.pointerId);
+    if(old){
+      volumeTouches.set(event.pointerId,{...old,...point});
+      if(volumeTouches.size===2){
+        const step=gesturePinchStep(volumePinch,volumeTouches.values());volumePinch=step.pinch;
+        volumeZoomBy(step.factor);volumeSlideBy(step.panX,step.panY);
+      }else{
+        if(!old.moved&&Math.hypot(point.x-old.start.x,point.y-old.start.y)<=VOLUME_TAP_SLOP_PX)return;
+        const origin=old.moved?old:old.start;
+        const chosen=volumeParamsRead(),turn=volumeTouchLook(point.x-origin.x,point.y-origin.y,chosen.lookSpeed,chosen.lookInvert);
+        freeCamera={...freeCamera,yaw:freeCamera.yaw+turn.yaw,pitch:volumeClampPitch(freeCamera.pitch+turn.pitch)};
+        volumeTouches.get(event.pointerId).moved=true;
+      }
+      paint();return;
+    }
+    if(volumeDrag?.id===event.pointerId){
+      freeCamera=volumeNavigationLook(freeCamera,point.x-volumeDrag.point.x,point.y-volumeDrag.point.y);
+      volumeDrag.point=point;paint();
+    }
+  }
+  function volumePointerUp(event) {
+    if(volumeStick?.id===event.pointerId){volumeStick=null;volumePad=null;}
+    if(volumeDrag?.id===event.pointerId)volumeDrag=null;
+    volumeTouches.delete(event.pointerId);volumePinch=null;
+    for(const point of volumeTouches.values()){point.start={x:point.x,y:point.y};point.moved=true;}
+  }
+  function volumeKeyDown(event) {
+    if(uiDialogDepth()||uiTypingTarget(event.target)||uiFieldTarget(event.target))return;
+    if(event.code==="Space"&&uiSpaceTarget(event.target))return;
+    const stance=volumeStanceKey(event);
+    if(stance==="combo"){volumeKeys.delete("ControlLeft");volumeKeys.delete("ControlRight");return;}
+    if(stance==="crouch"){volumeKeys.add(event.code);volumeSchedule();return;}
+    if(stance==="jump"){volumeKeys.add("Space");volumeSchedule();event.preventDefault();return;}
+    if(event.ctrlKey||event.metaKey||event.altKey)return;
+    if(event.code==="KeyF"){fitVolume();event.preventDefault();return;}
+    if(volumeKeyMove(event.code)||event.code==="ShiftLeft"||event.code==="ShiftRight"){
+      volumeKeys.add(event.code);volumeSchedule();event.preventDefault();
+    }
+  }
+
+  function switchDisplay(next) {
+    cancelGesture(); stopVolumeNavigation(); fingers.clear(); nav.dragEnd(); nav.pinchEnd();
+    display=next; root.dataset.display=display;
+    if (next === "volume") { measureDrop("drawing"); setState({measuring: false}); }
+    document.dispatchEvent(new window.Event("routing-display-change"));
+    if (display === "volume") {
+      if (!volumeRenderer && !volumeAsked) { volumeAsked=true; volumeGlLoad().then(library=>{ if (library) { try { volumeRenderer=volumeGlMake(library); } catch { volumeRenderer=null; } } paint(); }); }
+      volumeProject=null;
+    }
+    render();
+  }
+  function changeZoom(factor) {if(display==="volume"){volumeZoomBy(factor);paint();}else nav.zoomBy(factor);}
+  function fitVolume() {
+    const points=[...(data?.geometry.segments || []).flatMap(s=>s.points),...(data?.geometry.nodes || []).map(n=>n.xyzMm).filter(Boolean)];
+    const floor=data?.geometry.floors.find(f=>f.schemeId===getState().schemeId),origin=floor?.originMm || {x:0,y:0},base=floor?.datum?.baseMm ?? 0;
+    const bounds=drawingBoundsMm(getState().project,getState().schemeId);
+    if(bounds) points.push({x:bounds.minX+origin.x,y:bounds.minY+origin.y,z:base},{x:bounds.maxX+origin.x,y:bounds.maxY+origin.y,z:base+2500});
+    if(!points.length) points.push({x:origin.x,y:origin.y,z:base},{x:origin.x+6000,y:origin.y+5000,z:base+2500});
+    const range=key=>[Math.min(...points.map(p=>p[key])),Math.max(...points.map(p=>p[key]))];
+    const [x0,x1]=range("x"),[y0,y1]=range("y"),[z0,z1]=range("z");
+    const fitted=volumeAroundFit({boundsMm:{minX:x0-origin.x,maxX:x1-origin.x,minY:y0-origin.y,maxY:y1-origin.y,widthMm:x1-x0,heightMm:y1-y0},stackMm:{bottomMm:z0-base,topMm:z1-base}},
+      {width:canvas.clientWidth,height:canvas.clientHeight});
+    const pitch=Math.min(freeCamera.pitch,VOLUME_AROUND_PITCH_DEG*Math.PI/180);
+    freeCamera={eye:volumeAroundEye(fitted.target,freeCamera.yaw,pitch,fitted.distance),yaw:freeCamera.yaw,pitch};paint();
+  }
+  function paintVolume(ctx,width,height,dpr) {
+    const state=getState();
+    if (!volumeRenderer) {ctx.fillStyle="#475569";ctx.font=drawFont(14);ctx.fillText(volumeAsked ? words.volumeUnavailable : words.volumeLoading,20,80);return;}
+    if(volumeProject!==state.project || volumeScheme!==state.schemeId) {
+      const options={order:false,objectsClear:false,roofOff:volumeParamsRead().roofOff,routing:{view:data}};
+      const stack=volumeRoutingFloorPlan(state.project,state.schemeId,data.geometry);
+      volumeSceneData=stack ? volumeStackScene(state.project,stack,()=>({order:false,objectsClear:false,roofOff:volumeParamsRead().roofOff})) : volumeScene(state.project,state.schemeId,options);
+      volumeProject=state.project;volumeScheme=state.schemeId;
+    }
+    if(!volumeSceneData) return;
+    const overlay=volumeRoutingOverlay(state.project,state.schemeId,{view:{...data,visibleCables:filtered()}});
+    const scene=volumeSceneData;
+    scene.routing=overlay;
+    // The physical overlay has its own no-light material; the house renderer
+    // and its light parameters are the same renderer used by the Volume mode.
+
+    const clock=volumeClockStamp(volumeParamsClock(Date.now()),Date.now());
+    const site=volumeSiteOf(state.project);
+    const mood=volumeMood({minutes:clock.minutes,times:volumeDayTimes(site,volumeDayDateOf(clock.day)),topDeg:site.topDeg,kind:volumeParamsRead().kind});
+    const live=volumeSimLive(state.project,simLive(state.project));
+    const light=volumeLiveLight(scene,live,{physical:false});
+    const image=volumeRenderer.draw({scene,eye:{at:freeCamera.eye,yaw:freeCamera.yaw,pitch:freeCamera.pitch},box:{width,height},ratio:dpr,inside:false,mood,lamps:light?volumeMeshLamps(scene,light,live):[],glow:light?.glow || null,extra:null});
+    if(image) ctx.drawImage(image,0,0,width,height);
+  }
+  function showNodeForm(kind,existing=null) {
+    const state=getState(),initial=state.project,editable=appAllows("editRouting",state) && display==="plan";
+    if(!existing && !editable) return;
+    cancelForm(false);revealProperties();
+    const editor=uiEl("form",{class:"routing-form",attrs:{"data-routing-equipment":kind}});form=editor;propertyFormKey=existing?"node:"+existing.id:null;
+    const name=uiEl("input",{class:"ui-input",value:existing?.label || words.nodeKinds[kind],attrs:{name:"nodeLabel",required:""}});
+    const scheme=routingSelectControl(schemesInOrder(initial).map(s=>[s.id,s.name]),existing?.schemeId || state.schemeId);
+    const ref=routingSelectControl(Object.entries(words.zRefs),existing?.position?.zRef || "floor");
+    const x=numberInput(existing?.position?.xMm,"xMm"),y=numberInput(existing?.position?.yMm,"yMm"),height=numberInput(existing?.position?.offsetMm,"offsetMm");
+    const voltage=numberInput(existing?.data?.[kind==="powerSupply"?"outputVoltageV":"voltageV"],"voltageV",false);voltage.min=".001";
+    const noteInput=uiEl("input",{class:"ui-input",value:existing?.data?.installation || "",attrs:{name:"installation"}});
+    const error=errorNode();
+    editor.append(uiEl("h3",{text:words.nodeKinds[kind] || words.node}),uiField(words.label,name),uiField(words.floor,scheme),uiField(words.x,x),uiField(words.y,y),uiField(words.zRef,ref),uiField(words.offset,height));
+    if(["powerSupply","controller"].includes(kind)) editor.append(uiField(words.voltage,voltage),uiField(words.installation,noteInput));
+    const access=electricalAccessOf(existing);const accessStatus=routingSelectControl(Object.entries(strings.electricalProject.accessStates),access.status);const accessLocation=uiEl("input",{class:"ui-input",value:access.location||"",attrs:{name:"serviceLocation"}});const accessNote=uiEl("input",{class:"ui-input",value:access.note||"",attrs:{name:"serviceNote"}});
+    if(["junction","powerSupply","controller"].includes(kind))editor.append(uiField(strings.electricalProject.access,accessStatus),uiField(strings.electricalProject.accessLocation,accessLocation),uiField(strings.electricalProject.accessNote,accessNote));
+    if(existing?.kind==="junction"&&editable)editor.append(uiButton(strings.electricalProject.branch,{attrs:{"data-junction-branch":existing.id},on:{click:()=>showJunctionBranch(existing.id)}}));
+    if(existing?.kind==="junction")editor.append(uiButton(strings.routingTerminals.terminalsTitle,{attrs:{"data-routing-terminals-open":existing.id},on:{click:()=>routingTerminalDialog(api,existing.id)}}));
+    if(existing)editor.append(uiButton(strings.equipmentConnections.nodeUnit,{on:{click:()=>openEquipmentNodeUnit(api,existing.id)}}));
+    if(existing?.ports?.length)editor.append(uiButton(strings.routingTerminals.requiredTitle,{attrs:{"data-routing-required-open":existing.id},on:{click:()=>routingPortSignalsDialog(api,existing.id)}}));
+    if(existing?.host?.markId&&routingTraceLinesForMark(getState().project,existing.host.markId).length)editor.append(uiButton(strings.routingTerminals.traceTitle,{attrs:{"data-routing-trace-mark":existing.host.markId},on:{click:()=>routingTraceDialog(api,{markId:existing.host.markId})}}));
+    for(const port of existing?.ports || []) editor.append(uiEl("p",{text:words.portKinds[port.kind] || port.label}));
+    if(kind==="ledFeed") editor.append(uiEl("p",{text:words.feedEditHint}));
+    if(editable && kind!=="ledFeed") {
+      editor.append(uiButton(words.pick,{on:{click:()=>{pointPicker=point=>{x.value=point.x;y.value=point.y;pointPicker=null;height.focus();};canvas.focus();}}}),error,submitButton());
+      editor.addEventListener("submit",event=>{
+        event.preventDefault();if(!editor.reportValidity())return;
+        if(!appAllows("editRouting",getState()) || display!=="plan" || getState().project!==initial){error.textContent=words.problems.stale;return;}
+        const portKinds=kind==="junction"?["power"]:kind==="powerSupply"?["acInput","dcOutput"]:["dcInput","dcOutput"];
+        const node={...existing,label:name.value,kind,schemeId:scheme.value,position:{xMm:numberValue(x),yMm:numberValue(y),zRef:ref.value,offsetMm:numberValue(height)},ports:existing?.ports || portKinds.map(kind=>({label:words.portKinds[kind] || words.systems[kind],kind,signals:[]})),data:{...existing?.data,installation:noteInput.value,[kind==="powerSupply"?"outputVoltageV":"voltageV"]:numberValue(voltage)}};
+        if(["junction","powerSupply","controller"].includes(kind)) {
+          node.data.serviceAccess={status:accessStatus.value,location:accessLocation.value.trim(),note:accessNote.value.trim()};
+          if(kind!=="junction"){node.data.ledConditions={...node.data.ledConditions};if(accessStatus.value==="accessible")node.data.ledConditions.accessible=true;else if(accessStatus.value==="inaccessible")node.data.ledConditions.accessible=false;else delete node.data.ledConditions.accessible;}
+        }
+        const result=applyRoutingPatch(initial,{put:{routingNodes:[node]}},{expectedStamp:routingInputStamp(initial)});
+        if(result.problems.length){error.textContent=result.problems.map(issueText).join(" ");return;}
+        form=null;pointPicker=null;
+        const id=existing?.id || result.project.routingNodes.at(-1).id;
+        if(result.changed)canvasCommit(initial,result.project,words.nodeSaved,{patch:{routingSelection:{kind:"node",id}}});else showProperties();
+      });
+      if(existing) editor.append(uiButton(strings.electricalProject.deleteNode,{class:"ui-btn ui-btn--danger",on:{click:()=>{commitPatch({remove:{routingNodes:[existing.id]}},words.delete,error);}}}));
+    } else for(const input of editor.querySelectorAll("input,select"))input.disabled=true;
+    editor.append(uiButton(words.close,{on:{click:cancelForm}}));right.replaceChildren(editor); syncPaneClose();
+  }
+  function showLedForm(existing=null) {
+    const state=getState(),initial=state.project,editable=appAllows("editRouting",state) && display==="plan";
+    if(!existing && !editable)return;
+    cancelForm(false);revealProperties();
+    const editor=uiEl("form",{class:"routing-form",attrs:{"data-routing-led":""}});form=editor;propertyFormKey=existing?"ledSection:"+existing.id:null;
+    const marks=initial.marks.filter(m=>m.kind==="line"&&(electricalMarkIsPhysical(initial,m)||m.id===existing?.markId));
+    const mark=routingSelectControl([["",words.chooseLed],...marks.map(m=>[m.id,labelOf(initial,m.id)])],existing?.markId || "");mark.name="markId";mark.required=true;
+    const start=numberInput(existing?.start?.alongMm ?? 0,"start.alongMm"),end=numberInput(existing?.end?.alongMm,"end.alongMm");start.min="0";end.min=".001";
+    const feeds=uiEl("div",{class:"routing-led-feeds"});
+    const feedRows=[];let feedNumber=0;
+    const feedList=uiEl("div",{class:"routing-led-feed-list"});
+    const renderFeeds=()=>{
+      for(const [index,row] of feedRows.entries()) {row.up.disabled=!editable||index===0;row.down.disabled=!editable||index===feedRows.length-1;}
+      feedList.replaceChildren(...feedRows.map(row=>row.element));
+    };
+    const addFeed=(node=null)=>{
+      const number=++feedNumber,along=numberInput(node?.data?.alongMm,"feeds."+number+".alongMm");along.min="0";along.disabled=!editable;
+      const row={id:node?.id,input:along,element:uiEl("fieldset",{class:"routing-led-feed",attrs:{"data-routing-feed":node?.id || "new"}})};
+      row.element.append(uiEl("legend",{text:text("routing.ledFeedNumber",{number})}),uiField(words.ledFeedPosition,along));
+      const move=delta=>{const index=feedRows.indexOf(row),next=index+delta;if(next<0||next>=feedRows.length)return;feedRows.splice(index,1);feedRows.splice(next,0,row);renderFeeds();along.focus();};
+      row.up=uiButton(words.ledFeedUp,{attrs:{"data-feed-up":""},on:{click:()=>move(-1)}});
+      row.down=uiButton(words.ledFeedDown,{attrs:{"data-feed-down":""},on:{click:()=>move(1)}});
+      const remove=uiButton(words.ledFeedRemove,{attrs:{"data-feed-remove":""},on:{click:()=>{feedRows.splice(feedRows.indexOf(row),1);renderFeeds();}}});remove.disabled=!editable;
+      row.element.append(uiEl("div",{class:"routing-led-feed-actions"},[row.up,row.down,remove]));feedRows.push(row);renderFeeds();return row;
+    };
+    for(const id of existing?.feedNodeIds || []) addFeed((initial.routingNodes || []).find(node=>node.id===id));
+    const addFeedButton=uiButton(words.ledFeedAdd,{attrs:{"data-feed-add":""},on:{click:()=>addFeed().input.focus()}});addFeedButton.disabled=!editable;
+    feeds.append(feedList,addFeedButton,uiEl("p",{class:"routing-note",text:words.ledFeedIdentity}));
+    const mode=routingSelectControl(Object.entries(words.ledModes),existing?.profileSnapshot?.data?.mode || "mono");mode.name="mode";
+    const voltage=numberInput(existing?.profileSnapshot?.data?.voltageV,"voltageV",false),cut=numberInput(existing?.profileSnapshot?.data?.cutStepMm,"cutStepMm",false),limit=numberInput(existing?.profileSnapshot?.data?.maxLengthMm,"maxLengthMm",false);
+    for(const input of [voltage,cut,limit])input.min=".001";
+    const supply=routingSelectControl([["",words.unassigned],...(initial.routingNodes || []).filter(n=>n.kind==="powerSupply").map(n=>[n.id,n.label])],existing?.powerSupplyNodeId || "");supply.name="powerSupplyNodeId";
+    const control=routingSelectControl([["",words.noController],...(initial.routingNodes || []).filter(n=>n.kind==="controller").map(n=>[n.id,n.label])],existing?.controllerNodeId || "");control.name="controllerNodeId";
+    const equipmentFields=routingLedEquipmentFields(initial,existing,{editable,nodeIds:()=>[supply.value,control.value,...feedRows.map(row=>row.id)].filter(Boolean)});
+    supply.addEventListener("change",equipmentFields.refresh);control.addEventListener("change",equipmentFields.refresh);
+    const length=uiEl("p"),error=errorNode();
+    const hostLength=()=>{const path=mark.value && routingLedHostGeometry(initial,mark.value);length.textContent=path?.lengthMm!=null?text("routing.ledHostLength",{value:new Intl.NumberFormat("ru-RU").format(path.lengthMm)}):words.problems.scale;};mark.addEventListener("change",hostLength);hostLength();
+    editor.append(uiEl("h3",{text:words.ledSection}),uiEl("p",{text:words.ledManual}),uiField(words.mark,mark),length,uiField(words.ledStart,start),uiField(words.ledEnd,end),uiEl("div",{class:"ui-field"},[uiEl("span",{class:"ui-field__label",text:words.ledFeeds}),feeds]),uiField(words.ledMode,mode),uiField(words.voltage,voltage),uiField(words.cutStep,cut),uiField(words.maxLength,limit),uiField(words.nodeKinds.powerSupply,supply),uiField(words.nodeKinds.controller,control),equipmentFields.element,error);
+    if(existing) for(const issue of data.problems.filter(i=>i.refs.some(r=>r.collection==="routingLedSections" && r.id===existing.id)))editor.append(uiEl("p",{class:"routing-error",text:issueText(issue)}));
+    if(editable){editor.append(submitButton());editor.addEventListener("submit",event=>{
+      event.preventDefault();if(!editor.reportValidity())return;
+      if(!appAllows("editRouting",getState()) || display!=="plan" || getState().project!==initial){error.textContent=words.problems.stale;return;}
+      const positions=feedRows.map(row=>numberValue(row.input));
+      if(positions.some(n=>!Number.isFinite(n)||n<0)){error.textContent=words.problems.led.feedPosition;feedRows[positions.findIndex(n=>!Number.isFinite(n)||n<0)]?.input.focus();return;}
+      const stamp=routingLedHostStamp(initial,mark.value);
+      const points=positions.map((alongMm,index)=>{const point=routingLedPoint(initial,mark.value,alongMm);return {id:feedRows[index].id,alongMm,hostGeometryStamp:stamp,position:point.position};});
+      if(points.some(p=>!p.position)){error.textContent=words.problems.led.feedPosition;feedRows[points.findIndex(p=>!p.position)]?.input.focus();return;}
+      const input={sectionId:existing?.id,markId:mark.value,start:{alongMm:numberValue(start),hostGeometryStamp:stamp},end:{alongMm:numberValue(end),hostGeometryStamp:stamp},feeds:points.map(p=>p.id?p:(({id,...rest})=>rest)(p)),powerSupply:supply.value || null,controller:control.value || null,
+        profileSnapshot:{...existing?.profileSnapshot,data:{...existing?.profileSnapshot?.data,mode:mode.value,voltageV:numberValue(voltage),cutStepMm:numberValue(cut),maxLengthMm:numberValue(limit)}},channelMap:existing?.channelMap || [],expectedStamp:routingInputStamp(initial)};
+      const result=routingLedEquipmentSave(initial,input,equipmentFields.read());
+      if(result.problems.length){error.textContent=result.problems.map(issueText).join(" ");return;}
+      form=null;const id=existing?.id || result.project.routingLedSections.at(-1).id;
+      if(result.changed)canvasCommit(initial,result.project,words.ledSaved,{patch:{routingSelection:{kind:"ledSection",id}}});else showProperties();
+    });}else for(const input of editor.querySelectorAll("input,select,textarea"))input.disabled=true;
+    editor.append(uiButton(words.close,{on:{click:()=>{cancelForm(false);setState({routingSelection:null});root.dataset.pane="";canvas.focus();}}}));right.replaceChildren(editor); syncPaneClose();
+  }
+
+
+  function showJunctionForm(cableId,segmentId=null) {
+    const state=getState(),initial=state.project,cable=initial.routingCables?.find(c=>c.id===cableId);
+    if(!cable||!appAllows("editRouting",state)||display!=="plan")return;
+    cancelForm(false);revealProperties();
+    const w=strings.electricalProject,geometry=buildRoutingGeometry(initial),editor=uiEl("form",{class:"routing-form",attrs:{"data-routing-junction-form":cableId}});form=editor;
+    const rows=cable.walk.map((step,index)=>({step,index,span:geometry.segments.find(s=>s.id===step.segmentId)}));
+    const first=rows.find(row=>row.step.segmentId===segmentId)||rows[0];
+    const choice=routingSelectControl(rows.map(row=>[String(row.index),words.segment+" "+(row.index+1)+" · "+(Number.isFinite(row.span?.lengthMm)?Math.round(row.span.lengthMm):"—")+" "+words.mm]),String(first?.index??0));choice.name="junctionWalkIndex";
+    const along=numberInput(null,"junctionAlongMm");along.min="0.001";
+    const name=uiEl("input",{class:"ui-input",value:w.defaultJunction+" "+nextIds(initial,"routingNodes",1).ids[0],attrs:{name:"junctionLabel",required:""}});
+    const incoming=numberInput(null,"incomingEndMm");const outgoing=numberInput(null,"outgoingStartMm");incoming.min="0";outgoing.min="0";
+    const access=routingSelectControl(Object.entries(w.accessStates),"unknown");access.name="junctionAccess";
+    const location=uiEl("input",{class:"ui-input",attrs:{name:"junctionLocation"}});
+    const err=errorNode(),preview=uiEl("p",{class:"electrical-project-hint",attrs:{"data-junction-preview":""}});
+    const request=()=>({cableId,occurrence:{walkIndex:Number(choice.value),segmentId:rows[Number(choice.value)]?.step.segmentId,alongMm:numberValue(along)},junction:{label:name.value,serviceAccess:{status:access.value,location:location.value.trim(),note:""}},allowance:{incomingEndMm:numberValue(incoming),outgoingStartMm:numberValue(outgoing)}});
+    const showPreview=()=>{
+      const prepared=routingJunctionPatch(initial,request());
+      preview.textContent=prepared.problems.length?"":w.splitParts+": "+prepared.patch.put.routingCables.filter(c=>prepared.cableIds.includes(c.id)).map(c=>c.label).join(" · ");
+    };
+    const selectSegment=()=>{const length=rows[Number(choice.value)]?.span?.lengthMm;along.value=Number.isFinite(length)?String(Math.round(length/2*1000)/1000):"";if(Number.isFinite(length))along.max=String(length-.001);else along.removeAttribute("max");showPreview();};
+    choice.addEventListener("change",selectSegment);selectSegment();
+    editor.append(uiEl("h3",{text:w.split}),uiEl("p",{class:"electrical-project-hint",text:w.splitHint}),uiField(w.junctionLabel,name),uiField(w.segment,choice),uiField(w.along,along));
+    editor.append(uiButton(words.pick,{on:{click:()=>{
+      const row=rows[Number(choice.value)],segment=initial.routingSegments.find(s=>s.id===row?.step.segmentId),node=initial.routingNodes.find(n=>n.id===segment?.fromNodeId);
+      if(!node||!row?.span?.points?.length){err.textContent=words.problems.junctionPosition;return;}
+      if(state.schemeId!==node.schemeId)setState({schemeId:node.schemeId});
+      pointPicker=local=>{
+        const origin=schemeAnchorOriginMm(initial,node.schemeId),point={x:local.x+origin.x,y:local.y+origin.y};let best=null,total=0;
+        for(let i=1;i<row.span.points.length;i++){
+          const a=row.span.points[i-1],b=row.span.points[i],dx=b.x-a.x,dy=b.y-a.y,flat=dx*dx+dy*dy,length=Math.hypot(dx,dy,b.z-a.z);
+          if(flat>1e-6){const t=Math.max(0,Math.min(1,((point.x-a.x)*dx+(point.y-a.y)*dy)/flat)),distance=Math.hypot(point.x-a.x-t*dx,point.y-a.y-t*dy);if(!best||distance<best.distance)best={distance,along:total+t*length};}
+          total+=length;
+        }
+        if(!best){err.textContent=words.problems.junctionPosition;pointPicker=null;return;}
+        along.value=String(Math.round((row.step.reverse?total-best.along:best.along)*1000)/1000);pointPicker=null;along.focus();showPreview();
+      };canvas.focus();
+    }}}));
+    editor.append(uiField(w.incomingAllowance,incoming),uiField(w.outgoingAllowance,outgoing),uiField(w.access,access),uiField(w.accessLocation,location),preview,err,submitButton(),uiButton(words.cancel,{on:{click:cancelForm}}));
+    editor.addEventListener("input",showPreview);
+    editor.addEventListener("submit",event=>{
+      event.preventDefault();if(!editor.reportValidity())return;
+      if(getState().project!==initial||!appAllows("editRouting",getState())){err.textContent=w.stale;return;}
+      const result=splitCableAtJunction(initial,request(),{expectedStamp:routingInputStamp(initial)});
+      if(!result.changed){err.textContent=result.problems.map(issueText).join(" ");return;}
+      form=null;pointPicker=null;editSelection=null;
+      canvasCommit(initial,result.project,w.splitSaved,{patch:{routingSelection:{kind:"node",id:result.junctionId}}});
+    });
+    right.replaceChildren(editor);syncPaneClose();name.focus();
+  }
+
+  function showGroupRoutes(lineId) {
+    const project=getState().project,line=project.routingLines?.find(l=>l.id===lineId),group=line?.settings.powerGroup;
+    if(!group||!appAllows("editRouting",getState()))return;
+    const cables=(project.routingCables||[]).filter(c=>c.status==="connected"&&c.roles.some(r=>r.lineId===lineId));
+    const live=new Set(cables.flatMap(c=>[c.from.nodeId,c.to.nodeId]).map(id=>project.routingNodes.find(n=>n.id===id)?.host?.markId).filter(Boolean));
+    const missing=group.consumerMarkIds.filter(id=>!live.has(id));
+    cancelForm(false);display="plan";
+    if(!missing.length&&cables.length){showPlanner(cables.map(c=>c.id));return;}
+    showForm({existingLineId:lineId,label:group.designation,system:"power",source:line.source.nodeId!=="0"?line.source:{markId:group.sourceMarkId},recipients:missing.map(markId=>({markId})),planAfterCreate:true});
+  }
+  function showJunctionBranch(nodeId) {
+    const project=getState().project,node=project.routingNodes?.find(n=>n.id===nodeId);
+    if(!node||!appAllows("editRouting",getState()))return;
+    cancelForm(false);display="plan";revealProperties();
+    const choices=new Map();
+    for(const cable of project.routingCables||[])for(const role of cable.roles) {
+      const line=project.routingLines?.find(l=>l.id===role.lineId);if(!line||line.topology==="classic")continue;
+      const ends=role.coreMap.length?role.coreMap.flatMap(core=>[core.from,core.to]):[cable.from,cable.to];
+      for(const end of ends)if(end?.nodeId===nodeId&&end.portId&&node.ports?.some(p=>p.id===end.portId))choices.set(line.id+"/"+end.portId,{line,end});
+    }
+    const start=choice=>{cancelForm(false);showForm({existingLineId:choice.line.id,label:choice.line.settings.powerGroup?.designation||choice.line.label,system:choice.line.system,source:choice.end,planAfterCreate:true});};
+    if(choices.size===1){start([...choices.values()][0]);return;}
+    const editor=uiEl("form",{class:"routing-form"});form=editor;
+    const select=routingSelectControl([...choices].map(([key,choice])=>[key,choice.line.label+" · "+words.systems[choice.line.system]]),"");
+    editor.append(uiEl("h3",{text:strings.electricalProject.branch}),uiField(strings.electricalProject.role,select));
+    if(choices.size)editor.append(submitButton());else editor.append(uiEl("p",{class:"routing-error",text:words.problems.plannerConnections}));
+    editor.append(uiButton(words.cancel,{on:{click:cancelForm}}));
+    editor.addEventListener("submit",event=>{event.preventDefault();const choice=choices.get(select.value);if(choice)start(choice);});
+    right.replaceChildren(editor);syncPaneClose();
+  }
+  function showForm(options = {}) {
+    const state = getState();
+    if (!appAllows("editRouting", state) || display!=="plan" || form) return;
+    const initialProject = state.project;
+    const stamp = routingInputStamp(initialProject);
+    form = uiEl("form", { class: "routing-form", attrs: { "data-routing-form": "" } });
+    const label = uiEl("input", { class: "ui-input", attrs: { name: "label", required: "" } });
+    const systemInput = routingSelectControl(ROUTING_SYSTEMS.map(key => [key, words.systems[key]]), "power");
+    const statusInput = routingSelectControl([["connected", words.connected], ["reserve", words.reserve]], "connected");
+    const topologyInput = routingSelectControl(Object.entries(words.topologies), "star"); topologyInput.name = "topology";
+    const error = uiEl("p", { class: "routing-error", attrs: { role: "alert" } });
+    const endpoints = [];
+    const endpointsHost = uiEl("div", { class: "routing-endpoints" });
+    function endpoint(title) {
+      const box = uiEl("fieldset", {}, [uiEl("legend", { text: title })]);
+      const name = uiEl("input", { class: "ui-input", attrs: { required: "", name: "endpointLabel" } });
+      const fields = {};
+      for (const key of ["x", "y", "height"]) fields[key] = uiEl("input", { class: "ui-input", type: "number", attrs: { required: "", name: key, step: "any", ...(key === "height" ? { min: "0" } : {}) } });
+      const choices = [["", words.manual], ...(state.project.marks || []).filter(mark => mark.schemeId === state.schemeId && electricalMarkIsPhysical(state.project,mark)).map(mark => [mark.id, labelOf(state.project, mark.id)])];
+      const select = routingSelectControl(choices, "", event => {
+        if (!event.target.value) return;
+        const found = routingEndpointFromMark(state.project, event.target.value, 0);
+        if (!found) { error.textContent = words.problems.scale; return; }
+        fields.x.value = found.position.xMm; fields.y.value = found.position.yMm;
+        name.value = labelOf(state.project, event.target.value);
+        const height = effectiveMarkPlace(state.project, state.project.marks.find(mark => mark.id === event.target.value)).heightAboveFloor;
+        fields.height.value = Number.isFinite(height) ? height : "";
+        ref.value = "floor";
+        error.textContent = "";
+      });
+      const ref = routingSelectControl(Object.entries(words.zRefs), "floor");
+      const schemeInput = routingSelectControl(schemesInOrder(state.project).map(s => [s.id, s.name]), state.schemeId, event => {
+        entry.schemeId = event.target.value; select.replaceChildren(uiEl("option", { value: "", text: words.manual }));
+        for (const mark of state.project.marks || []) if (mark.schemeId === entry.schemeId && electricalMarkIsPhysical(state.project,mark)) select.append(uiEl("option", { value: mark.id, text: labelOf(state.project, mark.id) }));
+        select.value = "";
+      });
+      const existing=routingSelectControl([["",words.manual],...(state.project.routingNodes || []).filter(n=>n.position&&(!n.host?.markId||electricalMarkIsPhysical(state.project,n.host.markId))).flatMap(n=>(n.ports || []).map(p=>[n.id+"/"+p.id,routingNodeLabel(state.project,n)+" · "+(words.portKinds[p.kind] || p.label)]))],"");existing.name="existingPort";
+      const inputPoint=routingSelectControl([["",strings.mounting.center]],"");
+      inputPoint.name="connectionPoint";
+      const applyInputPoint=()=>{
+        const bound=select.value?routingEndpointFromMark(state.project,select.value,null,{connectionPointId:inputPoint.value||null}):null;
+        const locked=!!inputPoint.value;
+        for(const control of [...Object.values(fields),ref])control.disabled=locked||!!existing.value;
+        if(bound&&locked){fields.x.value=bound.position.xMm;fields.y.value=bound.position.yMm;fields.height.value=bound.position.offsetMm;ref.value="floor";}
+      };
+      select.addEventListener("change",()=>{
+        const mark=state.project.marks.find(m=>m.id===select.value);
+        inputPoint.replaceChildren(...[["",strings.mounting.center],...(mark?effectiveMarkGeometry(state.project,mark).connectionPoints.map(c=>[c.id,c.label||"#"+c.id]):[])].map(([value,label])=>uiEl("option",{value,text:label})));
+        applyInputPoint();
+      });
+      inputPoint.addEventListener("change",applyInputPoint);
+      const entry = { name, fields, select, ref, box, existing, inputPoint, schemeInput, schemeId: state.schemeId };
+      existing.addEventListener("change",()=>{const chosen=!!existing.value;for(const control of [name,...Object.values(fields),select,inputPoint,ref,schemeInput])control.disabled=chosen;applyInputPoint();});
+      endpoints.push(entry);
+      box.append(uiField(words.existingPort,existing),uiField(words.floor, schemeInput), uiField(words.mark, select),uiField(strings.mounting.connection,inputPoint), uiField(words.label, name), uiField(words.zRef, ref));
+      for (const key of ["x", "y", "height"]) box.append(uiField(key === "height" ? words.offset : words[key], fields[key]));
+      ref.addEventListener("change", () => { if (ref.value === "absolute") fields.height.removeAttribute("min"); else fields.height.min = "0"; });
+      box.append(uiButton(words.pick, { on: { click: () => { pickEndpoint = entry; if (getState().schemeId !== entry.schemeId) setState({ schemeId: entry.schemeId }); error.textContent = words.picking; canvas.focus(); } } }));
+      endpointsHost.append(box);
+      return entry;
+    }
+    const sourceEntry=endpoint(words.source);
+    const recipientEntry=endpoint(words.recipient);
+    const junction = endpoint(words.junction); junction.box.hidden = true;
+    const toggleJunction = () => { junction.box.hidden = topologyInput.value !== "tree"; for (const input of junction.box.querySelectorAll("input,select,button")) input.disabled = junction.box.hidden; };
+    topologyInput.addEventListener("change", toggleJunction); toggleJunction();
+    form.append(uiEl("h3", { text: options.planAfterCreate ? words.plannerSetupTitle : words.newLine }), ...(options.planAfterCreate ? [uiEl("p", {text: words.plannerSetupHint})] : []), uiField(words.label, label), uiField(words.system, systemInput), uiField(words.status, statusInput), uiField(words.topology, topologyInput), uiEl("p", { text: words.localBase }), endpointsHost, uiButton(words.addRecipient, { on: { click: () => endpoint(words.recipient) } }), error);
+    const seedEndpoint=(entry,seed)=>{
+      if(!seed)return;
+      if(seed.nodeId&&seed.portId){entry.existing.value=seed.nodeId+"/"+seed.portId;entry.existing.dispatchEvent(new window.Event("change"));return;}
+      const mark=state.project.marks.find(m=>m.id===seed.markId);
+      if(mark&&electricalMarkIsPhysical(state.project,mark)){entry.schemeInput.value=mark.schemeId;entry.schemeInput.dispatchEvent(new window.Event("change"));entry.select.value=mark.id;entry.select.dispatchEvent(new window.Event("change"));}
+    };
+    if(options.label)label.value=options.label;
+    if(options.system){systemInput.value=options.system;if(options.existingLineId)systemInput.disabled=true;}
+    if(options.source)seedEndpoint(sourceEntry,options.source);
+    if(options.recipients?.length){seedEndpoint(recipientEntry,options.recipients[0]);for(const seed of options.recipients.slice(1))seedEndpoint(endpoint(words.recipient),seed);}
+    const submit = uiEl("button", { class: "ui-btn ui-btn--primary", type: "submit", text: options.planAfterCreate ? words.plannerSetupCreate : words.save });
+    form.append(submit, uiButton(words.cancel, { on: { click: cancelForm } }));
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const now = getState();
+      if (!appAllows("editRouting", now) || now.project !== initialProject && routingInputStamp(now.project) !== stamp) { error.textContent = words.problems.stale; return; }
+      if (!form.reportValidity()) return;
+      const entries = endpoints.filter(entry => entry !== junction || topologyInput.value === "tree").map(entry => {
+        if(entry.existing.value){const [nodeId,portId]=entry.existing.value.split("/");return {nodeId,portId,isJunction:entry===junction};}
+        const position = { xMm: Number(entry.fields.x.value), yMm: Number(entry.fields.y.value), zRef: entry.ref.value, offsetMm: Number(entry.fields.height.value) };
+        const bound = entry.select.value ? routingEndpointFromMark(now.project, entry.select.value, position.offsetMm,{connectionPointId:entry.inputPoint.value||null}) : null;
+        if(entry.inputPoint.value&&bound)Object.assign(position,bound.position);
+        return { label: entry.name.value, schemeId: entry.schemeId, position, ...(bound ? { host: bound.host } : {}), isJunction: entry === junction };
+      });
+      const result = createRoutingLine(now.project, { ...(options.existingLineId?{existingLineId:options.existingLineId}:{}), label: label.value, system: systemInput.value, status: statusInput.value, source: entries[0], recipients: entries.slice(1).filter(e => !e.isJunction), topology: topologyInput.value, ...(topologyInput.value === "tree" ? { junction: entries.find(e => e.isJunction) } : {}) });
+      if (!result.changed) { error.textContent = result.problems.map(issue => text(issue.messageKey, issue.args)).join(" "); return; }
+      form = null; pickEndpoint = null; editSelection = null;
+      canvasCommit(now.project, result.project, words.create, { patch: { routingSelection: { kind: "cable", id: result.project.routingCables.at(-1).id } } });
+      fit();
+      if (options.planAfterCreate) {
+        const existingIds = new Set((now.project.routingCables || []).map(c => c.id));
+        showPlanner(result.project.routingCables.filter(c => !existingIds.has(c.id)).map(c => c.id));
+      }
+    });
+    right.replaceChildren(form); syncPaneClose();
+    root.dataset.pane="properties";
+    root.classList.remove("is-plan-only");
+    if (getState().layout === "desktop") { setPanelHidden("left", false); setPanelHidden("right", false); }
+    label.focus();
+  }
+
+  function cancelForm(update = true) { stopPlanning(); form = null; propertyFormKey=null; pickEndpoint = null; pointPicker = null; if (update) showProperties(); }
+
+  function render() {
+    const state = getState();
+    if (!state.project || !state.schemeId) return;
+    if(propertyFormKey && propertyFormKey!==state.routingSelection?.kind+":"+state.routingSelection?.id)cancelForm(false);
+    if (gesture && gesture.project !== state.project) cancelGesture();
+    const nextKey = state.project.id + ":" + state.schemeId;
+    if (nextKey !== viewKey) { cancelGesture(); if (!pickEndpoint && !pointPicker) cancelForm(false); viewKey = nextKey; view = views.get(viewKey) || view; }
+    if (state.screen !== "routing") { nav.panKeyUp(null); cancelGesture(); cancelForm(false); return; }
+    if (!appAllows("editRouting", state)) { cancelGesture(); cancelForm(false); }
+    root.classList.toggle("is-compact",compact());
+    if (state.layout === "desktop") root.classList.toggle("is-plan-only", panelHidden("left") && panelHidden("right"));
+    data = refreshView(state.project);
+    showList(); showProperties();
+    right.inert=display==="volume";
+    for(const button of left.querySelectorAll("[data-routing-create-node],[data-routing-create-led],[data-routing-create-zone],[data-routing-constraint]"))button.disabled=display!=="plan";
+    dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("minus", { title: strings.routing.zoomOut, on: { click: () => changeZoom(1 / 1.2) } }), uiIconButton("plus", { title: strings.routing.zoomIn, on: { click: () => changeZoom(1.2) } }), ...(state.layout !== "desktop" ? [uiButton(root.classList.contains("is-plan-only") ? words.panels : words.planOnly, { on: { click: () => { if (getState().layout === "desktop") document.querySelector("#workspace-focus button")?.click(); else root.classList.toggle("is-plan-only"); if(compact())root.dataset.pane=root.classList.contains("is-plan-only")?"":"lines"; render(); } } })] : []));
+    if (appAllows("editRouting", state)) dock.append(uiButton(words.create, { class: "ui-btn ui-btn--primary", on: { click: showForm } }), uiButton(words.plannerTitle, { attrs: { "data-routing-plan": "" }, on: { click: () => showPlanner() } }));
+    dock.prepend(uiButton(words.plan,{attrs:{"data-routing-display":"plan","aria-pressed":String(display==="plan")},on:{click:()=>{if(compact())root.dataset.pane="";switchDisplay("plan");}}}),uiButton("3D",{attrs:{"data-routing-display":"volume","aria-pressed":String(display==="volume")},on:{click:()=>{switchDisplay("volume");fitVolume();}}}));
+    if (appAllows("checkRouting",state)) dock.append(uiButton(words.check,{attrs:{"data-routing-check":""},on:{click:runChecks}}));
+    if(compact())dock.append(uiButton(words.linesAndSearch,{attrs:{"data-routing-search-open":""},on:{click:()=>{root.classList.remove("is-plan-only");root.dataset.pane="lines";left.querySelector("input[type=search]")?.focus();}}}),uiButton(words.properties,{attrs:{"data-routing-properties-open":""},on:{click:()=>togglePane("properties")}}));
+    if(display==="volume")for(const button of dock.querySelectorAll("[data-routing-plan],.ui-btn--primary"))button.disabled=true;
+    note.textContent = display==="volume" ? words.volumeHint : notice || (appAllows("editRouting", state) ? words.draft + " " + words.editHint : words.readonly);
+    if (!views.has(viewKey) && display==="plan") requestAnimationFrame(fit);
+    const scheme = findScheme(state.project, state.schemeId);
+    if (imageKey !== scheme?.imageId) {
+      imageKey = scheme?.imageId;
+      image = null;
+      const requested = imageKey;
+      if (requested) getImage(requested).then(blob => blob ? createImageBitmap(blob) : null).then(bitmap => { if (imageKey === requested) { image = bitmap; paint(); } else bitmap?.close(); }).catch(() => {});
+    }
+    paint();
+    const selectedNodeIds = new Set(data.selection?.kind === "cable" && data.selected ? [data.selected.from.nodeId, data.selected.to.nodeId] : []);
+    if (!form && appAllows("editRouting", state) && automaticProject !== state.project && data.geometry.problems.some(p => p.code === "hostStale" && p.refs.some(r => r.collection === "routingNodes" && selectedNodeIds.has(r.id)))) {
+      automaticProject = state.project; showPlanner([data.selected.id], true);
+    }
+  }
+
+  function snappedPoint(project, hit, point, free) {
+    const segment = project.routingSegments?.find(s => s.id === hit.id);
+    const skip = hit.kind === "node" ? [hit.id] : segment ? [segment.fromNodeId, segment.toNodeId] : [];
+    const corners = [...wallCornerTargets(project, getState().schemeId), ...(project.routingNodes || []).filter(n => n.schemeId === getState().schemeId && !skip.includes(n.id) && n.position).map(n => ({ x: n.position.xMm, y: n.position.yMm }))];
+    const pointOut = draftSnap([], point, { width: 1, height: 1 }, view, { corners, free }).point;
+    return { x: Math.round(pointOut.x), y: Math.round(pointOut.y) };
+  }
+
+  function previewGesture(point, free = false) {
+    const current = gesture; if (!current) return;
+    const project = current.project; const hit = current.hit;
+    const raw = { x: (point.x - view.offsetX) / view.zoom, y: (point.y - view.offsetY) / view.zoom };
+    const delta = { x: raw.x - current.start.x, y: raw.y - current.start.y };
+    let command;
+    if (hit.kind === "node") {
+      const node = project.routingNodes.find(n => n.id === hit.id);
+      const at = snappedPoint(project, hit, { x: node.position.xMm + delta.x, y: node.position.yMm + delta.y }, free);
+      command = { kind: "movePoint", nodeId: node.id, xMm: at.x, yMm: at.y };
+    } else if (hit.kind === "insert") {
+      const segment = project.routingSegments.find(s => s.id === hit.id);
+      const position = midpointPosition(project, segment);
+      const at = snappedPoint(project, hit, raw, free);
+      command = { kind: "insertBend", segmentId: segment.id, schemeId: getState().schemeId, position: { ...position, xMm: at.x, yMm: at.y } };
+    } else {
+      const segment = project.routingSegments.find(s => s.id === hit.id); const node = project.routingNodes.find(n => n.id === segment.fromNodeId);
+      const at = snappedPoint(project, hit, { x: node.position.xMm + delta.x, y: node.position.yMm + delta.y }, free);
+      command = { kind: "moveSegment", segmentId: hit.id, dxMm: at.x - node.position.xMm, dyMm: at.y - node.position.yMm };
+    }
+    const result = routingEditPatch(project, command);
+    current.result = result;
+    if (result.patch) {
+      const preview = applyRoutingPatch(project, result.patch, { expectedStamp: result.sourceStamp });
+      current.previewData = buildRoutingView(preview.project, getState().routingSelection);
+      notice = text("routing.affected", { labels: project.routingCables.filter(c => result.affectedCableIds.includes(c.id)).map(c => c.label).join(", ") });
+    } else { current.previewData = null; notice = result.problems.map(issueText).join(" "); }
+    current.moved = Math.hypot(point.x - current.screenStart.x, point.y - current.screenStart.y) > 3;
+    note.textContent = notice; paint();
+  }
+
+  canvas.addEventListener("wheel", event => { if(display==="volume"){
+      event.preventDefault();const step=gestureWheel(event,volumeWheelStreak);volumeWheelStreak=step.streak;
+      if(step.kind==="pan")volumeSlideBy(step.panX,step.panY);else volumeZoomBy(step.factor);paint();return;
+    } if (!gesture) nav.wheel(event, pointOf(event)); else event.preventDefault(); }, { passive: false });
+  canvas.addEventListener("pointerdown", event => {
+    canvas.focus(); canvas.setPointerCapture(event.pointerId);
+    const point = pointOf(event);
+    if(display==="volume"){volumePointerDown(event,point);return;}
+    fingers.set(event.pointerId, point);
+    if (fingers.size === 2) { gesture = null; nav.dragEnd(); nav.pinchStart([...fingers.values()]); paint(); return; }
+    const state = getState();
+    const hit = planItems && hitRoutingPlan(planItems, point, view, { handles: appAllows("editRouting", state) });
+    if (!measuring() && !form && !pointPicker && !pickEndpoint && !event.shiftKey && !panHeld && event.button === 0 && appAllows("editRouting", state) && hit && (hit.kind !== "segment" || hit.selected)) {
+      editSelection = hit.kind === "insert" ? { kind: "segment", id: hit.id } : { kind: hit.kind, id: hit.id };
+      gesture = { project: state.project, hit, start: { x: (point.x - view.offsetX) / view.zoom, y: (point.y - view.offsetY) / view.zoom }, screenStart: point, moved: false, result: null };
+      showProperties(); paint();
+      if (hit.kind === "insert") previewGesture(point, event.ctrlKey || event.metaKey);
+      return;
+    }
+    nav.dragStart(point, { touch: event.pointerType === "touch" });
+  });
+  canvas.addEventListener("pointermove", event => {
+    if(display==="volume"){volumePointerMove(event,pointOf(event));return;}
+    if(measuring() && display==="plan"){const p=pointOf(event);measureAim("drawing",measureKeyOf(getState()),{x:(p.x-view.offsetX)/view.zoom,y:(p.y-view.offsetY)/view.zoom});paint();}
+    if (!fingers.has(event.pointerId)) return;
+    const point = pointOf(event); fingers.set(event.pointerId, point);
+    if (fingers.size > 1) nav.pinchMove([...fingers.values()]);
+    else if (gesture) previewGesture(point, event.ctrlKey || event.metaKey);
+    else nav.dragMove(point);
+  });
+  canvas.addEventListener("pointerup", event => {
+    if(display==="volume"){volumePointerUp(event);return;}
+    if (!fingers.has(event.pointerId)) return;
+    const point = pointOf(event); const pinched = nav.pinching(); const moved = nav.dragEnd();
+    fingers.delete(event.pointerId); nav.pinchEnd();
+    if (gesture) {
+      const finished = gesture; gesture = null;
+      if (finished.project !== getState().project) { notice = words.problems.stale; paint(); return; }
+      if (finished.result?.patch && (finished.moved || finished.hit.kind === "insert")) {
+        notice = "";
+        const result = applyRoutingPatch(finished.project, finished.result.patch, { expectedStamp: finished.result.sourceStamp });
+        if (result.changed && !result.problems.length) { editSelection = finished.result.selection || editSelection; canvasCommit(finished.project, result.project, words.moved); }
+      }
+      showProperties(); paint(); return;
+    }
+    if (moved || pinched) return;
+    const mm = snappedPoint(getState().project, { kind: "pick" }, { x: (point.x - view.offsetX) / view.zoom, y: (point.y - view.offsetY) / view.zoom }, event.ctrlKey || event.metaKey);
+    if(measuring()){measureAdd("drawing",measureKeyOf(getState()),mm);paint();return;}
+    if(!form && !pointPicker && !pickEndpoint){const node=data.nodes.find(n=>n.schemeId===getState().schemeId && ["junction","powerSupply","controller","ledFeed"].includes(n.kind) && Math.hypot((n.position.xMm-mm.x)*view.zoom,(n.position.yMm-mm.y)*view.zoom)<13);if(node){setState({routingSelection:{kind:"node",id:node.id}});return;}}
+    if (pointPicker) { pointPicker(mm); paint(); return; }
+    if (pickEndpoint) {
+      pickEndpoint.fields.x.value = mm.x; pickEndpoint.fields.y.value = mm.y;
+      pickEndpoint.select.value = ""; pickEndpoint.fields.height.focus(); pickEndpoint = null; return;
+    }
+    const hit = planItems && hitRoutingPlan(planItems, point, view, { handles: appAllows("editRouting", getState()) });
+    if (hit?.kind === "segment") { editSelection = { kind: "segment", id: hit.id }; setState({ routingSelection: { kind: "cable", id: hit.cableIds.includes(getState().routingSelection?.id) ? getState().routingSelection.id : hit.cableIds[0] } }); }
+    else if (!hit) { editSelection = null; setState({ routingSelection: null }); }
+  });
+  canvas.addEventListener("dblclick", event => {
+    if (!appAllows("editRouting", getState()) || form || display!=="plan") return;
+    const hit = planItems && hitRoutingPlan(planItems, pointOf(event), view);
+    if (hit?.kind === "node") { const error = errorNode(); right.append(error); applyEdit({ kind: "removeBend", nodeId: hit.id }, error); }
+  });
+  canvas.addEventListener("pointercancel", () => { stopVolumeNavigation(); cancelGesture(); fingers.clear(); nav.dragEnd(); nav.pinchEnd(); });
+  canvas.addEventListener("lostpointercapture", event => { if(display==="volume")volumePointerUp(event); else if (fingers.has(event.pointerId)) cancelGesture(); });
+  right.addEventListener("submit",event=>{if(display!=="plan"){event.preventDefault();event.stopImmediatePropagation();}},true);
+  host.addEventListener("keydown", event => {
+    if (getState().screen !== "routing" || uiDialogDepth()) return;
+    if (event.key === "Escape") { setState({measuring:false});measureDrop("drawing");stopVolumeNavigation(); cancelGesture(); pointPicker = null; pickEndpoint = null; cancelForm(); root.dataset.pane="";canvas.focus(); notice = ""; note.textContent = words.editHint; event.preventDefault(); event.stopPropagation(); return; }
+    if(display==="volume"){volumeKeyDown(event);return;}
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && gesture) { cancelGesture(); event.preventDefault(); event.stopPropagation(); return; }
+    if (uiTypingTarget(event.target) || uiFieldTarget(event.target)) return;
+    if (event.code === "Space" || event.key === "Shift") { panHeld = true; event.preventDefault(); }
+    if ((event.key === "Delete" || event.key === "Backspace") && editSelection?.kind === "node" && appAllows("editRouting", getState())) { const error = errorNode(); right.append(error); applyEdit({ kind: "removeBend", nodeId: editSelection.id }, error); event.preventDefault(); }
+    if (nav.panKeyDown(event.code) || nav.zoomKey(event)) event.preventDefault();
+  });
+  host.addEventListener("keyup", event => { if (event.code === "Space" || event.key === "Shift") panHeld = false; nav.panKeyUp(event.code); });
+  window.addEventListener("keyup",event=>{volumeKeys.delete(event.code);});
+  window.addEventListener("blur", () => { stopVolumeNavigation(); panHeld = false; nav.panKeyUp(null); cancelGesture(); });
+  compactMedia.addEventListener("change",()=>render());
+  new ResizeObserver(() => { cancelGesture(); paint(); }).observe(middle);
+  new ResizeObserver(() => { root.style.setProperty("--routing-dock-height",dock.getBoundingClientRect().height+"px"); }).observe(dock);
+  new MutationObserver(() => { if (getState().screen === "routing") render(); }).observe(document.getElementById("app"), { attributes: true, attributeFilter: ["class"] });
+  simWatch(()=>{if(getState().screen==="routing" && display==="volume")paint();});
+  volumeParamsWatch(()=>{volumeProject=null;if(getState().screen==="routing" && display==="volume")paint();});
+  document.addEventListener("routing-issue",event=>{if(getState().screen==="routing")focusIssue(event.detail);});
+  subscribe((state, changed) => { if ("project" in changed || "screen" in changed || "schemeId" in changed) stopVolumeNavigation(); if (["project", "screen", "schemeId", "routingSelection", "layout", "measuring"].some(key => key in changed)) render(); });
+  render();
+}
+
+registerPanel(PANEL_IDS.screenRouting, mountRouting);

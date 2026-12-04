@@ -1,3 +1,4 @@
+import { ROUTING_FIELDS } from "./routing/model.js";
 // Холст разметки: план, метки, блоки, ломаные, выделение и отмена.
 //
 // Главное правило места: заказчик сегодня размечает план ручкой по распечатке.
@@ -62,6 +63,7 @@ import {
   markObjectId,
   markOfObject,
   markPlaceHolder,
+  effectiveSchemeObject,
   moveMarkPlace,
   objectDeviceDrop,
   objectDeviceMake,
@@ -195,6 +197,7 @@ import {
 } from "./measure.js";
 import { canRedo, canUndo, clearHistory, pushCommand, redo, undo } from "./history.js";
 import { getSetting, setSetting } from "./store.js";
+import {mountingDetachMessage} from "./mountingPresentation.js";
 import { uiConfirm, uiDialogDepth, uiEl, uiFieldTarget, uiIcon, uiPrompt, uiSpaceTarget, uiTypingTarget } from "./panels/ui.js";
 import { createFieldPlate, plateUnseen } from "./panels/plate.js";
 import { deviceGestureEnd, deviceGestureStart, deviceLiveKinds, devicePresserOf } from "./panels/deviceCard.js";
@@ -1502,7 +1505,25 @@ function canvasMetadataOnly(before, after) {
   return true;
 }
 
+function canvasRoutingKind(before, after) {
+  if (!before || !after || before === after) return null;
+  const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(key => before[key] !== after[key] && key !== "updatedAt");
+  const preset = changed.includes("markTypes") && canvasOnlyField(before.markTypes, after.markTypes, "routingPreset");
+  if (!changed.some(key => key.startsWith("routing")) && !preset) return null;
+  if (changed.some(key => key.startsWith("routing") && !ROUTING_FIELDS.includes(key))) return "invalid";
+  // Удаление метки/стены гасит привязки графа той же командой. Это обычная
+  // правка геометрии, и новое гашение не закрывает прежнюю дверь удаления.
+  if (changed.some(key => !ROUTING_FIELDS.includes(key) && !["formatVersion", "counters"].includes(key) && !(key === "markTypes" && preset))) return null;
+  for (const key of new Set([...Object.keys(before.counters || {}), ...Object.keys(after.counters || {})])) {
+    if (before.counters?.[key] === after.counters?.[key]) continue;
+    if (!key.startsWith("#routing") || !Number.isSafeInteger(after.counters?.[key]) || after.counters[key] < (before.counters?.[key] || 0)) return "invalid";
+  }
+  return "routing";
+}
+
 export function canvasCommitKind(before, after) {
+  const routing = canvasRoutingKind(before, after);
+  if (routing) return routing;
   if (canvasMetadataOnly(before, after)) return "metadata";
   if (!before || !after || typeof before !== "object" || typeof after !== "object" || before === after) return "marks";
   const changed = [];
@@ -1527,9 +1548,11 @@ export function canvasCommitKind(before, after) {
  * сценарии, но не на запущенной «Схеме».
  */
 export function canvasCommitAllowed(state, before, after) {
+  const kind = canvasCommitKind(before, after);
+  if (kind === "invalid") return false;
+  if (kind === "routing") return appAllows("editRouting", state);
   if (canvasEditAllowed(state)) return true;
   if (!state) return false;
-  const kind = canvasCommitKind(before, after);
   if (kind === "metadata") return (before.reviewNotes === after.reviewNotes || appAllows("editReviewNotes", state)) && (before.savedViews === after.savedViews || appAllows("editSavedViews", state));
   if (kind === "scenarioActive") return appAllows("toggleScenarios", state);
   if (kind === "scenarios") return appAllows("editScenarios", state);
@@ -1552,6 +1575,10 @@ export function canvasCommit(before, after, label, options = {}) {
   // Последняя дверь перед объектом. Выше стоят свои засовы на каждом входе
   // холста, но правка приходит и из панелей, и пропустить её здесь — значит
   // сделать режим просмотра украшением.
+  if (["routing", "invalid"].includes(canvasCommitKind(before, after)) && !canvasCommitAllowed(state, before, after)) {
+    canvasViewOnly();
+    return;
+  }
   if (!canvasEditAllowed(state)) {
     // Разметка закрыта, но правка сценариев — не разметка (F2): привязку
     // логики пускает и запущенный дом, сценарии — планшет, «Активный» —
@@ -2957,7 +2984,7 @@ export function canvasObjectAt(project, schemeId, plan, hidden = []) {
     // ровно на то, чтобы полосу отвергать: на схеме, где вещи нарисованы
     // полосами, кнопка связи горела, подсветки не было, и любой щелчок
     // отвечал «здесь нет вещи чертежа» — тупик без выхода, кроме Esc.
-    if (!drawingHitObject(object, at, 0)) continue;
+    if (!drawingHitObject(effectiveSchemeObject(project,object), at, 0)) continue;
     const area = schemeObjectFootprintMm2(object);
     if (area < bestArea) {
       best = object;
@@ -3097,14 +3124,15 @@ export function canvasLinkMarkObject(markId, objectId) {
 }
 
 /** Снять связь метки с вещью одним шагом истории. Связи нет — ничего не пишется. */
-export function canvasUnlinkMarkObject(markId) {
+export function canvasUnlinkMarkObject(markId,confirmPlacement=false) {
   const state = canvasState();
   if (!state || !state.project) return { ok: false, why: strings.markObject.whyNoMark };
   if (!canvasEditAllowed(state)) return { ok: false, why: strings.markObject.whyLocked };
   const mark = findMark(state.project, markId);
   if (!mark || markObjectId(mark) === null) return { ok: true };
   try {
-    const result = setMarkObject(state.project, markId, null);
+    const result = setMarkObject(state.project, markId, null,{confirmPlacement});
+    if(result.needsPlacementConfirmation){uiConfirm({title:strings.mounting.unlinkTitle,message:mountingDetachMessage(result.placementBefore,result.placementAfter),confirmLabel:strings.mounting.unlinkAction}).then(agreed=>{if(!agreed)return;if(canvasState().project!==state.project){canvasFail(new Error(strings.mounting.stale));return;}canvasUnlinkMarkObject(markId,true);});return {ok:true,pending:true};}
     canvasCommit(state.project, result.project, strings.history.markObjectUnlink, { selection: [markId] });
     canvasApi.notify(text("markObject.unlinked", { label: labelOf(result.project, markId) }), "success");
     return { ok: true };
@@ -3132,7 +3160,7 @@ export function canvasLinkOffer(project, markId) {
   for (const object of canvasLinkCandidates(project, markId)) {
     // Полоса — такая же вещь (столешница с подсветкой): попадание считает та
     // же дверь чертежа, что и щелчок в режиме связи.
-    if (!drawingHitObject(object, at, 0)) continue;
+    if (!drawingHitObject(effectiveSchemeObject(project,object), at, 0)) continue;
     const area = schemeObjectFootprintMm2(object);
     if (area < bestArea) {
       best = object;
@@ -6054,6 +6082,8 @@ function mountCanvasFullscreen(host, api) {
   const render = () => {
     const state = api.getState();
     const on = canvasFullscreenOn(doc);
+    const buttonHost = state.screen === "routing" ? doc?.querySelector(".routing-plan") || host : host;
+    if (button.parentNode !== buttonHost) buttonHost.append(button);
     // Поле во весь экран (таск 166, G246): страница убирает с себя всё, кроме
     // поля, и говорит об этом отметкой на своём корне — что именно уходит,
     // решают стили (`styles.css`). Отметка ставится здесь потому, что это
@@ -6075,7 +6105,7 @@ function mountCanvasFullscreen(host, api) {
     button.setAttribute("aria-pressed", on ? "true" : "false");
     // Шкала занимает полосу сверху — кнопка начинается за ней, как и
     // подсказка, и мера у них общая.
-    button.style.setProperty("--canvas-hint-inset", canvasHintInset(state) + "px");
+    button.style.setProperty("--canvas-hint-inset", (state.screen === "routing" ? 0 : canvasHintInset(state)) + "px");
   };
   api.subscribe((state, changed) => {
     if (

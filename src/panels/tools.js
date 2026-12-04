@@ -43,6 +43,7 @@ import {
 import { uiEl, uiButton, uiIconButton, uiModal } from "./ui.js";
 import { setSetting } from "../store.js";
 import { openTypePicker } from "./typePicker.js";
+import { commitDeviceServiceChange } from "./deviceSettings.js";
 import { FONT_DRAFT, FONT_SYSTEM, typeIcon } from "../render.js";
 import { canUndo, canRedo, onHistoryChange, undoLabel, redoLabel } from "../history.js";
 import {
@@ -269,6 +270,46 @@ function toolsSlider(value, range, onInput, onCommit) {
   });
 }
 
+/** Смена типа и потерянных функций — один черновик и один шаг истории. */
+export async function toolsChangeSelectedType(api, { pickType = openTypePicker, ask, commit = canvasCommit } = {}) {
+  const state = api.getState(), before = state.project;
+  if (!before || !appAllows("editMarks", state) || state.simRunning) return false;
+  const markId = state.selectedMarkIds.length === 1 ? state.selectedMarkIds[0] : null;
+  const mark = markId && findMark(before, markId);
+  if (!mark) return false;
+  const schemeId = state.schemeId, screen = state.screen;
+  const fresh = () => {
+    const current = api.getState();
+    return current.project === before && current.schemeId === schemeId && current.screen === screen
+      && current.selectedMarkIds.length === 1 && current.selectedMarkIds[0] === markId
+      && appAllows("editMarks", current) && !current.simRunning;
+  };
+  try {
+    const picked = await pickType(before, {
+      title: strings.tools.changeType,
+      kind: MARK_KINDS.includes(mark.kind) ? mark.kind : "point",
+      activeTypeId: mark.typeId,
+    });
+    if (!picked) return false;
+    if (!fresh()) throw new Error(strings.deviceServiceMapping.stale);
+    const base = picked.created ? picked.project : before;
+    const after = changeMarkType(base, markId, picked.typeId).project;
+    let committed;
+    const saved = await commitDeviceServiceChange({ before, after, getProject: () => api.getState().project,
+      canEdit: fresh, ask, commit: project => {
+        commit(before, project, strings.history.changeType, { selection: [markId] });
+        committed = project;
+      },
+    });
+    if (saved) api.notify(text("canvas.typeChanged", { label: labelOf(committed, markId) }), "success");
+    else if (!fresh()) throw new Error(strings.deviceServiceMapping.stale);
+    return saved;
+  } catch (error) {
+    api.notify(error.message, "error");
+    return false;
+  }
+}
+
 function mountToolsPanel(host, api) {
   const { getState, setState, subscribe, notify } = api;
   const box = uiEl("div", { class: "tools" });
@@ -301,38 +342,6 @@ function mountToolsPanel(host, api) {
     notify(text("picker.created", { code: type.code, name: type.name }), "success");
   }
 
-  // Смена типа у выделенной метки: модель выдаёт новый номер, старый остаётся
-  // дырой — так распечатка вчерашнего дня не протухает.
-  async function changeSelectedType() {
-    const state = getState();
-    if (!appAllows("editMarks", state) || state.simRunning) return;
-    const markId = state.selectedMarkIds.length === 1 ? state.selectedMarkIds[0] : null;
-    if (!state.project || !markId) return;
-    const mark = findMark(state.project, markId);
-    if (!mark) return;
-    // Сменить тип можно только внутри вида метки: нарисованной линии — другой
-    // линейный тип, точке — другой точечный. Окно показывает только их;
-    // метка прежнего объекта, чей тип оказался чужого вида, своего текущего
-    // типа в списке не увидит — это и правильно, менять его есть на что.
-    const picked = await openTypePicker(state.project, {
-      title: strings.tools.changeType,
-      // Комментарий — такой же вид, как точка и линия: плашку меняют только
-      // на плашку, иначе её текст было бы некуда девать.
-      kind: MARK_KINDS.includes(mark.kind) ? mark.kind : "point",
-      activeTypeId: mark.typeId,
-    });
-    if (!picked) return;
-    const before = picked.created ? state.project : getState().project;
-    const base = picked.created ? picked.project : before;
-    if (!findMark(base, markId)) return;
-    try {
-      const after = changeMarkType(base, markId, picked.typeId).project;
-      canvasCommit(before, after, strings.history.changeType, { selection: [markId] });
-      notify(text("canvas.typeChanged", { label: labelOf(after, markId) }), "success");
-    } catch (error) {
-      notify(error.message, "error");
-    }
-  }
 
   function setMode(mode) {
     const state = getState();
@@ -472,7 +481,7 @@ function mountToolsPanel(host, api) {
       ? uiButton(text("tools.changeTypeOf", { label: labelOf(state.project, selectedMark.id) }), {
           class: "ui-btn ui-btn--wide",
           title: strings.tools.changeTypeHint,
-          on: { click: () => changeSelectedType() },
+          on: { click: () => toolsChangeSelectedType(api) },
         })
       : null;
     const inInspector = selectedActions && state.layout === "desktop" && state.screen === "scheme";

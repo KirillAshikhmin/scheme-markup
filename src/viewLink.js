@@ -1,3 +1,7 @@
+import {mountingPublicProjection} from "./mountingData.js";
+import {equipmentPublicSummary} from "./equipmentReports.js";
+import { EQUIPMENT_PERSISTED_COLLECTIONS } from "./equipmentStorage.js";
+import { projectFormatVersion, idCounterKey } from "./model.js";
 // Объект в ссылке: упаковка и чтение нагрузки (G10, G11, G11.1, G14, G15, G18).
 //
 // Интегратор отдаёт объект заказчику одной ссылкой: весь объект лежит в части
@@ -65,6 +69,9 @@
 // ссылки, которой в объекте не существует, — и заказчик остался бы без
 // сценария вовсе (ревью ветки, F1).
 import { scenarioLibOf } from "./model.js";
+import { routingFloorStamp, routingLedHostStamp, routingPassageStamp } from "./routing/geometry.js";
+import { buildRoutingOutputSnapshot, routingOutputCheckState, routingOutputReports, routingPublicOutputTables, electricalProjectTables, routingReportOutputState } from "./routing/presentation.js";
+import { routingStampDigest } from "./routing/model.js";
 import { strings, text } from "./strings.js";
 
 /**
@@ -79,7 +86,7 @@ export const VIEW_LINK_PARAM = "o";
 /** Код отказа чтения: битая, обрезанная, чужая строка. */
 export const VIEW_LINK_BROKEN = "viewLinkBroken";
 /** Разделы объекта, которые в ссылку не едут (G10, G15). */
-export const VIEW_LINK_DROPPED = Object.freeze(["accepted", "equipmentTypes", "equipment", "placements"]);
+export const VIEW_LINK_DROPPED = Object.freeze(["accepted", "equipmentTypes", "equipment", "placements", "publicEquipment", ...EQUIPMENT_PERSISTED_COLLECTIONS]);
 // Коллекции, которые есть у **любого** объекта, и потому остаются в нагрузке
 // даже пустыми. Пустое поле вообще-то убирается, но здесь «нет поля» и «поле
 // пустое» — разные состояния, и это не теория:
@@ -465,13 +472,151 @@ export function viewLinkStrip(project, opts = {}) {
   return viewLinkStripped(project, opts).project;
 }
 
+function routingPublicNetworkFields(source,keys){
+  return {...routingPublicFields(source,keys),...(source?.source||source?.sourceHidden?{sourceHidden:true}:{})};
+}
+function routingPublicFields(source, keys) {
+  return Object.fromEntries(keys.filter(key => source?.[key] === null || ["number","string","boolean"].includes(typeof source?.[key])).map(key => [key, source[key]]));
+}
+
+function routingPublicPosition(position) {
+  return position ? routingPublicFields(position, ["xMm", "yMm", "zRef", "offsetMm"]) : null;
+}
+
+function routingPublicEndpoint(endpoint) {
+  return routingPublicFields(endpoint, ["nodeId", "portId", "signal"]);
+}
+
+function routingPublicCore(core) {
+  return {
+    ...routingPublicFields(core, ["core", "function"]),
+    ...(core.from ? { from:routingPublicEndpoint(core.from) } : {}),
+    ...(core.to ? { to:routingPublicEndpoint(core.to) } : {}),
+  };
+}
+
+function routingPublicIssue(issue) {
+  const reason = typeof issue.code==="string" && /^[A-Za-z]+$/.test(issue.code) ? "routingCalculation.electricalReasons."+issue.code : "";
+  const key = typeof issue.messageKey === "string" && /^routing(?:Bus|Connections)?\.[A-Za-z.]+$/.test(issue.messageKey)
+    ? issue.messageKey : reason;
+  // Field paths contain schema identifiers only, never a free-form passport/input.
+  const fieldWords = new Set([...Object.keys(strings.routingCalculation.fields),...Object.keys(strings.routingCalculation.electricalInputs),...Object.keys(strings.routingCalculation.ruleNames),...Object.keys(strings.routingCalculation.ledChannelNames),
+    "source","members","roles","coreMap","from","to","nodeId","portId","lineId","settings","dali","modbus","supply","units","limits","segments","points","tap","repeaters","serial","terminals","cable","trunk","stub","topology","product","powerSupply","led","load","channels","feedShares","internalModel","electrical",
+    "nodes","loadSnapshot","temperatureGround","temperatureAir","groupingAir","groupingGround","voltageDropLimit","protectiveSection","protection","N","PE","installation","installationProfileSnapshot","position","offsetMm","path","walk","entries","data","lengthMm","inputPath","controller","powerSupplySnapshot","inrushWithstand","ledConditions","currentDistribution","overrideDistribution","networkCompatibility","neutralEarthPaths","workingPaths","penModel","threePhaseConductors","disconnectionScope" ]);
+  const field = typeof issue.field === "string" && issue.field.split(".").every(part=>fieldWords.has(part)||/^\d+$/.test(part)) ? issue.field : "";
+  const projected = {severity:["error","warning","incomplete"].includes(issue.severity) ? issue.severity : "incomplete",
+    messageKey:key && text(key)!==key && !/\{[^}]+\}/.test(text(key)) ? key : "routingOutput.publicIssue",
+    ...(Object.hasOwn(strings.routingCalculation.ruleNames,issue.ruleId) ? {ruleId:issue.ruleId} : {}),
+    ...(field ? {field} : {}),
+    ...(["geometry","topology","routing","electrical","ledSupply"].includes(issue.scope) ? {scope:issue.scope} : {}),
+    ...(Array.isArray(issue.refs) ? {refs:issue.refs.filter(ref=>["routingCables","routingLines","routingNodes","routingSegments","routingLedSections","routingConstraints","routingPorts","routingTerminals","schemes","marks"].includes(ref.collection)).map(ref=>({collection:ref.collection,id:ref.id}))} : {})};
+  return {...projected,key:"public:"+routingStampDigest(projected)};
+}
+
+export function routingShareProjection(project, options = {}) {
+  if (!options.includeRouting || !(project.routingNodes?.some(n=>n.position) || project.routingCables?.length || project.routingLines?.length || project.routingLedSections?.length)) return {};
+  // Stamps are rebuilt from the actual projected geometry. An unconfirmed
+  // original stays unconfirmed even if a fresh public stamp can be computed.
+  const base = options.base || project;
+  const nodes = (project.routingNodes || []).filter(n=>n.position).map(n=>({
+    ...routingPublicFields(n, ["id","label","kind","schemeId"]),
+    position:routingPublicPosition(n.position),
+    ...(n.host ? {host:routingPublicFields(n.host, ["markId","objectId","wallId","binding"])} : {}),
+    ports:(n.ports || []).map(port=>({...routingPublicFields(port, ["id","label","kind","channel","protocol"]),...(Array.isArray(port.requiredSignals)?{requiredSignals:[...port.requiredSignals]}:{}),signals:(port.signals || []).map(signal=>routingPublicFields(signal, ["signal","purpose"])).filter(contact=>typeof contact.signal==="string")})),
+  }));
+  const projection = {
+    routingVersion:1,
+    routingNodes:nodes,
+    ...(project.routingTerminals?.length?{routingTerminals:project.routingTerminals.map(terminal=>({...routingPublicFields(terminal,["id","nodeId","label"]),contacts:terminal.contacts.map(contact=>routingPublicFields(contact,["portId","signal"]))}))}:{}),
+    routingSegments:(project.routingSegments || []).map(s=>({...routingPublicFields(s, ["id","fromNodeId","toNodeId","passageId"]),locked:false})),
+    routingLines:(project.routingLines || []).map(line=>({
+      ...routingPublicFields(line, ["id","label","system","topology"]),
+      source:routingPublicEndpoint(line.source),
+      members:(line.members || []).map(routingPublicEndpoint),
+      settings:{...routingPublicFields(line.settings, ["group","contactModelVersion"]),...(line.settings?.ethernet?{ethernet:routingPublicNetworkFields(line.settings.ethernet,["medium","linkMode","speedMbps","pairs","category","shield","poe","maxChannelLengthMm","status"])}:{}),...(line.settings?.contact?{contact:routingPublicNetworkFields(line.settings.contact,["type","currentKind","voltageV","maxCurrentA","maxLengthMm","status"])}:{})},
+      review:{},
+    })),
+    routingCables:(project.routingCables || []).map(cable=>({
+      ...routingPublicFields(cable, ["id","label","status"]),
+      from:routingPublicEndpoint(cable.from), to:routingPublicEndpoint(cable.to),
+      walk:(cable.walk || []).map(step=>routingPublicFields(step, ["segmentId","reverse"])),
+      roles:(cable.roles || []).map(role=>({lineId:role.lineId,coreMap:(role.coreMap || []).map(routingPublicCore)})),
+      allowance:{}, review:{},
+    })),
+    routingSettings:{...(project.routingSettings?.separationRules?{separationRules:project.routingSettings.separationRules.map(rule=>({...routingPublicNetworkFields(rule,["distanceMm","sharedPath","sharedCable","status"]),systems:[...rule.systems]}))}:{}),floorDatums:(project.routingSettings?.floorDatums || []).map(datum=>({
+      ...routingPublicFields(datum, ["schemeId","baseMm","slabMm"]),
+      alignmentConfirmed:datum.alignmentConfirmed===true && datum.geometryStamp===routingFloorStamp(project,datum.schemeId),
+      geometryStamp:routingFloorStamp(base,datum.schemeId),
+    }))},
+  };
+  const projected = {...base,...projection};
+  projection.routingConstraints = (project.routingConstraints || []).filter(c=>c.kind==="passage").map(c=>{
+    const geometry = {...routingPublicFields(c.geometry, ["wallId","toSchemeId","widthMm","heightMm"]),
+      entry:routingPublicPosition(c.geometry.entry),exit:routingPublicPosition(c.geometry.exit)};
+    const passage = {...routingPublicFields(c, ["id","kind","schemeId"]),geometry,settings:{},confirmation:{
+      confirmed:c.confirmation?.confirmed===true && c.confirmation.geometryStamp===routingPassageStamp(project,c),
+    }};
+    if (passage.confirmation.confirmed) passage.confirmation.geometryStamp = routingPassageStamp(projected,passage);
+    return passage;
+  });
+  projection.routingLedSections = (project.routingLedSections || []).map(section=>{
+    const original = routingLedHostStamp(project,section.markId);
+    const stamp = routingLedHostStamp(projected,section.markId);
+    const boundary = item=>({alongMm:item.alongMm,hostGeometryStamp:item.hostGeometryStamp===original ? stamp : ""});
+    return {...routingPublicFields(section, ["id","markId","powerSupplyNodeId","controllerNodeId"]),start:boundary(section.start),end:boundary(section.end),
+      feedNodeIds:[...section.feedNodeIds],profileSnapshot:{},channelMap:[]};
+  });
+  const activeReports = routingOutputReports(project,options.reports);
+  const snapshot=buildRoutingOutputSnapshot(project,{reports:activeReports,readonly:true,print:false});
+  // Only explicitly public data are carried by the link. Equipment identities,
+  // formulas and source/revision records belong to the engineer's report.
+  const visibleMarks=new Set((base.marks||[]).map(mark=>mark.id));
+  const publicTableProject={...project,marks:(project.marks||[]).filter(mark=>visibleMarks.has(mark.id)),routingNodes:(project.routingNodes||[]).filter(node=>!node.host?.markId||visibleMarks.has(node.host.markId)).map(node=>({...node,ports:(node.ports||[]).map(port=>port.ioBinding&&!visibleMarks.has(port.ioBinding.moduleMarkId)?{...port,ioBinding:null}:port)})),routingLines:(project.routingLines||[]).filter(line=>!line.settings?.powerGroup||Array.isArray(line.settings.powerGroup.consumerMarkIds)&&[line.settings.powerGroup.sourceMarkId,...line.settings.powerGroup.consumerMarkIds].every(id=>visibleMarks.has(id)))};
+  const newKinds=new Set(["powerGroups","consumers","junctions","ioBindings","electricalChecks"]);
+  const outputTables=routingPublicOutputTables([...snapshot.tables.filter(table=>!newKinds.has(table.kind)),...electricalProjectTables(publicTableProject)]);
+  const electricalState=snapshot.view.checks.electrical.outputState;
+  const checkStates=Object.fromEntries(["geometry","topology"].map(kind=>[kind,routingOutputCheckState(snapshot.view.checks[kind])]));
+  const publicChecks = checks => Object.fromEntries(Object.entries(checks).map(([kind, check]) => [kind,
+    routingPublicFields(check, ["state","outputState","applicable","ready"])]));
+  const checks = publicChecks(snapshot.view.checks);
+  const cableStates = snapshot.view.cables.map(cable => ({cableId:cable.id,checks:publicChecks(cable.checks)}));
+  const reports = activeReports.length ? activeReports : [{createdAt:"",issuedState:"draft"}];
+  projection.routingReports = reports.map((report,index)=>{
+    const localCheck = ["geometry","topology"].includes(report.kind);
+    const outputState = routingReportOutputState(project,report);
+    const issuedState = outputState==="actual" ? "checked" : "draft";
+    const checkKind = localCheck && !Object.keys(report.inputSnapshot?.selection || {}).length ? report.kind : ["geometry","topology"].includes(report.results?.checkKind) ? report.results.checkKind : null;
+    const results = {checkKind,outputState,
+      ...(index===0 ? {electricalState,checkStates,checks,cableStates,outputTables,outputCreatedAt:snapshot.createdAt} : {}),
+      issues:(report.results?.issues || []).map(routingPublicIssue),
+      tables:(report.results?.tables || []).map(row=>routingPublicFields(row, ["cableId","lineId","label","lengthMm","status"]))};
+    // This serialization only covers allowed fields and never embeds the
+    // inputStamp, inputSnapshot or source versions of the local calculation.
+    const inputStamp = routingStampDigest({issuedState,results});
+    return {id:String(index+1),createdAt:report.createdAt || "",kind:"publicSummary",inputStamp,issuedState,results};
+  });
+  return projection;
+}
+
 function viewLinkStripped(project, opts = {}) {
   if (!project || typeof project !== "object") throw viewLinkFail("shape");
   const next = {};
   for (const [key, value] of Object.entries(project)) {
-    if (VIEW_LINK_DROPPED.includes(key)) continue;
+    if (VIEW_LINK_DROPPED.includes(key) || key.startsWith("routing")) continue;
     next[key] = value;
   }
+  Object.assign(next,mountingPublicProjection(next));
+  if(Array.isArray(next.marks))next.marks=next.marks.map(mark=>{
+    if(!mark.electrical)return mark;
+    const {electrical,...rest}=mark;
+    return opts.includeRouting?{...rest,electrical:routingPublicFields(electrical,["voltageV","powerW","currentA","network","inputKind","connection","ip","protocols","status","nature","role","purpose","currentKind","powerBasis","designPowerW","modelName","modelStatus","controlledPowerW","controlledLoadState"])}:["physical","virtual"].includes(electrical.nature)?{...rest,electrical:{nature:electrical.nature}}:rest;
+  });
+  if (Array.isArray(next.markTypes)) next.markTypes = next.markTypes.map(type => {
+    const { routingPreset, ...rest } = type;
+    return rest;
+  });
+  if (next.counters) next.counters = Object.fromEntries(Object.entries(next.counters).filter(([key]) => !key.startsWith("#routing") && !EQUIPMENT_PERSISTED_COLLECTIONS.map(idCounterKey).includes(key)));
+  if (project.routingVersion === 1) next.formatVersion = projectFormatVersion(next);
   // Фотоподложка в ссылку не едет (G17): остаётся схема без картинки — то же
   // состояние, в котором живёт схема, которой подложку не заводили.
   if (Array.isArray(next.schemes)) {
@@ -498,6 +643,12 @@ function viewLinkStripped(project, opts = {}) {
     if (Array.isArray(next[key])) cleaned[key] = [];
     else if (next[key] && typeof next[key] === "object") cleaned[key] = {};
   }
+  const routing = routingShareProjection(project, {...opts,base:cleaned});
+  if (routing.routingVersion) {
+    Object.assign(cleaned, routing);
+  }
+  if(opts.includeEquipment===true)cleaned.publicEquipment=equipmentPublicSummary(project);
+  cleaned.formatVersion = projectFormatVersion(cleaned);
   return { project: cleaned, scenarios: { linked, inlined } };
 }
 

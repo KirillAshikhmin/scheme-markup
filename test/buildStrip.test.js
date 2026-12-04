@@ -9,6 +9,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import {gzipSync} from "node:zlib";
 
 import { WORKER_STRINGS, assertWorkerStrings, blankLiterals, buildPage, stripComments, stripCssComments, workerBundle, workerStringsSource } from "../build.js";
 import { strings, text } from "../src/strings.js";
@@ -119,8 +120,9 @@ test("собранная страница и поток: без коммента
   assert.doesNotThrow(() => new vm.Script(splash));
   assert.ok(!/^\s*\/\/ /m.test(splash), "в скрипте заставки остался строчный комментарий");
   assert.doesNotThrow(() => new vm.Script(script));
-  assert.ok(Buffer.byteLength(html) < 3.5 * 1024 * 1024, "страница снова тяжелее 3,5 МБ: " + Buffer.byteLength(html));
+  assert.ok(Buffer.byteLength(html) < 5 * 1024 * 1024, "страница снова тяжелее 5 МБ: " + Buffer.byteLength(html));
   assert.ok(!/^\s*\/\/ (?!src\/)/m.test(script), "в странице остался строчный комментарий");
+  assert.ok(gzipSync(html).length < 1.25 * 1024 * 1024, "compressed page exceeds 1.25 MiB");
   const { source } = await workerBundle();
   assert.equal(source, worker.source);
   assert.ok(Buffer.byteLength(source) < 450 * 1024, "поток снова везёт лишнее: " + Buffer.byteLength(source));

@@ -1,3 +1,6 @@
+import {documentationRows} from "./documentation.js";
+import {equipmentSchedule} from "./equipmentRead.js";
+import { electricalMarkIsPhysical } from "./routing/electricalProject.js";
 // Таблицы объекта: список меток и справочник типов.
 //
 // Чистый модуль без DOM — это тот шов, по которому проверяется, что в таблице
@@ -126,7 +129,7 @@ function tableVisibleMarks(project, filter) {
 // одной позицией «Т1», где бы они ни стояли. Подпись блока на плане это не
 // трогает — там она по-прежнему одна на блок (model.blockLabel).
 function tableEntries(project, filter) {
-  const marks = tableVisibleMarks(project, filter);
+  const marks = tableVisibleMarks(project, filter).filter(mark=>electricalMarkIsPhysical(project,mark));
   const order = tableTypeOrder(project);
   const byLabel = new Map();
   const entries = [];
@@ -700,8 +703,8 @@ export function equipmentTable(project, filter, options = {}) {
     // а `groupColumn` добавил бы в CSV шестую, пустую.
     groupColumn: "",
     totals: [],
-    totalsColumns: [strings.tables.vendor, strings.tables.model, strings.tables.pieces],
-    totalLabel: strings.tables.totalItems,
+    totalsColumns: [strings.tables.vendor, strings.tables.model, strings.equipmentProject.legacy],
+    totalLabel: strings.equipmentProject.placementsTotal,
     totalCount: 0,
     title: "",
     room: "",
@@ -719,7 +722,7 @@ export function equipmentTable(project, filter, options = {}) {
 
   for (const placement of placementsInOrder(project)) {
     const mark = findMark(project, placement.markId);
-    if (mark ? !visible.has(mark.id) : !keepLost) continue;
+    if (mark ? !visible.has(mark.id)||!electricalMarkIsPhysical(project,mark) : !keepLost) continue;
     const item = findEquipment(project, placement.equipmentId);
     const room = mark && mark.roomId ? findRoom(project, mark.roomId) : null;
     const links = [];
@@ -948,40 +951,44 @@ function tableCsvCell(value) {
 // Название объекта, помещение и пометка о сужении остаются сверху, но
 // отделены пустой строкой: так область данных начинается ровно с шапки.
 // Итоги идут после данных, тоже за пустой строкой, — фильтр их не захватывает.
-export function toCsv(table) {
+export function toCsv(table, { safeText = false } = {}) {
+  const csvCell = safeText ? value => tableCsvCell(
+    typeof value === "number" ? String(value).replace(".", ",")
+      : typeof value === "string" && /^(?:\s*[=+@-]|[\t\r\n])/.test(value) ? "'" + value : value
+  ) : tableCsvCell;
   const lines = [];
-  if (table && table.title) lines.push(tableCsvCell(table.title));
-  if (table && table.room) lines.push(tableCsvCell(table.room));
-  if (table && table.note) lines.push(tableCsvCell(table.note));
+  if (table && table.title) lines.push(csvCell(table.title));
+  if (table && table.room) lines.push(csvCell(table.room));
+  if (table && table.note) lines.push(csvCell(table.note));
   if (lines.length > 0) lines.push("");
 
   const groupColumn = (table && table.groupColumn) || "";
   const header = groupColumn ? [groupColumn, ...table.columns] : [...table.columns];
-  lines.push(header.map(tableCsvCell).join(TABLE_CSV_SEPARATOR));
+  lines.push(header.map(csvCell).join(TABLE_CSV_SEPARATOR));
   for (const section of tableSections(table)) {
     for (const row of section.rows) {
       const cells = groupColumn ? [row.group || section.title || "", ...row.cells] : row.cells;
-      lines.push(cells.map(tableCsvCell).join(TABLE_CSV_SEPARATOR));
+      lines.push(cells.map(csvCell).join(TABLE_CSV_SEPARATOR));
     }
   }
 
   if (table && Array.isArray(table.totals) && table.totals.length > 0) {
-    lines.push("", tableCsvCell(strings.tables.totals));
+    lines.push("", csvCell(strings.tables.totals));
     const totalsColumns = table.totalsColumns || [
       strings.tables.category,
       strings.tables.type,
       strings.tables.points,
     ];
-    lines.push(totalsColumns.map(tableCsvCell).join(TABLE_CSV_SEPARATOR));
+    lines.push(totalsColumns.map(csvCell).join(TABLE_CSV_SEPARATOR));
     // В Excel строками идут типы: по ним считают закупку, а подытог категории
     // там собирают сами. Двухуровневый список — для бумаги.
     for (const row of table.totals) {
       if (row.level !== 2) continue;
-      lines.push([row.category, row.title, row.count].map(tableCsvCell).join(TABLE_CSV_SEPARATOR));
+      lines.push([row.category, row.title, row.count].map(csvCell).join(TABLE_CSV_SEPARATOR));
     }
     lines.push(
       [table.totalLabel || strings.tables.totalAll, "", table.totalCount]
-        .map(tableCsvCell)
+        .map(csvCell)
         .join(TABLE_CSV_SEPARATOR),
     );
   }
@@ -1039,4 +1046,76 @@ export function toTsv(table) {
     }
   }
   return lines.join("\n");
+}
+
+export function electricalScheduleTable(project,filter) {
+ const w=strings.documentation,e=strings.electricalProject;
+ const records=documentationRows(project,new Set(tableVisibleMarks(project,filter).map(m=>m.id)));
+ const num=v=>Number.isFinite(v)?new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2,useGrouping:false}).format(v):w.unknown;
+ const value=(n,unit)=>Number.isFinite(n)?num(n)+" "+unit:w.unknown;
+ const rows=records.map(row=>{
+  const g=row.geometry,d=row.electrical,s=g.body?.sizeMm;
+  const geometry=[w.orientation+": "+(strings.mounting.orientations[g.orientation]||w.unknown),w.dimensions+": "+(s?[s.x,s.y,s.z].map(num).join(" × "):w.unknown),w.center+": "+num(g.centerMm),w.bottom+": "+num(g.bottomMm),...g.connectionPoints.map(c=>w.entry+" "+(c.label||c.id)+": "+(c.pointMm?[c.pointMm.x,c.pointMm.y,c.pointMm.z].map(num).join(" / "):w.unknown))];
+  const load=[value(d.loadVoltageV??d.voltageV,w.v),e.currentKinds[d.currentKind]||"",w.calculated+": "+value(d.inputPowerW,w.w),w.own+": "+value(d.powerW,w.w),...(d.designPowerW==null?[]:[w.design+": "+value(d.designPowerW,w.w)]),...(d.controlledPowerW==null?[]:[w.controlled+": "+value(d.controlledPowerW,w.w)])];
+  return {id:row.markId,cells:[row.label,[row.room,row.group].filter(Boolean).join(" / "),d.purpose||"",geometry.join("\n"),
+   row.kind==="line"?value(row.lengthMm==null?null:row.lengthMm/1000,w.m):value(row.pointCount,w.pieces),
+   [row.qf.join(", ")||w.unknown,d.connection].filter(Boolean).join("\n"),load.filter(Boolean).join("\n"),
+   [row.systems.map(s=>e.protocolNames[s]||s).join(", ")||w.unknown,d.ip].filter(Boolean).join("\n"),
+   [d.modelName||w.unknown,e.statuses[d.modelStatus]||w.unknown,e.statuses[d.status]||w.unknown,d.source,d.sourceUrl].filter(Boolean).join("\n")],problem:g.completeness!=="known"};
+ });
+ return {kind:"electricalSchedule",title:project.name||w.title,room:tableRoomTitle(project,filter),note:w.hint,columns:w.columns,rows,totals:[],records};
+}
+
+function tableEquipmentAmount(amount,unit) {
+  const w=strings.equipmentProject;
+  if(!amount)return w.unknown;
+  const number=new Intl.NumberFormat("ru-RU",{maximumFractionDigits:3}).format(unit==="lengthMm"?amount.known/1000:amount.known);
+  const measure=unit==="lengthMm"?w.metres:unit==="kit"?w.kitUnit:w.pieces;
+  return amount.unknown&&amount.known===0?text("equipmentProject.unconfirmed",{count:amount.unknown}):amount.unknown?text("equipmentProject.knownUnknown",{known:number+" "+measure,count:amount.unknown}):number+" "+measure;
+}
+/** Physical supply is derived only from the equipment reader; placements retain their own table. */
+export function equipmentScheduleTable(project,filter) {
+  const shared=project?.publicEquipment;
+  if(shared?.version===1&&Array.isArray(shared.columns)&&Array.isArray(shared.groups))return {kind:"equipmentSchedule",title:shared.title||project.name||"",room:"",note:"",columns:shared.columns.map(String),groups:shared.groups.filter(group=>Array.isArray(group.rows)).map((group,index)=>({id:"public:"+index,title:String(group.title||""),level:1,rows:group.rows.filter(row=>Array.isArray(row.cells)).map((row,at)=>({id:"public:"+index+":"+at,cells:row.cells.map(value=>value==null?null:String(value))}))})),totals:[]};
+  const w=strings.equipmentProject;
+  const narrowed=tableFilterNarrows(filter?{...filter,schemeId:null}:null)||Array.isArray(filter?.markIds);
+  const scope={...(filter?.schemeId?{schemeIds:[filter.schemeId]}:{}),...(narrowed?{markIds:Array.isArray(filter?.markIds)?filter.markIds:tableVisibleMarks(project,filter).map(mark=>mark.id)}:{})};
+  const schedule=equipmentSchedule(project,scope);
+  const groups=[];
+  groups.push({id:"quantities",title:w.delivery,level:1,rows:schedule.quantities.map((quantity,index)=>{
+    const model=findEquipment(project,quantity.equipmentId);
+    const labels=[...(quantity.unitIds||[]).map(id=>project.equipmentUnits?.find(unit=>unit.id===id)?.label||id),...(quantity.kitIds||[]).map(id=>project.equipmentKits?.find(kit=>kit.id===id)?.label||id)];
+    return {id:"quantity:"+index,quantity,cells:[model?.vendor||"",model?.name||w.unknown,
+      quantity.unit==="kit"?w.kitUnit:w.procurementKinds[quantity.procurementMode]||w.unknown,
+      tableEquipmentAmount(quantity.installed,quantity.unit),tableEquipmentAmount(quantity.required,quantity.unit),tableEquipmentAmount(quantity.delivery,quantity.unit),
+      labels.join(", "),w.status[quantity.status]||w.status.incomplete],problem:quantity.status!=="complete"};
+  })});
+  groups.push({id:"functions",title:w.functions,level:1,rows:schedule.functions.map(fn=>{
+    const unit=project.equipmentUnits?.find(row=>row.id===fn.unitId);
+    const model=findEquipment(project,unit?.equipmentId);
+    return {id:"function:"+fn.id,cells:[model?.vendor||"",model?.name||w.unknown,
+      w.functionKinds[fn.kind]||w.functions,null,null,null,[fn.label,unit?.label,fn.channelKey].filter(Boolean).join(" · "),
+      w.status[fn.status]||w.status.incomplete],problem:fn.status!=="complete"};
+  })});
+  groups.push({id:"selections",title:w.selections,level:1,rows:schedule.selections.map(selection=>{
+    const model=findEquipment(project,selection.selectedEquipmentId);
+    const amount=value=>value==null?w.unknown:tableEquipmentAmount({known:value,unknown:0},selection.requiredQuantity?.unit);
+    return {id:"selection:"+selection.id,cells:[model?.vendor||"",model?.name||w.unknown,
+      w.selections,null,null,null,[selection.label,text("equipmentProject.selectionAmounts",{required:amount(selection.requiredQuantity?.value),fulfilled:amount(selection.fulfilledQuantity),remaining:amount(selection.remainingQuantity)})].join(" · "),
+      [w.evidenceKinds[selection.modelStatus]||w.unknown,w.status[selection.status]||w.status.incomplete].join(" · ")],problem:selection.status!=="complete"};
+  })});
+  const legacy=new Map();
+  for(const placement of schedule.legacyPlacements) {
+    if(placement.physical===false)continue;
+    const group=legacy.get(placement.equipmentId)||{equipmentId:placement.equipmentId,placements:[]};
+    group.placements.push(placement);legacy.set(placement.equipmentId,group);
+  }
+  groups.push({id:"legacy",title:w.legacy,level:1,rows:[...legacy.values()].map(group=>{
+    const model=findEquipment(project,group.equipmentId);
+    return {id:"legacy:"+group.equipmentId,placementCount:group.placements.length,
+      cells:[model?.vendor||"",model?.name||w.missing,w.legacy,w.unknown,w.unknown,w.unknown,
+        text("equipmentProject.legacyCount",{count:group.placements.length}),w.status.incomplete],problem:true};
+  })});
+  return {kind:"equipmentSchedule",title:project?.name||w.title,room:tableRoomTitle(project,filter),note:[w.hint,w.functionalSupplyHint,tableFilterNote(project,filter)].filter(Boolean).join(" "),
+    groupColumn:w.section,columns:[strings.tables.vendor,w.model,w.supplyColumn,w.installed,w.required,w.delivery,w.basis,w.dataStatus],groups,totals:[],schedule,inputStamp:schedule.inputStamp};
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as checks from "../src/projectChecks.js";
 import {
   COMMENT_TYPE_ID, acceptProblem, addEquipment, addMark, addPlacement,
-  addScheme, addSchemeObject, createProject, findMark, idsReplace,
+  addScheme, addSchemeObject, createProject, findMark, idsReplace, markAxisSeat, markPlace,
   setMarkControls, setMarkDevice, setMarkDimensions, setMarkObject, setMarkNumber,
   setPlanOrigin, setPlanScale, setTypeSizes,
 } from "../src/model.js";
@@ -26,12 +26,39 @@ const issuesOf = (scene, code) => checks.projectChecks(scene.project).filter((is
 // Замена проверки null на falsy должна сломать тест нулевой высоты.
 test("пропущенная высота отличается от нулевой и наследует умолчание типа", () => {
   let scene = checkScene();
+  scene.project = setTypeSizes(scene.project, scene.typeId, { length: null, width: null, depth: null, heightAboveFloor: null }).project;
   assert.equal(issuesOf(scene, "checkMissingHeight").length, 1);
   scene.project = setMarkDimensions(scene.project, scene.markId, { heightAboveFloor: 0 }).project;
   assert.equal(issuesOf(scene, "checkMissingHeight").length, 0);
   scene = checkScene();
   scene.project = setTypeSizes(scene.project, scene.typeId, { heightAboveFloor: 2400 }).project;
   assert.equal(issuesOf(scene, "checkMissingHeight").length, 0);
+});
+
+test("legacy-потолочная посадка с размерами не требует числовой высоты и не меняет проект", () => {
+  for (const own of [false, true]) {
+    const scene = checkScene();
+    if (own) scene.project = setMarkDimensions(scene.project, scene.markId, { length: 120, width: 90, depth: 60, heightAboveFloor: null }).project;
+    scene.project = acceptProblem(scene.project, { key: "checkMissingHeight:" + scene.markId, code: "checkMissingHeight", kind: "warning", message: "Прежнее принятое решение" }).project;
+    const before = structuredClone(scene.project);
+    const mark = findMark(scene.project, scene.markId);
+    assert.equal(markAxisSeat(scene.project, mark), "flat");
+    assert.equal(markPlace(scene.project, mark).heightAboveFloor, null);
+    assert.equal(issuesOf(scene, "checkMissingHeight").length, 0, own ? "свои размеры" : "размеры типа");
+    assert.deepEqual(scene.project, before);
+  }
+});
+
+test("у связанной вещи без высоты корпуса посадка остаётся неизвестной", () => {
+  const scene = checkScene();
+  const item = addSchemeObject(scene.project, { schemeId: scene.schemeId, catalogKey: "column", atMm: { x: 1000, y: 1000 }, widthMm: 450, depthMm: 450, heightMm: null, heightAboveFloorMm: 0 });
+  scene.project = setMarkObject(item.project, scene.markId, item.schemeObject.id).project;
+  const before = structuredClone(scene.project);
+  const place = markPlace(scene.project, findMark(scene.project, scene.markId));
+  assert.equal(place.from, "object");
+  assert.equal(place.heightAboveFloor, null);
+  assert.equal(issuesOf(scene, "checkMissingHeight").length, 1);
+  assert.deepEqual(scene.project, before);
 });
 
 test("комментарии и метки без технического устройства не получают рекомендации", () => {

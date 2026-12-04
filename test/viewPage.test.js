@@ -110,8 +110,9 @@ test("в просмотре нечем править: белый список �
   // перечислено, и перечисленное — только просмотр.
   for (const ability of Object.keys(LAYOUT_ABILITIES)) {
     const allowed = VIEW_ABILITIES.includes(ability);
+    const project = { routingNodes:[{position:{xMm:0,yMm:0,zRef:"absolute",offsetMm:0}}] };
     assert.equal(
-      appAllows(ability, { app: "view", layout: "desktop" }),
+      appAllows(ability, { app: "view", layout: "desktop", project }),
       allowed,
       ability + ": род `view` на широком экране",
     );
@@ -242,6 +243,7 @@ test("на второй странице нет точек монтирован�
     "canvas-modes",
     "canvas-card",
     "screen-volume",
+    "screen-routing",
     "panel-volume-tools",
     "panel-schemes",
     "panel-marks",

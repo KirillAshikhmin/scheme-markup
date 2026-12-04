@@ -1,3 +1,4 @@
+import { volumeRoutingOverlay } from "./routing.js";
 // «Объём»: сцена — `volumeScene` собирает грани, стены, комнаты, призмы теней и
 // дерево порядка из объекта; этажи стопкой — `volumeStackScene`.
 //
@@ -597,7 +598,9 @@ function volumeSkylightInner(object) {
  */
 export function volumeScene(project, schemeId, options = {}) {
   // Круглые тела — довод сборки (`options.roundSides`, `volumeRoundWith`).
-  return volumeRoundWith(options.roundSides, () => volumeSceneBuild(project, schemeId, options));
+  const scene = volumeRoundWith(options.roundSides, () => volumeSceneBuild(project, schemeId, options));
+  if (scene && options.routing) return { ...scene, routing: volumeRoutingOverlay(project, schemeId, options.routing) };
+  return scene;
 }
 
 function volumeSceneBuild(project, schemeId, options = {}) {
@@ -1290,6 +1293,7 @@ function volumeSceneBuild(project, schemeId, options = {}) {
       faces,
       options.objectsClear !== false,
       opens && volumeDoorOpen(options.openDoorIds || null, volumeCupboardId(object.id)),
+      options.openDoorIds,
     );
     // Вещь в комнате — её (таск 09 сценариев): включённый свет светлит и диван.
     if (rooms.length > 0 && faces.length > objectFrom) volumeTagRoom(faces, objectFrom, where, volumeMiddleOf(faces[objectFrom].p));
@@ -1312,7 +1316,7 @@ function volumeSceneBuild(project, schemeId, options = {}) {
   // стены и вещи чертежа, и спорят с ними порядком, а не ярусом. Вещь на стене
   // стоит перед стеной — это и значит «перед»; препятствием она при этом не
   // становится (сквозь розетку ходят).
-  const marks = volumeMarks(project, schemeId, { marks: options.marks, rooms, walls: wallBands });
+  const marks = volumeMarks(project, schemeId, { marks: options.marks, rooms, walls: wallBands,openDoorIds:options.openDoorIds });
   const markImages = options.markImages !== false;
   for (const place of marks.placed) {
     const markFrom = faces.length;

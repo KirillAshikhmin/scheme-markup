@@ -1,3 +1,5 @@
+import {equipmentEngineeringTables} from "../src/equipmentReports.js";
+import { electricalPointRow } from "../src/routing/electricalProject.js";
 // Сведения об объекте **без браузера**: одна дверь к модулям сборки.
 //
 // Файл объекта — это zip с `project.json`, а метки, типы, помещения, стены,
@@ -28,7 +30,7 @@
 import { readFileSync } from "node:fs";
 import * as model from "../src/model.js";
 import { unpackProject } from "../src/projectFile.js";
-import { equipmentTable, linksTable, marksTable, tableSections, toCsv, toMarkdown, toTsv, typesTable } from "../src/tables.js";
+import { electricalScheduleTable,equipmentScheduleTable, equipmentTable, linksTable, marksTable, tableSections, toCsv, toMarkdown, toTsv, typesTable } from "../src/tables.js";
 import { markSizesLabel, markSizesOrder } from "../src/panels/markSizes.js";
 
 /** Округление для вывода: метры и квадратные метры — два знака, не больше. */
@@ -174,19 +176,24 @@ export function objectInfo(project, { images = null, file = null, bytesInFile = 
  * подписи нет (таск 158) — `width` это «Высота», `depth` это «Ширина», а у
  * вещи лицом вниз эти двое меняются именами. Поэтому рядом с `sizesMm` стоит
  * `sizesLabelled`, где имя оси взято у страницы (`markSizesLabel` по посадке
- * `markAxisSeat`), и в документацию надо брать его, а не ключ файла.
+ * `axisSeatOf` по эффективной высоте), и в документацию надо брать его,
+ * а не ключ файла.
  *
- * Числа — **действующие**: своё число метки, унаследованное от группы или
- * умолчание типа; откуда взято каждое, говорит `sizesFrom` (`own`, `group`,
- * `type`, `null`). Своего вывода здесь нет — это `model.markSizes`.
+ * Числа — **действующие**: у связанной вещи они приходят из неё, иначе из
+ * своей метки, группы или типа. Источник каждого поля — `sizesFrom`
+ * (`object`, `own`, `group`, `type`, `null`). `place` передаёт положение,
+ * угол и источник из `markPlace`; `bridged` сообщает, удалось ли перенести
+ * точечный знак вещи на подложку. Своего пересчёта геометрии здесь нет.
  */
 function markRecord(project, mark) {
   const type = model.findType(project, mark.typeId);
   const category = type ? model.findCategory(project, type.categoryId) : null;
   const room = mark.roomId ? model.findRoom(project, mark.roomId) : null;
   const scheme = model.findScheme(project, mark.schemeId);
-  const sizes = model.markSizes(project, mark);
-  const seat = model.markAxisSeat(project, mark);
+  const place = model.effectiveMarkPlace(project, mark);
+  const geometry = model.effectiveMarkGeometry(project,mark);
+  const sizes = place.sizes;
+  const seat = place.orientation || model.axisSeatOf(place.heightAboveFloor, model.markOnWall(project, mark));
   const binding = model.markWall(mark);
   const style = model.styleOf(project, mark.typeId);
   const channels = model.markControlsByChannel(project, mark.id);
@@ -204,6 +211,8 @@ function markRecord(project, mark) {
     original: mark.original || "",
     comment: model.markIsComment(mark) ? model.markCommentText(mark) : "",
     points: mark.points.length,
+    installation: geometry,
+    place: { atMm: place.atMm, turnDeg: place.turnDeg, from: place.from, bridged: place.bridged },
     // Длина линейной метки — метры по калибровке плана; у точечной её нет.
     lengthM: round(model.markLengthMeters(project, mark.id)),
     sizesMm: {
@@ -241,6 +250,7 @@ function markRecord(project, mark) {
       marks: item.marks.map((linked) => model.labelOf(project, linked.id)),
     })),
     controlledBy: model.markControlledBy(project, mark.id).map((item) => model.labelOf(project, item.id)),
+    electrical: electricalPointRow(project,mark.id),
     equipment: model.placementsAt(project, mark.id).map((placement) => {
       const found = model.findEquipment(project, placement.equipmentId);
       return found ? found.name : "";
@@ -563,9 +573,9 @@ export function objectSummary(project, { filter = null } = {}) {
     lengths.set(key, found);
   }
 
-  const equipment = equipmentTable(project, filter).totals
-    .filter((row) => row.level === 2)
-    .map((row) => ({ vendor: row.category, equipment: row.title, count: row.count }));
+  const equipmentQuantities=equipmentScheduleTable(project,filter).schedule?.quantities||[];
+  const equipment=equipmentQuantities.map(row=>({vendor:model.findEquipment(project,row.equipmentId)?.vendor||"",equipment:model.findEquipment(project,row.equipmentId)?.name||"",unit:row.unit,installed:row.installed,required:row.required,delivery:row.delivery,status:row.status}));
+  const equipmentPlacements=equipmentTable(project,filter).totals.filter(row=>row.level===2).map(row=>({vendor:row.category,equipment:row.title,placements:row.count}));
 
   return {
     object: project.name,
@@ -575,6 +585,10 @@ export function objectSummary(project, { filter = null } = {}) {
     byFloor,
     lengths: [...lengths.values()].map((item) => ({ ...item, totalM: round(item.totalM) })),
     equipment,
+    equipmentQuantities,
+    equipmentPlacements,
+    equipmentEngineering:equipmentEngineeringTables(project,filter||{}),
+    ...(project.publicEquipment?{equipmentSummary:project.publicEquipment}:{}),
   };
 }
 
@@ -616,6 +630,8 @@ const METERS = (value) => (value === null || value === undefined ? "" : model.fo
  */
 export function commandTables(command, data, project, options = {}) {
   switch (command) {
+    case "electrical":
+      return [electricalScheduleTable(project,options.filter||null)];
     case "marks":
       return [marksTable(project, options.filter || null, options.groupBy || "category", { byRoom: options.byRoom === true })];
     case "types":
@@ -623,7 +639,7 @@ export function commandTables(command, data, project, options = {}) {
     case "links":
       return [linksTable(project, options.filter || null)];
     case "equipment":
-      return [equipmentTable(project, options.filter || null)];
+      return [equipmentScheduleTable(project, options.filter || null)];
     case "info":
       return [
         plainTable(
@@ -769,11 +785,7 @@ export function commandTables(command, data, project, options = {}) {
           ["Код", "Тип", "Меток", "Всего, м"],
           data.lengths.map((row) => [row.code, row.type, row.marks, METERS(row.totalM)]),
         ),
-        plainTable(
-          "Оборудование",
-          ["Производитель", "Оборудование", "Штук"],
-          data.equipment.map((row) => [row.vendor, row.equipment, row.count]),
-        ),
+        equipmentScheduleTable(project,options.filter||null),
       ];
     default:
       throw new Error("у команды нет таблицы: " + command);

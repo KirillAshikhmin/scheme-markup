@@ -89,6 +89,7 @@ export function elevationTitle(elevation) {
 export function elevationNote(elevation, drawn) {
   if (!elevation) return "";
   const notes = [];
+  if(drawn?.calloutOverflow>0)notes.push(text("elevation.calloutOverflow",{count:drawn.calloutOverflow}));
   if (!elevation.heightKnown) notes.push(text("elevation.noHeight", { height: elevation.heightShownMm }));
   // Своя высота ноль (правка после сборки сценариев): стены нет, и пустой лист
   // называется словом, а не выглядит поломкой.

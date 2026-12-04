@@ -1,3 +1,4 @@
+import {openingSectionAction} from "./openingState.js";
 // Движок имитации умного дома (таск 04 сценариев; истории 1.17, 2.3,
 // 2.5–2.10, 2.15, 2.17, 2.18, 6.1).
 //
@@ -229,6 +230,7 @@ export function createSimEngine({ emit, owners = [] } = {}) {
   // управляют (`mirrorRelays`).
   let loadOwners = new Map();
   let doorSensors = new Map();
+  let openingSectionState = new Map();
   let roomSensors = new Map();
   const present = new Set();
   const timers = simTimers();
@@ -456,7 +458,7 @@ export function createSimEngine({ emit, owners = [] } = {}) {
     for (const door of home.doors) {
       if (!door || !devices.has(door.markId)) continue;
       if (!doorSensors.has(door.openingId)) doorSensors.set(door.openingId, []);
-      doorSensors.get(door.openingId).push(door.markId);
+      doorSensors.get(door.openingId).push(door);
     }
     roomSensors = new Map();
     for (const device of devices.values()) {
@@ -1244,19 +1246,28 @@ export function createSimEngine({ emit, owners = [] } = {}) {
     return changed;
   }
 
-  function doorAct(openingId, open, chain) {
+  function doorAct(openingId, open, chain, sectionId=null) {
+    const sections=(home.openingSections||[]).filter(s=>s.openingId===openingId);
+    let active=null;
+    if(sections.length){
+      if(sectionId&&!sections.some(s=>s.id===sectionId&&s.operation!=="fixed"))return false;
+      active=openingSectionAction(sections,openingSectionState.get(openingId),sectionId,open);
+      openingSectionState.set(openingId,active);open=active.size>0;
+    } else if(sectionId)return false;
     let changed = false;
     // Хозяевам — что дверь открыли или закрыли (климат дома: воздух ходит
     // через открытую дверь).
     for (const entry of entries) {
-      call(entry, "door", { openingId, open, chain });
+      call(entry, "door", { openingId, open, chain,...(active?{sectionId,openSections:[...active]}:{}) });
       drain();
     }
-    for (const markId of doorSensors.get(openingId) || []) {
+    for (const sensor of doorSensors.get(openingId) || []) {
+      const markId=sensor.markId;
+      const sensorOpen=sensor.sectionId?!!active?.has(sensor.sectionId):open;
       const device = devices.get(markId);
       const service = device.services.find((item) => item.type === "ContactSensor");
       if (!service) continue;
-      changed = apply(markId, service.index, "ContactSensorState", open ? "CONTACT_NOT_DETECTED" : "CONTACT_DETECTED", chain) || changed;
+      changed = apply(markId, service.index, "ContactSensorState", sensorOpen ? "CONTACT_NOT_DETECTED" : "CONTACT_DETECTED", chain) || changed;
     }
     return changed;
   }
@@ -1285,7 +1296,7 @@ export function createSimEngine({ emit, owners = [] } = {}) {
 
   function originOf(action) {
     const k = SIM_ENGINE_CAUSES.has(action.cause) ? action.cause : SIM_ENGINE_ACTION_CAUSE[action.kind];
-    if (k === "door") return { k, at: now, openingId: action.openingId, open: action.open === true };
+    if (k === "door") return { k, at: now, openingId: action.openingId, open: action.open === true,...(action.sectionId?{sectionId:action.sectionId}:{}) };
     return { k, at: now };
   }
 
@@ -1293,7 +1304,7 @@ export function createSimEngine({ emit, owners = [] } = {}) {
     const chain = [originOf(action)];
     if (action.kind === "command") return commandAct(action.text, chain);
     if (action.kind === "presence") return presenceAct(action.roomIds, chain);
-    if (action.kind === "door") return doorAct(action.openingId, action.open === true, chain);
+    if (action.kind === "door") return doorAct(action.openingId, action.open === true, chain,action.sectionId);
     const device = devices.get(action.markId);
     if (!device) return false;
     const given = Number.isInteger(action.service) ? device.services[action.service] || null : undefined;
@@ -1446,6 +1457,12 @@ export function createSimEngine({ emit, owners = [] } = {}) {
         if (!accessory || typeof accessory.markId !== "string" || devices.has(accessory.markId)) continue;
         devices.set(accessory.markId, deviceFrom(accessory, old.get(accessory.markId)));
       }
+      const retainedSections=new Map();
+      for(const section of home.openingSections||[])if(section.operation!=="fixed"&&openingSectionState.get(section.openingId)?.has(section.id)){
+        if(!retainedSections.has(section.openingId))retainedSections.set(section.openingId,new Set());
+        retainedSections.get(section.openingId).add(section.id);
+      }
+      openingSectionState=retainedSections;
       indexHome();
       for (const [key, timer] of [...deviceTimers]) {
         const service = serviceOf(timer.markId, timer.index);
@@ -1509,6 +1526,7 @@ export function createSimEngine({ emit, owners = [] } = {}) {
   }
 
   function reset() {
+    openingSectionState=new Map();
     return batch(() => {
       clearTimers();
       queue.length = 0;

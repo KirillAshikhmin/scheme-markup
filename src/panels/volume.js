@@ -1,3 +1,4 @@
+import { volumeNavigationLook, volumeNavigationZoom, volumeNavigationFly } from "../volume/navigation.js";
 // Окно объёмного режима: комната, по которой ходят.
 //
 // Требование G205, шаг первый (таск 146). Слова заказчика: «просто открывается
@@ -94,7 +95,6 @@ import {
   VOLUME_NIGHT_SHARE,
   VOLUME_AROUND_NEAR_MM,
   VOLUME_AROUND_PITCH_DEG,
-  VOLUME_LOOK_DEG_PX,
   VOLUME_MARK_NO_PLACE,
   VOLUME_MARK_NO_POINT,
   VOLUME_MARK_NO_SIZE,
@@ -2721,19 +2721,8 @@ function createVolume({ api, hosts }) {
    * `gesturePinchStep`): больше единицы — приблизились.
    */
   function aroundZoom(factor) {
-    const value = Number(factor) > 0 ? Number(factor) : 1;
-    const step = volumeAroundReach(around.eye, around.pitch) * (1 - 1 / value);
-    const basis = volumeBasis({ yaw: around.yaw, pitch: around.pitch });
-    aroundSet(
-      {
-        x: around.eye.x + basis.fwd.x * step,
-        y: around.eye.y + basis.fwd.y * step,
-        // Пол держит и здесь — тем же правилом, что держит прыжок и полёт.
-        z: volumeGroundMm(around.eye.z + basis.fwd.z * step),
-      },
-      around.yaw,
-      around.pitch,
-    );
+    const next = volumeNavigationZoom(around, factor);
+    aroundSet(next.eye, next.yaw, next.pitch);
   }
 
   /** Сдвинуть обзор по полу: и камера, и точка под взглядом уезжают на столько же. */
@@ -4045,6 +4034,18 @@ function createVolume({ api, hosts }) {
 
   function toggleDoor(doorId) {
     if (!doorId) return false;
+    const sectionParts=doorId.split("#");
+    const openingId=sectionParts[0],sectionId=sectionParts.length===2?sectionParts[1]:null;
+    if(sectionId){
+      const rows=getState().project.openingSections?.filter(s=>s.openingId===openingId)||[];
+      if(!rows.some(s=>s.id===sectionId&&s.operation!=="fixed"))return false;
+      if(!openDoors.has(openingId+"#sections")&&openDoors.has(openingId))for(const row of rows.filter(s=>s.operation!=="fixed"))openDoors.add(openingId+"#"+row.id);
+      openDoors.delete(openingId);openDoors.add(openingId+"#sections");
+    }else{
+      const partial=[...openDoors].some(id=>id.startsWith(openingId+"#")&&!id.endsWith("#sections"));
+      if(partial)openDoors.add(openingId);
+      for(const id of [...openDoors])if(id.startsWith(openingId+"#"))openDoors.delete(id);
+    }
     if (openDoors.has(doorId)) openDoors.delete(doorId);
     else openDoors.add(doorId);
     openRev += 1;
@@ -4053,7 +4054,7 @@ function createVolume({ api, hosts }) {
     // считает дом (`markDoorOf`), «Объём» только говорит, что дверь сделала.
     if (homeOn()) {
       if (volumeCupboardObjectId(doorId)) cupboardLight(doorId);
-      else simDoor(doorId, openDoors.has(doorId));
+      else simDoor(openingId, openDoors.has(doorId),sectionId);
     }
     return true;
   }
@@ -4233,7 +4234,11 @@ function createVolume({ api, hosts }) {
   /** Поле встало в дом: двери говорят датчикам, человек — помещению. */
   function homeArrive() {
     homePlace = null;
-    if (!scene.empty) for (const id of [...(scene.doors || []), ...(scene.windows || [])]) simDoor(id, openDoors.has(id));
+    if (!scene.empty) for (const id of [...(scene.doors || []), ...(scene.windows || [])]) {
+      const sections=(getState().project.openingSections||[]).filter(s=>s.openingId===id&&s.operation!=="fixed");
+      if(openDoors.has(id+"#sections")&&sections.length)for(const section of sections)simDoor(id,openDoors.has(id+"#"+section.id),section.id);
+      else simDoor(id,openDoors.has(id));
+    }
     // Открытый до запуска шкаф светит сразу; закрытые дом не трогает — их
     // лампы могли включить сценарием.
     if (!scene.empty) for (const id of scene.cupboards || []) if (openDoors.has(id)) cupboardLight(id);
@@ -4435,23 +4440,10 @@ function createVolume({ api, hosts }) {
    *     прыжок: ниже нуля не уходит ни человек, ни камера.
    */
   function aroundFly(forward, side, scale, basis, speed) {
-    const lift = ((riseHeld ? 1 : 0) - (crouchHeld ? 1 : 0)) * speed;
-    const dx = (basis.fwd.x * forward + basis.right.x * side) * scale;
-    const dy = (basis.fwd.y * forward + basis.right.y * side) * scale;
-    const dz = basis.fwd.z * forward * scale + lift;
-    if (dx === 0 && dy === 0 && dz === 0) return;
-    aroundSet(
-      {
-        x: around.eye.x + dx,
-        y: around.eye.y + dy,
-        // Пол держит камеру (таск 200) — но в стопке этажей (таск 202) земля
-        // лежит ниже пола открытой схемы, и держать надо по ней: иначе с
-        // третьего этажа дом не обойти снаружи, камера упирается в свой пол.
-        z: volumeGroundMm(around.eye.z + dz, scene.stackMm ? scene.stackMm.bottomMm : scene.groundMm || 0),
-      },
-      around.yaw,
-      around.pitch,
-    );
+    const next = volumeNavigationFly(around, { forward, side, scale, speed,
+      lift: (riseHeld ? 1 : 0) - (crouchHeld ? 1 : 0) },
+      scene.stackMm ? scene.stackMm.bottomMm : scene.groundMm || 0);
+    aroundSet(next.eye, next.yaw, next.pitch);
   }
 
   // ——— присед и прыжок (G234) ———
@@ -5050,8 +5042,9 @@ function createVolume({ api, hosts }) {
    * одним счётом. Разница между видами осталась одна: чья это голова.
    */
   function lookBy(dx, dy) {
-    const perPixel = (VOLUME_LOOK_DEG_PX * Math.PI) / 180;
-    lookTurn(dx * perPixel, -dy * perPixel);
+    const aim = view === "person" ? person : around;
+    const next = volumeNavigationLook(aim, dx, dy);
+    lookTurn(next.yaw - aim.yaw, next.pitch - aim.pitch);
     redraw();
   }
 

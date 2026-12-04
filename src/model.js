@@ -1,3 +1,20 @@
+import {resolveCurtainGeometry,curtainRowValid,curtainInstallationValid} from "./curtainGeometry.js";
+import {clearanceVolume,clearanceVolumeValid} from "./clearanceGeometry.js";
+import {objectClearanceProfile} from "./objectClearanceProfiles.js";
+import {openingSectionsValid,resolveOpeningSections,openingSectionLeaf,openingSectionIsOpen} from "./openingSections.js";
+import {MOUNTING_COLLECTIONS,MOUNTING_ID_OWNERS,mountingHasData,mountingMoveRecord} from "./mountingData.js";
+import {resolveMountingGeometry,resolveCeilingSurfaces,mountingValid,mountingCeilingValid,mountingConnectionValid,mountingBody,mountingFrame,mountingTransform,mountingGeometryInFrame,mountingHostPoint,mountingResolveConnections,mountingSplitPath} from "./mountingGeometry.js";
+import {equipmentBoardPatch,equipmentBoardProblems} from "./equipmentBoards.js";
+import {equipmentConnectionProblems,equipmentDriverBindingPatch} from "./equipmentConnections.js";
+import {EQUIPMENT_CONNECTION_ID_OWNERS,EQUIPMENT_ELECTRICAL_ID_PATHS} from "./equipmentConnectionData.js";
+import {EQUIPMENT_BOARD_ID_OWNERS,EQUIPMENT_BOARD_COLLECTIONS} from "./equipmentBoardData.js";
+import {EQUIPMENT_PERSISTED_COLLECTIONS} from "./equipmentStorage.js";
+import { prepareEquipmentResolutionData } from "./equipmentResolution.js";
+import { equipmentPreparePatch, equipmentProjectProblems, equipmentProjectStamp } from "./equipmentProject.js";
+import { EQUIPMENT_COLLECTIONS, EQUIPMENT_ID_OWNERS } from "./equipmentData.js";
+import { electricalMarkData } from "./routing/electricalData.js";
+import { ROUTING_COLLECTIONS, ROUTING_FIELDS, ROUTING_ID_OWNERS, routingState, routingInputStamp, routingMovePath, routingMapReferences, routingReconcile, routingPrepareLine, routingPreparePatch, routingReportReferences, routingIssue, routingPresetRowValid, routingApplyProposal, routingSetLedFeeds, routingDependencies } from "./routing/model.js";
+export { routingState, routingInputStamp, routingDependencies };
 import { savedViewData, savedViewsInOrder } from "./savedViews.js";
 import { REVIEW_NOTE_LIMIT, reviewNoteRead, reviewReplyRead, reviewNotesRead, reviewNotesMerge, reviewNotesError, reviewNotesSource, reviewProjectFingerprint } from "./reviewNotes.js";
 import { arrangeMatrices, arrangePoint } from "./markArrange.js";
@@ -139,7 +156,12 @@ export const FORMAT_VERSION_KIND_IDS = 9;
 
 // 10 — замечания заказчика и сохранённые виды; только при наличии данных.
 export const FORMAT_VERSION_WORKSPACE = 10;
-export const FORMAT_VERSION_MAX = 10;
+export const FORMAT_VERSION_ROUTING = 11;
+export const FORMAT_VERSION_ELECTRICAL = 12;
+export const FORMAT_VERSION_NETWORK = 13;
+export const FORMAT_VERSION_EQUIPMENT = 14;
+export const FORMAT_VERSION_MOUNTING = 15;
+export const FORMAT_VERSION_MAX = FORMAT_VERSION_MOUNTING;
 
 // Условные обозначения, которые предлагает сетка выбора. Их различают на
 // чёрно-белой распечатке в размере метки, поэтому семейства разведены контуром,
@@ -1430,6 +1452,11 @@ function idMint(project) {
 //     остаются такими, какими их записал редактор, — в объектах заказчика это
 //     единственные uuid, уцелевшие после перенумерации.
 const ID_OWNERS = [
+  ...MOUNTING_ID_OWNERS,
+  ...ROUTING_ID_OWNERS,
+  ...EQUIPMENT_ID_OWNERS.map(owner=>({...owner,paths:{...owner.paths,...EQUIPMENT_ELECTRICAL_ID_PATHS[owner.key]}})),
+  ...EQUIPMENT_CONNECTION_ID_OWNERS,
+  ...EQUIPMENT_BOARD_ID_OWNERS,
   // Метки первыми — слова заказчика «начиная с 1»: в готовом объекте они и
   // получают 1…N подряд.
   {
@@ -1442,6 +1469,7 @@ const ID_OWNERS = [
       wallId: "walls",
       objectId: "schemeObjects",
     },
+    paths: { "device.sectionId":"openingSections", "electrical.controlledMarkIds.*": "marks", "electrical.modelEquipmentId": "equipment" },
   },
   { key: "groups", refs: { schemeId: "schemes" }, lists: { markIds: "marks" } },
   { key: "outlines", refs: { schemeId: "schemes", roomId: "rooms" } },
@@ -1457,7 +1485,7 @@ const ID_OWNERS = [
   { key: "equipment", refs: { typeId: "equipmentTypes" } },
   {
     key: "placements",
-    refs: { equipmentId: "equipment", markId: "marks" },
+    refs: { equipmentId: "equipment", markId: "marks", unitId: "equipmentUnits", functionId: "equipmentFunctions" },
     lists: { links: "marks" },
   },
   { key: "scenarios" },
@@ -1575,7 +1603,7 @@ function clone(value) {
 
 // Новый объект проекта с обновлённым updatedAt; списки подменяются поштучно.
 function withProject(project, patch) {
-  return { ...project, ...patch, updatedAt: nowIso() };
+  return routingReconcile({ ...project, ...patch, updatedAt: nowIso() });
 }
 
 export function defaultTemplate() {
@@ -2636,6 +2664,24 @@ function makeMark({ id, schemeId, typeId, kind, points, number, groupId = null }
 // правки вершин.
 export const MARK_LINE_MIN_POINTS = 2;
 
+function routingInstantiatePresets(project, marks) {
+  const nodes = marks.flatMap(mark => {
+    if (mark.kind === "comment") return [];
+    const rows = project.markTypes.find(type => type.id === mark.typeId)?.routingPreset?.connections;
+    if (!Array.isArray(rows)) return [];
+    return rows.filter(row => routingPresetRowValid(row, typeChannels(project, mark.typeId))).map(row => ({
+      label: row.label,
+      kind: "port",
+      schemeId: mark.schemeId,
+      position: null,
+      host: { markId: mark.id, binding: "point" },
+      ports: [],
+      data: { connectionDraft: true, connection: row },
+    }));
+  });
+  return nodes.length ? applyRoutingPatch(project, { put: { routingNodes: nodes } }).project : project;
+}
+
 export function addMark(project, { schemeId, typeId, kind = "point", points, blockMode } = {}) {
   requireScheme(project, schemeId);
   const type = requireType(project, typeId);
@@ -2681,7 +2727,7 @@ export function addMark(project, { schemeId, typeId, kind = "point", points, blo
     groups = [...groups, group];
   }
 
-  const next = withProject(project, { marks: [...project.marks, ...created], groups, counters });
+  const next = routingInstantiatePresets(withProject(project, { marks: [...project.marks, ...created], groups, counters }), created);
   // `pinned` — метку поставили за планом, и её прижало к краю (дефект D73).
   // Сказать об этом обязан вызывающий: молча метка встала бы не туда, куда
   // щёлкнули, и человек списал бы это на дрожь руки.
@@ -3184,7 +3230,7 @@ export function addToGroup(project, markId, side, options = {}) {
     groups = [...groups, group];
     marks = marks.map((item) => (item.id === markId ? { ...item, groupId: group.id } : item));
   }
-  return { project: withProject(project, { marks, groups, counters }), mark: created, group };
+  return { project: routingInstantiatePresets(withProject(project, { marks, groups, counters }), [created]), mark: created, group };
 }
 
 function clampFraction(value) {
@@ -3971,6 +4017,38 @@ export function markHasDimensions(mark) {
  * Записать размеры. Поля, которых в `patch` нет, остаются как были: окно
  * отдаёт все три сразу, а команда не обязана.
  */
+export function setEffectiveMarkDimensions(project,markId,patch) {
+ const mark=requireMark(project,markId),place=markPlace(project,mark),entity=place.object||mark;
+ if(!place.object&&!entity.mounting)return setMarkDimensions(project,markId,patch);
+ const geometry=effectiveMarkGeometry(project,mark);
+ const values={};
+ for(const field of MARK_DIMENSION_FIELDS)if(Object.hasOwn(patch||{},field))values[field]=markDimensionValue(patch[field],field);
+ const hasHeight=Object.hasOwn(values,"heightAboveFloor");
+ if(entity.mounting&&hasHeight&&values.heightAboveFloor==null)throw modelError("badDimension");
+ let next=project;
+ if(place.object){
+  const upright=geometry.orientation==="upright";
+  const changes={};
+  if(Object.hasOwn(values,"length"))changes.widthMm=values.length;
+  if(Object.hasOwn(values,upright?"depth":"width"))changes.depthMm=values[upright?"depth":"width"];
+  if(Object.hasOwn(values,upright?"width":"depth"))changes.heightMm=values[upright?"width":"depth"];
+  if(!entity.mounting&&hasHeight){
+   const high=changes.heightMm??entity.heightMm;
+   changes.heightAboveFloorMm=values.heightAboveFloor==null?0:values.heightAboveFloor-(high||0)/2;
+  }
+  next=updateSchemeObject(project,entity.id,changes).project;
+ }else{
+  const dimensions={...values};delete dimensions.heightAboveFloor;
+  next=setMarkDimensions(project,markId,dimensions).project;
+ }
+ if(entity.mounting&&hasHeight&&values.heightAboveFloor!==geometry.centerMm){
+  const result=setEntityMounting(next,{kind:place.object?"object":"mark",id:entity.id},{mounting:{...entity.mounting,elevation:{reference:"floor",anchor:"center",offsetMm:values.heightAboveFloor}}});
+  if(result.problems.length)throw modelError("badDimension");
+  next=result.project;
+ }
+ return {project:next,mark:findMark(next,markId),changed:next!==project};
+}
+
 export function setMarkDimensions(project, markId, patch) {
   requireMark(project, markId);
   const changes = {};
@@ -4383,6 +4461,18 @@ export function markSnapshot(project, markId) {
   // у метки, где она есть: копия обычной метки обязана выйти обычной.
   const device = markDeviceCopy(mark);
   if (device) snapshot.device = device;
+  const owner=mountingOwnerOf(project,mark),body=mountingEntity(project,owner);
+  if(body?.mounting||body?.curtainInstallation||mountingConnectionsOf(project,owner).length||mountingConnectionsOf(project,{kind:"mark",id:markId}).length){
+   snapshot.installation=mountingCopySnapshot(project,owner);
+   const own=mountingConnectionsOf(project,{kind:"mark",id:markId});if(own.length)snapshot.installation.connections=clone(own);
+   const place=effectiveMarkPlace(project,mark);snapshot.points=clone(place.points);
+   if(place.object){
+    for(const field of MARK_DIMENSION_FIELDS)snapshot[field]=place.sizes[field];
+    const g=effectiveMarkGeometry(project,mark);
+    if(snapshot.installation.mounting)snapshot.installation.mounting.turnDeg=(snapshot.installation.mounting.turnDeg||0)+(body.turnDeg||0);
+    else if(g.frame.origin)snapshot.installation.mounting={host:{kind:"free"},orientation:g.orientation,turnDeg:Math.atan2(g.frame.x.y,g.frame.x.x)*180/Math.PI,position:{xMm:g.pointMm.x,yMm:g.pointMm.y},elevation:{reference:"floor",anchor:"center",offsetMm:g.centerMm},source:"manual"};
+   }
+  }
   return snapshot;
 }
 
@@ -4449,6 +4539,13 @@ export function pasteMark(project, snapshot, { schemeId, point } = {}) {
     const own = {};
     for (const key of DEVICE_PROFILE_KEYS) if (deviceHas(snapshot.device, key)) own[key] = snapshot.device[key];
     if (Object.keys(own).length > 0) pasted = setMarkDevice(pasted.project, pasted.mark.id, own);
+  }
+  if(snapshot.installation){
+    const linked=markPlace(pasted.project,pasted.mark).object;
+    const from=snapshot.installation.pointMm,to=linked?effectiveMarkGeometry(pasted.project,pasted.mark).pointMm:planFractionToMm(pasted.project,schemeId,shape[0]);
+    const installation=linked?{...snapshot.installation,mounting:null,curtainInstallation:null}:snapshot.installation;
+    const q=mountingCopyTo(pasted.project,installation,{kind:"mark",id:pasted.mark.id},from&&to?{x:to.x-from.x,y:to.y-from.y}:{x:0,y:0});
+    pasted={project:q,mark:findMark(q,pasted.mark.id)};
   }
   return { project: pasted.project, mark: pasted.mark };
 }
@@ -5575,6 +5672,7 @@ function markDeviceRecord(raw) {
     if (params && Object.keys(params).length > 0) record.params = params;
   }
   if (raw.doorId === null || (typeof raw.doorId === "string" && raw.doorId)) record.doorId = raw.doorId;
+  if(typeof raw.sectionId==="string"&&raw.sectionId)record.sectionId=raw.sectionId;
   return Object.keys(record).length > 0 ? record : null;
 }
 
@@ -5725,6 +5823,7 @@ export function markDeviceOwn(project, markId) {
 }
 
 function markDeviceValue(project, key, value) {
+  if(key==="sectionId"){if(!project.openingSections?.some(s=>s.id===value))throw modelError("deviceDoorInvalid");return value;}
   if (key === "kind") return deviceKindFrom(value, true);
   if (key === "services") {
     const services = deviceServicesFrom(value, true);
@@ -5756,7 +5855,7 @@ export function setMarkDevice(project, markId, patch) {
   // сборки сценариев). Дверь датчика — место метки, а не аксессуар, и она
   // правится у каждой.
   const leader = markDeviceLeader(project, markId);
-  const onlyDoor = deviceObject(patch) && Object.keys(patch).every((key) => key === "doorId");
+  const onlyDoor = deviceObject(patch) && Object.keys(patch).every((key) => key === "doorId" || key==="sectionId");
   if (leader && !onlyDoor) throw modelError("deviceGroupFollower", { label: labelOf(project, leader) });
   const current = deviceObject(mark.device) ? mark.device : null;
   const next = current ? { ...current } : {};
@@ -5764,7 +5863,7 @@ export function setMarkDevice(project, markId, patch) {
     for (const key of DEVICE_PROFILE_KEYS) delete next[key];
   } else {
     if (!deviceObject(patch)) throw modelError("deviceKindUnknown");
-    for (const key of [...DEVICE_PROFILE_KEYS, "doorId"]) {
+    for (const key of [...DEVICE_PROFILE_KEYS, "doorId", "sectionId"]) {
       if (!Object.prototype.hasOwnProperty.call(patch, key)) continue;
       const value = patch[key] === undefined ? undefined : markDeviceValue(project, key, patch[key]);
       if (value === undefined) delete next[key];
@@ -7534,6 +7633,7 @@ export function openingArchDropMm(opening, part) {
  * полос у них столько, сколько ламелей влезло в высоту.
  */
 export function openingFaceGrid(opening) {
+  if(opening?.sections?.length)return {xs:[...new Set(opening.sections.flatMap(s=>[s.bounds.u0,s.bounds.u1]).filter(x=>x>0&&x<1))].sort((a,b)=>a-b),ys:[...new Set(opening.sections.flatMap(s=>[s.bounds.v0,s.bounds.v1]).filter(x=>x>0&&x<1))].sort((a,b)=>a-b)};
   const entry = openingCatalogEntry(opening && opening.kind);
   const face = entry && entry.face ? entry.face : {};
   const height = Number(opening && opening.heightMm) || 0;
@@ -7688,6 +7788,7 @@ function openingsOf(project) {
 export function openingsInWall(project, wallId) {
   return openingsOf(project)
     .filter((opening) => opening.wallId === wallId)
+    .map(opening=>{const sections=openingSectionsOf(project,opening.id);return sections.length?{...opening,sections}:opening;})
     .sort((first, second) => Number(first.atMm) - Number(second.atMm));
 }
 
@@ -8408,6 +8509,7 @@ export function moveSchemeObject(project, objectId, deltaMm) {
   const dx = Math.round(Number(deltaMm && deltaMm.x) || 0);
   const dy = Math.round(Number(deltaMm && deltaMm.y) || 0);
   if (dx === 0 && dy === 0) return { project, schemeObject: object };
+  if(object.mounting){const r=moveEntityMounting(project,{kind:"object",id:objectId},{x:dx,y:dy});return {...r,schemeObject:findSchemeObject(r.project,objectId)};}
   const patch =
     object.shape === "polyline"
       ? { pointsMm: (object.pointsMm || []).map((point) => ({ x: Number(point.x) + dx, y: Number(point.y) + dy })) }
@@ -8415,9 +8517,10 @@ export function moveSchemeObject(project, objectId, deltaMm) {
   return updateSchemeObject(project, objectId, patch);
 }
 
-export function deleteSchemeObject(project, objectId) {
+export function deleteSchemeObject(project, objectId, options={}) {
   const object = findSchemeObject(project, objectId);
   if (!object) throw modelError("schemeObjectNotFound");
+  if(!options.confirmPlacement){const mark=markOfObject(project,objectId);if(mark){const offer=setMarkObject(project,mark.id,null);if(offer.needsPlacementConfirmation)return {...offer,deleted:null};}}
   const schemeObjects = schemeObjectsOf(project).filter((item) => item.id !== objectId);
   // Вещь ушла — связь с ней снята, а метка осталась **там, где стояла**
   // (R01.4). Стоять ей есть где без единой правки: `mark.points` у связанной
@@ -8527,10 +8630,15 @@ export function markObjectCan(project, markId, objectId) {
  * Связь уже такая — **тот же** объект по ссылке: ни `updatedAt`, ни лишнего
  * шага истории эта тишина не стоит.
  */
-export function setMarkObject(project, markId, objectId) {
+export function setMarkObject(project, markId, objectId, options={}) {
   const mark = requireMark(project, markId);
   const wanted = objectId == null || objectId === "" ? null : objectId;
   if (markObjectId(mark) === wanted) return { project, mark };
+  const owner=markPlace(project,mark).object;
+  if(wanted===null&&owner&&(mark.mounting||owner.mounting)&&!options.confirmPlacement){
+    const preview=updateMark(project,markId,{objectId:null}).project;
+    return {project,mark,needsPlacementConfirmation:true,placementBefore:effectiveMarkGeometry(project,mark),placementAfter:effectiveMarkGeometry(preview,findMark(preview,markId))};
+  }
   return updateMark(project, markId, { objectId: wanted });
 }
 
@@ -8759,8 +8867,9 @@ function schemeObjectSpansMm(object, corners) {
  */
 export function markPlaceHolder(project, mark) {
   const own = mark && Array.isArray(mark.points) ? mark.points : [];
-  if (!mark || markObjectId(mark) === null) return { object: null, points: own, atMm: null };
-  const place = markPlace(project, mark);
+  if (!mark || markObjectId(mark) === null && !mark.mounting) return { object: null, points: own, atMm: null };
+  const place = effectiveMarkPlace(project, mark);
+  if (mark.mounting && !place.object) return {object:null,points:place.points,atMm:place.atMm};
   if (place.from !== "object" || !place.bridged || !place.object) return { object: null, points: own, atMm: null };
   return { object: place.object, points: place.points, atMm: place.atMm };
 }
@@ -8857,6 +8966,12 @@ function planBoxMm(project, schemeId) {
 export function moveMarkPlace(project, markId, shift) {
   const mark = requireMark(project, markId);
   const held = markPlaceHolder(project, mark);
+  if (mark.mounting && !held.object) {
+    const delta=planShiftToMm(project,mark.schemeId,shift);
+    if(!delta)return {project,moved:null};
+    const r=moveEntityMounting(project,{kind:"mark",id:markId},planFitShiftMm(project,mark.schemeId,held.atMm,delta));
+    return {...r,moved:r.changed?"mark":null};
+  }
   if (!held.object) {
     const points = held.points.map((point) => ({ x: point.x + Number(shift.x), y: point.y + Number(shift.y) }));
     return { project: updateMark(project, markId, { points }).project, moved: "mark" };
@@ -10916,7 +11031,8 @@ export function wallObjectsOn(project, wallId, side) {
   if (!wall || !vectors) return [];
   const half = Number(wall.thicknessMm) / 2;
   const found = [];
-  for (const object of schemeObjectsOnScheme(project, wall.schemeId)) {
+  for (const raw of schemeObjectsOnScheme(project, wall.schemeId)) {
+    const object=effectiveSchemeObject(project,raw);
     // Мансардное окно лежит в скате, а не стоит у стены (ADR 043); балка,
     // короб и воздуховод висят под потолком — развёртка стены их не рисует.
     if (schemeObjectIsSkylight(object) || schemeObjectIsCeiling(project, object)) continue;
@@ -11325,6 +11441,13 @@ function wallCornerMoveSide(project, { wallId, roomId, middleMm, ahead, edge }) 
  * картинкой, а с выдуманным молча — враньём, поэтому признак `heightKnown`
  * идёт рядом.
  */
+export function effectiveMarkWall(project,mark) {
+ const owner=markPlace(project,mark).object||mark;
+ if(!owner.mounting)return markWall(mark);
+ const h=owner.mounting.host;
+ const wallId=h.kind==="wall"?h.id:h.kind==="opening"?findOpening(project,h.id)?.wallId:null;
+ return wallId?markWallAlong(project,mark,wallId):markWallNear(project,mark);
+}
 export function wallElevation(project, wallId, side = "left", cut = null) {
   const wall = findWall(project, wallId);
   if (!wall) return null;
@@ -11351,6 +11474,7 @@ export function wallElevation(project, wallId, side = "left", cut = null) {
       motion: openingMotionOf(opening.kind),
       leaves: openingLeavesOf(opening.kind),
       grid: openingFaceGrid(opening),
+      ...(opening.sections?.length?{sections:opening.sections.map(s=>({...s,bounds:view==="left"?{...s.bounds,u0:1-s.bounds.u1,u1:1-s.bounds.u0}:s.bounds}))}:{}),
       // Дуга арки (таск 219, G329) — теми же двумя числами, какими её режет
       // объём: `null` у всех, у кого верх прямой.
       arch: openingArchGeometry(opening),
@@ -11367,15 +11491,15 @@ export function wallElevation(project, wallId, side = "left", cut = null) {
   openings.sort((first, second) => first.fromMm - second.fromMm);
   const marks = [];
   for (const mark of project.marks) {
-    const binding = markWall(mark);
+    const binding = effectiveMarkWall(project,mark);
     if (!binding || binding.wallId !== wallId) continue;
-    if (markWallSide(project, mark) !== view) continue;
+    if (markWallSideOn(project, mark,wallId) !== view) continue;
     const style = styleOf(project, mark.typeId);
     // **Габарит, посадку и угол даёт резолвер места, а не метка напрямую**
     // (история 12): у связанной метки их даёт вещь, у несвязанной ответ
     // равен сегодняшнему до поля (`markPlace` без связи = `markSizes`), и
     // лист объекта без связей не меняется ни на штрих (G68).
-    const place = markPlace(project, mark);
+    const place = effectiveMarkPlace(project, mark);
     const sizes = place.sizes;
     const type = findType(project, mark.typeId);
     // **Высоту вещи на листе называет посадка, а не ключ файла** (таск 264,
@@ -11415,7 +11539,8 @@ export function wallElevation(project, wallId, side = "left", cut = null) {
       heightMm: sizes.heightAboveFloor,
       // Лицо вещи на листе: вдоль стены — `length`, вверх — поле посадки.
       // Имена ключей здесь про **лист**, а не про файл (`markBoxMm`).
-      sizeMm: { width: sizes.length, height: sizes[axisUpField(seat)] },
+      sizeMm: { width: place.geometry?.body?Math.max(...place.geometry.body.corners.map(p=>p.x*wallVectors(wall).u.x+p.y*wallVectors(wall).u.y))-Math.min(...place.geometry.body.corners.map(p=>p.x*wallVectors(wall).u.x+p.y*wallVectors(wall).u.y)):sizes.length, height: place.geometry?.body?place.geometry.topMm-place.geometry.bottomMm:sizes[axisUpField(seat)] },
+      ...(place.geometry?{mountingExplicit:true}:{}),
       heightOwn: sizes.heightAboveFloorOwn,
       // Откуда высота: своя, от группы (G203) или умолчание типа (G192).
       // Подпись листа считает догадками только последние — высота, записанная
@@ -11432,7 +11557,7 @@ export function wallElevation(project, wallId, side = "left", cut = null) {
       // `null` — и рисующий поворачивает ровно то, о чём ему сказали, а не
       // гадает по полю, которого у метки не бывает. У полосы угла нет и у
       // самой вещи.
-      turnDeg: place.turnDeg,
+      turnDeg: place.geometry?null:place.turnDeg,
       // Чьё это место: `"object"` — габарит и посадка пришли от вещи,
       // `"mark"` — от метки с её лестницей наследования. Рисующему это нужно,
       // чтобы не называть догадкой число, которое человек вписал вещи.
@@ -11486,7 +11611,11 @@ export function wallElevation(project, wallId, side = "left", cut = null) {
     }
     return moved;
   };
-  const shownOpenings = onSpan(openings);
+  const shownOpenings = onSpan(openings).map(opening=>{
+    if(span.whole)return opening;
+    const original=openings.find(item=>item.id===opening.id);
+    return {...opening,faceFromMm:original.fromMm-span.fromMm,faceToMm:original.toMm-span.fromMm};
+  });
   const shownMarks = onSpan(marks);
   const objects = onSpan(wallObjectsOn(project, wallId, view));
   const crossings = onSpan(wallCrossings(project, wallId, view));
@@ -11684,8 +11813,8 @@ function ringPositionMm(ring, point) {
 
 function wallMarkedOn(project, wallId, side) {
   return project.marks.some((mark) => {
-    const binding = markWall(mark);
-    return binding && binding.wallId === wallId && markWallSide(project, mark) === side;
+    const binding = effectiveMarkWall(project,mark);
+    return binding && binding.wallId === wallId && markWallSideOn(project, mark,wallId) === side;
   });
 }
 
@@ -12217,14 +12346,24 @@ export function setProjectBuilding(project, patch = {}) {
 // меняются точки метки, нет.
 
 function markPointsAt(project, markId) {
-  return [...requireMark(project, markId).points];
+  const mark=requireMark(project,markId);
+  return [...(mark.kind==="line"&&mark.mounting&&!mark.objectId?effectiveMarkPlace(project,mark).points:mark.points)];
+}
+function updateMarkPoints(project,markId,points) {
+ const mark=requireMark(project,markId);
+ if(mark.mounting&&!mark.objectId){
+  const before=effectiveMarkGeometry(project,mark).pointMm;
+  const after=planFractionToMm(project,mark.schemeId,points[0]);
+  if(before&&after)project=moveEntityMounting(project,{kind:"mark",id:markId},{x:after.x-before.x,y:after.y-before.y}).project;
+ }
+ return updateMark(project,markId,{points});
 }
 
 export function moveMarkPoint(project, markId, index, point) {
   const points = markPointsAt(project, markId);
   if (!(index >= 0 && index < points.length)) throw modelError("markPointNotFound");
   points[index] = { x: point.x, y: point.y };
-  return updateMark(project, markId, { points });
+  return updateMarkPoints(project, markId, points);
 }
 
 // Новая вершина встаёт после `index` — на сегменте от неё к следующей. У
@@ -12233,7 +12372,7 @@ export function insertMarkPoint(project, markId, index, point) {
   const points = markPointsAt(project, markId);
   if (!(index >= 0 && index < points.length)) throw modelError("markPointNotFound");
   points.splice(index + 1, 0, { x: point.x, y: point.y });
-  return updateMark(project, markId, { points });
+  return updateMarkPoints(project, markId, points);
 }
 
 // Продолжение незамкнутой линии: новая вершина встаёт **за концом**, с любого
@@ -12254,18 +12393,18 @@ export function extendMarkLine(project, markId, end, point) {
   const added = { x: point.x, y: point.y };
   if (end === "start") points.unshift(added);
   else points.push(added);
-  return updateMark(project, markId, { points });
+  return updateMarkPoints(project, markId, points);
 }
 
 export function removeMarkPoint(project, markId, index) {
   const mark = requireMark(project, markId);
-  const points = [...mark.points];
+  const points = markPointsAt(project, markId);
   if (!(index >= 0 && index < points.length)) throw modelError("markPointNotFound");
   // Линия короче двух вершин не существует — модель её и не примет.
   if (mark.kind === "line" && points.length <= MARK_LINE_MIN_POINTS) throw modelError("shortLine");
   if (points.length <= 1) throw modelError("shortLine");
   points.splice(index, 1);
-  return updateMark(project, markId, { points });
+  return updateMarkPoints(project, markId, points);
 }
 
 // ——— автопривязка метки к помещению ——————————————————————————————————
@@ -12559,6 +12698,26 @@ const ID_KEY_SUBJECTS = Object.freeze({
   checkMissingEquipment: ["marks"],
   checkMissingLightControl: ["marks"],
   checkFurnitureOverlap: ["marks", "schemeObjects"],
+  checkFurnitureGeometry: ["marks", "schemeObjects"],
+  mountingMarkInvalid: ["marks"],
+  sensorSectionInvalid: ["marks"],
+  curtainMarkIncomplete: ["marks"],
+  mountingObjectInvalid: ["schemeObjects"],
+  curtainObjectIncomplete: ["schemeObjects"],
+  ceilingSchemeInvalid: ["schemes"],
+  ceilingOutlineInvalid: ["outlines"],
+  openingSectionInvalid: ["openingSections"],
+  mountingConnectionInvalid: ["mountingConnections"],
+  objectVolumeInvalid: ["objectVolumes"],
+  objectMountSectionInvalid: ["objectMountSections"],
+  curtainRowInvalid: ["curtainRows"],
+  checkMountSectionAccess: ["marks","objectMountSections"],
+  checkMountSectionUnknown: ["marks","objectMountSections"],
+  checkServiceAccess: ["schemeObjects","objectVolumes"],
+  checkServiceUnknown: ["schemeObjects","objectVolumes"],
+  checkAirflow: ["schemeObjects","objectVolumes"],
+  checkAirflowUnknown: ["schemeObjects","objectVolumes"],
+
   // Тип справочника.
   duplicateCode: ["markTypes"],
   typeWithoutCategory: ["markTypes"],
@@ -12591,6 +12750,7 @@ const ID_KEY_SUBJECTS = Object.freeze({
   // Сценарий.
   scenarioDeviceMissing: ["scenarios"],
   scenarioServiceMissing: ["scenarios"],
+  bindingServiceMissing: ["logicBindings"],
 });
 
 /**
@@ -12957,8 +13117,11 @@ function idsRewrite(project, maps, aids, whole) {
         if (!Array.isArray(item[field])) continue;
         fresh[field] = item[field].map((value) => moveBy(collection, value));
       }
+      for (const [path, collection] of Object.entries(owner.paths || {})) {
+        Object.assign(fresh, routingMovePath(fresh, path.split("."), collection, moveBy));
+      }
       if (owner.nested && Array.isArray(item[owner.nested])) {
-        fresh[owner.nested] = item[owner.nested].map((child) => ({
+        fresh[owner.nested] = fresh[owner.nested].map((child) => ({
           ...child,
           id: moveBy(owner.nestedKey, child.id),
         }));
@@ -12966,6 +13129,18 @@ function idsRewrite(project, maps, aids, whole) {
       return fresh;
     });
   }
+
+  for (const kind of ["marks","schemeObjects"]) if (patch[kind]) patch[kind]=patch[kind].map(row=>mountingMoveRecord(row,moveBy));
+  if(patch.routingNodes)patch.routingNodes=patch.routingNodes.map(n=>({...n,...(n.host?.connectionPointId!=null?{host:{...n.host,connectionPointId:moveBy("mountingConnections",n.host.connectionPointId)}}:{}),...(n.ports?{ports:n.ports.map(p=>p.connectionPointId!=null?{...p,connectionPointId:moveBy("mountingConnections",p.connectionPointId)}:p)}:{})}));
+  if (patch.routingReports) patch.routingReports = patch.routingReports.map(report => {
+    const next = routingReportReferences(report, moveBy);
+    if (report.kind === "electrical") return next;
+    if (report.kind === "ledSupply") return next;
+    if (!report.inputSnapshot || typeof report.inputSnapshot !== "object") return next;
+    return { ...next, inputSnapshot: { ...report.inputSnapshot, ...idsRewrite(report.inputSnapshot, maps, null, whole), ...(next.inputSnapshot?.terminals?{terminals:next.inputSnapshot.terminals}:{}) } };
+  });
+  if (project.routingSettings) patch.routingSettings = routingMovePath(project.routingSettings, ["floorDatums", "*", "schemeId"], "schemes", moveBy);
+  if (patch.markTypes) patch.markTypes = patch.markTypes.map(type => routingMovePath(type, ["routingPreset", "profileId"], "routingProfiles", moveBy));
 
   // «Чем управляет» и дверь аксессуара — внутри метки, поимённо: элемент
   // списка связей бывает и строкой, и `{id, channel}`, и пересборка его из
@@ -13560,14 +13735,41 @@ export function equipmentVendors(project) {
   return seen;
 }
 
-// Сколько штук этой модели размещено — это же и число к закупке.
+// Совместимый счётчик размещений; физическое количество и поставка читаются отдельно.
 export function equipmentUsage(project, equipmentId) {
   return placementsOf(project).filter((item) => item.equipmentId === equipmentId).length;
 }
 
+
+// Uses the same typed ownership table as ID rewriting; never guesses model IDs from text.
+export function equipmentModelReferences(project, equipmentId) {
+  const found = [];
+  const values = (value, path) => {
+    if (!path.length) return [value];
+    if (value == null || typeof value !== "object") return [];
+    const [key, ...rest] = path;
+    if (key === "*") return Array.isArray(value) ? value.flatMap(item => values(item, rest)) : [];
+    return Object.hasOwn(value, key) ? values(value[key], rest) : [];
+  };
+  for (const owner of ID_OWNERS) {
+    const paths = [
+      ...Object.entries(owner.refs || {}).filter(([,to]) => to === "equipment").map(([field]) => field),
+      ...Object.entries(owner.lists || {}).filter(([,to]) => to === "equipment").map(([field]) => field + ".*"),
+      ...Object.entries(owner.paths || {}).filter(([,to]) => to === "equipment").map(([field]) => field),
+    ];
+    for (const item of project[owner.key] || []) for (const field of paths) {
+      for (const id of values(item, field.split("."))) {
+        if (typeof id !== "string" || !id || id === "0" || equipmentId != null && id !== equipmentId) continue;
+        found.push({ collection: owner.key, id: item.id, field, equipmentId: id });
+      }
+    }
+  }
+  return found;
+}
+
 export function deleteEquipment(project, equipmentId) {
   const item = requireEquipment(project, equipmentId);
-  const used = equipmentUsage(project, equipmentId);
+  const used = equipmentModelReferences(project, equipmentId).length;
   if (used > 0) throw modelError("equipmentInUse", { name: item.name, count: used });
   const equipment = equipmentOf(project)
     .filter((entry) => entry.id !== equipmentId)
@@ -13576,6 +13778,150 @@ export function deleteEquipment(project, equipmentId) {
 }
 
 // Связи единицы читают только отсюда: у единицы из старого файла поля нет.
+
+function equipmentCommandProblem(code, collection = "equipmentUnits", id = "0") {
+  return { code, key: "equipment:" + collection + ":" + id + ":" + code, messageKey: "equipmentProject.problems." + code, args: {}, refs: [{ collection, id }], severity: "error", field: "" };
+}
+function equipmentCommandContext(options = {}) {
+  return { isPhysicalMark: electricalMarkIsPhysical, ...(options.expectedStamp ? { expectedStamp: options.expectedStamp } : {}) };
+}
+export function equipmentProblems(project) {
+  return [...equipmentProjectProblems(project, equipmentCommandContext()),...equipmentConnectionProblems(project,equipmentCommandContext()),...equipmentBoardProblems(project,equipmentCommandContext())];
+}
+/** Mint only inside the atomic model door. A rejected or no-op patch returns the original object. */
+export function applyEquipmentPatch(project, input, options = {}) {
+  const fail = code => ({ project, changed: false, problems: [equipmentCommandProblem(code)] });
+  if (!input || typeof input !== "object" || Array.isArray(input)) return fail("input");
+  if (options.expectedStamp && options.expectedStamp !== equipmentProjectStamp(project)) return fail("stale");
+  let draft;
+  try { draft = structuredClone(input); } catch { return fail("input"); }
+  const mint = idMint(project);
+  if (draft.put && (typeof draft.put !== "object" || Array.isArray(draft.put))) return fail("input");
+  for (const [collection, rows] of Object.entries(draft.put || {})) {
+    if (!EQUIPMENT_COLLECTIONS.includes(collection) || !Array.isArray(rows)) return fail("input");
+    for (const record of rows) {
+      if (!record || typeof record !== "object" || Array.isArray(record)) return fail("recordInvalid");
+      if (record.id == null) record.id = mint.next(collection);
+      else if (!mint.claim(collection, record.id)) return fail("recordInvalid");
+      const prior = project[collection]?.find(item => item.id === record.id);
+      if (prior) {
+        if (Object.hasOwn(prior, "key") && !Object.hasOwn(record, "key")) record.key = prior.key;
+      } else if (record.key == null) record.key = newStorageId();
+    }
+  }
+  const prepared = equipmentPreparePatch(project, draft, equipmentCommandContext(options));
+  if (prepared.problems.length || !prepared.patch) return { project, changed: false, problems: prepared.problems };
+  const changed = {};
+  const kinds = new Set([...Object.keys(prepared.patch.put || {}), ...Object.keys(prepared.patch.remove || {})]);
+  for (const collection of kinds) {
+    const puts = prepared.patch.put?.[collection] || [];
+    const removes = new Set(prepared.patch.remove?.[collection] || []);
+    const before = project[collection] || [];
+    changed[collection] = before.filter(row => !removes.has(row.id)).map(row => puts.find(next => next.id === row.id) || row)
+      .concat(puts.filter(row => !before.some(old => old.id === row.id) && !removes.has(row.id)));
+  }
+  const candidate={...project,...changed};
+  const inspect=state=>[...equipmentConnectionProblems(state,equipmentCommandContext()),...equipmentBoardProblems(state,equipmentCommandContext()).filter(issue=>issue.area==="structure")];
+  const beforeIssues=new Set(inspect(project).filter(issue=>issue.severity==="error").map(routingInputStamp));
+  const addedIssues=inspect(candidate).filter(issue=>issue.severity==="error"&&!beforeIssues.has(routingInputStamp(issue)));
+  if(addedIssues.length)return {project,changed:false,problems:addedIssues};
+  const after = withProject(project, { ...changed, counters: mint.counters });
+  return { project: { ...after, formatVersion: projectFormatVersion(after) }, changed: true, problems: [] };
+}
+export function applyEquipmentBoardPatch(project,input,options={}) {
+  const fail=code=>({project,changed:false,problems:[equipmentCommandProblem(code,"equipmentBoards")]});
+  if(!input||typeof input!=="object"||Array.isArray(input))return fail("input");
+  if(options.expectedStamp&&options.expectedStamp!==routingInputStamp(project))return fail("stale");
+  const draft=structuredClone(input),mint=idMint(project);
+  if(draft.put&&(typeof draft.put!=="object"||Array.isArray(draft.put)))return fail("input");
+  for(const [kind,rows]of Object.entries(draft.put||{})) {
+    if(!EQUIPMENT_BOARD_COLLECTIONS.includes(kind)||!Array.isArray(rows))return fail("input");
+    for(const row of rows){
+      if(!row||typeof row!=="object"||Array.isArray(row))return fail("recordInvalid");
+      if(row.id==null)row.id=mint.next(kind);else if(!mint.claim(kind,row.id))return fail("recordInvalid");
+      const previous=project[kind]?.find(old=>old.id===row.id);
+      if(!previous&&row.key==null)row.key=newStorageId();
+    }
+  }
+  const prepared=equipmentBoardPatch(project,draft,equipmentCommandContext(options));
+  if(!prepared.patch||prepared.problems.length)return {project,changed:false,problems:prepared.problems};
+  const changed={};
+  for(const kind of new Set([...Object.keys(prepared.patch.put||{}),...Object.keys(prepared.patch.remove||{})])) {
+    const put=prepared.patch.put?.[kind]||[],removed=new Set(prepared.patch.remove?.[kind]||[]),before=project[kind]||[];
+    changed[kind]=before.filter(row=>!removed.has(row.id)).map(row=>put.find(next=>next.id===row.id)||row).concat(put.filter(row=>!before.some(old=>old.id===row.id)));
+  }
+  const after=withProject(project,{...changed,counters:mint.counters});
+  return {project:{...after,formatVersion:projectFormatVersion(after)},changed:true,problems:[]};
+}
+export function setEquipmentDriverBinding(project,input,options={}) {
+  const fail=code=>({project,changed:false,problems:[equipmentCommandProblem(code,"driverBindings")]});
+  if(!input||typeof input!=="object"||Array.isArray(input))return fail("input");
+  if(options.expectedStamp&&options.expectedStamp!==routingInputStamp(project))return fail("stale");
+  const mint=idMint(project);
+  const id=input.id??mint.next("driverBindings");
+  if(!mint.claim("driverBindings",id))return fail("input");
+  const current=project.driverBindings?.find(row=>row.id===id);
+  const draft={...input,id,...(!current&&!input.remove&&input.key==null?{key:newStorageId()}:{})};
+  const prepared=equipmentDriverBindingPatch(project,draft,equipmentCommandContext(options));
+  if(!prepared.patch||prepared.problems.length)return {project,changed:false,problems:prepared.problems};
+  const binding=prepared.patch.put?.driverBindings?.[0];
+  const rows=(project.driverBindings||[]).filter(row=>row.id!==id).concat(binding?[binding]:[]);
+  const after=withProject(project,{driverBindings:rows,counters:mint.counters});
+  return {project:{...after,formatVersion:projectFormatVersion(after)},changed:true,problems:[],binding};
+}
+function equipmentCreateRecord(project, collection, input, resultKey, options) {
+  if (!input || typeof input !== "object" || Array.isArray(input) || Object.hasOwn(input, "id") || Object.hasOwn(input, "key")) {
+    return { project, changed: false, problems: [equipmentCommandProblem("input", collection)] };
+  }
+  const result = applyEquipmentPatch(project, { put: { [collection]: [input] } }, options);
+  return result.changed ? { ...result, [resultKey]: result.project[collection].at(-1) } : result;
+}
+function equipmentUpdateRecord(project, collection, id, patch, resultKey, options) {
+  const current = project[collection]?.find(row => row.id === id);
+  if (!current || !patch || typeof patch !== "object" || Array.isArray(patch) || Object.hasOwn(patch, "id") && patch.id !== id || Object.hasOwn(patch, "key") && patch.key !== current.key) {
+    return { project, changed: false, problems: [equipmentCommandProblem("input", collection, id)] };
+  }
+  const next = { ...current, ...patch };
+  const bindings = collection === "equipmentUnits" && next.equipmentId !== current.equipmentId
+    ? (project.placements || []).filter(row => row.unitId === id).map(row => ({ placementId: row.id, unitId: id, ...(row.functionId != null ? { functionId: row.functionId } : {}), ...(row.bindingRole != null ? { bindingRole: row.bindingRole } : {}) })) : [];
+  const result = applyEquipmentPatch(project, { put: { [collection]: [next] }, ...(bindings.length ? { placementBindings: bindings } : {}) }, options);
+  return { ...result, [resultKey]: result.project[collection]?.find(row => row.id === id) };
+}
+function equipmentDeleteRecord(project, collection, id, options) {
+  if (!project[collection]?.some(row => row.id === id)) return { project, changed: false, problems: [equipmentCommandProblem("referenceMissing", collection, id)] };
+  return applyEquipmentPatch(project, { remove: { [collection]: [id] } }, options);
+}
+export function addEquipmentUnit(project, input, options = {}) { return equipmentCreateRecord(project, "equipmentUnits", input, "unit", options); }
+export function updateEquipmentUnit(project, id, patch, options = {}) { return equipmentUpdateRecord(project, "equipmentUnits", id, patch, "unit", options); }
+export function deleteEquipmentUnit(project, id, options = {}) { return equipmentDeleteRecord(project, "equipmentUnits", id, options); }
+export function addEquipmentFunction(project, input, options = {}) { return equipmentCreateRecord(project, "equipmentFunctions", input, "function", options); }
+export function updateEquipmentFunction(project, id, patch, options = {}) { return equipmentUpdateRecord(project, "equipmentFunctions", id, patch, "function", options); }
+export function deleteEquipmentFunction(project, id, options = {}) { return equipmentDeleteRecord(project, "equipmentFunctions", id, options); }
+export function addEquipmentKit(project, input, options = {}) { return equipmentCreateRecord(project, "equipmentKits", input, "kit", options); }
+export function updateEquipmentKit(project, id, patch, options = {}) { return equipmentUpdateRecord(project, "equipmentKits", id, patch, "kit", options); }
+export function deleteEquipmentKit(project, id, options = {}) { return equipmentDeleteRecord(project, "equipmentKits", id, options); }
+export function addEquipmentSelection(project, input, options = {}) { return equipmentCreateRecord(project, "equipmentSelections", input, "selection", options); }
+export function updateEquipmentSelection(project, id, patch, options = {}) { return equipmentUpdateRecord(project, "equipmentSelections", id, patch, "selection", options); }
+export function deleteEquipmentSelection(project, id, options = {}) { return equipmentDeleteRecord(project, "equipmentSelections", id, options); }
+export function linkPlacementToUnit(project, placementId, input, options = {}) {
+  return applyEquipmentPatch(project, { placementBindings: [{ ...input, placementId }] }, options);
+}
+
+export function prepareEquipmentResolution(project,input) {
+  const mint=idMint(project);
+  const {materialized,...proposal}=prepareEquipmentResolutionData(project,input,{...equipmentCommandContext(),nextId:collection=>mint.next(collection)});
+  return proposal;
+}
+export function applyEquipmentResolution(project,proposal) {
+  const rejected=code=>({project,changed:false,problems:[equipmentCommandProblem(code)]});
+  if (!proposal||typeof proposal.inputStamp!=="string"||!proposal.patch) return rejected("input");
+  if (proposal.inputStamp!==equipmentProjectStamp(project)) return rejected("stale");
+  const mint=idMint(project);
+  const prepared=prepareEquipmentResolutionData(project,proposal.patch,{...equipmentCommandContext(),nextId:collection=>mint.next(collection)});
+  if (prepared.problems.length) return {project,changed:false,problems:prepared.problems};
+  return applyEquipmentPatch(project,prepared.materialized,{expectedStamp:proposal.inputStamp});
+}
+
 export function placementLinkIds(placement) {
   return placement && Array.isArray(placement.links) ? placement.links : [];
 }
@@ -13639,6 +13985,12 @@ export function updatePlacement(project, placementId, patch = {}) {
     next.links = placementLinks(project, patch.links, next.markId);
   }
   const placements = placementsOf(project).map((item) => (item.id === placementId ? next : item));
+
+  if (current.unitId || current.functionId) {
+    const prior = new Set(equipmentProblems(project).filter(issue => issue.severity === "error").map(issue => JSON.stringify([issue.key, issue.refs])));
+    const conflicts = equipmentProblems({ ...project, placements }).filter(issue => issue.severity === "error" && !prior.has(JSON.stringify([issue.key, issue.refs])));
+    if (conflicts.length) throw modelError("equipmentPlacementConflict");
+  }
   return { project: withProject(project, { placements }), placement: next };
 }
 
@@ -13986,6 +14338,11 @@ function dropLogicBindings(project, removed) {
  * сборка пишет девятку всегда.
  */
 export function projectFormatVersion(project) {
+  if (mountingHasData(project)) return FORMAT_VERSION_MOUNTING;
+  if (EQUIPMENT_PERSISTED_COLLECTIONS.some(kind => (project[kind] || []).length) || (project.placements || []).some(row => row.unitId != null || row.functionId != null || row.bindingRole != null) || (project.routingNodes||[]).some(node=>node.data?.equipmentUnitId!=null||node.ports?.some(port=>port.ioBinding?.equipmentFunctionId!=null)) || (project.routingLedSections||[]).some(section=>section.equipmentUnitId!=null||section.channelMap?.some(row=>row.functionId!=null))) return FORMAT_VERSION_EQUIPMENT;
+  if ((project.routingTerminals || []).length || project.routingSettings?.separationRules?.length || (project.routingLines || []).some(line => line.system === "ethernet" || line.settings?.ethernet != null || line.settings?.contact != null || line.settings?.contactModelVersion != null) || (project.routingNodes || []).some(node => node.ports?.some(port => port.requiredSignals != null))) return FORMAT_VERSION_NETWORK;
+  if ((project.marks || []).some(mark => mark.electrical != null)) return FORMAT_VERSION_ELECTRICAL;
+  if (project.routingVersion === 1) return FORMAT_VERSION_ROUTING;
   if ((project.reviewNotes || []).length || (project.savedViews || []).length) return FORMAT_VERSION_WORKSPACE;
   // Счётчики по видам — признак нынешней нумерации; один общий номер хоть у
   // одной сущности — признак прежней (она нумеровала **всё или ничего**, и
@@ -14106,8 +14463,8 @@ function scenarioMarkRefs(value, out) {
 // `validate` говорит строкой `scenarioServiceMissing`. Вернуть клавишу —
 // значит выбрать её заново: случайным другим сервисом такая ссылка уже не
 // оживёт. Ctrl+Z возвращает всё целиком — шаг истории хранит объект до правки.
-// Метка, у которой профиль пропал совсем («без аксессуара»), ссылок не
-// двигает: тот же вид вернёт тот же список.
+// Исчезновение профиля тоже переводит ссылки за пустой список. Возврат
+// профиля не назначает старому индексу случайный новый сервис.
 
 function serviceIdentities(services) {
   const seen = new Map();
@@ -14123,10 +14480,9 @@ function serviceIdentities(services) {
 // если список сервисов не сдвинулся.
 function serviceMoves(before, after, markId) {
   const was = markDeviceOf(before, markId);
-  const now = was ? markDeviceOf(after, markId) : null;
-  if (!was || !now) return null;
-  const from = serviceIdentities(was.services);
-  const to = serviceIdentities(now.services);
+  const now = markDeviceOf(after, markId);
+  const from = serviceIdentities(was ? was.services : []);
+  const to = serviceIdentities(now ? now.services : []);
   if (from.length === to.length && from.every((key, at) => key === to[at])) return null;
   const places = new Map(to.map((key, at) => [key, at]));
   return (index) => (index < from.length && places.has(from[index]) ? places.get(from[index]) : to.length);
@@ -14196,6 +14552,113 @@ export function followServiceRefs(before, after) {
   });
   if (movedBindings.some((binding, at) => binding !== bindings[at])) patch.logicBindings = movedBindings;
   return Object.keys(patch).length > 0 ? { ...after, ...patch } : after;
+}
+
+/** Используемые функции, потерявшие точное соответствие при смене профиля. */
+export function serviceRefChanges(before, after) {
+  const used = new Map();
+  const remember = (markId, from, kind, id) => {
+    if (!Number.isInteger(from) || from < 0) return;
+    const key = markId + ":" + from;
+    if (!used.has(key)) used.set(key, { markId, from, bindingIds: new Set(), scenarioIds: new Set() });
+    used.get(key)[kind].add(id);
+  };
+  const bindings = new Map(logicBindingsList(after).map(binding => [binding.id, binding]));
+  for (const binding of logicBindingsList(before)) {
+    if (bindings.get(binding.id)?.markId === binding.markId) remember(binding.markId, binding.service, "bindingIds", binding.id);
+  }
+  const scenarios = new Map(scenariosList(after).map(scenario => [scenario.id, scenario]));
+  for (const scenario of scenariosList(before)) {
+    if (scenario.kind !== "block" || scenarios.get(scenario.id)?.kind !== "block") continue;
+    for (const ref of scenarioServiceRefs(scenario.targets, [])) remember(ref.markId, ref.service, "scenarioIds", scenario.id);
+  }
+  const profiles = new Map();
+  const changes = [];
+  for (const row of used.values()) {
+    if (!profiles.has(row.markId)) {
+      const was = markDeviceOf(before, row.markId)?.services || [];
+      const now = markDeviceOf(after, row.markId)?.services || [];
+      profiles.set(row.markId, { was, now, from: serviceIdentities(was), to: new Set(serviceIdentities(now)) });
+    }
+    const profile = profiles.get(row.markId);
+    if (!profile.was[row.from] || profile.to.has(profile.from[row.from])) continue;
+    changes.push({ ...row, service: profile.was[row.from], choices: profile.now.map((service, index) => ({ ...service, index })), bindingIds: [...row.bindingIds], scenarioIds: [...row.scenarioIds] });
+  }
+  return changes;
+}
+
+// Сверяем деревья по ID узлов; объекты ref внутри узла сопоставляются по ключам.
+// Читаем исходный индекс из before, сохраняя порядок и прочие поля after.
+function serviceRefTreeMapped(before, after, moves) {
+  if (Array.isArray(after)) {
+    if (!Array.isArray(before)) return after;
+    const keyed = new Map(before.filter(item => item && typeof item.id === "string").map(item => [item.id, item]));
+    let out = after;
+    after.forEach((item, at) => {
+      const previous = item && typeof item.id === "string" ? keyed.get(item.id) : before[at];
+      const next = serviceRefTreeMapped(previous, item, moves);
+      if (next === item) return;
+      if (out === after) out = [...after];
+      out[at] = next;
+    });
+    return out;
+  }
+  if (!before || !after || typeof before !== "object" || typeof after !== "object") return after;
+  let out = after;
+  for (const key of Object.keys(after)) {
+    const next = serviceRefTreeMapped(before[key], after[key], moves);
+    if (next === after[key]) continue;
+    if (out === after) out = { ...after };
+    out[key] = next;
+  }
+  const key = before.markId + ":" + before.service;
+  if (typeof before.markId === "string" && after.markId === before.markId && Number.isInteger(before.service) && moves.has(key)) {
+    const service = moves.get(key);
+    if (service !== after.service) out = { ...out, service };
+  }
+  return out;
+}
+
+/**
+ * Явная карта исчезнувших функций; after уже прошёл точный followServiceRefs.
+ * null вместо карты отменяет смену. to:null оставляет индекс за концом списка,
+ * как обычная потерянная ссылка: файл совместим, новый сервис её не оживит.
+ */
+export function applyServiceRefMapping(before, after, mapping = []) {
+  if (!before || !after || before.id !== after.id) throw modelError("serviceRefMapping");
+  if (mapping === null) return { project: before, changed: false };
+  const changes = serviceRefChanges(before, after);
+  if (!Array.isArray(mapping) || mapping.length !== changes.length) throw modelError("serviceRefMapping");
+  const expected = new Map(changes.map(row => [row.markId + ":" + row.from, row]));
+  const moves = new Map();
+  for (const row of mapping) {
+    const key = row?.markId + ":" + row?.from;
+    const change = expected.get(key);
+    if (!change || typeof row.markId !== "string" || moves.has(key) || !Number.isInteger(row.from) || row.to !== null && (!Number.isInteger(row.to) || !change.choices.some(choice => choice.index === row.to))) throw modelError("serviceRefMapping");
+    moves.set(key, row.to === null ? change.choices.length : row.to);
+  }
+  if (moves.size === 0) return { project: after, changed: after !== before };
+  const patch = {};
+  const beforeBindings = new Map(logicBindingsList(before).map(binding => [binding.id, binding]));
+  const bindings = logicBindingsList(after);
+  const mappedBindings = bindings.map(binding => {
+    const previous = beforeBindings.get(binding.id);
+    const key = previous?.markId + ":" + previous?.service;
+    if (!previous || previous.markId !== binding.markId || !moves.has(key) || moves.get(key) === binding.service) return binding;
+    return { ...binding, service: moves.get(key) };
+  });
+  if (mappedBindings.some((binding, at) => binding !== bindings[at])) patch.logicBindings = mappedBindings;
+  const beforeScenarios = new Map(scenariosList(before).map(scenario => [scenario.id, scenario]));
+  const scenarios = scenariosList(after);
+  const mappedScenarios = scenarios.map(scenario => {
+    const previous = beforeScenarios.get(scenario.id);
+    if (scenario.kind !== "block" || previous?.kind !== "block") return scenario;
+    const targets = serviceRefTreeMapped(previous.targets, scenario.targets, moves);
+    return targets === scenario.targets ? scenario : { ...scenario, targets };
+  });
+  if (mappedScenarios.some((scenario, at) => scenario !== scenarios[at])) patch.scenarios = mappedScenarios;
+  const project = Object.keys(patch).length ? { ...after, ...patch } : after;
+  return { project, changed: project !== before };
 }
 
 // Ссылки блоков на сервисы, которых у живой метки нет: `[{markId, service}]`.
@@ -14315,8 +14778,36 @@ function colorDistanceText(distance) {
   return distance.toFixed(1).replace(".", ",");
 }
 
+function installationValidationProblems(project) {
+ const result=[];
+ for(const mark of project.marks||[]){
+  if(mark.mounting&&(!mountingValid(mark.mounting)||(!markPlace(project,mark).object&&effectiveMarkGeometry(project,mark).issues.length)))result.push(problem("mountingMarkInvalid",{label:labelOf(project,mark.id)},mark.id,"warning"));
+  if(mark.device?.sectionId&&!openingSectionsOf(project,mark.device.doorId).some(s=>s.id===mark.device.sectionId&&s.operation!=="fixed"))result.push(problem("sensorSectionInvalid",{label:labelOf(project,mark.id)},mark.id,"warning"));
+  if(mark.curtainInstallation&&(!curtainInstallationValid(mark.curtainInstallation)||effectiveCurtainGeometry(project,{kind:"mark",id:mark.id},1).issues.length))result.push(problem("curtainMarkIncomplete",{label:labelOf(project,mark.id)},mark.id,"warning"));
+ }
+ for(const object of project.schemeObjects||[]){
+  if(object.mounting&&(!mountingValid(object.mounting)||effectiveObjectGeometry(project,object).issues.length))result.push(problem("mountingObjectInvalid",{name:schemeObjectNameOf(project,object)},object.id,"warning"));
+  if(object.curtainInstallation&&(!curtainInstallationValid(object.curtainInstallation)||effectiveCurtainGeometry(project,{kind:"object",id:object.id},1).issues.length))result.push(problem("curtainObjectIncomplete",{name:schemeObjectNameOf(project,object)},object.id,"warning"));
+ }
+ for(const scheme of project.schemes||[])if(scheme.ceiling&&(!mountingCeilingValid(scheme.ceiling)||effectiveCeilingSurfaces(project,scheme.id,null).issues.length))result.push(problem("ceilingSchemeInvalid",{name:scheme.name},scheme.id,"warning"));
+ for(const outline of project.outlines||[])if(outline.ceiling&&(!mountingCeilingValid(outline.ceiling)||effectiveCeilingSurfaces(project,outline.schemeId,null,outline.id).issues.length))result.push(problem("ceilingOutlineInvalid",{name:outlineLabel(project,outline)},outline.id,"warning"));
+ for(const openingId of new Set((project.openingSections||[]).map(r=>r.openingId))){
+  const opening=findOpening(project,openingId);
+  if(!opening||!openingSectionsValid(openingSectionsOf(project,openingId)))for(const section of openingSectionsOf(project,openingId))result.push(problem("openingSectionInvalid",{id:section.id},section.id,"warning"));
+ }
+ const owner=row=>!!row.markId!==!!row.objectId&&(row.markId?!!findMark(project,row.markId):!!findSchemeObject(project,row.objectId));
+ for(const row of project.mountingConnections||[])if(!owner(row)||!mountingConnectionValid(row))result.push(problem("mountingConnectionInvalid",{id:row.id},row.id,"warning"));
+ for(const row of project.objectVolumes||[])if(!findSchemeObject(project,row.objectId)||!clearanceVolumeValid(row))result.push(problem("objectVolumeInvalid",{id:row.id},row.id,"warning"));
+ for(const row of project.objectMountSections||[]){
+  const refs=[...(Array.isArray(row.freeVolumeIds)?row.freeVolumeIds:[]),...(Array.isArray(row.serviceVolumeIds)?row.serviceVolumeIds:[])];
+  if(!findSchemeObject(project,row.objectId)||typeof row.label!=="string"||!["front","back","left","right","top","bottom"].includes(row.surface)||!Array.isArray(row.freeVolumeIds)||!Array.isArray(row.serviceVolumeIds)||refs.some(id=>!project.objectVolumes?.some(v=>v.id===id&&v.objectId===row.objectId))||[["freeVolumeIds","free"],["serviceVolumeIds","service"]].some(([field,kind])=>(row[field]||[]).some?.(id=>project.objectVolumes?.find(v=>v.id===id)?.kind!==kind)))result.push(problem("objectMountSectionInvalid",{id:row.id},row.id,"warning"));
+ }
+ for(const row of project.curtainRows||[])if(!owner(row)||!curtainRowValid(row))result.push(problem("curtainRowInvalid",{id:row.id},row.id,"warning"));
+ return result;
+}
+
 export function validate(project) {
-  const problems = [];
+  const problems = installationValidationProblems(project);
 
   const seenCodes = new Map();
   for (const type of project.markTypes) {
@@ -14397,6 +14888,10 @@ export function validate(project) {
     if (!opening) continue;
     // Метке в откосе в проёме и место (правка 2026-11-20).
     if (markInReveal(project, mark)) continue;
+    // Явная связь контакта с этим проёмом уже задаёт назначенное место.
+    // Раму, створку и секцию из неё не выводим; геометрический hit сохраняется.
+    if (Object.hasOwn(mark.device || {}, "doorId") && mark.device.doorId === opening.id
+      && markDeviceOf(project, mark.id)?.services.some(service => service.type === "ContactSensor")) continue;
     problems.push(
       problem(
         "markInOpening",
@@ -14584,10 +15079,20 @@ export function validate(project) {
       // или сервис — правкой аксессуара (`followServiceRefs`).
       const gone = scenarioServiceRefs(scenario.targets, []).some((ref) => {
         const count = serviceCount(ref.markId);
-        return count !== null && ref.service >= count;
+        return count === null || ref.service >= count;
       });
       if (gone) problems.push(problem("scenarioServiceMissing", { name: scenario.name || "" }, scenario.id, "warning"));
     }
+  }
+  const bindingProfiles = new Map();
+  for (const binding of logicBindingsList(project)) {
+    if (!binding) continue;
+    if (!bindingProfiles.has(binding.markId)) bindingProfiles.set(binding.markId, markDeviceOf(project, binding.markId));
+    const profile = bindingProfiles.get(binding.markId);
+    if (profile && Number.isInteger(binding.service) && binding.service >= 0 && binding.service < profile.services.length) continue;
+    const mark = findMark(project, binding.markId);
+    const scenario = findScenario(project, binding.scenarioId);
+    problems.push(problem("bindingServiceMissing", { name: scenario?.name || "", label: mark ? markLabel(project, mark) : problemSubject("mark") }, binding.id, "warning"));
   }
 
   return problems;
@@ -14883,7 +15388,7 @@ export function selectionProperties(project, ids) {
     typeId: (mark) => mark.typeId,
     roomId: (mark) => markRoomManual(mark) ? mark.roomId || "" : "@auto",
     location: (mark) => mark.location || "",
-    heightAboveFloor: (mark) => markSizes(project, mark).heightAboveFloor,
+    heightAboveFloor: (mark) => effectiveMarkPlace(project, mark).heightAboveFloor,
     equipmentId: (mark) => {
       const placed = placementsAt(project, mark.id);
       return placed.length > 1 ? "@multiple" : placed[0]?.equipmentId || "";
@@ -14923,8 +15428,8 @@ export function updateSelectedMarks(project, ids, patch = {}) {
       fields.roomId = patch.roomId === "@auto" ? mark.roomId : patch.roomId || null;
     }
     if ("location" in patch) fields.location = String(patch.location || "");
-    if ("heightAboveFloor" in patch) fields.heightAboveFloor = patch.heightAboveFloor;
     if (Object.keys(fields).length) next = updateMark(next, mark.id, fields).project;
+    if ("heightAboveFloor" in patch) next=setEffectiveMarkDimensions(next,mark.id,{heightAboveFloor:patch.heightAboveFloor}).project;
     if ("equipmentId" in patch) {
       const placed = placementsAt(next, mark.id)[0];
       if (placed) {
@@ -14961,6 +15466,7 @@ function selectionArrangeInside(points) {
   if(points.some(p=>![p.x,p.y].every(Number.isFinite)||p.x < -1e-9||p.y < -1e-9||p.x > 1+1e-9||p.y > 1+1e-9)) throw new Error(strings.arrange.outside);
 }
 function selectionArrangeObject(project,scheme,object,matrix) {
+  object=effectiveSchemeObject(project,object);
   const transform=point=>{
     const fraction=planMmToFraction(project,scheme.id,point);
     if(!fraction) throw new Error(strings.arrange.noOrigin);
@@ -15001,9 +15507,13 @@ export function arrangeSelectedMarks(project, ids, options) {
   const movedObjects=new Set();
   for(const row of plan.rows) for(const item of row.marks) {
     if(item.object) {
-      if(!movedObjects.has(item.object.id)) next=updateSchemeObject(next,item.object.id,item.object.patch).project;
+      if(!movedObjects.has(item.object.id)){
+       const body=findSchemeObject(next,item.object.id),before=effectiveObjectGeometry(next,body).pointMm,after=item.object.patch.atMm;
+       if(body.mounting&&before&&after)next=moveEntityMounting(next,{kind:"object",id:body.id},{x:after.x-before.x,y:after.y-before.y}).project;
+       next=updateSchemeObject(next,item.object.id,item.object.patch).project;
+      }
       movedObjects.add(item.object.id);
-    } else next=updateMark(next,item.id,{points:item.points}).project;
+    } else next=updateMarkPoints(next,item.id,item.points).project;
   }
   return {project:next,ids:plan.ids};
 }
@@ -15031,6 +15541,8 @@ function selectionRepeatMarks(project,plan,options) {
           const added=addSchemeObject(next,{...old,...item.object.patch});
           next=added.project;
           objectId=added.schemeObject.id;objects.set(old.id,objectId);
+          const snapshot=mountingCopySnapshot(project,{kind:"object",id:old.id}),at=item.object.patch.atMm,from=snapshot.pointMm;
+          next=mountingCopyTo(next,snapshot,{kind:"object",id:objectId},at&&from?{x:at.x-from.x,y:at.y-from.y}:{x:0,y:0});
           if(old.colors) next=withProject(next,{schemeObjects:next.schemeObjects.map(object=>object.id===objectId?{...object,colors:clone(old.colors)}:object)});
         }
         copied.objectId=objectId;
@@ -15038,8 +15550,16 @@ function selectionRepeatMarks(project,plan,options) {
       const numberKey=original.typeId+":"+original.number;
       if(numbers.has(numberKey)) copied.number=numbers.get(numberKey);else numbers.set(numberKey,copied.number);
       next=withProject(next,{marks:next.marks.map(mark=>mark.id===copied.id?copied:mark)});
+      {
+       const snapshot=mountingCopySnapshot(project,{kind:"mark",id:original.id});
+       if(item.object){snapshot.mounting=null;snapshot.curtainInstallation=null;}
+       const at=planFractionToMm(next,plan.schemeId,item.points[0]),from=snapshot.pointMm;
+       next=mountingCopyTo(next,snapshot,{kind:"mark",id:copied.id},at&&from?{x:at.x-from.x,y:at.y-from.y}:{x:0,y:0});
+      }
       mapping.set(original.id,copied.id);ids.push(copied.id);
     }
+    for(const [oldId,newId] of objects)next=remapRepeatedMountingHost(next,project,{kind:"object",id:oldId},{kind:"object",id:newId},objects);
+    for(const [oldId,newId] of mapping)next=remapRepeatedMountingHost(next,project,{kind:"mark",id:oldId},{kind:"mark",id:newId},objects);
     for(const row of rows) {
       if(!row.groupId||row.marks.length<2) continue;
       const mint=idMint(next),old=findGroup(project,row.groupId),markIds=row.marks.map(item=>mapping.get(item.id));
@@ -15122,7 +15642,7 @@ export function addReviewNote(project, input = {}) {
 
 export function updateReviewNote(project, noteId, patch = {}) {
   const before = (project.reviewNotes || []).find(note => note.id === noteId);
-  if (!before || Object.keys(patch).some(key => !["text", "author", "status"].includes(key))) throw reviewNotesError("reviewNoteInvalid");
+  if (!before || before.deleted || Object.keys(patch).some(key => !["text", "author", "status"].includes(key))) throw reviewNotesError("reviewNoteInvalid");
   const fields = { ...patch };
   for (const key of ["text", "author"]) if (typeof fields[key] === "string") fields[key] = fields[key].trim();
   if (Object.keys(fields).every(key => fields[key] === before[key])) return { project, note: before };
@@ -15130,9 +15650,19 @@ export function updateReviewNote(project, noteId, patch = {}) {
   return { project: withProject(project, { reviewNotes: project.reviewNotes.map(item => item.id === noteId ? note : item) }), note };
 }
 
-export function addReviewReply(project, noteId, input = {}) {
+/** Сохраняем ревизию удаления: повтор старого пакета не возвращает обсуждение. */
+export function deleteReviewNote(project, noteId) {
   const before = (project.reviewNotes || []).find(note => note.id === noteId);
   if (!before) throw reviewNotesError("reviewNoteInvalid");
+  if (before.deleted) return { project, note: before };
+  const note = reviewNoteRead({ ...before, deleted: true, revision: newStorageId(),
+    baseRevision: before.revision, ancestors: [...(before.ancestors || []), before.revision], updatedAt: nowIso() });
+  return { project: withProject(project, { reviewNotes: project.reviewNotes.map(item => item.id === noteId ? note : item) }), note };
+}
+
+export function addReviewReply(project, noteId, input = {}) {
+  const before = (project.reviewNotes || []).find(note => note.id === noteId);
+  if (!before || before.deleted) throw reviewNotesError("reviewNoteInvalid");
   const mint = idMint(project);
   const reply = reviewReplyRead({ id: mint.next("reviewReplies"), key: newStorageId(),
     text: typeof input.text === "string" ? input.text.trim() : input.text,
@@ -15161,4 +15691,465 @@ export function mergeProjectReviewNotes(project, notesToMerge) {
       replies: (note.replies || []).map(reply => replies.get(reply.key) || { ...reply, id: mint.next("reviewReplies") }) };
   });
   return { ...result, project: withProject(project, { reviewNotes: notes, counters: mint.counters }) };
+}
+
+/** Первый явный физический кабель; управление и профиль аксессуара не меняются. */
+export function electricalMarkIsPhysical(project,markOrId) {
+  const mark=typeof markOrId==="string"?project.marks?.find(item=>item.id===markOrId):markOrId;
+  if(!mark||mark.kind==="comment")return false;
+  if(mark.electrical?.nature)return mark.electrical.nature==="physical";
+  return markDeviceOf(project,mark.id)?.kind!=="virtualSwitch";
+}
+export function createRoutingLine(project, input) {
+  for(const end of [input?.source,input?.junction,...(Array.isArray(input?.recipients)?input.recipients:[])].filter(Boolean)) {
+    const markId=end.nodeId?project.routingNodes?.find(node=>node.id===end.nodeId)?.host?.markId:end.host?.markId;
+    if(markId&&markId!=="0"&&!electricalMarkIsPhysical(project,markId))return {project,changed:false,problems:[{...routingIssue("virtualPhysicalAssignment","host",[{collection:"marks",id:markId}]),messageKey:"electricalProject.problems.virtualPhysicalAssignment"}]};
+  }
+  const mint = idMint(project);
+  const prepared = routingPrepareLine(project, input, mint);
+  if (prepared.problems.length) return { project, changed: false, problems: prepared.problems };
+  const checked = routingPreparePatch(project, { put: prepared.patch }, {}, mint);
+  if (checked.problems.length) return { project, changed: false, problems: checked.problems };
+  const after = withProject(project, { ...prepared.patch, counters: mint.counters, routingVersion: 1, formatVersion: FORMAT_VERSION_ROUTING });
+  return { project: { ...after, formatVersion: projectFormatVersion(after) }, changed: true, problems: [], line: prepared.line };
+}
+
+/** Атомарный типизированный монтажный patch; mint не меняет исходный объект. */
+export function applyRoutingPatch(project, patch, options = {}) {
+  const mint = idMint(project);
+  const prepared = routingPreparePatch(project, patch, options, mint);
+  if (prepared.problems.length || !prepared.patch) return { project, changed: false, problems: prepared.problems };
+  const after = withProject(project, { ...prepared.patch, counters: mint.counters, routingVersion: 1, formatVersion: FORMAT_VERSION_ROUTING });
+  return { project: { ...after, formatVersion: projectFormatVersion(after) }, changed: true, problems: [] };
+}
+
+/** Accept one sealed physical routing proposal through the ordinary model writer. */
+export function applyRoutingProposal(project, proposal) {
+  return routingApplyProposal(project, proposal, applyRoutingPatch);
+}
+
+export function setRoutingLedFeeds(project, input) {
+  if(input?.markId&&!electricalMarkIsPhysical(project,input.markId))return {project,changed:false,problems:[{...routingIssue("virtualPhysicalAssignment","markId",[{collection:"marks",id:input.markId}]),messageKey:"electricalProject.problems.virtualPhysicalAssignment"}]};
+  return routingSetLedFeeds(project, input, applyRoutingPatch);
+}
+
+export function setMarkElectrical(project, markId, input, options = {}) {
+  const mark = project.marks.find(item => item.id === markId && item.kind !== "comment");
+  const prepared = electricalMarkData(input,project,markId);
+  if (!mark || prepared.problems.length || options.expectedStamp && options.expectedStamp !== routingInputStamp(project)) return { project, changed: false, problems: prepared.problems.length ? prepared.problems : [routingIssue("stale")] };
+  if (routingInputStamp(mark.electrical || null) === routingInputStamp(prepared.value)) return { project, changed: false, problems: [] };
+  const next = { ...mark };
+  if (prepared.value) next.electrical = prepared.value; else delete next.electrical;
+  const after = withProject(project, { marks: project.marks.map(item => item.id === markId ? next : item) });
+  return { project: { ...after, formatVersion: projectFormatVersion(after) }, changed: true, problems: [] };
+}
+
+// ——— Explicit installation geometry (E5), additive to markPlace ———
+export function effectiveCeilingSurfaces(project,schemeId,pointMm,outlineId=null) {
+ const fraction=pointMm?planMmToFraction(project,schemeId,pointMm):null;
+ const outline=outlineId?(project.outlines||[]).find(o=>o.id===outlineId&&o.schemeId===schemeId):fraction?outlineAtPoint(project,schemeId,fraction):null;
+ const scheme=findScheme(project,schemeId);
+ const ceiling=outline?.ceiling||scheme?.ceiling;
+ const legacy=wallHeightOf(project,{schemeId,roomId:outline?.roomId});
+ const slope=pointMm?slopeAtPoint(project,schemeId,pointMm):null;
+ const sloped=!!slope;
+ const slopeHeightMm=sloped?slopesHeightAt(outlineSlopes(outline),pointMm,ceiling?.finished?.heightMm??legacy):null;
+ const base=resolveCeilingSurfaces({ceiling,legacyFinishedMm:legacy,slopeHeightMm,sloped,hasCeiling:outline?outlineHasCeiling(project,outline):true});
+ let normal={x:0,y:0,z:1};
+ if(sloped&&Number.isFinite(slopeHeightMm)){
+  const dx=slopesHeightAt(outlineSlopes(outline),{x:pointMm.x+1,y:pointMm.y},base.finishedMm)-slopeHeightMm;
+  const dy=slopesHeightAt(outlineSlopes(outline),{x:pointMm.x,y:pointMm.y+1},base.finishedMm)-slopeHeightMm;
+  if(Number.isFinite(dx)&&Number.isFinite(dy))normal={x:-dx,y:-dy,z:1};
+ }
+ return {...base,outlineId:outline?.id||null,sloped,normal};
+}
+
+// Display adapter. Legacy records retain exactly the old reader's result.
+export function effectiveMarkPlace(project,mark) {
+ const place=markPlace(project,mark);
+ const entity=place.object||mark;
+ if(!entity?.mounting){
+  if(entity?.curtainInstallation&&mark.kind==="line"){
+   const curtain=effectiveCurtainGeometry(project,{kind:"mark",id:mark.id});
+   const points=curtain.pointsMm.map(p=>planMmToFraction(project,mark.schemeId,p));
+   if(points.length>=2&&points.every(Boolean))return {...place,points,bridged:true,curtainGeometry:curtain};
+  }
+  return place;
+ }
+ const g=effectiveMarkGeometry(project,mark);
+ const fraction=g.pointMm?planMmToFraction(project,mark.schemeId,g.pointMm):null;
+ const linePoints=mark.kind==="line"?(entity.curtainInstallation?effectiveCurtainGeometry(project,{kind:"mark",id:mark.id}).pointsMm:effectiveMarkPath(project,mark).vertices).map(p=>planMmToFraction(project,mark.schemeId,p)):null;
+ const size=g.body?.sizeMm;
+ const upright=g.orientation==="upright";
+ const sizes={...place.sizes,heightAboveFloor:g.centerMm,heightAboveFloorFrom:"mounting",heightAboveFloorOwn:true};
+ if(size){sizes.length=size.x;sizes.width=upright?size.z:size.y;sizes.depth=upright?size.y:size.z;}
+ return {...place,atMm:g.pointMm,points:mark.kind==="point"&&fraction?[fraction]:linePoints?.every(Boolean)?linePoints:place.points,
+  bridged:!!fraction,turnDeg:Math.atan2(g.frame.x.y,g.frame.x.x)*180/Math.PI,sizes,heightAboveFloor:g.centerMm,
+  orientation:g.orientation,geometry:g};
+}
+export function effectiveSchemeObject(project,object) {
+ if(!object?.mounting)return object;
+ const g=effectiveObjectGeometry(project,object);
+ if(!g.pointMm)return object;
+ return {...object,atMm:g.pointMm,turnDeg:Math.atan2(g.frame.x.y,g.frame.x.x)*180/Math.PI,
+  heightAboveFloorMm:g.bottomMm,heightMm:g.body?.sizeMm.z??object.heightMm};
+}
+function moveEntityMounting(project,target,deltaMm) {
+ const entity=mountingEntity(project,target);
+ const geometry=target.kind==="mark"?effectiveMarkGeometry(project,entity):effectiveObjectGeometry(project,entity);
+ if(!entity?.mounting||!geometry.pointMm)return {project,changed:false};
+ const mount=clone(entity.mounting);
+ const host=mountingHostContext(project,entity,new Set(target.kind==="object"?[entity.id]:[]));
+ if(["free","floor","ceiling"].includes(mount.host.kind)){
+  mount.position={...mount.position,xMm:geometry.pointMm.x+deltaMm.x,yMm:geometry.pointMm.y+deltaMm.y};
+ }else{
+  if(!host.hostFrame?.origin)return {project,changed:false};
+  const frame=host.hostFrame;
+  const dx=geometry.pointMm.x+deltaMm.x-frame.origin.x;
+  const dy=geometry.pointMm.y+deltaMm.y-frame.origin.y;
+  mount.position={...mount.position,alongMm:dx*frame.x.x+dy*frame.x.y,[host.hostHorizontal?"acrossMm":"normalMm"]:dx*frame.y.x+dy*frame.y.y};
+ }
+ return setEntityMounting(project,target,{mounting:mount});
+}
+
+function remapRepeatedMountingHost(project,source,oldTarget,newTarget,objects) {
+ const original=mountingEntity(source,oldTarget);
+ const host=original.mounting?.host;
+ if(host?.kind!=="objectSection"||!objects.has(host.id))return project;
+ const objectId=objects.get(host.id);
+ const oldSections=(source.objectMountSections||[]).filter(section=>section.objectId===host.id);
+ const newSections=(project.objectMountSections||[]).filter(section=>section.objectId===objectId);
+ const sectionId=newSections[oldSections.findIndex(section=>section.id===host.sectionId)]?.id;
+ if(!sectionId)return project;
+ const current=mountingEntity(project,newTarget);
+ const inputs=mountingConnectionsOf(project,newTarget);
+ const oldInputs=mountingConnectionsOf(source,oldTarget);
+ const connectionPoints=inputs.map((input,i)=>input.reference==="host"&&oldInputs[i]?{...input,position:clone(oldInputs[i].position)}:input);
+ const patch={mounting:{...current.mounting,host:{...host,id:objectId,sectionId},position:clone(original.mounting.position)},...(inputs.length?{connectionPoints}:{})};
+ const result=setEntityMounting(project,newTarget,patch);
+ if(result.problems?.length)throw new Error(strings.mounting.invalid);
+ return result.project;
+}
+function mountingCopySnapshot(project,target) {
+ const entity=mountingEntity(project,target);
+ const geometry=target.kind==="mark"?effectiveMarkGeometry(project,entity):effectiveObjectGeometry(project,entity);
+ return {schemeId:entity.schemeId,pointMm:geometry.pointMm,mounting:clone(entity.mounting||null),connections:clone(mountingConnectionsOf(project,target)),curtainInstallation:clone(entity.curtainInstallation||null),rows:clone(curtainRowsOf(project,target)),
+ volumes:target.kind==="object"?clone((project.objectVolumes||[]).filter(v=>v.objectId===target.id)):[],sections:target.kind==="object"?clone((project.objectMountSections||[]).filter(v=>v.objectId===target.id)):[]};
+}
+function mountingCopyTo(project,snapshot,target,delta) {
+ const entity=mountingEntity(project,target),mount=clone(snapshot.mounting);
+ const checked=result=>{if(result.problems?.length)throw new Error(strings.mounting.invalid);return result.project;};
+ if(mount){
+  if(["floor","ceiling"].includes(mount.host.kind)&&snapshot.schemeId!==entity.schemeId){mount.host.id=entity.schemeId;delete mount.host.outlineId;}
+  project=checked(setEntityMounting(project,target,{mounting:mount}));
+  project=checked(moveEntityMounting(project,target,delta));
+ }
+ const clean=row=>{const out=clone(row);for(const field of ["id","key","markId","objectId"])delete out[field];return out;};
+ const connectionIds=new Map();
+ if(snapshot.connections.length){
+  const host=mountingHostContext(project,mountingEntity(project,target),new Set()).hostFrame;
+  const rows=snapshot.connections.map(row=>{
+   const copy=clean(row);
+   if(copy.reference==="floor"){copy.position.xMm+=delta.x;copy.position.yMm+=delta.y;}
+   if(copy.reference==="host"&&host?.origin){copy.position.xMm+=delta.x*host.x.x+delta.y*host.x.y;copy.position.yMm+=delta.x*host.y.x+delta.y*host.y.y;copy.position.zMm+=delta.x*host.z.x+delta.y*host.z.y;}
+   return copy;
+  });
+  project=checked(setEntityMounting(project,target,{connectionPoints:rows}));
+  mountingConnectionsOf(project,target).forEach((row,i)=>connectionIds.set(snapshot.connections[i].id,row.id));
+ }
+ if(target.kind==="object"&&(snapshot.volumes.length||snapshot.sections.length)){
+  const mapping=new Map(snapshot.volumes.map((v,i)=>[v.id,"draft:"+(i+1)]));
+  const volumes=snapshot.volumes.map(v=>({...clean(v),id:mapping.get(v.id)}));
+  const mountSections=snapshot.sections.map(s=>({...clean(s),freeVolumeIds:s.freeVolumeIds.map(id=>mapping.get(id)),serviceVolumeIds:s.serviceVolumeIds.map(id=>mapping.get(id))}));
+  project=checked(setObjectClearance(project,target.id,{volumes,mountSections}));
+ }
+ if(snapshot.curtainInstallation){
+  const installation=clone(snapshot.curtainInstallation);
+  if(installation.connectionPointId)installation.connectionPointId=connectionIds.get(installation.connectionPointId)||null;
+  project=checked(setCurtainInstallation(project,target,{installation,rows:snapshot.rows.map(clean)}));
+ }
+ return project;
+}
+export function mountingOwnerOf(project,mark) {
+ const place=markPlace(project,mark);
+ return place.object?{kind:"object",id:place.object.id}:{kind:"mark",id:mark.id};
+}
+export function mountingEntity(project,target) {
+ return (project[target?.kind==="mark"?"marks":target?.kind==="object"?"schemeObjects":target?.kind==="scheme"?"schemes":target?.kind==="outline"?"outlines":""]||[]).find(x=>x.id===target?.id)||null;
+}
+export function mountingConnectionsOf(project,target) {
+ return (project.mountingConnections||[]).filter(x=>x[target.kind==="object"?"objectId":"markId"]===target.id);
+}
+function mountingHostContext(project,entity,seen) {
+ const h=entity.mounting?.host;
+ if(!h||h.kind==="free")return {hostValid:true,hostFrame:mountingFrame({x:0,y:0,z:0})};
+ if(h.kind==="floor"||h.kind==="ceiling"){
+  const valid=!!findScheme(project,h.id)&&h.id===entity.schemeId&&(!h.outlineId||project.outlines?.some(o=>o.id===h.outlineId&&o.schemeId===h.id));
+  const p=entity.mounting.position||{};
+  const at=Number.isFinite(p.xMm)&&Number.isFinite(p.yMm)?{x:p.xMm,y:p.yMm}:entity.atMm||entity.points?.[0]&&planFractionToMm(project,entity.schemeId,entity.points[0]);
+  const surface=h.kind==="ceiling"?effectiveCeilingSurfaces(project,h.id,at,h.outlineId):null;
+  const z=surface?(h.part==="structural"?surface.structuralMm:surface.finishedMm):0;
+  return {hostValid:valid,hostFrame:mountingFrame(Number.isFinite(z)?{x:0,y:0,z}:null),surfaceNormal:surface?.normal};
+ }
+ if(h.kind==="objectSection") {
+  const o=findSchemeObject(project,h.id),section=(project.objectMountSections||[]).find(x=>x.id===h.sectionId&&x.objectId===h.id);
+  if(!o||!section||o.schemeId!==entity.schemeId||seen.has(o.id))return {hostValid:false,hostFrame:null};
+  const geometry=effectiveObjectGeometry(project,o,new Set(seen));
+  if(!geometry.body)return {hostValid:true,hostFrame:{...geometry.frame,origin:null}};
+  const dims=geometry.body.sizeMm;
+  const axis={front:"y",back:"y",left:"x",right:"x",top:"z",bottom:"z"}[section.surface];
+  if(!axis)return {hostValid:false,hostFrame:null};
+  const sign=["back","left","bottom"].includes(section.surface)?-1:1;
+  const origin=mountingTransform(geometry.frame,{x:axis==="x"?sign*dims.x/2:0,y:axis==="y"?sign*dims.y/2:0,z:axis==="z"?sign*dims.z/2:0});
+  const normal=Object.fromEntries(["x","y","z"].map(k=>[k,geometry.frame[axis][k]*sign]));
+  if(axis==="z")return {hostValid:true,hostFrame:{...geometry.frame,origin},hostHorizontal:true,hostTurnDeg:Math.atan2(geometry.frame.x.y,geometry.frame.x.x)*180/Math.PI,surfaceNormal:normal};
+  const turn=Math.atan2(-normal.x,normal.y)*180/Math.PI;
+  return {hostValid:true,hostFrame:mountingFrame(origin,turn),hostTurnDeg:turn,surfaceNormal:normal};
+ }
+ const opening=h.kind==="opening"?findOpening(project,h.id):null;
+ const wall=findWall(project,opening?.wallId||h.id);
+ if(!wall||wall.schemeId!==entity.schemeId||h.kind==="opening"&&!opening)return {hostValid:false,hostFrame:null};
+ if(h.sectionId&&!(project.openingSections||[]).some(s=>s.id===h.sectionId&&s.openingId===opening?.id))return {hostValid:false,hostFrame:null};
+ const turn=Math.atan2(wall.bMm.y-wall.aMm.y,wall.bMm.x-wall.aMm.x)*180/Math.PI;
+ const f=mountingFrame({x:wall.aMm.x,y:wall.aMm.y,z:opening?.heightAboveFloorMm||0},turn);
+ if(opening) f.origin=mountingTransform(f,{x:opening.atMm,y:0,z:0});
+ if(["left","right"].includes(h.face)){
+  const sign=h.face==="left"?-1:1;
+  f.y={x:f.y.x*sign,y:f.y.y*sign,z:0};
+  f.origin=mountingTransform(f,{x:0,y:wall.thicknessMm/2,z:0});
+ }
+ return {hostValid:true,hostFrame:f,hostTurnDeg:turn+(h.face==="left"?180:0),surfaceNormal:{...f.y}};
+}
+function mountingPlanPoint(entity,legacy,host) {
+ const m=entity.mounting,p=m?.position;
+ if(!m||!p)return legacy;
+ if(["free","floor","ceiling"].includes(m.host.kind))return Number.isFinite(p.xMm)&&Number.isFinite(p.yMm)?{x:p.xMm,y:p.yMm}:legacy;
+ const at=mountingHostPoint(host.hostFrame,p,host.hostHorizontal);
+ return at?{x:at.x,y:at.y}:legacy;
+}
+export function effectiveObjectGeometry(project,object,seen=new Set()) {
+ if(!object)return resolveMountingGeometry({});
+ if(seen.has(object.id))return {...resolveMountingGeometry({owner:{kind:"object",id:object.id}}),issues:[{code:"mountingCycle"}]};
+ seen.add(object.id);
+ const corners=schemeObjectCorners(object);
+ const host=mountingHostContext(project,object,seen);
+ const at=mountingPlanPoint(object,object.atMm||schemeObjectMiddleMm(corners),host);
+ const spans=schemeObjectSpansMm(object,corners),surface=effectiveCeilingSurfaces(project,object.schemeId,at);
+ const owner={kind:"object",id:object.id};
+ return resolveMountingGeometry({owner,pointMm:at,turnDeg:object.turnDeg||0,
+  bodySizeMm:{x:spans.widthMm,y:spans.depthMm,z:typeof object.heightMm==="number"?object.heightMm:null},
+  sizes:{},legacySeat:"upright",legacyBottomMm:object.heightAboveFloorMm??0,mounting:object.mounting,
+  ...host,...surface,surfaceIssues:object.mounting&&(object.mounting.host?.kind==="ceiling"||["finishedCeiling","structuralCeiling"].includes(object.mounting.elevation?.reference))?surface.issues:[],surfaceNormal:host.surfaceNormal||surface.normal,surfaceProvenance:surface.provenance,connections:mountingConnectionsOf(project,owner)});
+}
+export function effectiveMarkGeometry(project,mark,options={}) {
+ if(!mark)return resolveMountingGeometry({});
+ const place=markPlace(project,mark),owner=mountingOwnerOf(project,mark);
+ if(place.object) {
+  const g=effectiveObjectGeometry(project,place.object);
+  const ownConnections=mountingConnectionsOf(project,{kind:"mark",id:mark.id});
+  if(!ownConnections.length)return g;
+  const host=mountingHostContext(project,place.object,new Set([place.object.id]));
+  const connectionPoints=mountingResolveConnections(ownConnections,g.frame,host.hostFrame);
+  return {...g,connectionPoints,issues:[...g.issues,...connectionPoints.filter(c=>!c.pointMm).map(c=>({code:"mountingConnection",connectionPointId:c.id}))]};
+ }
+ const host=mountingHostContext(project,mark,new Set());
+ const at=options.pointMm&&!options.retainPosition?options.pointMm:mountingPlanPoint(mark,place.atMm,host);
+ const surface=effectiveCeilingSurfaces(project,mark.schemeId,at);
+ return resolveMountingGeometry({owner,pointMm:at,resolvedPointMm:options.pointMm&&!options.retainPosition?options.pointMm:null,turnDeg:place.turnDeg??mark.turnDeg??0,sizes:place.sizes,
+  legacySeat:markAxisSeat(project,mark),mounting:mark.mounting,...host,
+  ...surface,surfaceIssues:mark.mounting&&(mark.mounting.host?.kind==="ceiling"||["finishedCeiling","structuralCeiling"].includes(mark.mounting.elevation?.reference))?surface.issues:[],surfaceNormal:host.surfaceNormal||surface.normal,surfaceProvenance:surface.provenance,connections:mountingConnectionsOf(project,owner)});
+}
+export function effectiveMarkPath(project,mark) {
+ const raw=(mark?.points||[]).map(p=>planFractionToMm(project,mark.schemeId,p));
+ if(raw.length<2||raw.some(p=>!p))return {points:[],vertices:[],lengthMm:null,issues:[{code:"mountingPathUnknown"}]};
+ const first=effectiveMarkGeometry(project,mark,{pointMm:raw[0],retainPosition:true});
+ const dx=(first.pointMm?.x??raw[0].x)-raw[0].x,dy=(first.pointMm?.y??raw[0].y)-raw[0].y;
+ const vertices=raw.map(p=>({x:p.x+dx,y:p.y+dy}));
+ const closed=mark.closed?[...vertices,vertices[0]]:vertices;
+ const polygons=(project.outlines||[]).filter(o=>o.schemeId===mark.schemeId).flatMap(o=>[
+  (o.points||[]).map(p=>planFractionToMm(project,mark.schemeId,p)).filter(Boolean),...outlineSlopes(o).map(s=>s.pointsMm)]);
+ const split=mountingSplitPath(closed,polygons);
+ const points=split.map(p=>({...p,z:effectiveMarkGeometry(project,mark,{pointMm:p}).centerMm}));
+ const known=points.every(p=>Number.isFinite(p.z));
+ return {points,vertices,lengthMm:known?points.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p.x-points[i].x,p.y-points[i].y,p.z-points[i].z),0):null,issues:known?[]:[{code:"mountingPathUnknown"}]};
+}
+
+export function effectiveMarkBodies(project,mark) {
+ const geometry=effectiveMarkGeometry(project,mark);
+ if(mark?.kind!=="line"||markPlace(project,mark).object)return geometry.body?[geometry.body]:[];
+ const path=effectiveMarkPath(project,mark),size=geometry.body?.sizeMm;
+ if(path.lengthMm==null||!size)return [];
+ return path.points.slice(1).flatMap((b,i)=>{
+  const a=path.points[i],dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,flat=Math.hypot(dx,dy),length=Math.hypot(flat,dz);
+  if(!length||!flat)return [];
+  const normal={x:-dz*dx/(flat*flat),y:-dz*dy/(flat*flat),z:1};
+  const frame=mountingFrame({x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2},Math.atan2(dy,dx)*180/Math.PI,normal);
+  const body=mountingBody(frame,{x:length,y:size.y,z:size.z});
+  return body?[body]:[];
+ });
+}
+
+export function effectiveMountingInState(project,target,openDoorIds) {
+ const entity=mountingEntity(project,target);
+ const mark=target.kind==="mark"?entity:null;
+ const geometry=mark?effectiveMarkGeometry(project,mark):effectiveObjectGeometry(project,entity);
+ const owner=mark?mountingEntity(project,mountingOwnerOf(project,mark)):entity;
+ const h=owner?.mounting?.host;
+ if(h?.kind!=="opening"||h.part!=="sash"||!openingSectionIsOpen(openDoorIds,h.id,h.sectionId))return geometry;
+ const opening=findOpening(project,h.id),wall=opening&&findWall(project,opening.wallId),section=openingSectionsOf(project,h.id).find(s=>s.id===h.sectionId);
+ if(!opening||!wall||!section)return geometry;
+ return mountingGeometryInFrame(geometry,openingSectionLeaf(wall,opening,section,false)?.frame,openingSectionLeaf(wall,opening,section,true)?.frame);
+}
+
+export function mountingGeometryStamp(project,markId) {
+ const mark=findMark(project,markId),geometry=effectiveMarkGeometry(project,mark);
+ const scheme=mark&&findScheme(project,mark.schemeId);
+ const host=mark?(markPlace(project,mark).object||mark).mounting:null;
+ return routingInputStamp({orientation:geometry.orientation,frame:geometry.frame,sizeMm:geometry.body?.sizeMm,
+  bottomMm:geometry.bottomMm,centerMm:geometry.centerMm,topMm:geometry.topMm,completeness:geometry.completeness,
+  connections:geometry.connectionPoints.map(c=>({reference:c.reference,pointMm:c.pointMm,source:c.source})),
+  mounting:host?{kind:host.host.kind,part:host.host.part,face:host.host.face,position:host.position,elevation:host.elevation,orientation:host.orientation}:null,
+  scale:scheme?.scale,origin:scheme?.origin});
+}
+export function mountingEditStamp(project) {
+ return routingInputStamp({marks:project.marks,objects:project.schemeObjects,schemes:project.schemes,outlines:project.outlines,
+  openings:project.openings,walls:project.walls,...Object.fromEntries(MOUNTING_COLLECTIONS.map(k=>[k,project[k]]))});
+}
+function mountingFailure(project,code,target,field="mounting") {
+ return {project,changed:false,problems:[{code,field,key:[code,target?.kind,target?.id,field].join(":"),target}]};
+}
+export function setEntityMounting(project,target,input={},options={}) {
+ const entity=mountingEntity(project,target);
+ if(!entity||!["mark","object"].includes(target.kind))return mountingFailure(project,"mountingOwner",target);
+ if(options.expectedStamp!=null&&options.expectedStamp!==mountingEditStamp(project))return mountingFailure(project,"mountingStale",target);
+ const hasMount=Object.hasOwn(input,"mounting");
+ if(hasMount&&target.kind==="mark"&&markPlace(project,entity).object)return mountingFailure(project,"mountingOwner",target);
+ if(hasMount&&input.mounting!=null&&!mountingValid(input.mounting))return mountingFailure(project,"mountingShape",target);
+ if(hasMount&&input.mounting!=null) {
+  const h=input.mounting.host;
+  if(h.kind==="objectSection"&&target.kind==="object") {
+   const seen=new Set([target.id]);let id=h.id;
+   while(id){if(seen.has(id))return mountingFailure(project,"mountingCycle",target);seen.add(id);
+    const next=findSchemeObject(project,id)?.mounting?.host;id=next?.kind==="objectSection"?next.id:null;}
+  }
+  if(!mountingHostContext(project,{...entity,mounting:input.mounting},new Set(target.kind==="object"?[target.id]:[])).hostValid)return mountingFailure(project,"mountingHost",target);
+ }
+ const rows=input.connectionPoints,old=mountingConnectionsOf(project,target);
+ if(rows!=null&&(!Array.isArray(rows)||rows.some(r=>!mountingConnectionValid(r)||r.id!=null&&!old.some(o=>o.id===r.id))||new Set(rows.filter(r=>r.id).map(r=>r.id)).size!==rows.filter(r=>r.id).length))return mountingFailure(project,"mountingConnection",target,"connectionPoints");
+ if(rows) {
+  const removed=new Set(old.filter(o=>!rows.some(r=>r.id===o.id)).map(o=>o.id));
+  if((project.routingNodes||[]).some(n=>removed.has(n.host?.connectionPointId)||n.ports?.some(p=>removed.has(p.connectionPointId)))||[...(project.marks||[]),...(project.schemeObjects||[])].some(e=>removed.has(e.curtainInstallation?.connectionPointId)))return mountingFailure(project,"mountingConnectionUsed",target,"connectionPoints");
+ }
+ const key=target.kind==="mark"?"marks":"schemeObjects",mint=idMint(project),fresh={...entity},patch={};
+ if(hasMount){if(input.mounting==null)delete fresh.mounting;else fresh.mounting=clone(input.mounting);}
+ if(JSON.stringify(fresh)!==JSON.stringify(entity))patch[key]=project[key].map(x=>x.id===entity.id?fresh:x);
+ if(rows) {
+  const ownerField=target.kind==="mark"?"markId":"objectId";
+  const made=rows.map(r=>({...clone(r),id:r.id||mint.next("mountingConnections"),key:old.find(o=>o.id===r.id)?.key||newStorageId(),[ownerField]:target.id}));
+  const next=[...(project.mountingConnections||[]).filter(r=>r[ownerField]!==target.id),...made];
+  if(JSON.stringify(next)!==JSON.stringify(project.mountingConnections||[]))patch.mountingConnections=next;
+ }
+ if(!Object.keys(patch).length)return {project,changed:false,problems:[]};
+ const after=withProject(project,{...patch,counters:mint.counters});
+ return {project:{...after,formatVersion:projectFormatVersion(after)},changed:true,problems:[]};
+}
+export function setEntityCeiling(project,target,value,options={}) {
+ const entity=mountingEntity(project,target);
+ if(!entity||!["scheme","outline"].includes(target.kind))return mountingFailure(project,"mountingOwner",target,"ceiling");
+ if(options.expectedStamp!=null&&options.expectedStamp!==mountingEditStamp(project))return mountingFailure(project,"mountingStale",target);
+ if(value!=null&&!mountingCeilingValid(value))return mountingFailure(project,"ceilingShape",target,"ceiling");
+ const fresh={...entity};if(value==null)delete fresh.ceiling;else fresh.ceiling=clone(value);
+ if(JSON.stringify(fresh)===JSON.stringify(entity))return {project,changed:false,problems:[]};
+ const key=target.kind==="scheme"?"schemes":"outlines",after=withProject(project,{[key]:project[key].map(x=>x.id===target.id?fresh:x)});
+ return {project:{...after,formatVersion:projectFormatVersion(after)},changed:true,problems:[]};
+}
+
+export function setMarkOpeningSection(project,markId,openingId,sectionId=null) {
+ const mark=findMark(project,markId),target={kind:"mark",id:markId};
+ if(!mark||openingId!=null&&!findOpening(project,openingId)||sectionId!=null&&!openingSectionsOf(project,openingId).some(s=>s.id===sectionId&&s.operation!=="fixed"))return mountingFailure(project,"openingSectionReference",target,"section");
+ const result=setMarkDevice(project,markId,{doorId:openingId,sectionId:sectionId??undefined});
+ return {project:result.project,changed:result.project!==project,problems:[]};
+}
+
+export function openingSectionsOf(project,openingId) {return (project.openingSections||[]).filter(s=>s.openingId===openingId);}
+export function setOpeningSections(project,openingId,rows,options={}) {
+ const target={kind:"opening",id:openingId},opening=findOpening(project,openingId);
+ if(!opening)return mountingFailure(project,"mountingOwner",target,"sections");
+ if(options.expectedStamp!=null&&options.expectedStamp!==mountingEditStamp(project))return mountingFailure(project,"mountingStale",target);
+ if(rows!==null&&!openingSectionsValid(rows))return mountingFailure(project,"openingSectionsShape",target,"sections");
+ const old=openingSectionsOf(project,openingId),kept=rows||[];
+ if(kept.some(r=>r.id!=null&&!old.some(s=>s.id===r.id)))return mountingFailure(project,"openingSectionsShape",target,"sections");
+ const removed=new Set(old.filter(s=>!kept.some(r=>r.id===s.id)).map(s=>s.id));
+ if(["marks","schemeObjects"].some(k=>(project[k]||[]).some(e=>removed.has(e.mounting?.host?.sectionId)&&e.mounting?.host?.kind==="opening"||k==="marks"&&removed.has(e.device?.sectionId))))return mountingFailure(project,"openingSectionUsed",target,"sections");
+ const mint=idMint(project),made=kept.map((r,index)=>({...clone(r),id:r.id||mint.next("openingSections"),key:old.find(s=>s.id===r.id)?.key||newStorageId(),openingId,order:index}));
+ const list=[...(project.openingSections||[]).filter(s=>s.openingId!==openingId),...made];
+ if(JSON.stringify(list)===JSON.stringify(project.openingSections||[]))return {project,changed:false,problems:[]};
+ const after=withProject(project,{openingSections:list,counters:mint.counters});
+ return {project:{...after,formatVersion:projectFormatVersion(after)},changed:true,problems:[]};
+}
+
+export function objectClearanceGeometry(project,object) {
+ const geometry=effectiveObjectGeometry(project,object);
+ const rows=(project.objectVolumes||[]).filter(r=>r.objectId===object.id);
+ const volumes=rows.map(r=>({...r,body:clearanceVolume(r,geometry.frame)}));
+ return {objectId:object.id,geometry,volumes,...objectClearanceProfile(schemeObjectKeyOf(project,object),geometry,volumes)};
+}
+export function setObjectClearance(project,objectId,input={},options={}) {
+ const target={kind:"object",id:objectId},object=findSchemeObject(project,objectId);
+ if(!object)return mountingFailure(project,"mountingOwner",target);
+ if(options.expectedStamp!=null&&options.expectedStamp!==mountingEditStamp(project))return mountingFailure(project,"mountingStale",target);
+ const old=(project.objectVolumes||[]).filter(r=>r.objectId===objectId),sections=(project.objectMountSections||[]).filter(r=>r.objectId===objectId);
+ const rows=input.volumes??old,places=input.mountSections??sections;
+ if(!Array.isArray(rows)||rows.some(r=>!clearanceVolumeValid(r)||r.id!=null&&!/^draft:[1-9][0-9]*$/.test(r.id)&&!old.some(s=>s.id===r.id))||new Set(rows.filter(r=>r.id).map(r=>r.id)).size!==rows.filter(r=>r.id).length)return mountingFailure(project,"clearanceShape",target,"volumes");
+ if(!Array.isArray(places)||places.some(s=>!s||typeof s.label!=="string"||!["front","back","left","right","top","bottom"].includes(s.surface)||!Array.isArray(s.freeVolumeIds)||!Array.isArray(s.serviceVolumeIds)||s.id!=null&&!sections.some(r=>r.id===s.id)))return mountingFailure(project,"mountSectionShape",target,"mountSections");
+ for(const section of places)for(const [field,kind] of [["freeVolumeIds","free"],["serviceVolumeIds","service"]])if(section[field].some(id=>!rows.some(r=>r.id===id&&r.kind===kind)))return mountingFailure(project,"mountSectionReference",target,"mountSections");
+ if(new Set(places.filter(s=>s.id).map(s=>s.id)).size!==places.filter(s=>s.id).length||places.some(s=>s.access!=null&&(!["accessible","inaccessible","unknown"].includes(s.access.status)||s.access.location!=null&&typeof s.access.location!=="string")))return mountingFailure(project,"mountSectionShape",target,"mountSections");
+ const removed=new Set(sections.filter(s=>!places.some(r=>r.id===s.id)).map(s=>s.id));
+ if(["marks","schemeObjects"].some(k=>(project[k]||[]).some(e=>e.mounting?.host?.kind==="objectSection"&&removed.has(e.mounting.host.sectionId))))return mountingFailure(project,"mountSectionUsed",target,"mountSections");
+ const mint=idMint(project);
+ const volumeIds=new Map();
+ const list=rows.map(r=>{const id=r.id&&!r.id.startsWith("draft:")?r.id:mint.next("objectVolumes");if(r.id)volumeIds.set(r.id,id);return {...clone(r),id,key:old.find(s=>s.id===r.id)?.key||newStorageId(),objectId};});
+ const mounts=places.map(r=>({...clone(r),id:r.id||mint.next("objectMountSections"),freeVolumeIds:r.freeVolumeIds.map(id=>volumeIds.get(id)||id),serviceVolumeIds:r.serviceVolumeIds.map(id=>volumeIds.get(id)||id),key:sections.find(s=>s.id===r.id)?.key||newStorageId(),objectId}));
+ const patch={objectVolumes:[...(project.objectVolumes||[]).filter(r=>r.objectId!==objectId),...list],objectMountSections:[...(project.objectMountSections||[]).filter(r=>r.objectId!==objectId),...mounts]};
+ if(Object.entries(patch).every(([k,v])=>routingInputStamp(v)===routingInputStamp(project[k]||[])))return {project,changed:false,problems:[]};
+ const after=withProject(project,{...patch,counters:mint.counters});
+ return {project:{...after,formatVersion:projectFormatVersion(after)},changed:true,problems:[]};
+}
+
+export function curtainRowsOf(project,target){return (project.curtainRows||[]).filter(r=>r[target.kind==="mark"?"markId":"objectId"]===target.id);}
+export function effectiveCurtainGeometry(project,target,openShare=0) {
+ const entity=mountingEntity(project,target);if(!entity)return resolveCurtainGeometry({});
+ const mark=target.kind==="mark"?entity:markOfObject(project,entity.id);
+ const owner=mark?mountingOwnerOf(project,mark):target,body=mountingEntity(project,owner);
+ const geometry=mark?effectiveMarkGeometry(project,mark):effectiveObjectGeometry(project,body);
+ let points=[];
+ if(owner.kind==="object") {
+  if(body.shape==="polyline")points=schemeObjectCorners(body);
+  else if(geometry.frame.origin){
+   const width=body.widthMm/2;points=[mountingTransform(geometry.frame,{x:-width,y:0,z:0}),mountingTransform(geometry.frame,{x:width,y:0,z:0})].map(p=>({x:p.x,y:p.y}));
+  }
+ }else {
+  points=(mark.points||[]).map(p=>planFractionToMm(project,mark.schemeId,p)).filter(Boolean);
+  if(body.mounting&&points.length&&geometry.pointMm){const dx=geometry.pointMm.x-points[0].x,dy=geometry.pointMm.y-points[0].y;points=points.map(p=>({x:p.x+dx,y:p.y+dy}));}
+ }
+ const result=resolveCurtainGeometry({pointsMm:points,topMm:geometry.topMm??geometry.centerMm,curtainSide:mark?markCurtainSide(project,mark.id):body.curtainSide,
+  installation:body.curtainInstallation,rows:curtainRowsOf(project,owner),walls:project.walls||[]},openShare);
+ return {...result,owner,connectionPointId:body.curtainInstallation?.connectionPointId||null,nicheHost:body.curtainInstallation?.nicheHost||null,explicit:!!body.curtainInstallation};
+}
+export function setCurtainInstallation(project,target,input={},options={}) {
+ const entity=mountingEntity(project,target);
+ if(!entity||!["mark","object"].includes(target.kind)||target.kind==="mark"&&markPlace(project,entity).object)return mountingFailure(project,"mountingOwner",target);
+ if(options.expectedStamp!=null&&options.expectedStamp!==mountingEditStamp(project))return mountingFailure(project,"mountingStale",target);
+ const installation=input.installation,old=curtainRowsOf(project,target),rows=input.rows??old;
+ if(installation!=null&&!curtainInstallationValid(installation)||!Array.isArray(rows)||rows.some(r=>!curtainRowValid(r)||r.id!=null&&!old.some(s=>s.id===r.id))||new Set(rows.filter(r=>r.id).map(r=>r.id)).size!==rows.filter(r=>r.id).length)return mountingFailure(project,"curtainShape",target);
+ if(installation?.span?.kind==="betweenWalls"&&[installation.span.start,installation.span.end].some(e=>!project.walls?.some(w=>w.id===e.wallId&&w.schemeId===entity.schemeId)))return mountingFailure(project,"curtainSpan",target);
+ if(installation?.connectionPointId&&!mountingConnectionsOf(project,target).some(r=>r.id===installation.connectionPointId))return mountingFailure(project,"mountingConnection",target);
+ if(installation?.nicheHost&&!project.schemeObjects?.some(o=>o.id===installation.nicheHost&&o.schemeId===entity.schemeId))return mountingFailure(project,"curtainNiche",target);
+ const key=target.kind==="mark"?"marks":"schemeObjects",field=target.kind==="mark"?"markId":"objectId",mint=idMint(project),fresh={...entity};
+ if(installation==null)delete fresh.curtainInstallation;else fresh.curtainInstallation=clone(installation);
+ const made=rows.map(r=>({...clone(r),id:r.id||mint.next("curtainRows"),key:old.find(s=>s.id===r.id)?.key||newStorageId(),[field]:target.id}));
+ const patch={[key]:project[key].map(r=>r.id===entity.id?fresh:r),curtainRows:[...(project.curtainRows||[]).filter(r=>r[field]!==target.id),...made]};
+ if(Object.entries(patch).every(([k,v])=>routingInputStamp(v)===routingInputStamp(project[k]||[])))return {project,changed:false,problems:[]};
+ const after=withProject(project,{...patch,counters:mint.counters});
+ return {project:{...after,formatVersion:projectFormatVersion(after)},changed:true,problems:[]};
 }

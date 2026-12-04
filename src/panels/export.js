@@ -5,11 +5,14 @@
 // делает `exporter.js`. Здесь — выбор разбивки, области и множителя, да связь
 // с состоянием сеанса: фильтр, схема и её план берутся ровно те, что на экране,
 // поэтому скрытое фильтром не попадает ни в таблицу, ни в картинку, ни в легенду.
+import {documentationSheetFilter,documentationSheetStats} from "../documentation.js";
 import { PANEL_IDS, appAllows, registerPanel } from "../app.js";
 import { brotliCompress, brotliReachable } from "../brotliCodec.js";
 import { scenarioLibIndex, scenarioLibRefOf } from "../scenarioLib.js";
 import { strings, text } from "../strings.js";
 import { VIEW_LINK_PARAM, viewLinkPack } from "../viewLink.js";
+import { buildRoutingOutputSnapshot, buildRoutingSheets, routingOutputDateTime, routingOutputCsv, routingOutputReports } from "../routing/presentation.js";
+import { routingWorkspaceChecks } from "../projectChecks.js";
 import {
   elevationPlan,
   findRoom,
@@ -22,10 +25,10 @@ import {
   schemesInOrder,
   wallElevations,
 } from "../model.js";
-import { screenToPlan } from "../render.js";
+import { screenToPlan,visibleMarks } from "../render.js";
 import { getImage } from "../store.js";
 import { decodePlanImage, releasePlanImage } from "../imagePrep.js";
-import { equipmentTable, linksTable, marksTable, tableRowCount, toCsv, toMarkdown, toTsv, typesTable } from "../tables.js";
+import { electricalScheduleTable,equipmentScheduleTable, equipmentTable, linksTable, marksTable, tableRowCount, toCsv, toMarkdown, toTsv, typesTable } from "../tables.js";
 import {
   EXPORT_SCALES,
   allSchemesPdf,
@@ -39,6 +42,7 @@ import {
   exportFileName,
   exportFitArea,
   exportPdf,
+  exportRoutingPdf,
   exportRoomArea,
   exportRoomFilter,
   exportRoomName,
@@ -67,6 +71,7 @@ import { uiButton, uiDialogDepth, uiEl, uiIconLabelButton, uiModal } from "./ui.
 // выставляют один раз на объект, а выгружают много раз.
 const exportChoice = {
   kind: "marks",
+  sheetKind: "all",
   groupBy: "category",
   // Галка «разбить по помещениям» и разбивка внутри — два разных выбора:
   // лист «Спальня → СВЕТ, ВЫКЛЮЧАТЕЛИ» заказчик читает как два уровня.
@@ -131,6 +136,15 @@ function exportToPdf() {
 
 // Выбор вида файла. Два пункта, а не галочка «PDF»: список называет оба вида
 // словами, и «Картинка PNG» перестаёт быть умолчанием, о котором не сказано.
+function exportElectricalSheetControl(project,onChange) {
+ const w=strings.documentation;
+ const note=uiEl("p",{class:"export__hint export__hint--warn"});
+ const update=()=>{const count=documentationSheetStats(project).unknown;note.hidden=exportChoice.sheetKind==="all"||count===0;note.textContent=text("documentation.unassigned",{count});};
+ const select=exportSelect(Object.entries(w.sheets).map(([value,label])=>({value,label})),exportChoice.sheetKind,value=>{exportChoice.sheetKind=value;update();onChange();});
+ update();
+ return uiEl("div",{class:"export__sheet-kind"},[exportField(w.sheet,select),note]);
+}
+
 function exportFileSelect(onChange) {
   return exportSelect(
     [
@@ -239,7 +253,7 @@ function exportAreaRoomId() {
 // режется по комнате. Одна дорога и у окна, и у архива — иначе лист, снятый
 // кнопкой «Скачать», отличался бы от такого же листа внутри zip.
 function exportFilterOfSheet(state) {
-  return exportRoomFilter(state.filter, exportAreaRoomId());
+  return documentationSheetFilter(state.project,exportRoomFilter(state.filter, exportAreaRoomId()),exportChoice.sheetKind);
 }
 
 // Кадр листа вместе с полями под подписи — тот же расчёт, что и в выгрузке:
@@ -298,12 +312,12 @@ function exportSyncRoom(state) {
 
 function exportTableOf(state) {
   if (exportChoice.kind === "types") return typesTable(state.project);
+  if(exportChoice.kind==="electrical")return electricalScheduleTable(state.project,exportFilterOf(state));
   if (exportChoice.kind === "links") {
     return linksTable(state.project, exportFilterOf(state), { byRoom: exportChoice.byRoom });
   }
-  if (exportChoice.kind === "equipment") {
-    return equipmentTable(state.project, exportFilterOf(state), { byRoom: exportChoice.byRoom });
-  }
+  if (exportChoice.kind === "equipment") return equipmentScheduleTable(state.project, exportFilterOf(state));
+  if (exportChoice.kind === "equipmentPlacements") return equipmentTable(state.project, exportFilterOf(state), {byRoom:exportChoice.byRoom});
   return marksTable(state.project, exportFilterOf(state), exportChoice.groupBy, { byRoom: exportChoice.byRoom });
 }
 
@@ -329,8 +343,10 @@ function exportBaseName(state, suffix) {
   if (room) parts.push(room.name);
   // Три таблицы одного объекта иначе легли бы в папку загрузок одним именем:
   // лист связей затёр бы лист меток, и молча.
-  if (exportChoice.kind === "links") parts.push(strings.exportPanel.kindLinks);
-  else if (exportChoice.kind === "equipment") parts.push(strings.exportPanel.kindEquipment);
+  if (exportChoice.kind === "electrical") parts.push(strings.documentation.title);
+  else if (exportChoice.kind === "links") parts.push(strings.exportPanel.kindLinks);
+  else if (exportChoice.kind === "equipment") parts.push(strings.equipmentProject.scheduleTable);
+  else if (exportChoice.kind === "equipmentPlacements") parts.push(strings.equipmentProject.placementsTable);
   else if (exportChoice.kind === "types") parts.push(strings.exportPanel.kindTypes);
   return exportFileName(state.project, parts.join(" — "), suffix);
 }
@@ -348,10 +364,13 @@ function exportGostTableOptions(api, table) {
   // Название документа — что это за таблица, а не имя объекта: имя объекта
   // стоит в штампе выше, и повторять его второй строкой незачем.
   const kind =
+    exportChoice.kind === "electrical" ? strings.documentation.title :
     exportChoice.kind === "links"
       ? strings.exportPanel.kindLinks
+      : exportChoice.kind === "equipmentPlacements"
+        ? strings.equipmentProject.placementsTable
       : exportChoice.kind === "equipment"
-        ? strings.exportPanel.kindEquipment
+        ? strings.equipmentProject.scheduleTable
         : exportChoice.kind === "types"
           ? strings.exportPanel.kindTypes
           : strings.exportPanel.kindMarks;
@@ -409,7 +428,7 @@ function exportTableDialog(api) {
         mono: exportChoice.mono,
       }),
     );
-    if (!exportChoice.gost) {
+    if (!exportChoice.gost&&exportChoice.kind!=="electrical") {
       hint.textContent = exportTableSizeText(table, exportChoice.tableScale);
       return;
     }
@@ -489,8 +508,10 @@ function exportTableDialog(api) {
   const kindSelect = exportSelect(
     [
       { value: "marks", label: strings.exportPanel.kindMarks },
+      { value: "electrical", label: strings.documentation.title },
       { value: "links", label: strings.exportPanel.kindLinks },
-      { value: "equipment", label: strings.exportPanel.kindEquipment },
+      { value: "equipment", label: strings.equipmentProject.scheduleTable },
+      { value: "equipmentPlacements", label: strings.equipmentProject.placementsTable },
       { value: "types", label: strings.exportPanel.kindTypes },
     ],
     exportChoice.kind,
@@ -572,7 +593,7 @@ function exportTableDialog(api) {
             mono: exportChoice.mono,
           };
           if (!exportToPdf()) {
-            if (!exportChoice.gost) {
+            if (!exportChoice.gost&&exportChoice.kind!=="electrical") {
               const blob = await tablePng(table, plain);
               const name = exportBaseName(state, "png");
               exportDownload(blob, name);
@@ -582,7 +603,7 @@ function exportTableDialog(api) {
             // Таблица на несколько листов — это несколько файлов, и класть их
             // в папку загрузок по одному нельзя: браузер второй и третий
             // скачивает молча или не скачивает вовсе. Поэтому архив.
-            const sheets = await gostTableSheets(table, exportGostTableOptions(api, table));
+            const sheets = await gostTableSheets(table, {...exportGostTableOptions(api, table),frame:exportChoice.gost});
             const name = exportBaseName(state, sheets.length > 1 ? "zip" : "png");
             exportDownload(sheets.length > 1 ? await gostSheetsZip(sheets, exportBaseName(state, "png")) : sheets[0], name);
             saved(name);
@@ -590,8 +611,8 @@ function exportTableDialog(api) {
           }
           // В документе несколько листов перестают быть несколькими файлами —
           // архив здесь не нужен ни при одном числе листов.
-          const pages = exportChoice.gost
-            ? await gostTableSheets(table, { ...exportGostTableOptions(api, table), pdf: true })
+          const pages = exportChoice.gost||exportChoice.kind==="electrical"
+            ? await gostTableSheets(table, { ...exportGostTableOptions(api, table), pdf: true,frame:exportChoice.gost })
             : [await tablePng(table, { ...plain, pdf: true })];
           const name = exportBaseName(state, "pdf");
           exportDownload(exportPdf(pages, { title: plain.title }), name);
@@ -639,8 +660,8 @@ function exportTableDialog(api) {
       on: {
         click: () =>
           guard(async () => {
-            if (exportChoice.gost) {
-              await gostPrintSheets(await gostTableSheets(table, exportGostTableOptions(api, table)));
+            if (exportChoice.gost||exportChoice.kind==="electrical") {
+              await gostPrintSheets(await gostTableSheets(table, {...exportGostTableOptions(api, table),frame:exportChoice.gost}));
               return;
             }
             await printView("table", {
@@ -804,6 +825,7 @@ function exportSchemeDialog(api) {
   fileField.title = strings.exportPanel.fileHint;
 
   const controls = uiEl("div", { class: "export__controls" }, [
+    exportElectricalSheetControl(state.project,refreshHint),
     exportField(
       strings.exportPanel.area,
       exportSelect(
@@ -984,7 +1006,7 @@ function exportSchemeDialog(api) {
               // с подложкой, и расходились они молча.
               plan: exportChoice.plan !== false,
               drawing: exportChoice.drawing !== false,
-              filter: state.filter,
+              filter: documentationSheetFilter(getState().project,state.filter,exportChoice.sheetKind),
               onProgress: ({ done, total }) => {
                 line.textContent = text("exportPanel.sheetsProgress", { done, total });
               },
@@ -1116,7 +1138,13 @@ function exportElevationDialog(api) {
 
   // Объект берётся свежим: окно «Данные для штампа» правит его из-под этого же
   // диалога (та же причина, что у диалога схемы).
-  const elevationsOf = () => wallElevations(getState().project, chosen().sides);
+  const elevationsOf = () => {
+    const project=getState().project;
+    const userFilter={...getState().filter,roomId:chosen().value==="loose"?null:chosen().value};
+    const visible=new Set(visibleMarks(project,scheme,userFilter).map(m=>m.id));
+    const filter=documentationSheetFilter(project,{markIds:visible},exportChoice.sheetKind);
+    return wallElevations(project,chosen().sides).map(e=>({...e,marks:e.marks.filter(m=>!filter.markIds||filter.markIds.has(m.id))}));
+  };
   const layoutOf = (elevations) => elevationSheet(elevations, { format: exportChoice.gostFormat });
 
   let syncLabels = () => {};
@@ -1157,6 +1185,7 @@ function exportElevationDialog(api) {
   monoToggle.title = strings.mono.sheetHint;
 
   const controls = uiEl("div", { class: "export__controls" }, [
+    exportElectricalSheetControl(state.project,refreshHint),
     exportField(
       strings.elevationSheet.room,
       exportSelect(
@@ -1317,6 +1346,94 @@ export function exportLinkAvailability(state) {
   return !project ? strings.exportPanel.linkNoProject : !brotliReachable() ? strings.exportPanel.linkNoCodec : null;
 }
 
+function hasRoutingOutput(project) {
+  return Boolean(project?.equipmentBoards?.length || project?.equipmentUnits?.some(unit=>unit.electrical) || project?.routingNodes?.some(node=>node.position) || project?.routingLines?.length || project?.routingCables?.length || project?.routingLedSections?.length);
+}
+
+export function exportRoutingDialog(api, selected = null) {
+  const state=api.getState(), project=selected?.project || state.project, words=strings.routingOutput;
+  if(!project || !appAllows("viewRouting",state))return;
+  const schemes=schemesInOrder(project), reports=selected?.reports || routingOutputReports(project,routingWorkspaceChecks.reports(project));
+  const choices=schemes.map(scheme=>{
+    const input=uiEl("input",{attrs:{type:"checkbox",checked:"checked"}});
+    return {scheme,input,label:uiEl("label",{class:"ui-check"},[input,uiEl("span",{text:scheme.name})])};
+  });
+  const status=uiEl("p",{class:"modal__text",attrs:{role:"status"}});
+  const snapshotLabel=uiEl("p",{class:"modal__text"});
+  const csvKind=uiEl("select",{class:"ui-select",attrs:{"data-routing-csv-kind":""}});
+  const floors=uiEl("fieldset",{},[uiEl("legend",{text:words.pickFloors}),...choices.map(choice=>choice.label)]);
+  const body=uiEl("div",{class:"routing-output-dialog"},[floors,snapshotLabel,uiField(words.csvKind,csvKind),status]);
+  let snapshot=null;
+  function selectSnapshot() {
+    const schemeIds=choices.filter(choice=>choice.input.checked).map(choice=>choice.scheme.id);
+    snapshot=null;status.textContent="";
+    if(schemeIds.length){
+      try {
+        if(selected && schemeIds.length===schemes.length){
+          const sheets=buildRoutingSheets(selected.view,null,{schemes,schemeIds,madeAt:new Date(selected.createdAt).toLocaleDateString("ru-RU"),revision:selected.revision,outputTables:selected.tables});
+          snapshot={...selected,sheets};
+        }else snapshot=buildRoutingOutputSnapshot(project,{reports,schemes,schemeIds,readonly:!appAllows("checkRouting",state)});
+      } catch(error) {
+        status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});
+      }
+    }else status.textContent=words.selectFloor;
+    const kind=csvKind.value, tables=snapshot?.tables.filter(table=>table.rows.length)||[];
+    csvKind.replaceChildren(...tables.map(table=>uiEl("option",{value:table.kind,text:table.title})));
+    if(tables.some(table=>table.kind===kind))csvKind.value=kind;
+    csv.disabled=!tables.length;pdf.disabled=!snapshot?.sheets.length;csvKind.disabled=csv.disabled;
+    snapshotLabel.textContent=snapshot?words.snapshot+" · "+routingOutputDateTime(snapshot.createdAt)+" · "+strings.routingOutput.states[snapshot.view.checks.electrical.outputState]:"";
+  }
+  const csv=uiButton(words.downloadCsv,{attrs:{"data-routing-export-csv":""},on:{click:()=>{
+    const table=snapshot?.tables.find(item=>item.kind===csvKind.value);
+    if(!table?.rows.length){status.textContent=words.noRows;return;}
+    try {
+      exportText(routingOutputCsv(table),exportFileName(snapshot.project,table.title,"csv"),"text/csv;charset=utf-8");
+      status.textContent=words.handedOff;
+    }catch(error){status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});}
+  }}});
+  const pdf=uiButton(words.download,{class:"ui-btn ui-btn--accent",attrs:{"data-routing-export-pdf":""},on:{click:async()=>{
+    if(!snapshot?.sheets.length)return;
+    const issued=snapshot, images=new Map();
+    floors.disabled=csv.disabled=csvKind.disabled=pdf.disabled=true;
+    status.textContent=words.preparing;
+    try {
+      for (const sheet of issued.sheets.filter(sheet=>sheet.kind==="plan")) {
+        const scheme=schemes.find(item=>item.id===sheet.floor.schemeId);
+        if (!scheme?.imageId) continue;
+        const blob=await getImage(scheme.imageId);
+        if(!blob)throw new Error(words.missingPlanImage);
+        images.set(scheme.id,await decodePlanImage(blob));
+      }
+      const file=await exportRoutingPdf(issued.project,issued.sheets,{images});
+      exportDownload(file,exportFileName(issued.project,words.suffix,"pdf"));
+      status.textContent=words.handedOff;
+    } catch (error) {
+      status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});
+    } finally {
+      for (const image of images.values()) releasePlanImage(image);
+      floors.disabled=pdf.disabled=false;csvKind.disabled=csv.disabled=!csvKind.options.length;
+    }
+  }}});
+  const closeButton=uiButton(strings.dialog.close,{attrs:{"data-routing-output-close":""},on:{click:()=>modal.close()}});
+  const modal=uiModal({title:words.title,body,actions:[csv,pdf,closeButton],primary:pdf});
+  modal.card.classList.add("routing-calculation-modal");
+  const head=uiEl("div",{class:"routing-calculation-head"});
+  head.append(modal.card.querySelector(".modal__title"),closeButton);modal.card.prepend(head);
+  Object.assign(modal.card.style,{width:"min(600px, 94vw)",maxWidth:"94vw"});
+  modal.card.setAttribute("role","dialog");modal.card.setAttribute("aria-modal","true");modal.card.setAttribute("aria-label",words.title);
+  modal.card.addEventListener("keydown",event=>{
+    if(event.key==="Enter" && event.target.matches("button,select,input")) event.stopPropagation();
+    if(event.key!=="Tab")return;
+    const controls=[...modal.card.querySelectorAll("button,input,select")].filter(control=>!control.matches(":disabled"));
+    const first=controls[0],last=controls.at(-1);
+    if(event.shiftKey&&document.activeElement===first||!event.shiftKey&&document.activeElement===last){
+      event.preventDefault();(event.shiftKey?last:first)?.focus();
+    }
+  });
+  floors.addEventListener("change",selectSnapshot);
+  selectSnapshot();
+}
+
 export function exportMenuItems(state) {
   const project = state && state.project ? state.project : null;
   const marks = project ? project.marks.length : 0;
@@ -1343,6 +1460,8 @@ export function exportMenuItems(state) {
       hint: strings.elevationSheet.dialog,
       reason: walls === 0 ? strings.elevationSheet.noWalls : null,
     },
+    ...(hasRoutingOutput(project) ? [{id:"routing",label:strings.routingOutput.title,hint:strings.routingOutput.hint,
+      reason:project.schemes.length ? null : strings.routingOutput.empty}] : []),
     {
       id: "link",
       label: strings.exportPanel.link,
@@ -1376,6 +1495,9 @@ export async function exportLinkBuild(project, options = {}) {
     compress: options.compress,
     libraryIndex: { refOf: (source) => scenarioLibRefOf(source, index) },
     madeAt: options.madeAt,
+    includeRouting: options.includeRouting,
+    includeEquipment: options.includeEquipment,
+    reports: options.reports,
   });
   return {
     url: String(options.base || EXPORT_LINK_PAGE) + "#" + VIEW_LINK_PARAM + "=" + packed.text,
@@ -1392,21 +1514,30 @@ function exportLinkBase() {
 export function exportLinkDialog(api) {
   const project = api.getState().project;
   if (!project) return;
-  const body = uiEl("div", { class: "export__link" }, [uiEl("p", { class: "modal__text", text: strings.exportPanel.linkBusy })]);
+  const include = uiEl("input",{attrs:{type:"checkbox"}});
+  const contents = uiEl("div");
+  const option = uiEl("label",{class:"ui-check"},[include,uiEl("span",{text:strings.routingOutput.includeRouting})]);
+  option.hidden=!hasRoutingOutput(project);
+  const includeEquipment=uiEl("input",{type:"checkbox"});
+  const equipmentOption=uiEl("label",{class:"ui-check"},[includeEquipment,uiEl("span",{text:strings.equipmentProject.includeEquipment})]);
+  equipmentOption.hidden=!(project.equipmentUnits?.length||project.equipmentFunctions?.length||project.equipmentKits?.length||project.equipmentSelections?.length||project.placements?.length);
+  const body = uiEl("div", { class: "export__link" }, [option,equipmentOption,contents]);
+  const reports=routingWorkspaceChecks.reports(project);
   const modal = uiModal({
     title: strings.exportPanel.linkDialog,
     body,
     actions: [uiButton(strings.dialog.close, { class: "ui-btn", on: { click: () => modal.close() } })],
   });
-  (async () => {
+  const library = scenarioLibIndex().catch(()=>new Map());
+  let generation=0;
+  async function renderLink() {
+    const requested=++generation;
+    const includeRouting=include.checked;
+    contents.replaceChildren(uiEl("p",{class:"modal__text",text:strings.exportPanel.linkBusy}));
     try {
-      let index = new Map();
-      try {
-        index = await scenarioLibIndex();
-      } catch (error) {
-        /* реестра нет — исходники поедут текстом, потерь нет */
-      }
-      const built = await exportLinkBuild(project, { compress: brotliCompress, index, base: exportLinkBase() });
+      const index=await library;
+      const built = await exportLinkBuild(project, { compress: brotliCompress, index, base: exportLinkBase(), includeRouting,includeEquipment:includeEquipment.checked,reports });
+      if (requested!==generation) return;
       const field = uiEl("textarea", { class: "export__linkText", attrs: { readonly: "readonly", rows: "4" } });
       field.value = built.url;
       const copy = uiButton(strings.exportPanel.linkCopy, {
@@ -1437,13 +1568,19 @@ export function exportLinkDialog(api) {
         uiEl("p", { class: "modal__text", text: strings.exportPanel.linkSkipped }),
       ];
       if (exportLinkLong(built.chars)) lines.push(uiEl("p", { class: "modal__text export__linkLong", text: strings.exportPanel.linkLong }));
-      body.replaceChildren(...lines, field, uiEl("div", { class: "modal__actions" }, [copy, openTab]));
+      if(includeEquipment.checked)lines.push(uiEl("p",{class:"modal__text",text:strings.equipmentProject.equipmentIncluded}));
+      if (includeRouting) lines.push(uiEl("p",{class:"modal__text",text:strings.routingOutput.routingIncluded}));
+      contents.replaceChildren(...lines, field, uiEl("div", { class: "modal__actions" }, [copy, openTab]));
     } catch (error) {
-      body.replaceChildren(
+      if (requested!==generation) return;
+      contents.replaceChildren(
         uiEl("p", { class: "modal__text", text: text("exportPanel.linkFailed", { message: String((error && error.message) || error) }) }),
       );
     }
-  })();
+  }
+  include.addEventListener("change",renderLink);
+  includeEquipment.addEventListener("change",renderLink);
+  renderLink();
 }
 
 function mountExportPanel(host, api) {
@@ -1455,6 +1592,7 @@ function mountExportPanel(host, api) {
     scheme: () => exportSchemeDialog(api),
     elevation: () => exportElevationDialog(api),
     link: () => exportLinkDialog(api),
+    routing: () => exportRoutingDialog(api),
   };
 
   const toggle = uiIconLabelButton("printer", strings.workflowUi.documentation, {

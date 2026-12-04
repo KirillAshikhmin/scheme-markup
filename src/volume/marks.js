@@ -1,3 +1,6 @@
+import {mountingVolumeMap,mountingVolumeFaces,mountingVolumeSource,mountingCurtainFaces,mountingVolumeLineMap} from "./mounting.js";
+import {effectiveMarkGeometry,effectiveCurtainGeometry,effectiveMountingInState,effectiveMarkPath} from "../model.js";
+import {equipmentTrackComposition} from "../equipmentTrack.js";
 // «Объём»: метки и модели — тела меток по габаритам и моделям `objectModels`,
 // место на стене и потолке, выделение и связи.
 //
@@ -323,10 +326,10 @@ export function volumeLineSpots(path, stepMm, max) {
  * поперечнике**, свисает ниже и заходит внутрь — почему именно так, разобрано
  * у `MODELS_LINES` в `objectModels/lines.js`.
  */
-function volumeLineFrames(repeat, path, acrossMm, bottomMm, topMm) {
+function volumeLineFrames(repeat, path, acrossMm, bottomMm, topMm, explicitSpots=null) {
   const thickMm = Math.max(VOLUME_MARK_LIFT_MM, topMm - bottomMm);
   const thinMm = Math.max(VOLUME_MARK_LIFT_MM, acrossMm * repeat.acrossShare);
-  return volumeLineSpots(path, repeat.stepMm, repeat.max).map((spot, index) => {
+  return (explicitSpots??volumeLineSpots(path, repeat.stepMm, repeat.max)).map((spot, index) => {
     const f = { x: spot.u.y, y: -spot.u.x };
     // Вдоль пути элемент мерится либо своим поперечником (светильник трека —
     // кругляш), либо **шагом** (полотнище шторы — почти вплотную к соседнему,
@@ -338,6 +341,7 @@ function volumeLineFrames(repeat, path, acrossMm, bottomMm, topMm) {
     // грани полотнищ отвёрнуты друг от друга, и между ними встаёт тёмный стык.
     const wave = repeat.waveShare ? (index % 2 === 0 ? -1 : 1) * repeat.waveShare * thinMm : 0;
     return {
+      ...(spot.unitId?{equipmentUnitId:spot.unitId}:{}),
       at: { x: spot.at.x + f.x * wave, y: spot.at.y + f.y * wave },
       // Полотно висит **до пола**: низ — ноль, верх заходит в полосу карниза.
       // Светильник трека, наоборот, свисает из полосы на долю её толщины.
@@ -1121,7 +1125,35 @@ export function volumeBlockSeats(project, marks) {
  * от этого аргумента не двигается. Пост рамки (`seat`) старше: у блока место
  * считано по всему блоку, а не по точке.
  */
-export function volumeMarkPlacement(project, mark, where = [], seat = null, pointIndex = 0) {
+export function volumeMarkPlacement(project,mark,where=[],seat=null,pointIndex=0,openDoorIds=null) {
+ const owner=mark&& (markPlace(project,mark).object||mark);
+ let place=volumeLegacyMarkPlacement(project,mark,where,seat,pointIndex);
+ if(place?.skip&&owner?.mounting&&owner===mark){
+  const measured=effectiveMarkGeometry(project,mark);
+  if(Number.isFinite(measured.centerMm)){
+   const displayed={...mark,heightAboveFloor:measured.centerMm};
+   place=volumeLegacyMarkPlacement({...project,marks:project.marks.map(m=>m.id===mark.id?displayed:m)},displayed,where,seat,pointIndex);
+  }
+ }
+ if(!place||place.skip)return place;
+ const result={...place};
+ if(owner.mounting){
+  const geometry=effectiveMountingInState(project,{kind:"mark",id:mark.id},openDoorIds);
+  const line=mark.kind==="line"&&!place.objectId;
+  const map=line?mountingVolumeLineMap(place,volumeMarkPathMm(project,mark),effectiveMarkPath(project,mark),{heightMm:geometry.body?.sizeMm.z,widthMm:geometry.body?.sizeMm.y}):mountingVolumeMap(mountingVolumeSource(place),geometry);
+  if(map){
+   result.mountingMap=map;result.mountingLegacy=place;
+   result.anchor=line?map.point(place.anchor):{...geometry.frame.origin};result.heightMm=result.anchor.z;
+   result.spare=geometry.completeness!=="known";
+   if(place.face)result.face={...place.face,origin:map.point(place.face.origin),u:map.vector(place.face.u),v:map.vector(place.face.v),normal:map.vector(place.face.normal)};
+   const b=geometry.body?.bounds;
+   if(!line&&b)result.prisms=[{corners:[{x:b.min.x,y:b.min.y},{x:b.max.x,y:b.min.y},{x:b.max.x,y:b.max.y},{x:b.min.x,y:b.max.y}],bottomMm:b.min.z,topMm:b.max.z}];
+  }
+ }
+ if(owner.curtainInstallation)result.curtainGeometry=open=>effectiveCurtainGeometry(project,{kind:"mark",id:mark.id},open);
+ return result;
+}
+function volumeLegacyMarkPlacement(project, mark, where = [], seat = null, pointIndex = 0) {
   if (!mark || markIsComment(mark)) return null;
   const path = volumeMarkPathMm(project, mark);
   if (path.length === 0) return { markId: mark.id, skip: VOLUME_MARK_NO_POINT };
@@ -1179,10 +1211,11 @@ export function volumeMarkPlacement(project, mark, where = [], seat = null, poin
   // разобрано в `objectModels/lines.js`.
   const lineType = line ? findType(project, mark.typeId) : null;
   const repeat = lineType ? objectLineModel(lineType.code) : null;
+  const actualTrack=line?equipmentTrackComposition(project,mark.id):null;
   const repeating = (spotPath, acrossMm, bottomMm, topMm) => {
     if (!repeat) return null;
-    const frames = volumeLineFrames(repeat, spotPath, acrossMm, bottomMm, topMm);
-    return frames.length === 0 ? null : { key: repeat.key, parts: repeat.parts, frames };
+    const frames = volumeLineFrames(repeat, spotPath, acrossMm, bottomMm, topMm,actualTrack?.explicit?actualTrack.fixtures:null);
+    return frames.length === 0&&!actualTrack?.explicit ? null : { key: repeat.key, parts: repeat.parts, frames };
   };
   const updown = !line && markUpdown(project, mark);
   const common = {
@@ -1603,7 +1636,7 @@ function volumeMarkBodies(project, mark) {
  * свет с таска 263 раздаётся по всем, `volumeLampSources`). В `spare` метка при
  * этом попадает **один раз**: догадка о размере у неё одна.
  */
-export function volumeMarks(project, schemeId, { marks, rooms, walls } = {}) {
+export function volumeMarks(project, schemeId, { marks, rooms, walls, openDoorIds } = {}) {
   const list = marks || (project ? project.marks.filter((mark) => mark.schemeId === schemeId) : []);
   const placed = [];
   const unplaced = [];
@@ -1624,7 +1657,7 @@ export function volumeMarks(project, schemeId, { marks, rooms, walls } = {}) {
     const own = seats.get(mark.id) || null;
     const bodies = volumeMarkBodies(project, mark);
     for (let index = 0; index < bodies; index += 1) {
-      const place = volumeMarkPlacement(project, mark, where, own ? own[index] || null : null, index);
+      const place = volumeMarkPlacement(project, mark, where, own ? own[index] || null : null, index, openDoorIds);
       if (!place) break;
       if (place.skip) {
         unplaced.push({ markId: mark.id, label: labelOf(project, mark.id), reason: place.skip });
@@ -1670,6 +1703,8 @@ export function volumeMarks(project, schemeId, { marks, rooms, walls } = {}) {
  * **каждой** грани модели, поэтому выделяется вещь целиком, а не одно тело.
  */
 export function volumeMarkFaces(place, out = [], open = 0) {
+  if(place?.curtainGeometry)return mountingCurtainFaces(place.curtainGeometry(open),place.bodyRgb,out,{markId:place.markId});
+  if(place?.mountingMap){const from=out.length;volumeMarkFaces(place.mountingLegacy,out,open);return mountingVolumeFaces(out,from,place.mountingMap);}
   // Тёплый пол — **мат по помещению**, а не тело метки (правка 2026-12-04): см.
   // раздел ниже. Пропуск нужен телу второго и следующих постов одной метки и
   // второй метке того же помещения: мат уже нарисован.

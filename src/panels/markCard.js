@@ -1,3 +1,5 @@
+import { electricalMarkButton } from "./electricalProject.js";
+import { routingConnectionsButton } from "./routingConnections.js";
 import { selectionActions } from "./selection.js";
 // Карточка выделенной метки — снизу поверх плана, во всех раскладках.
 //
@@ -621,6 +623,7 @@ function mountMarkCard(host, api) {
         block: markCardBlockRow(state, model.id),
         object: markCardObjectRow(state, model.id),
       }),
+      ...[routingConnectionsButton(state, api, model.id), electricalMarkButton(state, api, model.id)].filter(Boolean),
       ...[selectionActions(state, api)].filter(Boolean),
     );
     // План подвигается в просмотре и в запущенном доме (`markCardLifts`): там

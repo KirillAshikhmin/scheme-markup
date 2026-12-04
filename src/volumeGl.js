@@ -172,7 +172,28 @@ export function volumeGlMake(THREE) {
   overClear.renderOrder = 4;
   const overLines = new THREE.LineSegments(empty(), mats.overLine);
   overLines.renderOrder = 5;
-  world.add(solid, fixtures, land, glass, lines, led, glow, overSolid, overClear, overLines);
+  const routingMaterial = new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false, depthTest: false, transparent: true, opacity: .9 });
+  const routingLines = new THREE.LineSegments(empty(), routingMaterial);
+  routingLines.renderOrder = 6;
+  world.add(solid, fixtures, land, glass, lines, led, glow, overSolid, overClear, overLines, routingLines);
+  let routingWas = null;
+  function routingMesh(overlay) {
+    if (routingWas === overlay) return;
+    routingWas = overlay;
+    const pos = [], col = [];
+    const edge = (a,b,color) => { for (const p of [a,b]) { pos.push(p.x*S,p.z*S,p.y*S); col.push(...color); } };
+    for (const segment of overlay?.segments || []) {
+      const color = segment.selected ? [1,.38,.04] : segment.reserve ? [.45,.5,.6] : [.04,.35,.85];
+      for (let i=1;i<segment.points.length;i++) edge(segment.points[i-1],segment.points[i],color);
+    }
+    for (const node of overlay?.nodes || []) {
+      const p=node.point, r=node.kind === "ledFeed" ? 45 : 100;
+      edge({...p,x:p.x-r},{...p,x:p.x+r},[.8,.15,.6]);
+      edge({...p,y:p.y-r},{...p,y:p.y+r},[.8,.15,.6]);
+      edge({...p,z:p.z-r},{...p,z:p.z+r},[.8,.15,.6]);
+    }
+    swap(routingLines,geometry({pos:new Float32Array(pos),col:new Float32Array(col)},3));
+  }
 
   const hemi = new THREE.HemisphereLight(0xdfe9f5, 0x8b8577, 1);
   const sun = new THREE.DirectionalLight(0xfff4d6, 0);
@@ -418,7 +439,7 @@ export function volumeGlMake(THREE) {
   function draw(frame) {
     if (lost) return null;
     const scene = frame.scene;
-    if (!scene || scene.empty) return null;
+    if (!scene || scene.empty && !scene.routing?.segments.length && !scene.routing?.nodes.length) return null;
     const width = Math.max(1, Math.round(frame.box.width * frame.ratio));
     const height = Math.max(1, Math.round(frame.box.height * frame.ratio));
     const key = width + "x" + height;
@@ -436,6 +457,7 @@ export function volumeGlMake(THREE) {
       sceneMesh(scene);
       sceneStamp += 1;
     }
+    routingMesh(frame.routing || scene.routing || null);
     glowMesh(frame.glow || null);
     overMesh(frame.extra || null);
     look(frame.mood, scene);
@@ -474,6 +496,8 @@ export function volumeGlMake(THREE) {
   function drop() {
     for (const node of [solid, fixtures, land, glass, lines, led, glow, overSolid, overClear, overLines]) node.geometry.dispose();
     for (const name of Object.keys(mats)) mats[name].dispose();
+    routingLines.geometry.dispose();
+    routingMaterial.dispose();
     roomLighting.drop();
     renderer.dispose();
     sceneWas = null;

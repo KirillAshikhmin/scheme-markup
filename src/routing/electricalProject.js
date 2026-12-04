@@ -1,0 +1,203 @@
+import {equipmentProjectChecks} from "../equipmentChecks.js";
+import {equipmentNodeLoad,equipmentLoadRows,equipmentMarkLoad,equipmentMarkNodes} from "../equipmentLoads.js";
+import {electricalControlProblems,electricalCurrentConflict,electricalLegacyNodeLoad} from "./pointLoads.js";
+import {electricalInputPower} from "./loadValues.js";
+import { routingInputStamp, routingPowerGroupValid, routingServiceAccessValid } from "./model.js";
+import { electricalMarkIsPhysical } from "../model.js";
+import { electricalMarkData, ELECTRICAL_PROTOCOLS, ELECTRICAL_LOAD_FIELDS, electricalText, projectElectricalRef, electricalIssue } from "./electricalData.js";
+export { electricalMarkData, electricalMarkIsPhysical, ELECTRICAL_PROTOCOLS, ELECTRICAL_LOAD_FIELDS };
+
+export function electricalNodeLoad(project,node,line=null) {
+  return equipmentNodeLoad(project,node,line);
+}
+export function electricalGroupPatch(project,input={}) {
+  const fail=field=>({patch:null,problems:[electricalIssue("invalidGroup",[],field,"error")]});
+  const line=input.lineId?(project.routingLines||[]).find(l=>l.id===input.lineId):null;
+  if(input.lineId&&(!line||line.system!=="power"))return fail("lineId");
+  if(input.remove) {
+    if(!line)return fail("lineId");
+    const settings={...line.settings};delete settings.powerGroup;
+    return {patch:{put:{routingLines:[{...line,settings}]}},problems:[]};
+  }
+  const markIds=new Set((project.marks||[]).filter(m=>electricalMarkIsPhysical(project,m)).map(m=>m.id));
+  if(!electricalText(input.designation)||!markIds.has(input.sourceMarkId)||!Array.isArray(input.consumerMarkIds)||!input.consumerMarkIds.length
+    ||input.consumerMarkIds.some(id=>!markIds.has(id)||id===input.sourceMarkId)||new Set(input.consumerMarkIds).size!==input.consumerMarkIds.length)return fail("members");
+  const designation=input.designation.trim();
+  if((project.routingLines||[]).some(l=>l.id!==line?.id&&l.settings?.powerGroup?.sourceMarkId===input.sourceMarkId&&String(l.settings.powerGroup.designation||"").toUpperCase()===designation.toUpperCase()))return fail("designation");
+  const group={designation,sourceMarkId:input.sourceMarkId,consumerMarkIds:[...input.consumerMarkIds]};
+  const settings={...line?.settings,powerGroup:group};
+  if(Object.hasOwn(input,"protectionUnitId")) {
+    if(input.protectionUnitId) {
+      if(!project.equipmentUnits?.some(unit=>unit.id===input.protectionUnitId&&unit.kind==="device"))return fail("protectionUnitId");
+      settings.protectionUnitId=input.protectionUnitId;
+    } else delete settings.protectionUnitId;
+  }
+  if(Object.hasOwn(input,"protectionProfileId")) {
+    if(input.protectionProfileId) {
+      const profile=(project.routingProfiles||[]).find(p=>p.id===input.protectionProfileId&&p.family==="protection");
+      if(!profile)return fail("protectionProfileId");
+      settings.protectionSnapshot=structuredClone(profile);
+    } else delete settings.protectionSnapshot;
+  }
+  const next=line?{...line,settings}:{label:designation,system:"power",topology:"star",source:{nodeId:"0",portId:"0"},members:[],settings,review:{}};
+  return {patch:{put:{routingLines:[next]}},problems:[]};
+}
+function electricalConsumerLoad(project,markId,line) {
+  const load=equipmentMarkLoad(project,markId,line),d=load.snapshot?.data||{};const quantity=Object.hasOwn(load,"quantity")?load.quantity:1;
+  // Сумма установленной входной мощности. Ток и выходная мощность без полного
+  // набора исходных данных не превращаются в догадку о ваттах.
+  let powerW=Object.hasOwn(load,"powerW")?load.powerW:electricalInputPower(load.snapshot,quantity);
+  if(load.missing?.some(field=>field.endsWith("currentKind")||field.endsWith("powerBasis")))powerW=null;
+  const verified=["passport","equipment"].includes(load.origin)?electricalText(load.snapshot?.source?.document)&&(load.snapshot?.source?.status==null||load.snapshot.source.status==="verified"):load.snapshot?.source?.status==="verified"&&electricalText(load.snapshot.source.document);
+  return {markId,powerW,origin:load.origin,verified,snapshot:load.snapshot,ambiguous:load.ambiguous===true,missing:load.missing||[]};
+}
+export function electricalPointRow(project,markId) {
+  const mark=project.marks?.find(m=>m.id===markId);if(!mark)return null;
+  const data=mark.electrical||{},load=electricalConsumerLoad(project,markId,null);
+  return {...data,markId,nature:electricalMarkIsPhysical(project,mark)?"physical":"virtual",inputPowerW:load.powerW,loadVoltageV:load.snapshot?.data?.voltageV??null,loadNetwork:load.snapshot?.data?.network??null,loadStatus:load.snapshot?.source?.status||(load.verified?"verified":null),loadOrigin:load.origin,dataVerified:load.verified,loadMissing:load.missing||[],modelName:data.modelName||project.equipment?.find(item=>item.id===data.modelEquipmentId)?.name||null};
+}
+export function electricalGroupRows(project) {
+  return (project.routingLines||[]).filter(l=>l.system==="power"&&routingPowerGroupValid(l.settings?.powerGroup)).map(line=>{
+    const group=line.settings.powerGroup,consumers=[...new Set(group.consumerMarkIds||[])].map(id=>electricalConsumerLoad(project,id,line));
+    const loadRows=equipmentLoadRows(project,group.consumerMarkIds.flatMap(markId=>equipmentMarkNodes(project,markId,line)),line);
+    const unknownCount=loadRows.unknownCount;
+    const controlledIssueCount=consumers.filter(c=>electricalControlProblems(project,project.marks?.find(m=>m.id===c.markId),line).length).length;
+    return {lineId:line.id,...group,consumerCount:consumers.length,consumers,loadRows:loadRows.rows,coveredTargets:loadRows.coveredTargets,knownPowerW:loadRows.knownPowerW,unknownCount,controlledIssueCount,unverifiedCount:consumers.filter(c=>!c.verified).length,complete:!unknownCount&&!controlledIssueCount&&consumers.length>0&&loadRows.rows.every(row=>!row.missing?.length&&electricalText(row.snapshot?.source?.document)&&(!row.snapshot.source.status||row.snapshot.source.status==="verified")),protection:line.settings.protectionSnapshot||null};
+  });
+}
+export function electricalAccessOf(node) {
+  const own=node?.data?.serviceAccess;
+  if(routingServiceAccessValid(own))return own;
+  const legacy=node?.data?.ledConditions?.accessible;
+  return {status:legacy===true?"accessible":legacy===false?"inaccessible":"unknown",location:"",note:""};
+}
+export function electricalNodeAccessPatch(project,{nodeId,access}={}) {
+  const node=project.routingNodes?.find(n=>n.id===nodeId),fail=()=>({patch:null,problems:[electricalIssue("invalidAccess",node?[projectElectricalRef("routingNodes",nodeId)]:[],"access","error")]});
+  if(!node||!["junction","powerSupply","controller"].includes(node.kind)||!access||!["unknown","accessible","restricted","inaccessible"].includes(access.status)||["location","note"].some(k=>access[k]!=null&&typeof access[k]!=="string"))return fail();
+  const serviceAccess={status:access.status,location:(access.location||"").trim(),note:(access.note||"").trim()};
+  const data={...node.data,serviceAccess};
+  if(["powerSupply","controller"].includes(node.kind)) {
+    const conditions={...data.ledConditions};
+    if(serviceAccess.status==="accessible")conditions.accessible=true;
+    else if(serviceAccess.status==="inaccessible")conditions.accessible=false;
+    else delete conditions.accessible;
+    data.ledConditions=conditions;
+  }
+  return {patch:{put:{routingNodes:[{...node,data}]}},problems:[]};
+}
+export function electricalPortBindingPatch(project,{nodeId,portId,binding}={}) {
+  const node=project.routingNodes?.find(n=>n.id===nodeId),port=node?.ports?.find(p=>p.id===portId);
+  const fail=()=>({patch:null,problems:[electricalIssue("invalidBinding",[projectElectricalRef("routingNodes",nodeId),projectElectricalRef("routingPorts",portId)],"ioBinding","error")]});
+  if(!port)return fail();
+  const next={...port};
+  if(binding===null)delete next.ioBinding;
+  else {
+    if(!binding||typeof binding!=="object"||Array.isArray(binding))return fail();
+    const previous=port.ioBinding||{},value={...previous,...binding};
+    if(!electricalMarkIsPhysical(project,value.moduleMarkId)||!["input","output","bus"].includes(value.direction)||!electricalText(value.channel)||!["draft","verified"].includes(value.status)||value.status==="verified"&&!electricalText(value.source))return fail();
+    if(["terminal","source","signal"].some(k=>value[k]!=null&&typeof value[k]!=="string"))return fail();
+    for(const key of ["channel","terminal","source"])if(value[key]!==previous[key]||!Object.hasOwn(previous,key))value[key]=(value[key]||"").trim();
+    if(Object.hasOwn(binding,"equipmentFunctionId")&&(binding.equipmentFunctionId===null||binding.equipmentFunctionId===""))delete value.equipmentFunctionId;
+    const changed=["equipmentFunctionId","moduleMarkId","direction","signal"].some(key=>value[key]!==previous[key]);
+    if(value.equipmentFunctionId!=null&&changed){
+      const functions=(project.equipmentFunctions||[]).filter(row=>row.id===value.equipmentFunctionId),fn=functions.length===1?functions[0]:null;
+      const units=fn?(project.equipmentUnits||[]).filter(row=>row.id===fn.unitId):[],unit=units.length===1?units[0]:null;
+      if(!fn||!unit||fn.kind!==value.direction)return fail();
+      const owners=new Set([unit.location?.markId]);
+      const located=project.routingNodes?.find(row=>row.id===unit.location?.routingNodeId);
+      if(unit.location?.routingNodeId!=null&&!located||located?.host?.markId&&!electricalMarkIsPhysical(project,located.host.markId))return fail();
+      if(located?.host?.markId)owners.add(located.host.markId);
+      for(const owned of project.routingNodes||[])if(owned.data?.equipmentUnitId===unit.id&&owned.host?.markId)owners.add(owned.host.markId);
+      for(const end of fn.endpoints||[]){
+        const owner=project.routingNodes?.find(row=>row.id===end.nodeId),endpoint=owner?.ports?.find(row=>row.id===end.portId);
+        if(!endpoint||owner.data?.equipmentUnitId!=null&&owner.data.equipmentUnitId!==unit.id||owner.host?.markId&&!electricalMarkIsPhysical(project,owner.host.markId))return fail();
+        if(owner.host?.markId)owners.add(owner.host.markId);
+      }
+      if(!owners.has(value.moduleMarkId)||unit.location?.markId&&!electricalMarkIsPhysical(project,unit.location.markId))return fail();
+      const signals=(fn.endpoints||[]).filter(end=>end.signal!=null).map(end=>end.signal);
+      if(value.signal!=null&&signals.length&&!signals.includes(value.signal))return fail();
+    }
+    next.ioBinding=value;
+  }
+  if(routingInputStamp(next)===routingInputStamp(port))return {patch:null,problems:[]};
+  return {patch:{put:{routingNodes:[{...node,ports:node.ports.map(p=>p.id===portId?next:p)}]}},problems:[]};
+}
+export function electricalProjectIssues(project) {
+  const out=[],marks=new Map((project.marks||[]).map(m=>[m.id,m])),nodes=new Map((project.routingNodes||[]).map(n=>[n.id,n]));
+  const add=(code,refs,field="",severity="incomplete")=>out.push(electricalIssue(code,refs,field,severity));
+  for(const mark of marks.values()) {
+    if(!mark.electrical)continue;
+    const refs=[projectElectricalRef("marks",mark.id)];
+    if(electricalCurrentConflict(mark.electrical))add("currentKindConflict",refs,"currentKind","error");
+    if(mark.electrical.designPowerW!=null&&!mark.electrical.powerBasis)add("powerBasisMissing",refs,"powerBasis");
+    for(const code of electricalControlProblems(project,mark))add(code,refs,"controlledLoad");
+    if(mark.electrical.modelEquipmentId&&!project.equipment?.some(item=>item.id===mark.electrical.modelEquipmentId))add("modelMissing",refs,"modelEquipmentId");
+  }
+  const assignments=new Map();
+  for(const line of project.routingLines||[])if(line.settings?.powerGroup&&!routingPowerGroupValid(line.settings.powerGroup))add("invalidGroup",[projectElectricalRef("routingLines",line.id)],"powerGroup","error");
+  for(const row of electricalGroupRows(project)) {
+    const refs=[projectElectricalRef("routingLines",row.lineId)],line=project.routingLines.find(l=>l.id===row.lineId);
+    if(!marks.has(row.sourceMarkId))add("groupSourceMissing",refs,"source","error");
+    else if(!electricalMarkIsPhysical(project,row.sourceMarkId))add("virtualPhysicalAssignment",[...refs,projectElectricalRef("marks",row.sourceMarkId)],"source","error");
+    if(!row.protection)add("groupProtectionMissing",refs,"protection");
+    const sourceNode=nodes.get(line.source.nodeId);const sourcePort=sourceNode?.ports?.find(p=>p.id===line.source.portId);
+    const sourceValid=sourcePort&&sourceNode.host?.markId===row.sourceMarkId;
+    if(!sourceValid)add("groupUnrouted",refs,"source");
+    const key=end=>end?.portId&&end.portId!=="0"&&nodes.get(end.nodeId)?.ports?.some(p=>p.id===end.portId)?end.nodeId+"/"+end.portId:null;
+    const graph=new Map(),attach=(a,b)=>{if(a&&b){if(!graph.has(a))graph.set(a,new Set());graph.get(a).add(b);}};
+    for(const cable of project.routingCables||[]) {
+      if(cable.status!=="connected")continue;
+      const role=cable.roles.find(r=>r.lineId===line.id);if(!role)continue;
+      const maps=role.coreMap||[];
+      // Физический путь до назначенного силового порта; проверка функций жил
+      // остаётся существующей отдельной проверкой соединений/расчёта.
+      const pairs=maps.length?maps.filter(m=>!["earth","PE","neutral","N"].includes(m.function)).map(m=>[key(m.from),key(m.to)]):[[key(cable.from),key(cable.to)]];
+      for(const [a,b] of pairs){attach(a,b);attach(b,a);}
+    }
+    const reached=new Set(),queue=sourceValid?[key(line.source)]:[];
+    while(queue.length){const current=queue.pop();if(!current||reached.has(current))continue;reached.add(current);for(const next of graph.get(current)||[])queue.push(next);}
+    for(const consumer of row.consumers) {
+      const cr=[...refs,projectElectricalRef("marks",consumer.markId)];
+      if(!marks.has(consumer.markId)){add("consumerMissing",cr,"consumer","error");continue;}
+      if(!electricalMarkIsPhysical(project,consumer.markId))add("virtualPhysicalAssignment",cr,"nature","error");
+      for(const code of electricalControlProblems(project,marks.get(consumer.markId),line))if(code==="controlledGroupMissing")add(code,cr,"controlledLoad");
+      if(consumer.powerW===null)add("consumerLoadMissing",cr,"powerW");
+      if(!consumer.verified)add("consumerUnverified",cr,"source");
+      if(consumer.ambiguous)add("consumerAmbiguous",cr,"load","error");
+      const assigned=(line.members||[]).filter(m=>nodes.get(m.nodeId)?.host?.markId===consumer.markId);
+      const endpoints=[...new Set(assigned.map(key).filter(Boolean))];
+      if(endpoints.length>1)add("consumerPortAmbiguous",cr,"port");
+      if(endpoints.length!==1||!reached.has(endpoints[0]))add("groupDisconnected",cr,"connection");
+      const previous=assignments.get(consumer.markId)||[];previous.push(row.lineId);assignments.set(consumer.markId,previous);
+    }
+    const expected=new Set(row.consumerMarkIds);
+    for(const member of line.members||[]) {
+      const node=nodes.get(member.nodeId),markId=node?.host?.markId;
+      if(node?.kind==="junction"||!markId||markId===row.sourceMarkId)continue;
+      if(!expected.has(markId))add("consumerUnassigned",[...refs,projectElectricalRef("marks",markId)],"members");
+    }
+  }
+  for(const [id,lineIds] of assignments)if(lineIds.length>1)add("consumerMultipleGroups",[projectElectricalRef("marks",id),...lineIds.map(l=>projectElectricalRef("routingLines",l))],"groups","warning");
+  const io=new Map();
+  for(const node of nodes.values()) {
+    const refs=[projectElectricalRef("routingNodes",node.id)];
+    if(node.host?.markId&&marks.has(node.host.markId)&&!electricalMarkIsPhysical(project,node.host.markId))add("virtualPhysicalAssignment",[...refs,projectElectricalRef("marks",node.host.markId)],"host","error");
+    if(["junction","powerSupply","controller"].includes(node.kind)) {
+      const access=electricalAccessOf(node);
+      if(access.status!=="accessible")add(access.status==="inaccessible"?"accessBlocked":"accessUnknown",refs,"serviceAccess",access.status==="inaccessible"?"error":"incomplete");
+      if(!(project.routingCables||[]).some(c=>c.status==="connected"&&[c.from.nodeId,c.to.nodeId].includes(node.id)))add("nodeDisconnected",refs,"cables");
+    }
+    for(const port of node.ports||[]) {
+      const binding=port.ioBinding;if(!binding)continue;
+      const pr=[...refs,projectElectricalRef("routingPorts",port.id)];
+      if(!marks.has(binding.moduleMarkId))add("moduleMissing",pr,"module","error");
+      else if(!electricalMarkIsPhysical(project,binding.moduleMarkId))add("virtualPhysicalAssignment",[...pr,projectElectricalRef("marks",binding.moduleMarkId)],"ioBinding","error");
+      if(binding.status!=="verified"||!electricalText(binding.source))add("bindingUnverified",pr,"source");
+      if(binding.direction==="bus")continue;
+      const key=binding.moduleMarkId+"/"+binding.direction+"/"+String(binding.channel).trim().toUpperCase(),list=io.get(key)||[];
+      list.push(...pr);io.set(key,list);
+    }
+  }
+  for(const [key,refs] of io)if(refs.length>2)add("ioConflict",refs,key,"error");
+  return [...out,...equipmentProjectChecks(project)];
+}

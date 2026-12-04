@@ -13,38 +13,6 @@
   gap: 8px;
 }
 
-/* Отметка свежести выгрузки: точка на кнопке экспорта. Зелёная — объект целиком
-   в файле, жёлтая — пора выгружать, пустая с жёлтым ободком — не выгружали ни
-   разу. Словами состояние названо в подсказке кнопки. */
-.file__dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 6px;
-  vertical-align: middle;
-  border: 1px solid transparent;
-  border-radius: 50%;
-  background: transparent;
-}
-
-.file__dot.is-fresh {
-  background: #56d364;
-}
-
-.file__dot.is-stale,
-.file__dot.is-old {
-  background: #ffd33d;
-}
-
-.file__dot.is-never {
-  border-color: #ffd33d;
-}
-
-/* Пока идёт запись, отметка ничего не утверждает. */
-.file.is-busy .file__dot {
-  opacity: 0.5;
-}
-
 /* Папка выбрана и разрешена — кнопка выглядит включённой. */
 .file .ui-btn.is-on {
   border-color: var(--ok);
@@ -99,30 +67,3 @@
 .file__projectMenu > summary::-webkit-details-marker { display: none; }
 .file__projectDrop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 50; padding: 8px; border: 1px solid var(--panel-line); border-radius: 8px; background: var(--panel-bg); box-shadow: 0 8px 24px #0003; }
 @media (max-width: 1100px) { .file__status { max-width: 110px; font-size: 10px; } }
-
-
-/* Настройка папки видна независимо от ручного скачивания. Две строки
-   помещаются в прежнюю высоту шапки; полное имя доступно в подсказке. */
-.file__folder { display: inline-flex; align-items: center; min-width: 0; max-width: 180px; padding: 3px 8px; gap: 7px; text-align: left; }
-.file__folder > .ui-icon { flex: none; }
-.file__folderCopy { display: grid; min-width: 0; gap: 1px; line-height: 1.2; }
-.file__folderName, .file__folderStatus { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file__folderName { font-size: 12px; }
-.file__folderStatus { font-size: 10px; color: var(--panel-muted); }
-.file__folder[data-state="ready"] .file__folderStatus,
-.file__folder[data-state="saved"] .file__folderStatus { color: #7ee787; }
-.file__folder[data-state="access"] .file__folderStatus,
-.file__folder[data-state="pending"] .file__folderStatus { color: #ffd33d; }
-.file__folder[data-state="error"] .file__folderStatus { color: #ff929b; }
-@media (max-width: 1280px) { .file__folder { max-width: 145px; padding-inline: 6px; gap: 5px; } }
-
-.file__zipShort { display: none; }
-@media (max-width: 1280px) {
-  #app-header #file-actions .file > .ui-btn--label .ui-btn__word { display: none; }
-}
-@media (max-width: 1000px) {
-  #app-header #file-actions .file__save .ui-btn__word { display: none; }
-  #app-header .file__zipShort { display: inline; }
-  .file__folder { max-width: 135px; }
-  #app-header #workspace-nav .canvas-modes__btn { padding-inline: 6px; }
-}

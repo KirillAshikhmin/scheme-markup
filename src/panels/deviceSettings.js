@@ -35,6 +35,12 @@ import {
 } from "../sim/catalog.js";
 import {
   DEVICE_KIND_NONE,
+  applyServiceRefMapping,
+  serviceRefChanges,
+  findLogicBinding,
+  findScenario,
+  markDeviceOf,
+  updateLogicBinding,
   deviceExpand,
   findMark,
   findType,
@@ -653,6 +659,89 @@ export function openDeviceWindow({
     modal = uiModal({ title, body, actions, onCancel: () => resolve(null) });
     if (modal.card) modal.card.classList.add("modal--fit");
   });
+}
+
+function deviceServiceMappingLabel(service, index) {
+  if (!service) return text("deviceServiceMapping.missing", { number: index + 1 });
+  const name = service.name || text("sim.services." + service.type);
+  return text("deviceServiceMapping.service", { name, channel: Number.isInteger(service.channel) ? text("deviceServiceMapping.channel", { channel: service.channel }) : "", number: index + 1 });
+}
+
+/** Каждой потерянной функции требуется явный выбор; пустая строка не индекс 0. */
+export function openServiceRefMapping(changes, { title = strings.deviceServiceMapping.title, hint = strings.deviceServiceMapping.hint, readOnly = false } = {}) {
+  return new Promise(resolve => {
+    const selected = new Array(changes.length);
+    const body = uiEl("div", { class: "device" }, [uiEl("p", { class: "modal__text", text: hint })]);
+    let modal, apply;
+    const done = answer => { modal.close(); resolve(answer); };
+    changes.forEach((row, at) => {
+      const select = uiEl("select", { class: "ui-select", on: { change: event => {
+        const value = event.target.value;
+        selected[at] = value === "none" ? null : row.choices.find(choice => String(choice.index) === value)?.index;
+        apply.disabled = readOnly || changes.some((_row, index) => selected[index] === undefined);
+      } } });
+      select.append(uiEl("option", { value: "", text: strings.deviceServiceMapping.choose }));
+      select.append(uiEl("option", { value: "none", text: strings.deviceServiceMapping.unbound }));
+      for (const choice of row.choices) select.append(uiEl("option", { value: String(choice.index), text: deviceServiceMappingLabel(choice, choice.index) }));
+      select.value = "";
+      select.disabled = readOnly;
+      body.append(uiEl("label", { class: "ui-field" }, [uiEl("span", { class: "ui-field__label", text: (row.label || row.markId) + " · " + deviceServiceMappingLabel(row.service, row.from) + " →" }), select]));
+    });
+    const actions = [uiButton(readOnly ? strings.dialog.close : strings.dialog.cancel, { on: { click: () => done(null) } })];
+    if (!readOnly) {
+      apply = uiButton(strings.deviceServiceMapping.apply, { class: "ui-btn ui-btn--accent", on: { click: () => {
+        if (changes.some((_row, at) => selected[at] === undefined)) return;
+        done(changes.map((row, at) => ({ markId: row.markId, from: row.from, to: selected[at] })));
+      } } });
+      apply.disabled = true;
+      actions.push(apply);
+    }
+    modal = uiModal({ title, body, actions, onCancel: () => resolve(null) });
+  });
+}
+
+/** Один commit после выбора и повторной проверки актуальности/права. */
+export async function commitDeviceServiceChange({ before, after, getProject, canEdit, commit, ask = openServiceRefMapping }) {
+  if (!canEdit()) return false;
+  if (getProject() !== before) throw new Error(strings.deviceServiceMapping.stale);
+  if (after === before) return false;
+  const changes = serviceRefChanges(before, after);
+  const mapping = changes.length ? await ask(changes.map(row => ({ ...row, label: labelOf(before, row.markId) }))) : [];
+  if (mapping === null || !canEdit()) return false;
+  if (getProject() !== before) throw new Error(strings.deviceServiceMapping.stale);
+  const result = applyServiceRefMapping(before, after, mapping);
+  if (!result.changed) return false;
+  commit(result.project);
+  return true;
+}
+
+/** Форма исправляет выбранную привязку; active/options принадлежат прежней записи. */
+export async function openLogicBindingServiceWindow(project, bindingId, { readOnly = false } = {}) {
+  const binding = findLogicBinding(project, bindingId);
+  if (!binding) return null;
+  const services = markDeviceOf(project, binding.markId)?.services || [];
+  const scenario = findScenario(project, binding.scenarioId);
+  const answer = await openServiceRefMapping([{ markId: binding.markId, from: binding.service, service: services[binding.service] || null, label: labelOf(project, binding.markId), choices: services.map((service, index) => ({ ...service, index })) }], {
+    title: text("deviceServiceMapping.bindingTitle", { name: scenario?.name || "" }),
+    hint: binding.active === false ? strings.deviceServiceMapping.bindingOff : strings.deviceServiceMapping.bindingOn,
+    readOnly,
+  });
+  return answer ? { service: answer[0].to } : null;
+}
+
+export async function editLogicBindingService({ before, bindingId, getProject, canEdit, commit, ask = openLogicBindingServiceWindow }) {
+  if (!before || !findLogicBinding(before, bindingId)) return false;
+  const answer = await ask(before, bindingId, { readOnly: !canEdit() });
+  if (answer === null || !canEdit()) return false;
+  if (getProject() !== before) throw new Error(strings.deviceServiceMapping.stale);
+  const binding = findLogicBinding(before, bindingId);
+  const count = markDeviceOf(before, binding.markId)?.services.length || 0;
+  const selected = answer?.service;
+  if (selected !== null && (!Number.isInteger(selected) || selected < 0 || selected >= count)) throw new Error(strings.errors.serviceRefMapping);
+  const next = updateLogicBinding(before, bindingId, { service: selected === null ? count : selected }).project;
+  if (next === before) return false;
+  commit(next);
+  return true;
 }
 
 /** Заголовок окна типа и метки — одна подстановка в одном месте. */

@@ -67,10 +67,12 @@ test("связи в просмотре даёт перечень умений, �
   assert.equal(appAllows("markLinks", { app: "edit", layout: "desktop" }), true);
   // Дар — только названному умению: остальное просмотр по-прежнему не даёт, и
   // раскладку он не отменяет ни для одного из прочих умений.
+  const project = { routingNodes:[{position:{xMm:0,yMm:0,zRef:"absolute",offsetMm:0}}] };
+  assert.equal(appAllows("viewRouting", {app:"view",layout:"mobile",project:{schemes:[]}}),false);
   for (const ability of Object.keys(LAYOUT_ABILITIES)) {
     if (VIEW_GRANTS.includes(ability)) continue;
     const allowed = VIEW_ABILITIES.includes(ability) && LAYOUT_ABILITIES[ability].includes("mobile");
-    assert.equal(appAllows(ability, { app: "view", layout: "mobile" }), allowed, ability + ": род `view` на телефоне");
+    assert.equal(appAllows(ability, { app: "view", layout: "mobile", project }), allowed, ability + ": род `view` на телефоне");
   }
 });
 

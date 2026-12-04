@@ -1,3 +1,4 @@
+import { routingReconcile } from "../routing/model.js";
 // Объекты: список в шапке, переключение, переименование, удаление,
 // первый запуск и автосохранение в браузер.
 import { appAllows, LAST_PROJECT_KEY, PANEL_IDS, registerPanel } from "../app.js";
@@ -66,7 +67,7 @@ export function projectsMigrateStored(stored, library = null) {
   // возвращало бы снятую рукой связь и достраивало заново удалённую вещь.
   const renumbered = idsMigrate(pinned).project;
   const numbered = thingMarksMigrated(stored) ? renumbered : migrateThingMarks(renumbered).project;
-  const devices = migrateDevices(numbered).project;
+  const devices = routingReconcile(migrateDevices(numbered).project);
   // Версия формата дописывается **итогу**: объект, прошедший эту трубу,
   // пронумерован целиком и потому всегда версии 8 (ADR 030), а в базе он до
   // сих пор лежал версией 5/6 — то есть на следующем открытии выглядел

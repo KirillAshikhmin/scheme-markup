@@ -1,3 +1,5 @@
+import {elevationCallouts,openingSectionEdges} from "./elevationLayout.js";
+import {equipmentTrackComposition} from "./equipmentTrack.js";
 // Рисование схемы и попадание по метке.
 //
 // Две системы координат. В объекте метки лежат долями плана (0…1) — так поворот
@@ -59,6 +61,7 @@ import {
   roomHasFloor,
   schemeHeightPx,
   schemeObjectCorners,
+  effectiveSchemeObject,
   schemeObjectKeyOf,
   schemeObjectsOnScheme,
   schemeWidthPx,
@@ -5072,6 +5075,8 @@ function drawMarkBody(ctx, project, scheme, mark, view, selected, stacks) {
   }
   if (mark.kind === "line" && screen.length > 1) {
     strokeStyledLine(ctx, screen, mark.closed, style.lineStyle, radius, style.color);
+    const actualTrack=equipmentTrackComposition(project,mark.id);
+    for(const fixture of actualTrack.fixtures)if(fixture.planPoint){const at=planToScreen(fixture.planPoint,scheme,view);drawShape(ctx,"circle-fill",at.x,at.y,Math.max(3,radius*.7),style.color);}
     for (const point of screen) drawShape(ctx, "circle", point.x, point.y, Math.max(2, radius * 0.45), style.color);
   } else {
     for (const point of screen) drawShape(ctx, style.shape, point.x, point.y, radius, style.color);
@@ -5959,7 +5964,7 @@ export function drawDrawing(ctx, options = {}) {
   const objects =
     options.objects === false
       ? []
-      : schemeObjectsOnScheme(project, schemeId).filter((object) => !hidden.has(object.id));
+      : schemeObjectsOnScheme(project, schemeId).filter((object) => !hidden.has(object.id)).map(object=>effectiveSchemeObject(project,object));
   if (walls.length === 0 && objects.length === 0) return;
   const active = options.active || null;
   // `letters: false` — чертёж без букв углов. Заведено для миникарты объёма
@@ -6536,7 +6541,12 @@ export function drawOpeningFace(ctx, box, face, options = {}) {
     }
   }
   const grid = face.grid || { xs: [], ys: [] };
-  drawOpeningFaceGrid(ctx, hole, grid, unit);
+  if(face.sections?.length){
+    ctx.lineWidth=unit;
+    for(const edge of openingSectionEdges(face.sections)){
+      ctx.beginPath();ctx.moveTo(hole.x+edge.a.x*hole.width,hole.y+(1-edge.a.y)*hole.height);ctx.lineTo(hole.x+edge.b.x*hole.width,hole.y+(1-edge.b.y)*hole.height);ctx.stroke();
+    }
+  }else drawOpeningFaceGrid(ctx, hole, grid, unit);
   // Засечка петель — наклонная от верхнего косяка к нижнему, как её рисуют на
   // развёртке. У двупольной двери их две, по створке на каждую: петли у неё
   // стоят у обоих косяков, и одна засечка соврала бы про вторую створку.
@@ -7093,6 +7103,9 @@ export function elevationRows(marks) {
  * трогает вовсе — отступ на развёртке совпадает с планом **числом**, а не
  * примерно. Вплотную встаёт только то, что иначе налезло бы.
  */
+export function elevationSeats(members,places,sizes) {
+  return members.some(mark=>mark.mountingExplicit)?places.slice():elevationPack(places,sizes);
+}
 export function elevationPack(places, sizes) {
   const next = places.slice();
   for (let index = 1; index < next.length; index += 1) {
@@ -7316,7 +7329,7 @@ export function drawElevation(ctx, elevation, box, options = {}) {
    * правило то же: знак метки, стоящей на полу, тоже не половинится линией
    * пола. Отдельной ветки на это нет нарочно — ветка и была бы вторым ответом.
    */
-  const centrePx = (mark, box) => (axisOnFloor(mark.heightMm) ? box.height / 2 : mark.heightMm * scale);
+  const centrePx = (mark, box) => (!mark.mountingExplicit&&axisOnFloor(mark.heightMm) ? box.height / 2 : mark.heightMm * scale);
 
   // Метки разбираются **до рисования**, а не по дороге: подпись над чертежом
   // говорит, сколько вещей пришлось подтянуть до читаемого размера (дефект
@@ -7356,7 +7369,7 @@ export function drawElevation(ctx, elevation, box, options = {}) {
   for (const row of rows) {
     const boxes = row.boxes;
     if (row.axis === "column") {
-      row.seats = elevationPack(
+      row.seats = elevationSeats(row.members,
         row.members.map((mark, index) => centrePx(mark, boxes[index])),
         boxes.map((box) => box.height),
       );
@@ -7365,7 +7378,7 @@ export function drawElevation(ctx, elevation, box, options = {}) {
       row.bottom = Math.max(...ys);
       continue;
     }
-    row.seats = elevationPack(
+    row.seats = elevationSeats(row.members,
       row.members.map((mark) => mark.fromMm * scale),
       boxes.map((box) => box.width),
     );
@@ -7403,6 +7416,12 @@ export function drawElevation(ctx, elevation, box, options = {}) {
   const labelWidth = (value) => {
     const got = typeof ctx.measureText === "function" ? ctx.measureText(value) : null;
     return got && Number.isFinite(got.width) ? got.width : NaN;
+  };
+  const captions=[];
+  const caption=(context,label,x,y,align)=>{
+    if(!label)return;
+    const measured=labelWidth(label),width=Number.isFinite(measured)?measured:String(label).length*ELEVATION_FONT*unit*.6;
+    captions.push({label,x:align==="left"?x+width/2:align==="right"?x-width/2:x,y,width,height:(ELEVATION_FONT+2)*unit});
   };
 
   // Подпись — в верхнем поле рамки и по левому краю поля, а не над самой
@@ -7468,6 +7487,11 @@ export function drawElevation(ctx, elevation, box, options = {}) {
     draw();
     ctx.restore();
     return undefined;
+  };
+
+  const insideWall = (draw) => {
+    ctx.save();ctx.beginPath();ctx.rect(left,floor-wallHeight,wallWidth,wallHeight);ctx.clip();
+    underSlope(draw);ctx.restore();
   };
 
   // Поле стены.
@@ -7596,7 +7620,8 @@ export function drawElevation(ctx, elevation, box, options = {}) {
   // над знаком, и подписи, разошедшиеся по высоте, друг другу не мешают (см.
   // `elevationLabelRooms`). Без этого лист терял бы имена вещей, которые ни на
   // что не налезали.
-  const objectLabels = elevation.objects.filter(
+  const visibleObjects=elevation.objects.filter(o=>o.toMm>0&&o.fromMm<elevation.lengthMm).map(o=>({...o,fromMm:Math.max(0,o.fromMm),toMm:Math.min(elevation.lengthMm,o.toMm)}));
+  const objectLabels = visibleObjects.filter(
     (object) =>
       object.name &&
       !namedObjects.has(object.id) &&
@@ -7621,24 +7646,26 @@ export function drawElevation(ctx, elevation, box, options = {}) {
 
   // Объекты на полу — под всем остальным: розетка над столешницей обязана
   // остаться видной поверх неё.
-  for (const object of elevation.objects) {
+  for (const object of visibleObjects) {
     const top = object.topMm === null ? elevation.heightShownMm : object.topMm;
     const y = atY(top);
     const height = Math.max(thin, (top - object.floorMm) * scale);
     // Прибор, нарисованный изображением своей метки, вещь вторым габаритом не
     // обводит (таск 279).
     if (!drawnObjects.has(object.id)) {
+      ctx.save();ctx.beginPath();ctx.rect(left,floor-wallHeight,wallWidth,wallHeight);ctx.clip();
       ctx.fillStyle = DRAWING_OBJECT_FILL;
       ctx.fillRect(atX(object.fromMm), y, Math.max(thin, (object.toMm - object.fromMm) * scale), height);
       ctx.lineWidth = 1.2 * unit;
       ctx.strokeStyle = DRAWING_OBJECT;
       ctx.strokeRect(atX(object.fromMm), y, Math.max(thin, (object.toMm - object.fromMm) * scale), height);
+      ctx.restore();
     }
     if ((object.toMm - object.fromMm) * scale < ELEVATION_LABEL_MIN_PX * unit) continue;
     if (!namedObjects.has(object.id)) {
       const name = elevationNameFit(object.name, objectRooms.get(object.id), labelWidth);
       if (name) {
-        elevationText(ctx, name, (atX(object.fromMm) + atX(object.toMm)) / 2, objectLabelY(object), "center", unit);
+        caption(ctx, name, (atX(object.fromMm) + atX(object.toMm)) / 2, objectLabelY(object), "center", unit);
       }
     }
     if (object.topMm !== null) {
@@ -7655,7 +7682,10 @@ export function drawElevation(ctx, elevation, box, options = {}) {
     const width = Math.max(thin, (opening.toMm - opening.fromMm) * scale);
     const top = atY(opening.topMm);
     const height = Math.max(thin, (opening.topMm - opening.floorMm) * scale);
-    underSlope(() => drawOpeningFace(ctx, { x, y: top, width, height }, opening, { unit, scale }));
+    const faceX=atX(opening.faceFromMm??opening.fromMm);
+    const faceWidth=Math.max(thin,((opening.faceToMm??opening.toMm)-(opening.faceFromMm??opening.fromMm))*scale);
+    const clipOpening=faceX<left||faceX+faceWidth>left+wallWidth||opening.floorMm<0||opening.topMm>elevation.heightShownMm?insideWall:underSlope;
+    clipOpening(() => drawOpeningFace(ctx, { x:faceX, y: top, width:faceWidth, height }, opening, { unit, scale }));
     if (width < ELEVATION_LABEL_MIN_PX * unit) continue;
     // Низ и верх проёма — числами у его косяка: именно от них отмеряют.
     elevationText(ctx, String(opening.topMm), x + width / 2, top - 8 * unit, "center", unit);
@@ -7699,9 +7729,9 @@ export function drawElevation(ctx, elevation, box, options = {}) {
     ctx.moveTo(atX(mark.fromMm), y);
     ctx.lineTo(atX(mark.toMm), y);
     ctx.stroke();
-    elevationText(
+    caption(
       ctx,
-      elevationLabelFit({ label: mark.label, name: mark.objectName, heightMm: mark.heightMm }, labelRooms[index], labelWidth),
+      elevationLabelFit({ label: mark.label, name: mark.objectName, heightMm: mark.heightMm }, Math.max(100*unit,labelRooms[index]), labelWidth),
       labelPlaces[index].at,
       labelPlaces[index].top,
       "center",
@@ -7712,6 +7742,7 @@ export function drawElevation(ctx, elevation, box, options = {}) {
   // Знак метки или её изображение в прямоугольнике с серединой в `(x, y)`.
   const drawRowMark = (mark, box, x, y) => {
     if (box.view) {
+      insideWall(()=>{
       const rect = { x: x - box.width / 2, y: y - box.height / 2, width: box.width, height: box.height };
       // Связанный прибор развёрнут углом своей вещи (таск 02, история 12);
       // у метки без связи угла нет, и вызовов `ctx` не прибавляется ни одного.
@@ -7724,6 +7755,7 @@ export function drawElevation(ctx, elevation, box, options = {}) {
       } else {
         drawObjectView(ctx, box.view, rect, mark.color);
       }
+      });
     } else {
       drawShape(ctx, mark.shape, x, y, 9 * unit, mark.color);
     }
@@ -7747,9 +7779,9 @@ export function drawElevation(ctx, elevation, box, options = {}) {
         const x = atX(mark.fromMm);
         const y = floor - places[index];
         drawRowMark(mark, box, x, y);
-        elevationText(
+        caption(
           ctx,
-          elevationLabelFit({ label: mark.label, name: mark.objectName, heightMm: mark.heightMm }, room, labelWidth),
+          elevationLabelFit({ label: mark.label, name: mark.objectName, heightMm: mark.heightMm }, Math.max(100*unit,room), labelWidth),
           x + box.width / 2 + 4 * unit,
           y,
           "left",
@@ -7775,11 +7807,11 @@ export function drawElevation(ctx, elevation, box, options = {}) {
     // Имя вещи у ряда есть только там, где ряд — одна метка: у блока подпись
     // общая (`blockLabelOf`), и пары в ней не бывает. Тот же ответ
     // (`row.names`) читает вещь, решая, называть ли себя (таск 276).
-    elevationText(
+    caption(
       ctx,
       elevationLabelFit(
         { label: row.label, name: row.names ? row.members[0].objectName : "", heightMm: row.heightMm },
-        room,
+        Math.max(100*unit,room),
         labelWidth,
       ),
       labelPlaces[lines.length + rowAt].at,
@@ -7817,6 +7849,24 @@ export function drawElevation(ctx, elevation, box, options = {}) {
       );
     });
   }
+
+  const obstacles=rows.flatMap(row=>row.members.map((mark,i)=>{
+    const box=row.boxes[i];
+    return {x:row.axis==="column"?atX(mark.fromMm):left+row.seats[i],y:row.axis==="column"?floor-row.seats[i]:floor-centrePx(mark,box),width:box.width,height:box.height};
+  }));
+  const callouts=elevationCallouts(captions,{left,right:left+wallWidth,top:floor-wallHeight-18*unit,bottom:floor-6*unit},4*unit,obstacles);
+  for(const item of callouts){
+    const moved=Math.hypot(item.x-item.anchor.x,item.y-item.anchor.y)>2*unit;
+    if(moved){
+      ctx.strokeStyle=DRAWING_CAPTION;ctx.lineWidth=.8*unit;ctx.beginPath();ctx.moveTo(item.anchor.x,item.anchor.y);ctx.lineTo(item.x,item.y);ctx.stroke();
+    }
+  }
+  for(const item of callouts){
+    ctx.fillStyle=DRAWING_PAPER;ctx.fillRect(item.x-item.width/2-2*unit,item.y-item.height/2,item.width+4*unit,item.height);
+    elevationText(ctx,item.label,item.x,item.y,"center",unit);
+  }
+
+  if(callouts.some(c=>c.overflow))elevationText(ctx,text("elevation.calloutOverflow",{count:callouts.filter(c=>c.overflow).length}),inner.x,box.y+inner.height+ELEVATION_PAD.top*unit,"left",unit);
 
   // Пол толще стен: он опора всему, что на развёртке стоит.
   ctx.lineWidth = 2.5 * unit;
@@ -7865,7 +7915,7 @@ export function drawElevation(ctx, elevation, box, options = {}) {
     }
   }
   ctx.restore();
-  return { x: left, y: floor - wallHeight, width: wallWidth, height: wallHeight, scale, grown, spare };
+  return { x: left, y: floor - wallHeight, width: wallWidth, height: wallHeight, scale, grown, spare,calloutOverflow:callouts.filter(c=>c.overflow).length };
 }
 
 export function drawScheme(ctx, {
