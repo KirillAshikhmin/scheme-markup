@@ -7443,14 +7443,16 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
 .routing-plan-legend dd { margin:0; overflow-wrap:anywhere; }
 .routing-issue-counts { margin:0 0 6px; font-weight:600; }
 .routing-issue-groups { display:grid; gap:4px; }
-.routing-issue-group { border:1px solid var(--panel-line); border-left-width:4px; border-radius:6px; background:#fff; }
+.routing-issue-group { border:1px solid var(--panel-line); border-left-width:4px; border-radius:6px; background:#fff; color:#172e46; }
+.routing-issue-group .ui-btn { background:#eef3f8; color:#172e46; border-color:#cbd5e1; }
+.routing-issue-group .ui-btn:hover { background:#e2eaf3; }
 .routing-issue-group--error { border-left-color:#b42330; }
 .routing-issue-group--incomplete { border-left-color:#b45309; }
 .routing-issue-group--warning { border-left-color:#64748b; }
-.routing-issue-group summary { display:flex; gap:8px; align-items:baseline; padding:6px 8px; cursor:pointer; }
+.routing-issue-group summary { display:flex; gap:8px; align-items:baseline; padding:6px 8px; cursor:pointer; flex-wrap:wrap; }
 .routing-issue-state { flex:none; font-size:11px; text-transform:uppercase; letter-spacing:.02em; color:#475569; }
-.routing-issue-title { flex:1; min-width:0; overflow-wrap:anywhere; }
-.routing-issue-count { flex:none; font-weight:650; color:#475569; }
+.routing-issue-title { order:2; flex:1 0 100%; min-width:0; overflow-wrap:break-word; }
+.routing-issue-count { order:1; flex:none; font-weight:650; color:#475569; margin-left:auto; }
 .routing-issue-pairs { display:grid; gap:4px; padding:0 8px 8px 12px; }
 .routing-issue-card { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:2px 10px; margin:6px 0; font-size:12px; }
 .routing-issue-card dt { color:#64748b; }
@@ -7737,7 +7739,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5017702;
+    var PAGE_BYTES = 5017957;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -13521,7 +13523,7 @@ issueRoomsAll: "Все помещения", issueRoomNone: "Без помеще�
 issueCheckActual: "Проверки выполнены на этой редакции объекта.",
 issueCheckStale: "Часть результатов устарела: объект изменился после проверки. Пересчитайте перед выдачей.",
 issueCheckIncomplete: "Есть незавершённые проверки. Неполный результат не считается успешным.",
-issueCheckNotRun: "Проверки ещё не запускались: старых результатов нет.",
+issueCheckNotRun: "Полный расчёт проверок не запускался. Замечания ниже относятся к текущей редакции.",
 issueCheckPending: "Проверка выполняется: план доступен, замечания появятся следом.",
 issueCheckCancel: "Отменить проверку",
 issueCheckCancelled: "Проверка отменена. Её результат не применён.",
