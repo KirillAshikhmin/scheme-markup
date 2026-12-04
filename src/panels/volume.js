@@ -4034,6 +4034,18 @@ function createVolume({ api, hosts }) {
 
   function toggleDoor(doorId) {
     if (!doorId) return false;
+    const sectionParts=doorId.split("#");
+    const openingId=sectionParts[0],sectionId=sectionParts.length===2?sectionParts[1]:null;
+    if(sectionId){
+      const rows=getState().project.openingSections?.filter(s=>s.openingId===openingId)||[];
+      if(!rows.some(s=>s.id===sectionId&&s.operation!=="fixed"))return false;
+      if(!openDoors.has(openingId+"#sections")&&openDoors.has(openingId))for(const row of rows.filter(s=>s.operation!=="fixed"))openDoors.add(openingId+"#"+row.id);
+      openDoors.delete(openingId);openDoors.add(openingId+"#sections");
+    }else{
+      const partial=[...openDoors].some(id=>id.startsWith(openingId+"#")&&!id.endsWith("#sections"));
+      if(partial)openDoors.add(openingId);
+      for(const id of [...openDoors])if(id.startsWith(openingId+"#"))openDoors.delete(id);
+    }
     if (openDoors.has(doorId)) openDoors.delete(doorId);
     else openDoors.add(doorId);
     openRev += 1;
@@ -4042,7 +4054,7 @@ function createVolume({ api, hosts }) {
     // считает дом (`markDoorOf`), «Объём» только говорит, что дверь сделала.
     if (homeOn()) {
       if (volumeCupboardObjectId(doorId)) cupboardLight(doorId);
-      else simDoor(doorId, openDoors.has(doorId));
+      else simDoor(openingId, openDoors.has(doorId),sectionId);
     }
     return true;
   }
@@ -4222,7 +4234,11 @@ function createVolume({ api, hosts }) {
   /** Поле встало в дом: двери говорят датчикам, человек — помещению. */
   function homeArrive() {
     homePlace = null;
-    if (!scene.empty) for (const id of [...(scene.doors || []), ...(scene.windows || [])]) simDoor(id, openDoors.has(id));
+    if (!scene.empty) for (const id of [...(scene.doors || []), ...(scene.windows || [])]) {
+      const sections=(getState().project.openingSections||[]).filter(s=>s.openingId===id&&s.operation!=="fixed");
+      if(openDoors.has(id+"#sections")&&sections.length)for(const section of sections)simDoor(id,openDoors.has(id+"#"+section.id),section.id);
+      else simDoor(id,openDoors.has(id));
+    }
     // Открытый до запуска шкаф светит сразу; закрытые дом не трогает — их
     // лампы могли включить сценарием.
     if (!scene.empty) for (const id of scene.cupboards || []) if (openDoors.has(id)) cupboardLight(id);

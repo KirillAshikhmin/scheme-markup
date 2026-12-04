@@ -258,6 +258,27 @@
   margin-left: 10px;
 }
 
+@media screen {
+  .modal:has(.print-doc--electrical) { display:flex; flex-direction:column; overflow:hidden; width:min(1240px,96vw); }
+  .modal:has(.print-doc--electrical) > .modal__body { min-width:0; min-height:0; overflow:auto; }
+  .modal:has(.print-doc--electrical) > .modal__actions { flex-shrink:0; }
+  .export__body,.export__controls,.export__preview { min-width:0; }
+  .export__body { max-width:100%; }
+  .export__hint { overflow-wrap:anywhere; }
+  .export__preview .print-doc--electrical { font: 13px/1.5 var(--font-ui); }
+  .export__preview .print-doc--electrical .print-doc__table th { font-size: 11px; }
+  .export__preview .print-doc--electrical .print-doc__table td { padding: 8px 12px 8px 0; }
+}
+
+@media(max-width:600px) {
+  .modal .export__controls { display:grid; grid-template-columns:minmax(0,1fr); align-items:stretch; }
+  .export__field,.export__toggle { min-width:0; max-width:100%; }
+  .export__select { width:100%; max-width:100%; }
+  .export__preview { max-width:100%; }
+  .modal:has(.print-doc--electrical) .modal__actions { display:flex; flex-wrap:wrap; gap:6px; }
+  .modal:has(.print-doc--electrical) .modal__actions .ui-btn { min-height:40px; }
+}
+
 /* ——— диалоги ——————————————————————————————————————————————————————— */
 
 .modal {
@@ -1410,4 +1431,35 @@
 @media (max-width: 600px) {
   .equipment-project__tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .equipment-project__tabs .ui-btn { min-width: 0; min-height: 44px; padding: 6px; font-size: 12px; white-space: normal; }
+}
+
+/* Installation editors: one vertical scroll; no horizontal page overflow. */
+.mounting-check { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.mounting-check input { width: auto; margin: 0; }
+.mounting-editor .ui-select { width: 100%; max-width: none; }
+.mounting-modal { display:flex; flex-direction:column; overflow:hidden; width:min(820px,calc(100vw - 32px)); max-width:calc(100vw - 16px); }
+.mounting-modal > .modal__body { min-height:0; overflow:auto; padding-right:4px; }
+.mounting-modal > .modal__actions { flex-shrink:0; border-top:1px solid var(--panel-line); padding-top:12px; }
+.mounting-editor,.mounting-content,.mounting-form { min-width:0; }
+.mounting-tabs { display:flex; flex-wrap:wrap; gap:8px; padding:0 0 14px; border-bottom:1px solid var(--panel-line); margin-bottom:16px; }
+.mounting-tabs .ui-btn { min-height:36px; white-space:normal; }
+.mounting-form { display:grid; gap:14px; }
+.mounting-form[hidden],.mounting-form [hidden] { display:none !important; }
+.mounting-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 16px; min-width:0; }
+.mounting-card { min-width:0; margin:0 0 14px; padding:14px; border:1px solid var(--panel-line); border-radius:8px; }
+.mounting-card legend { padding:0 6px; font-weight:600; }
+.mounting-remove { display:block; margin:0 0 12px auto; }
+.mounting-hint { margin:0; color:var(--panel-muted); font-size:13px; line-height:1.55; }
+.mounting-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px 12px; margin:0; padding:12px; background:var(--panel-bg); border-radius:8px; }
+.mounting-summary dt { grid-row:1; color:var(--panel-muted); font-size:12px; }
+.mounting-summary dd { grid-row:2; margin:0; font-size:16px; font-variant-numeric:tabular-nums; }
+.mounting-volume-choices { display:grid; gap:8px; padding-top:12px; }
+.mounting-form .ui-field:has(> input[type="checkbox"]),.mounting-volume-choices .ui-field { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.mounting-form .ui-input,.mounting-form .ui-select { min-width:0; width:100%; box-sizing:border-box; }
+.mounting-form textarea { min-height:90px; resize:vertical; }
+@media(max-width:600px){
+ .mounting-grid { grid-template-columns:minmax(0,1fr); gap:12px; }
+ .mounting-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+ .mounting-tabs .ui-btn { min-height:44px; padding:6px; font-size:12px; }
+ .mounting-card { padding:12px; }
 }

@@ -47,6 +47,12 @@
 // (`test/breakRules.test.js`), а не тот, кто вспомнил позвать снасть.
 
 export const BREAK_RULES = [
+{"rule":"mountingFormat","said":"Архив с независимым монтажом защищён от старого читателя форматом 15","file":"src/model.js","was":"if (mountingHasData(project)) return FORMAT_VERSION_MOUNTING;","now":"","tests":["test/mountingPersistence.test.js"]},
+{"rule":"mountingInputIds","said":"Копия физической точки получает собственные устойчивые ID вводов","file":"src/model.js","was":"id:r.id||mint.next(\"mountingConnections\")","now":"id:r.id||\"1\"","tests":["test/mountingConsumers.test.js"]},
+{"rule":"mountingPublicPrivacy","said":"Публичный монтаж не раскрывает частные примечания и неизвестные вложенные данные","file":"src/viewLink.js","was":"Object.assign(next,mountingPublicProjection(next));","now":"","tests":["test/mountingPersistence.test.js"]},
+{"rule":"mountingBulkHeight","said":"Массовая высота меняет эффективное положение, сохраняя ориентацию","file":"src/model.js","was":"next=setEffectiveMarkDimensions(next,mark.id,{heightAboveFloor:patch.heightAboveFloor}).project;","now":"next=setMarkDimensions(next,mark.id,{heightAboveFloor:patch.heightAboveFloor}).project;","tests":["test/mountingConsumers.test.js"]},
+{"rule":"sectionReload","said":"Обновление дома не закрывает открытую пользователем створку","file":"src/sim/engine.js","was":"openingSectionState=retainedSections;","now":"openingSectionState=new Map();","tests":["test/openingSections.test.js"]},
+{"rule":"mixedElectricalSheet","said":"Смешанная точка сохраняется на силовом и слаботочном листе","file":"src/documentation.js","was":"lowCurrent:systems.some(s=>[\"signal\",\"dali\",\"modbusRtu\",\"knx\",\"ethernet\"].includes(s))","now":"lowCurrent:systems.some(s=>[\"signal\",\"modbusRtu\",\"knx\",\"ethernet\"].includes(s))","tests":["test/documentation.test.js"]},
   {"rule": "equipmentCalculationLoadOwner", "said": "Сохранённый расчётный вход сохраняет владельца нагрузки после переноса и удаления", "file": "src/routing/model.js", "was": "['lines.*.load.entries.*.unitId','equipmentUnits'],", "now": "", "tests": ["test/equipmentDriverCommands.test.js"]},
 
   {"rule": "equipmentUnitOwner", "said": "Положение прибора переносится вместе с номером его метки", "file": "src/equipmentData.js", "was": "'location.markId': 'marks', ", "now": "", "tests": ["test/equipmentPersistence.test.js"]},

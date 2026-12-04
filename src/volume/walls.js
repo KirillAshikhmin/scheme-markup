@@ -1,3 +1,5 @@
+import {mountingTransform} from "../mountingGeometry.js";
+import {openingSectionLeaf,openingSectionIsOpen,openingSectionKey} from "../openingSections.js";
 // «Объём»: стены — грани по чертежу, усы на углах, проёмы: двери, окна,
 // створки, ручки, откосы.
 //
@@ -1145,7 +1147,8 @@ function volumeOpeningFaces(wall, opening, heightMm, out, openDoorIds, rooms = n
     for (let index = reveals; index < out.length; index += 1) out[index].doorway = opening.id;
   }
   if (openingFamilyOf(opening.kind) === "window") {
-    volumeWindowFrame(at, from, to, bottom, top, out, openingFaceGrid(opening), Math.min(VOLUME_FRAME_MM, half * 2 * 0.8));
+    volumeWindowFrame(at, from, to, bottom, top, out, opening.sections?.length?{xs:[],ys:[]}:openingFaceGrid(opening), Math.min(VOLUME_FRAME_MM, half * 2 * 0.8));
+    if(opening.sections?.length){volumeExplicitSections(wall,opening,openDoorIds,out);return out;}
     if (opening.id && volumeDoorOpen(openDoorIds, opening.id)) volumeWindowSash(wall, opening, { from, to, bottom, top }, out, rooms);
     return out;
   }
@@ -1698,4 +1701,21 @@ function volumeGlassLeaf(hinge, leaf, width, span, out, doorId, thick = 0) {
   // переводит имя в долю, и второго числа у двери нет.
   quad(inner.from, inner.to, inner.bottom, inner.top, VOLUME_GLASS_RGB, "glass");
   return out;
+}
+
+function volumeExplicitSections(wall,opening,openIds,out) {
+ for(const section of opening.sections) {
+  const leaf=openingSectionLeaf(wall,opening,section,openingSectionIsOpen(openIds,opening.id,section.id));
+  const owner=leaf?.movable?openingSectionKey(opening.id,section.id):null;
+  for(const body of leaf?.bodies||[])for(const ids of [[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]]) {
+   const face=volumeFace(ids.map(i=>({...body.corners[i]})),VOLUME_FRAME_RGB,{both:true,doorId:owner});
+   face.sectionId=section.id;face.movable=leaf.movable;out.push(face);
+  }
+  if(leaf){
+   const halfX=(leaf.widthMm-56)/2;
+   const halfZ=(leaf.heightMm-56)/2;
+   if(halfX>0&&halfZ>0)out.push(volumeFace([[-halfX,-halfZ],[halfX,-halfZ],[halfX,halfZ],[-halfX,halfZ]].map(([x,z])=>mountingTransform(leaf.frame,{x,y:0,z})),VOLUME_GLASS_RGB,{both:true,doorId:owner,clear:"glass",sectionId:section.id}));
+  }
+ }
+ return out;
 }

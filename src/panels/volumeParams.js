@@ -828,7 +828,7 @@ export function createVolumeParamsFields(options) {
       // Климат помещений: «эти параметры у каждого помещения должны быть, как
       // и уровень углекислого газа. Их тоже можно задавать» и число людей —
       // от них растёт CO₂. Помещений нет — нет и группы.
-      rooms.length > 0 ? group("climate", text("volume.groupSumRooms", { count: rooms.length }), climateRows(rooms)) : null,
+      ...(rooms.length > 0 ? [group("climate", text("volume.groupSumRooms", { count: rooms.length }), climateRows(rooms))] : []),
       // Ходьба — своя группа: это не вид за окном, а то, что делают руки.
       // Вторая отметка была «Летать» — её убрал заказчик (таск 200): полёт
       // уехал в обзор, где он всегда.

@@ -5,6 +5,7 @@
 // делает `exporter.js`. Здесь — выбор разбивки, области и множителя, да связь
 // с состоянием сеанса: фильтр, схема и её план берутся ровно те, что на экране,
 // поэтому скрытое фильтром не попадает ни в таблицу, ни в картинку, ни в легенду.
+import {documentationSheetFilter,documentationSheetStats} from "../documentation.js";
 import { PANEL_IDS, appAllows, registerPanel } from "../app.js";
 import { brotliCompress, brotliReachable } from "../brotliCodec.js";
 import { scenarioLibIndex, scenarioLibRefOf } from "../scenarioLib.js";
@@ -24,10 +25,10 @@ import {
   schemesInOrder,
   wallElevations,
 } from "../model.js";
-import { screenToPlan } from "../render.js";
+import { screenToPlan,visibleMarks } from "../render.js";
 import { getImage } from "../store.js";
 import { decodePlanImage, releasePlanImage } from "../imagePrep.js";
-import { equipmentScheduleTable, equipmentTable, linksTable, marksTable, tableRowCount, toCsv, toMarkdown, toTsv, typesTable } from "../tables.js";
+import { electricalScheduleTable,equipmentScheduleTable, equipmentTable, linksTable, marksTable, tableRowCount, toCsv, toMarkdown, toTsv, typesTable } from "../tables.js";
 import {
   EXPORT_SCALES,
   allSchemesPdf,
@@ -70,6 +71,7 @@ import { uiButton, uiDialogDepth, uiEl, uiIconLabelButton, uiModal } from "./ui.
 // выставляют один раз на объект, а выгружают много раз.
 const exportChoice = {
   kind: "marks",
+  sheetKind: "all",
   groupBy: "category",
   // Галка «разбить по помещениям» и разбивка внутри — два разных выбора:
   // лист «Спальня → СВЕТ, ВЫКЛЮЧАТЕЛИ» заказчик читает как два уровня.
@@ -134,6 +136,15 @@ function exportToPdf() {
 
 // Выбор вида файла. Два пункта, а не галочка «PDF»: список называет оба вида
 // словами, и «Картинка PNG» перестаёт быть умолчанием, о котором не сказано.
+function exportElectricalSheetControl(project,onChange) {
+ const w=strings.documentation;
+ const note=uiEl("p",{class:"export__hint export__hint--warn"});
+ const update=()=>{const count=documentationSheetStats(project).unknown;note.hidden=exportChoice.sheetKind==="all"||count===0;note.textContent=text("documentation.unassigned",{count});};
+ const select=exportSelect(Object.entries(w.sheets).map(([value,label])=>({value,label})),exportChoice.sheetKind,value=>{exportChoice.sheetKind=value;update();onChange();});
+ update();
+ return uiEl("div",{class:"export__sheet-kind"},[exportField(w.sheet,select),note]);
+}
+
 function exportFileSelect(onChange) {
   return exportSelect(
     [
@@ -242,7 +253,7 @@ function exportAreaRoomId() {
 // режется по комнате. Одна дорога и у окна, и у архива — иначе лист, снятый
 // кнопкой «Скачать», отличался бы от такого же листа внутри zip.
 function exportFilterOfSheet(state) {
-  return exportRoomFilter(state.filter, exportAreaRoomId());
+  return documentationSheetFilter(state.project,exportRoomFilter(state.filter, exportAreaRoomId()),exportChoice.sheetKind);
 }
 
 // Кадр листа вместе с полями под подписи — тот же расчёт, что и в выгрузке:
@@ -301,6 +312,7 @@ function exportSyncRoom(state) {
 
 function exportTableOf(state) {
   if (exportChoice.kind === "types") return typesTable(state.project);
+  if(exportChoice.kind==="electrical")return electricalScheduleTable(state.project,exportFilterOf(state));
   if (exportChoice.kind === "links") {
     return linksTable(state.project, exportFilterOf(state), { byRoom: exportChoice.byRoom });
   }
@@ -331,7 +343,8 @@ function exportBaseName(state, suffix) {
   if (room) parts.push(room.name);
   // Три таблицы одного объекта иначе легли бы в папку загрузок одним именем:
   // лист связей затёр бы лист меток, и молча.
-  if (exportChoice.kind === "links") parts.push(strings.exportPanel.kindLinks);
+  if (exportChoice.kind === "electrical") parts.push(strings.documentation.title);
+  else if (exportChoice.kind === "links") parts.push(strings.exportPanel.kindLinks);
   else if (exportChoice.kind === "equipment") parts.push(strings.equipmentProject.scheduleTable);
   else if (exportChoice.kind === "equipmentPlacements") parts.push(strings.equipmentProject.placementsTable);
   else if (exportChoice.kind === "types") parts.push(strings.exportPanel.kindTypes);
@@ -351,6 +364,7 @@ function exportGostTableOptions(api, table) {
   // Название документа — что это за таблица, а не имя объекта: имя объекта
   // стоит в штампе выше, и повторять его второй строкой незачем.
   const kind =
+    exportChoice.kind === "electrical" ? strings.documentation.title :
     exportChoice.kind === "links"
       ? strings.exportPanel.kindLinks
       : exportChoice.kind === "equipmentPlacements"
@@ -414,7 +428,7 @@ function exportTableDialog(api) {
         mono: exportChoice.mono,
       }),
     );
-    if (!exportChoice.gost) {
+    if (!exportChoice.gost&&exportChoice.kind!=="electrical") {
       hint.textContent = exportTableSizeText(table, exportChoice.tableScale);
       return;
     }
@@ -494,6 +508,7 @@ function exportTableDialog(api) {
   const kindSelect = exportSelect(
     [
       { value: "marks", label: strings.exportPanel.kindMarks },
+      { value: "electrical", label: strings.documentation.title },
       { value: "links", label: strings.exportPanel.kindLinks },
       { value: "equipment", label: strings.equipmentProject.scheduleTable },
       { value: "equipmentPlacements", label: strings.equipmentProject.placementsTable },
@@ -578,7 +593,7 @@ function exportTableDialog(api) {
             mono: exportChoice.mono,
           };
           if (!exportToPdf()) {
-            if (!exportChoice.gost) {
+            if (!exportChoice.gost&&exportChoice.kind!=="electrical") {
               const blob = await tablePng(table, plain);
               const name = exportBaseName(state, "png");
               exportDownload(blob, name);
@@ -588,7 +603,7 @@ function exportTableDialog(api) {
             // Таблица на несколько листов — это несколько файлов, и класть их
             // в папку загрузок по одному нельзя: браузер второй и третий
             // скачивает молча или не скачивает вовсе. Поэтому архив.
-            const sheets = await gostTableSheets(table, exportGostTableOptions(api, table));
+            const sheets = await gostTableSheets(table, {...exportGostTableOptions(api, table),frame:exportChoice.gost});
             const name = exportBaseName(state, sheets.length > 1 ? "zip" : "png");
             exportDownload(sheets.length > 1 ? await gostSheetsZip(sheets, exportBaseName(state, "png")) : sheets[0], name);
             saved(name);
@@ -596,8 +611,8 @@ function exportTableDialog(api) {
           }
           // В документе несколько листов перестают быть несколькими файлами —
           // архив здесь не нужен ни при одном числе листов.
-          const pages = exportChoice.gost
-            ? await gostTableSheets(table, { ...exportGostTableOptions(api, table), pdf: true })
+          const pages = exportChoice.gost||exportChoice.kind==="electrical"
+            ? await gostTableSheets(table, { ...exportGostTableOptions(api, table), pdf: true,frame:exportChoice.gost })
             : [await tablePng(table, { ...plain, pdf: true })];
           const name = exportBaseName(state, "pdf");
           exportDownload(exportPdf(pages, { title: plain.title }), name);
@@ -645,8 +660,8 @@ function exportTableDialog(api) {
       on: {
         click: () =>
           guard(async () => {
-            if (exportChoice.gost) {
-              await gostPrintSheets(await gostTableSheets(table, exportGostTableOptions(api, table)));
+            if (exportChoice.gost||exportChoice.kind==="electrical") {
+              await gostPrintSheets(await gostTableSheets(table, {...exportGostTableOptions(api, table),frame:exportChoice.gost}));
               return;
             }
             await printView("table", {
@@ -810,6 +825,7 @@ function exportSchemeDialog(api) {
   fileField.title = strings.exportPanel.fileHint;
 
   const controls = uiEl("div", { class: "export__controls" }, [
+    exportElectricalSheetControl(state.project,refreshHint),
     exportField(
       strings.exportPanel.area,
       exportSelect(
@@ -990,7 +1006,7 @@ function exportSchemeDialog(api) {
               // с подложкой, и расходились они молча.
               plan: exportChoice.plan !== false,
               drawing: exportChoice.drawing !== false,
-              filter: state.filter,
+              filter: documentationSheetFilter(getState().project,state.filter,exportChoice.sheetKind),
               onProgress: ({ done, total }) => {
                 line.textContent = text("exportPanel.sheetsProgress", { done, total });
               },
@@ -1122,7 +1138,13 @@ function exportElevationDialog(api) {
 
   // Объект берётся свежим: окно «Данные для штампа» правит его из-под этого же
   // диалога (та же причина, что у диалога схемы).
-  const elevationsOf = () => wallElevations(getState().project, chosen().sides);
+  const elevationsOf = () => {
+    const project=getState().project;
+    const userFilter={...getState().filter,roomId:chosen().value==="loose"?null:chosen().value};
+    const visible=new Set(visibleMarks(project,scheme,userFilter).map(m=>m.id));
+    const filter=documentationSheetFilter(project,{markIds:visible},exportChoice.sheetKind);
+    return wallElevations(project,chosen().sides).map(e=>({...e,marks:e.marks.filter(m=>!filter.markIds||filter.markIds.has(m.id))}));
+  };
   const layoutOf = (elevations) => elevationSheet(elevations, { format: exportChoice.gostFormat });
 
   let syncLabels = () => {};
@@ -1163,6 +1185,7 @@ function exportElevationDialog(api) {
   monoToggle.title = strings.mono.sheetHint;
 
   const controls = uiEl("div", { class: "export__controls" }, [
+    exportElectricalSheetControl(state.project,refreshHint),
     exportField(
       strings.elevationSheet.room,
       exportSelect(

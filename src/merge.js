@@ -1,3 +1,4 @@
+import {MOUNTING_COLLECTIONS} from "./mountingData.js";
 import { EQUIPMENT_PERSISTED_COLLECTIONS } from "./equipmentStorage.js";
 import { ROUTING_COLLECTIONS, routingReconcile, routingInputStamp } from "./routing/model.js";
 // Слияние двух экземпляров одного объекта. Чистый модуль: ни DOM, ни файлов —
@@ -55,6 +56,7 @@ import { strings } from "./strings.js";
 export const MERGE_ENTITIES = [
   ...ROUTING_COLLECTIONS,
   ...EQUIPMENT_PERSISTED_COLLECTIONS,
+  ...MOUNTING_COLLECTIONS,
   "categories",
   "markTypes",
   "rooms",
@@ -98,6 +100,7 @@ const MERGE_ORDERED = [
 const MERGE_OPTIONAL = [
   ...ROUTING_COLLECTIONS,
   ...EQUIPMENT_PERSISTED_COLLECTIONS,
+  ...MOUNTING_COLLECTIONS,
   "outlines",
   "equipmentTypes",
   "equipment",

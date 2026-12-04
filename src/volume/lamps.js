@@ -266,6 +266,7 @@ const VOLUME_LAMP_PIECE_MM = 1000;
 
 /** Куски линейной лампы: середина, длина и сила каждого. */
 function volumeLampPieces(place) {
+  if(place.mountingMap&&place.mountingLegacy)return volumeLampPieces(place.mountingLegacy).map(piece=>({...piece,at:place.mountingMap.point(piece.at)}));
   const out = [];
   for (const prism of place.prisms || []) {
     const c = prism.corners;

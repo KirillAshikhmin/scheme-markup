@@ -1,3 +1,4 @@
+import {equipmentBoardClearance} from "./installationInspection.js";
 import {electricalMarkIsPhysical} from "./model.js";
 import {equipmentDriverReport,equipmentUnitLoad} from "./equipmentConnections.js";
 import {equipmentLoadContext} from "./equipmentLoads.js";
@@ -5,7 +6,7 @@ import {equipmentBoardCheck} from "./equipmentBoards.js";
 /** Thermal loss uses the same declared driver demand; geometry access remains unknown until E5. */
 export function equipmentBoardReadContext(project,options={}) {
  const context=equipmentLoadContext(project);
- return {isPhysicalMark:electricalMarkIsPhysical,...options,readUnitLoss:(current,unit)=>{
+ return {isPhysicalMark:electricalMarkIsPhysical,readClearance:equipmentBoardClearance,...options,readUnitLoss:(current,unit)=>{
   const report=equipmentDriverReport(current,unit.id,context),input=equipmentUnitLoad(current,unit.id,context);
   const pathCodes=new Set(['pathMissing','pathAmbiguous','conditionalPath']);
   const missing=[...new Set(report.problems.filter(issue=>!pathCodes.has(issue.code)).map(issue=>issue.code))];

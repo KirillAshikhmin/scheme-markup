@@ -6,10 +6,11 @@
 // Своего рисования меток здесь нет и быть не должно.
 //
 // Zip берётся из `projectFile.writeZip` — второй реализации zip в сборке нет.
+import {documentPrintTable} from "./documentLayout.js";
 import {
   drawingBoundsMm,
   labelOf,
-  markPlace,
+  effectiveMarkPlace,
   planFractionToMm,
   findGroup,
   findRoom,
@@ -291,7 +292,7 @@ function exportRoutingPlan(ctx, project, sheet, image, width, height) {
   ctx.fillStyle="#4e586a";
   for (const mark of project.marks || []) {
     if (!sheet.markIds.includes(mark.id)) continue;
-    const mm=markPlace(project,mark)?.atMm;
+    const mm=effectiveMarkPlace(project,mark)?.atMm;
     if (!mm) continue;
     const p=bridge.toScreen(mm);
     ctx.fillRect(p.x-2,p.y-2,4,4);
@@ -905,7 +906,7 @@ function exportMeasure(ctx, table) {
     for (const row of section.rows) {
       row.cells.forEach((cell, index) => {
         const value = String(cell == null ? "" : cell);
-        const width = ctx.measureText(value).width;
+        const width = table.kind==="electricalSchedule"?Math.max(...value.split("\n").map(line=>ctx.measureText(line).width)):ctx.measureText(value).width;
         if (width > widths[index]) widths[index] = width;
       });
     }
@@ -938,8 +939,10 @@ function exportClipToWidth(ctx, value, limitPx) {
 // Раскладка таблицы в единицах вёрстки: ширины колонок по самому длинному
 // значению, высота — по числу строк и заголовков групп.
 function exportTableLayout(table, options = {}) {
-  const widths = exportMeasure(exportProbe(), table);
-  const sections = tableSections(table);
+  const probe=exportProbe();
+  const widths = exportMeasure(probe, table);
+  probe.font=drawFont(EXPORT_TABLE.font);
+  const sections = tableSections(table.kind==="electricalSchedule"?documentPrintTable(table,widths.map(w=>w-EXPORT_TABLE.cellGap),s=>probe.measureText(s).width):table);
   const title = options.title || table.title || "";
   const room = options.room != null ? options.room : table.room || "";
   const note = options.note != null ? options.note : table.note || "";
@@ -1330,7 +1333,7 @@ export function exportTableNode(table, options = {}) {
   // вернуть полоску («полоску если убрал сейчас, то верни»), и она делит лист
   // на строки даже там, где уже не называет категорию.
   const mono = options.mono === true;
-  const doc = exportNode("div", mono ? "print-doc print-doc--mono" : "print-doc");
+  const doc = exportNode("div", (mono ? "print-doc print-doc--mono" : "print-doc")+(table.kind==="electricalSchedule"?" print-doc--electrical":""));
   const head = exportNode("header", "print-doc__head");
   head.append(exportNode("h1", "print-doc__title", options.title || table.title || ""));
   const room = options.room != null ? options.room : table.room || "";
@@ -1869,7 +1872,7 @@ function gostTableLines(table) {
   const lines = [];
   for (const section of tableSections(table)) {
     if (section.title) lines.push({ kind: "group", title: section.title, color: section.color, level: section.level || 1 });
-    for (const row of section.rows) lines.push({ kind: "row", cells: row.cells, color: row.color });
+    for (const row of section.rows) lines.push({ kind: "row", cells: row.cells, color: row.color,...(table.kind==="electricalSchedule"?{recordId:row.recordId,continuation:row.continuation,last:row.last}:{}) });
   }
   const totals = Array.isArray(table.totals) ? table.totals : [];
   if (totals.length > 0) {
@@ -1885,6 +1888,7 @@ function gostTableLines(table) {
 // чертеже идёт во всю рамку: узкая полоска посреди листа читалась бы как
 // обрыв, а отданный одной колонке остаток перекосил бы её на треть листа.
 function gostTableColumns(table, widthMm) {
+  if(table.kind==="electricalSchedule"){const weights=[16,30,30,62,20,30,50,40,65],sum=weights.reduce((a,b)=>a+b,0);return weights.map(w=>w/sum*widthMm);}
   const ctx = exportProbe();
   const probe = 100;
   const measure = (value, bold) => {
@@ -1913,13 +1917,33 @@ function gostTableColumns(table, widthMm) {
  * страница текста влезает в A4, который единственный и печатают.
  */
 export function gostTablePages(table, options = {}) {
-  const sheet = gostSheetSize(options.format === "auto" || !options.format ? "A4" : options.format, options.orientation);
-  const lines = gostTableLines(table);
-  const pages = gostPaginate(lines.length, sheet, { rowMm: GOST_TABLE.row }).map((page) => ({
+  const electrical=table.kind==="electricalSchedule";
+  const sheet = gostSheetSize(options.format === "auto" || !options.format ? (electrical?"A3":"A4") : options.format, options.orientation||(electrical?"landscape":undefined));
+  const columns=electrical?gostTableColumns(table,gostField(sheet,"form5").width):null;
+  let printed=table;
+  if(electrical){
+    const probe=typeof document==="undefined"?null:exportProbe();
+    if(probe)probe.font=drawFont(GOST_TABLE.font*20);
+    printed=documentPrintTable(table,columns.map(w=>w-GOST_TABLE.pad*2),s=>probe?probe.measureText(s).width/20:s.length*GOST_TABLE.font*.6);
+  }
+  const lines = gostTableLines(printed);
+  let pages = gostPaginate(lines.length, sheet, { rowMm: GOST_TABLE.row }).map((page) => ({
     form: page.form,
     lines: lines.slice(page.from, page.to),
   }));
-  return { sheet, pages };
+  if(electrical&&lines.length){
+    const capacities=gostPaginate(1000,sheet,{rowMm:GOST_TABLE.row}).slice(0,2).map(p=>p.to-p.from);
+    pages=[];let from=0;
+    while(from<lines.length){
+      let to=Math.min(lines.length,from+capacities[pages.length?1:0]);
+      if(to<lines.length&&lines[to].recordId===lines[to-1].recordId){
+        let start=to-1;while(start>from&&lines[start-1].recordId===lines[to].recordId)start--;
+        if(start>from)to=start;
+      }
+      pages.push({form:pages.length?"form6":"form5",lines:lines.slice(from,to)});from=to;
+    }
+  }
+  return { sheet, pages,...(columns?{columns}: {}) };
 }
 
 /**
@@ -1936,10 +1960,11 @@ export async function gostTablePng(table, page, plan, options = {}) {
   // Отметка «чёрно-белый» и здесь та же: рамка со штампом и сетка таблицы и
   // так чёрные, перекрашиваются заголовок разбивки и полоска категории.
   const ctx = monoOf(canvas.getContext("2d"), options.mono);
-  drawGostFrame(ctx, sheet, mm);
+  ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);
+  if(options.frame!==false)drawGostFrame(ctx, sheet, mm);
 
   const field = gostField(sheet, page.form);
-  const widths = plan.columns;
+  const widths = plan.columns||gostTableColumns(table,field.width);
   const bodyWidth = widths.reduce((total, width) => total + width, 0);
   ctx.strokeStyle = "#000000";
   ctx.fillStyle = "#1f2328";
@@ -2016,11 +2041,11 @@ export async function gostTablePng(table, page, plan, options = {}) {
     }
     drawCells(item.cells, false);
     columnLines(y);
-    line(field.x, y + GOST_TABLE.row, field.x + bodyWidth, y + GOST_TABLE.row, GOST_THIN_MM);
+    if(table.kind!=="electricalSchedule"||item.last||item===page.lines.at(-1))line(field.x, y + GOST_TABLE.row, field.x + bodyWidth, y + GOST_TABLE.row, GOST_THIN_MM);
     y += GOST_TABLE.row;
   }
 
-  drawGostStamp(
+  if(options.frame!==false)drawGostStamp(
     ctx,
     sheet,
     page.form,
@@ -2101,10 +2126,11 @@ export async function gostPrintSheets(blobs) {
  * одним и тем же `gostTablePng`, развилка у них одна и живёт в `exportOut`.
  */
 export async function gostTableSheets(table, options = {}) {
+  await drawFontReady();
   const plan = gostTablePages(table, options);
   // Ширины колонок считаются один раз на все листы: разные ширины на соседних
   // листах одной таблицы читались бы как две разные таблицы.
-  const columns = gostTableColumns(table, gostField(plan.sheet, "form5").width);
+  const columns = plan.columns||gostTableColumns(table, gostField(plan.sheet, "form5").width);
   const blobs = [];
   for (let index = 0; index < plan.pages.length; index += 1) {
     blobs.push(

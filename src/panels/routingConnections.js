@@ -2,7 +2,7 @@ import { routingCableCoreDialog } from "./routingTerminals.js";
 import { electricalMarkIsPhysical } from "../routing/electricalProject.js";
 import { appAllows } from "../app.js";
 import { canvasCommit } from "../canvas.js";
-import { applyRoutingPatch, findScheme, labelOf, markSizes, routingInputStamp, typeChannels } from "../model.js";
+import { applyRoutingPatch, findScheme, labelOf, markSizes, effectiveMarkPlace, effectiveMarkGeometry, routingInputStamp, typeChannels } from "../model.js";
 import {
   CLASSIC_TEMPLATES, CLASSIC_JUNCTIONS, createClassicCircuit, createDeviceConnection,
   routingConnectionNeedsInput, routingConnectionTarget, routingDeviceEndpoint, routingMarkConnections, routingSelectionProperties, setRoutingPreset,
@@ -84,9 +84,13 @@ function connectionEndpointFields(project, title, { initial = "", fixed = false,
   mark.disabled = fixed;
   const height = uiEl("input", { class: "ui-input", type: "number", attrs: { min: "0", step: "any", placeholder: routingWords.unknown } });
   const key = connectionChoose([]);
+  const entry=connectionChoose([["",strings.mounting.center]]);
+  const entryHeight=()=>{const found=project.marks.find(m=>m.id===mark.value);const point=found&&effectiveMarkGeometry(project,found).connectionPoints.find(c=>c.id===entry.value)?.pointMm;height.disabled=!!entry.value;height.value=entry.value?point?.z??"":found?effectiveMarkPlace(project,found).heightAboveFloor??"":"";};
+  entry.addEventListener("change",entryHeight);
   function refresh() {
     const found = project.marks.find(item => item.id === mark.value);
-    height.value = found ? markSizes(project, found).heightAboveFloor ?? "" : "";
+    entry.replaceChildren(...[["",strings.mounting.center],...(found?effectiveMarkGeometry(project,found).connectionPoints.map(c=>[c.id,c.label||"#"+c.id]):[])].map(connectionOption));
+    entryHeight();
     key.replaceChildren(...connectionChannels(project, mark.value, optional).map(connectionOption));
     if (selectedChannel !== null) key.value = String(selectedChannel);
     if (key.selectedIndex < 0 && key.options.length) key.selectedIndex = 0;
@@ -94,10 +98,10 @@ function connectionEndpointFields(project, title, { initial = "", fixed = false,
   mark.addEventListener("change", refresh);
   refresh();
   const node = connectionBody();
-  node.append(connectionField(title, mark), connectionField(routingWords.height, height));
+  node.append(connectionField(title, mark),connectionField(strings.mounting.connection,entry), connectionField(routingWords.height, height));
   if (channel) node.append(connectionField(connectionWords.channel, key));
   function read(error) {
-    const endpoint = height.value === "" || !height.checkValidity() ? null : routingDeviceEndpoint(project, mark.value, Number(height.value));
+    const endpoint = height.value === "" || !height.checkValidity() ? null : routingDeviceEndpoint(project, mark.value, Number(height.value),{connectionPointId:entry.value||null});
     if (!endpoint) error.textContent = connectionWords.measuredEndpoint;
     return endpoint ? { ...endpoint, ...(channel && key.value ? { channel: Number(key.value) } : {}) } : null;
   }

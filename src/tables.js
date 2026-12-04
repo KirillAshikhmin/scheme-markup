@@ -1,3 +1,4 @@
+import {documentationRows} from "./documentation.js";
 import {equipmentSchedule} from "./equipmentRead.js";
 import { electricalMarkIsPhysical } from "./routing/electricalProject.js";
 // Таблицы объекта: список меток и справочник типов.
@@ -1045,6 +1046,24 @@ export function toTsv(table) {
     }
   }
   return lines.join("\n");
+}
+
+export function electricalScheduleTable(project,filter) {
+ const w=strings.documentation,e=strings.electricalProject;
+ const records=documentationRows(project,new Set(tableVisibleMarks(project,filter).map(m=>m.id)));
+ const num=v=>Number.isFinite(v)?new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2,useGrouping:false}).format(v):w.unknown;
+ const value=(n,unit)=>Number.isFinite(n)?num(n)+" "+unit:w.unknown;
+ const rows=records.map(row=>{
+  const g=row.geometry,d=row.electrical,s=g.body?.sizeMm;
+  const geometry=[w.orientation+": "+(strings.mounting.orientations[g.orientation]||w.unknown),w.dimensions+": "+(s?[s.x,s.y,s.z].map(num).join(" × "):w.unknown),w.center+": "+num(g.centerMm),w.bottom+": "+num(g.bottomMm),...g.connectionPoints.map(c=>w.entry+" "+(c.label||c.id)+": "+(c.pointMm?[c.pointMm.x,c.pointMm.y,c.pointMm.z].map(num).join(" / "):w.unknown))];
+  const load=[value(d.loadVoltageV??d.voltageV,w.v),e.currentKinds[d.currentKind]||"",w.calculated+": "+value(d.inputPowerW,w.w),w.own+": "+value(d.powerW,w.w),...(d.designPowerW==null?[]:[w.design+": "+value(d.designPowerW,w.w)]),...(d.controlledPowerW==null?[]:[w.controlled+": "+value(d.controlledPowerW,w.w)])];
+  return {id:row.markId,cells:[row.label,[row.room,row.group].filter(Boolean).join(" / "),d.purpose||"",geometry.join("\n"),
+   row.kind==="line"?value(row.lengthMm==null?null:row.lengthMm/1000,w.m):value(row.pointCount,w.pieces),
+   [row.qf.join(", ")||w.unknown,d.connection].filter(Boolean).join("\n"),load.filter(Boolean).join("\n"),
+   [row.systems.map(s=>e.protocolNames[s]||s).join(", ")||w.unknown,d.ip].filter(Boolean).join("\n"),
+   [d.modelName||w.unknown,e.statuses[d.modelStatus]||w.unknown,e.statuses[d.status]||w.unknown,d.source,d.sourceUrl].filter(Boolean).join("\n")],problem:g.completeness!=="known"};
+ });
+ return {kind:"electricalSchedule",title:project.name||w.title,room:tableRoomTitle(project,filter),note:w.hint,columns:w.columns,rows,totals:[],records};
 }
 
 function tableEquipmentAmount(amount,unit) {

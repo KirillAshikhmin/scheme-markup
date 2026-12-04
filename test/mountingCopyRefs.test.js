@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as m from '../src/model.js';
+test("repeat remaps copied furniture hosts but retains external hosts",()=>{
+const ok=r=>{assert.deepEqual(r.problems||[],[]);return r.project;};
+let a=m.addScheme(m.createProject(),{name:'Synthetic',width:1000,height:1000});const sid=a.scheme.id;let p=m.setPlanScale(a.project,sid,{a:{x:0,y:0},b:{x:1,y:0},meters:10}).project;p=m.setPlanOrigin(p,sid,{at:{x:0,y:0},turn:0}).project;
+const o=m.addSchemeObject(p,{schemeId:sid,catalogKey:'table',atMm:{x:4000,y:3000},widthMm:1000,depthMm:600,heightMm:800,heightAboveFloorMm:0});p=ok(m.setEntityMounting(o.project,{kind:'object',id:o.schemeObject.id},{mounting:{host:{kind:'free'},orientation:'upright',position:{xMm:4000,yMm:3000},elevation:{reference:'floor',anchor:'bottom',offsetMm:0},source:'manual'}}));
+p=ok(m.setObjectClearance(p,o.schemeObject.id,{volumes:[{id:'draft:1',label:'Free volume',kind:'free',shape:'box',frame:{origin:{x:0,y:0,z:0},turnDeg:0},sizeMm:{x:800,y:500,z:600},source:'manual'}],mountSections:[{label:'Front section',surface:'front',freeVolumeIds:['draft:1'],serviceVolumeIds:[],access:{status:'accessible',location:'Front'}}]}));
+const section=p.objectMountSections.find(s=>s.objectId===o.schemeObject.id),volume=p.objectVolumes.find(v=>v.objectId===o.schemeObject.id);
+const first=m.addMark(p,{schemeId:sid,typeId:p.markTypes.find(t=>t.code==='Р').id,points:[{x:.4,y:.3}]});p=m.setMarkObject(first.project,first.mark.id,o.schemeObject.id).project;
+const second=m.addMark(p,{schemeId:sid,typeId:p.markTypes.find(t=>t.code==='Р').id,points:[{x:.41,y:.332}]});p=m.setMarkDimensions(second.project,second.mark.id,{length:80,width:80,depth:40,heightAboveFloor:500}).project;
+p=ok(m.setEntityMounting(p,{kind:'mark',id:second.mark.id},{mounting:{host:{kind:'objectSection',id:o.schemeObject.id,sectionId:section.id},orientation:'upright',position:{alongMm:100,normalMm:20},elevation:{reference:'host',anchor:'center',offsetMm:100},source:'manual'}}));
+p=m.joinToBlock(p,second.mark.id,first.mark.id).project;
+const point=(q,id)=>{const g=m.effectiveMarkGeometry(q,m.findMark(q,id));return {x:g.pointMm.x,y:g.pointMm.y,z:g.centerMm};};
+const before=JSON.stringify(p),start=point(p,second.mark.id),repeated=m.arrangeSelectedMarks(p,[first.mark.id,second.mark.id],{kind:'repeat',axis:'x',stepMm:1000,count:2});const q=repeated.project;const added=repeated.ids.map(id=>m.findMark(q,id)),copyLinked=added.find(x=>x.objectId),copyMounted=added.find(x=>!x.objectId),newObject=m.findSchemeObject(q,copyLinked.objectId),newSection=q.objectMountSections.find(s=>s.objectId===newObject.id),newVolume=q.objectVolumes.find(v=>v.objectId===newObject.id);
+const expectedHost={kind:'objectSection',id:newObject.id,sectionId:newSection.id};
+const newMoved=ok(m.setEntityMounting(q,{kind:'object',id:newObject.id},{mounting:{...newObject.mounting,position:{...newObject.mounting.position,xMm:newObject.mounting.position.xMm+500}}}));
+const oldObject=m.findSchemeObject(q,o.schemeObject.id);const oldMoved=ok(m.setEntityMounting(q,{kind:'object',id:oldObject.id},{mounting:{...oldObject.mounting,position:{...oldObject.mounting.position,xMm:oldObject.mounting.position.xMm+500}}}));
+const single=m.leaveBlock(p,second.mark.id).project,external=m.arrangeSelectedMarks(single,[second.mark.id],{kind:'repeat',axis:'x',stepMm:1000,count:2}),externalCopy=m.findMark(external.project,external.ids[0]);
+const result={source:{objectId:o.schemeObject.id,sectionId:section.id,volumeId:volume.id,point:start},copies:{markIds:repeated.ids,objectId:newObject.id,sectionId:newSection.id,volumeId:newVolume.id,freeVolumeIds:newSection.freeVolumeIds,actualHost:copyMounted.mounting.host,expectedHost,localPosition:copyMounted.mounting.position,point:point(q,copyMounted.id),expectedPoint:{x:start.x+1000,y:start.y,z:start.z}},afterNewObjectMove:{actual:point(newMoved,copyMounted.id),expected:{x:start.x+1500,y:start.y,z:start.z}},afterOriginalObjectMove:{actual:point(oldMoved,copyMounted.id),expected:{x:start.x+1000,y:start.y,z:start.z}},externalHost:{actual:externalCopy.mounting.host,expected:m.findMark(p,second.mark.id).mounting.host,objectsCopied:external.project.schemeObjects.length-single.schemeObjects.length},originalUnchanged:JSON.stringify(p)===before};
+
+assert.notEqual(newObject.id,o.schemeObject.id);assert.notEqual(newSection.id,section.id);assert.notEqual(newVolume.id,volume.id);assert.deepEqual(newSection.freeVolumeIds,[newVolume.id]);assert.equal(JSON.stringify(p),before);assert.deepEqual(externalCopy.mounting.host,m.findMark(p,second.mark.id).mounting.host);assert.deepEqual(copyMounted.mounting.host,expectedHost);assert.deepEqual(point(q,copyMounted.id),result.copies.expectedPoint);assert.deepEqual(point(newMoved,copyMounted.id),result.afterNewObjectMove.expected);assert.deepEqual(point(oldMoved,copyMounted.id),result.afterOriginalObjectMove.expected);
+
+});

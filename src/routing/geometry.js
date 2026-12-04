@@ -1,3 +1,4 @@
+import {effectiveMarkGeometry,effectiveMarkPath,effectiveCeilingSurfaces,mountingGeometryStamp} from "../model.js";
 import { routingSeparationBetween, routingSharedSpan } from "./networkData.js";
 import { schemeAnchorOriginMm, findScheme, wallHeightOf, planFractionToMm, markPlace, outlineSlopes, outlineHasCeiling, roomHasFloor, pointInOutline, schemeAnchorOf, outlinesInOrder } from "../model.js";
 import { slopeProfile, slopesHeightAt, slopePlane } from "../slopes.js";
@@ -19,7 +20,7 @@ function routingSurfaces(project) {
   return outlinesInOrder(project).flatMap(outline => {
     const points = (outline.points || []).map(point => planFractionToMm(project, outline.schemeId, point));
     if (points.length < 3 || points.some(point => !point)) return [];
-    return [{ schemeId: outline.schemeId, outlineId: outline.id, points, slopes: outlineSlopes(outline), heightMm: wallHeightOf(project, outline), hasCeiling: outlineHasCeiling(project, outline), hasFloor: roomHasFloor(project, outline.roomId) }];
+    return [{ schemeId: outline.schemeId, outlineId: outline.id, points, slopes: outlineSlopes(outline), heightMm: effectiveCeilingSurfaces(project,outline.schemeId,null,outline.id).finishedMm, hasCeiling: outlineHasCeiling(project, outline), hasFloor: roomHasFloor(project, outline.roomId) }];
   });
 }
 
@@ -30,6 +31,10 @@ function routingSurfaceAt(surfaces, schemeId, point) {
 function routingCeiling(project, schemeId, point, surfaces) {
   const surface = routingSurfaceAt(surfaces, schemeId, point);
   if (!surface?.hasCeiling) return { heightMm: null, code: "surface" };
+  if(project.schemes?.some(s=>s.id===schemeId&&s.ceiling)||project.outlines?.some(o=>o.id===surface.outlineId&&o.ceiling)) {
+    const result=effectiveCeilingSurfaces(project,schemeId,point);
+    return {heightMm:result.issues.length?null:result.finishedMm,code:"height"};
+  }
   const knownSlope = surface.slopes.some(slope => routingOnPolygon(point, slope.pointsMm) && slopePlane(slope));
   if (!knownSlope && !Number.isFinite(surface.heightMm)) return { heightMm: null, code: "height" };
   const heightMm = slopesHeightAt(surface.slopes, point, surface.heightMm, ROUTING_EPS_MM);
@@ -104,7 +109,11 @@ export function routingPointWorld(project, node, context = {}) {
     const mm = point && planFractionToMm(project, node.schemeId, point);
     if (!mark) problems.push(nodeIssue("reference", "host.markId"));
     else if (!mm) problems.push(nodeIssue("scale", "host.markId"));
-    else if (node.host.geometryStamp && (node.host.geometryStamp !== routingInputStamp(point) || Math.hypot(mm.x - position.xMm, mm.y - position.yMm) > ROUTING_EPS_MM)) problems.push(nodeIssue("hostStale", "host.markId"));
+    else if(node.host.geometryContract==="mounting") {
+      const current=effectiveMarkGeometry(project,mark);
+      const entry=node.host.connectionPointId?current.connectionPoints.find(c=>c.id===node.host.connectionPointId)?.pointMm:current.frame.origin;
+      if(!entry||node.host.geometryStamp!==mountingGeometryStamp(project,mark.id)||Math.hypot(entry.x-position.xMm,entry.y-position.yMm)>ROUTING_EPS_MM||node.host.connectionPointId&&(position.zRef!=="floor"||Math.abs(entry.z-position.offsetMm)>ROUTING_EPS_MM))problems.push(nodeIssue("hostStale","host.markId"));
+    } else if (node.host.geometryStamp && (mark.mounting||markPlace(project,mark).object?.mounting||node.host.geometryStamp !== routingInputStamp(point) || Math.hypot(mm.x - position.xMm, mm.y - position.yMm) > ROUTING_EPS_MM)) problems.push(nodeIssue("hostStale", "host.markId"));
   }
   const origin = schemeAnchorOriginMm(project, node.schemeId);
   return { xyzMm: { x: position.xMm + origin.x, y: position.yMm + origin.y, z }, source: { schemeId: node.schemeId, baseMm: base, localBase: !datum && single, zRef: position.zRef }, problems };
@@ -156,7 +165,7 @@ function routingCeilingPath(project, from, to, surfaces, base) {
 let routingGeometryCache = null;
 export function buildRoutingGeometry(project) {
   const state = routingState(project);
-  const stamp = routingInputStamp({ nodes: state.routingNodes, segments: state.routingSegments, schemes: project.schemes, settings: state.routingSettings, outlines: project.outlines, rooms: project.rooms, walls: project.walls, marks: project.marks, objects: project.schemeObjects, constraints: state.routingConstraints, cables: state.routingCables, lines: state.routingLines });
+  const stamp = routingInputStamp({ nodes: state.routingNodes, segments: state.routingSegments, schemes: project.schemes, settings: state.routingSettings, outlines: project.outlines, rooms: project.rooms, walls: project.walls, marks: project.marks, objects: project.schemeObjects, mountingConnections:project.mountingConnections, objectMountSections:project.objectMountSections, objectVolumes:project.objectVolumes, constraints: state.routingConstraints, cables: state.routingCables, lines: state.routingLines });
   if (routingGeometryCache?.stamp === stamp) return routingGeometryCache.geometry;
   const surfaces = routingSurfaces(project);
   const problems = [];
@@ -220,8 +229,16 @@ export function routingCablePath(project, cableId, geometry = buildRoutingGeomet
   return { points, spans, lengthMm: problems.length ? null : lengthMm, problems };
 }
 
-export function routingEndpointFromMark(project, markId, offsetMm) {
+export function routingEndpointFromMark(project, markId, offsetMm, options={}) {
   const mark = project.marks?.find(item => item.id === markId);
+  if(mark && (options.connectionPointId || mark.mounting || markPlace(project,mark).object?.mounting)) {
+    const geometry=effectiveMarkGeometry(project,mark);
+    const entry=options.connectionPointId?geometry.connectionPoints.find(c=>c.id===options.connectionPointId)?.pointMm:geometry.frame.origin;
+    if(!entry || geometry.issues.length || !Number.isFinite(entry.z) || entry.z<0)return null;
+    const height=options.connectionPointId?entry.z:Number.isFinite(offsetMm)?offsetMm:entry.z;
+    return {schemeId:mark.schemeId,position:{xMm:entry.x,yMm:entry.y,zRef:"floor",offsetMm:height},
+      host:{markId,binding:"point",geometryContract:"mounting",geometryStamp:mountingGeometryStamp(project,markId),...(options.connectionPointId?{connectionPointId:options.connectionPointId}:{})}};
+  }
   const point = mark && markPlace(project, mark)?.points?.[0];
   const mm = point && planFractionToMm(project, mark.schemeId, point);
   if (!mm || !Number.isFinite(offsetMm) || offsetMm < 0) return null;
@@ -407,6 +424,7 @@ export function routingLedHostStamp(project, markId) {
   const scheme = findScheme(project, mark?.schemeId);
   const outlines = (project.outlines || []).filter(o => o.schemeId === mark?.schemeId);
   return routingInputStamp({ schemeId: mark?.schemeId, points: place?.points, heightMm: place?.heightAboveFloor, closed: mark?.closed || false,
+    ...((mark?.mounting||place?.object?.mounting)?{mounting:mountingGeometryStamp(project,mark.id),path:effectiveMarkPath(project,mark)}:{}),
     scheme: scheme && { scale: scheme.scale, origin: scheme.origin, anchor: scheme.anchor, width: scheme.width, height: scheme.height, wallHeightMm: scheme.wallHeightMm },
     outlines, rooms: (project.rooms || []).filter(r => outlines.some(o => o.roomId === r.id)),
     datum: project.routingSettings?.floorDatums?.find(d => d.schemeId === mark?.schemeId) || null });
@@ -458,6 +476,17 @@ export function routingLedHostGeometry(project, markId, geometry = buildRoutingG
   const fail = code => ({ lengthMm: null, points: [], problems: [routingGeomIssue(code, "marks", markId)] });
   if (!mark || mark.kind !== "line") return fail("reference");
   const place = markPlace(project, mark);
+  if(mark.mounting||place.object?.mounting){
+    const path=effectiveMarkPath(project,mark);
+    if(path.lengthMm===null)return fail("height");
+    const paths=[];
+    for(const point of path.points){
+      const resolved=routingPointWorld(project,{id:mark.id,schemeId:mark.schemeId,position:{xMm:point.x,yMm:point.y,zRef:"floor",offsetMm:point.z}},{surfaces:geometry.surfaces});
+      if(!resolved.xyzMm)return {lengthMm:null,points:[],problems:resolved.problems};
+      paths.push(resolved.xyzMm);
+    }
+    return {lengthMm:path.lengthMm,points:paths,problems:[]};
+  }
   const mm = place.points.map(p => planFractionToMm(project, mark.schemeId, p));
   if (mm.length < 2 || mm.some(p => !p)) return fail("scale");
   if (mark.closed) mm.push(mm[0]);

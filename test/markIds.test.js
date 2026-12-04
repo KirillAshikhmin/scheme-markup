@@ -1,3 +1,4 @@
+import {mountingIdDoor,mountingIdDrop,mountingRichIds} from "./helpers/mountingIds.js";
 import {applyEquipmentBoardPatch,setEquipmentDriverBinding} from "../src/model.js";
 // Номера вместо uuid, **свой счётчик у каждого вида** (требования G08–G11,
 // G391; ADR 030, 034–036, 038).
@@ -304,6 +305,7 @@ function equipmentGraphDoor(project,kind) {
   return {project:result.project,id:result.project.equipmentBoardAllocations.at(-1).id};
 }
 const ID_DOORS = [
+  ...["mountingConnections","openingSections","objectVolumes","objectMountSections","curtainRows"].map(kind=>({what:kind,make:(p,scene)=>mountingIdDoor(p,scene,kind),drop:(p,id,scene)=>mountingIdDrop(p,id,scene,kind)})),
   ...["driverBindings","equipmentBoards","equipmentBoardRails","equipmentBoardAllocations"].map(kind=>({what:kind,make:project=>equipmentGraphDoor(project,kind),drop:(project,id)=>kind==="driverBindings"?setEquipmentDriverBinding(project,{id,remove:true}).project:applyEquipmentBoardPatch(project,{remove:{[kind]:[id]}}).project})),
   ...[
     ["equipmentUnits", {label:"Unit",kind:"device"}],
@@ -1096,6 +1098,8 @@ function richBuild() {
   project.routingLines[0].settings.protectionUnitId=physical.unit.id;
   project.equipmentUnits.find(row=>row.id===physical.unit.id).electrical={inputSnapshot:{id:project.routingProfiles[0].id,family:"load",equipmentId:gear.equipment.id,data:{inputKind:"activeInput",powerW:1}}};
   project.equipmentBoards[0].reserve=[{scope:"rail",railId:project.equipmentBoardRails[0].id,kind:"modules",value:1}];
+  project=mountingRichIds(project,scene,lamp.mark.id);
+  for(const issue of validate(project))project=acceptProblem(project,issue).project;
   ids.lamp = lamp.mark.id;
   ids.switcher = switcher.mark.id;
   ids.sensor = sensor.mark.id;

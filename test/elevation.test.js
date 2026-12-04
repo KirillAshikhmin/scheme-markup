@@ -538,12 +538,12 @@ test("на плотной стене подпись прибора уклады�
   // Совсем вплотную — остаётся обозначение, и оно остаётся всегда.
   const dense = linkedPair(300);
   const packed = elevationLabels(wallElevation(dense.project, dense.wallId, "right"), box);
-  assert.ok(packed.texts.includes("ТВ1"), "обозначение пропало: " + JSON.stringify(packed.texts));
-  assert.ok(packed.texts.includes("ТВ2"), "обозначение соседки пропало: " + JSON.stringify(packed.texts));
+  assert.ok(packed.texts.includes("ТВ1 · 1400"), "обозначение пропало: " + JSON.stringify(packed.texts));
+  assert.ok(packed.texts.includes("ТВ2 · 1400"), "обозначение соседки пропало: " + JSON.stringify(packed.texts));
   assert.equal(
-    packed.texts.some((value) => value.startsWith("ТВ1 ·")),
+    packed.texts.some((value) => value.includes("ТВ1 · Телевизор")),
     false,
-    "на плотной стене подпись не уложилась: " + JSON.stringify(packed.texts),
+    "на плотной стене имя вещи не сократилось: " + JSON.stringify(packed.texts),
   );
 });
 

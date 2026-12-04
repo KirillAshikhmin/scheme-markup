@@ -1,3 +1,6 @@
+import {mountingDetachMessage} from "../mountingPresentation.js";
+import {effectiveSchemeObject} from "../model.js";
+import {openMountingEditor} from "./mounting.js";
 // Мастерская чертежа: окно, в котором у схемы появляются **стены**.
 //
 // Третий этап требования G174 (разбор — таск 122, модель — таск 123, ADR 008).
@@ -1819,7 +1822,7 @@ export function workshopPick(project, schemeId, pointMm, view, selected, hiddenO
     hiddenObjectIds instanceof Set ? hiddenObjectIds : new Set(hiddenObjectIds || []);
   const objects = schemeObjectsOnScheme(project, schemeId).filter((object) => !hiddenObjects.has(object.id));
   for (let index = objects.length - 1; index >= 0; index -= 1) {
-    if (drawingHitObject(objects[index], pointMm, slackMm)) {
+    if (drawingHitObject(effectiveSchemeObject(project,objects[index]), pointMm, slackMm)) {
       return { kind: "object", id: objects[index].id };
     }
   }
@@ -2545,6 +2548,7 @@ function createWorkshop({ api, hosts }) {
     uiField(strings.workshop.openingFloor, openingFloor),
     uiField(strings.workshop.openingAt, openingAt),
     doorFields,
+    uiButton(strings.mounting.sections,{on:{click:()=>{const opening=selectedOpening();if(opening)openMountingEditor(api,{kind:"opening",id:opening.id});}}}),
     openingBad,
     openingNote,
     removeButton(),
@@ -2646,6 +2650,7 @@ function createWorkshop({ api, hosts }) {
     floorField,
     ...objectColors.map((item) => item.row),
     deviceButton,
+    uiButton(strings.mounting.title,{on:{click:()=>{const object=selectedObject();if(object)openMountingEditor(api,{kind:"object",id:object.id});}}}),
     objectBad,
     objectNote,
     removeButton(),
@@ -2697,7 +2702,7 @@ function createWorkshop({ api, hosts }) {
     slopeList,
     uiEl("div", { class: "workshop__slopesRow" }, [slopeDrawButton, slopeDoneButton]),
   ]);
-  const wallsFoot = uiEl("div", { class: "workshop__foot" }, [heightButton, slopeButton, slopeBox]);
+  const wallsFoot = uiEl("div", { class: "workshop__foot" }, [heightButton, uiButton(strings.mounting.ceiling,{class:"ui-btn ui-btn--wide",on:{click:()=>openMountingEditor(api,{kind:"scheme",id:schemeId})}}), slopeButton, slopeBox]);
 
   // ——— где что стоит (таск 153, переложено в таске 187) ———
   //
@@ -3783,7 +3788,11 @@ function createWorkshop({ api, hosts }) {
       return;
     }
     const object = selectedObject();
-    if (object) runRemove(() => deleteSchemeObject(project(), object.id).project, strings.history.objectRemove);
+    if (object) {
+      const before=project(),result=deleteSchemeObject(before,object.id);
+      if(result.needsPlacementConfirmation){uiConfirm({title:strings.mounting.unlinkTitle,message:mountingDetachMessage(result.placementBefore,result.placementAfter),confirmLabel:strings.mounting.deleteAction}).then(agreed=>{if(!agreed)return;if(project()!==before){fail(new Error(strings.mounting.stale));return;}runRemove(()=>deleteSchemeObject(before,object.id,{confirmPlacement:true}).project,strings.history.objectRemove);});return;}
+      runRemove(()=>result.project,strings.history.objectRemove);
+    }
   }
 
   /**

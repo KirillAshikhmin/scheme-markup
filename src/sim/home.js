@@ -295,7 +295,7 @@ export function buildHomeSpec(project, opts = null) {
     }
     if (accessory.services.some((service) => service.type === "ContactSensor")) {
       const openingId = markDoorOf(project, accessory.markId);
-      if (openingId) doors.push({ markId: accessory.markId, openingId });
+      if (openingId) {const sectionId=project.marks.find(m=>m.id===accessory.markId)?.device?.sectionId;doors.push({ markId: accessory.markId, openingId,...(sectionId?{sectionId}:{}) });}
     }
   }
   // Сценарий и привязка, названные ведомой меткой, достаются ведущей: так
@@ -305,6 +305,7 @@ export function buildHomeSpec(project, opts = null) {
     accessories,
     links,
     doors,
+    openingSections:(project.openingSections||[]).map(s=>({id:s.id,openingId:s.openingId,operation:s.operation})),
     scenarios: homeLeadMarks(structuredClone(given || scenariosInOrder(project)), followers),
     logicBindings: homeLeadBindings(structuredClone(logicBindingsOf(project)), followers),
   };

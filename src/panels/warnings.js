@@ -33,6 +33,7 @@ import {
   findRoom,
   findScenario,
   findScheme,
+  findSchemeObject,effectiveObjectGeometry,planMmToFraction,
   findType,
   problemAccepted,
   markPlaceHolder,
@@ -94,6 +95,26 @@ export const WARNING_TARGETS = {
   checkMissingEquipment: "mark",
   checkMissingLightControl: "mark",
   checkFurnitureOverlap: "mark",
+  checkFurnitureGeometry: "mark",
+  mountingMarkInvalid: "mark",
+  sensorSectionInvalid: "mark",
+  curtainMarkIncomplete: "mark",
+  mountingObjectInvalid: "object",
+  curtainObjectIncomplete: "object",
+  ceilingSchemeInvalid: "scheme",
+  ceilingOutlineInvalid: "outline",
+  openingSectionInvalid: "openingSection",
+  mountingConnectionInvalid: "connection",
+  objectVolumeInvalid: "objectVolume",
+  objectMountSectionInvalid: "mountSection",
+  curtainRowInvalid: "curtainRow",
+  checkMountSectionAccess: "mark",
+  checkMountSectionUnknown: "mark",
+  checkServiceAccess: "object",
+  checkServiceUnknown: "object",
+  checkAirflow: "object",
+  checkAirflowUnknown: "object",
+
   outlineWithoutScheme: "outline",
   outlineWithoutRoom: "outline",
   shortOutline: "outline",
@@ -180,6 +201,20 @@ function warningTypePlace(project, typeId, code) {
 export function warningPlace(project, problem) {
   if (!project || !problem || !problem.ref) return null;
   const target = WARNING_TARGETS[problem.code];
+  if(target==="object"){
+    const object=findSchemeObject(project,problem.ref);
+    const geometry=object&&effectiveObjectGeometry(project,object);
+    return object?{markId:null,typeId:null,objectId:object.id,schemeId:object.schemeId,point:geometry.pointMm?planMmToFraction(project,object.schemeId,geometry.pointMm):null,recommendation:true}:null;
+  }
+  const installationCollection={openingSection:"openingSections",connection:"mountingConnections",objectVolume:"objectVolumes",mountSection:"objectMountSections",curtainRow:"curtainRows"}[target];
+  if(installationCollection){
+    const row=(project[installationCollection]||[]).find(r=>r.id===problem.ref);
+    if(row?.markId)return warningMarkPlace(project,row.markId);
+    if(row?.objectId)return warningPlace(project,{code:"mountingObjectInvalid",ref:row.objectId});
+    const opening=row?.openingId&&project.openings?.find(o=>o.id===row.openingId);
+    const wall=opening&&project.walls?.find(w=>w.id===opening.wallId);
+    return wall?{markId:null,typeId:null,schemeId:wall.schemeId,point:null}:null;
+  }
   if (target === "mark") {
     const place = warningMarkPlace(project, problem.ref);
     return place && PROJECT_CHECK_CODES.includes(problem.code) ? { ...place, recommendation: true } : place;

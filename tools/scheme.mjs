@@ -54,7 +54,7 @@ import {
 } from "./schemeData.mjs";
 import { renderSheets } from "./schemeSheets.mjs";
 
-const DATA_COMMANDS = ["info", "marks", "types", "rooms", "drawing", "walls", "links", "equipment", "summary"];
+const DATA_COMMANDS = ["electrical","info", "marks", "types", "rooms", "drawing", "walls", "links", "equipment", "summary"];
 const SHEET_COMMANDS = ["plan-png", "gost-png", "elevation-png", "volume-png"];
 
 const HELP = `Одна дверь к объекту разметки: сведения, таблицы, сводки и картинки.
@@ -72,6 +72,7 @@ const HELP = `Одна дверь к объекту разметки: сведе
   walls         развёртки стен словами: что стоит на стене и на каком месте
   links         связи меток и каналы
   equipment     оборудование и расстановка
+  electrical    единая ведомость электроточек: монтаж, вводы, QF, нагрузка, модель
   summary       сводки для документации: по помещениям, по типам, по этажам,
                 длины линейных меток, перечень оборудования
 
@@ -187,6 +188,7 @@ function dataOf(command, { project, images, file, bytesInFile }, keys) {
         schemeId: scheme().id,
         roomId: filter && filter.roomId ? filter.roomId : null,
       });
+    case "electrical":
     case "links":
     case "equipment":
       // У связей и у оборудования таблица страницы **и есть** ответ: JSON

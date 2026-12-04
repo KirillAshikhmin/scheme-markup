@@ -22,7 +22,7 @@ import { measureAdd, measureAim, measureEnds, measureDrop, measureKeyOf, measure
 import { buildRoutingInput, planRouting } from "../routing/planner.js";
 import { routingCableContacts, routingConnectionsButton, routingConnectionsPicker, routingBusDialog, routingBusCableDialog } from "./routingConnections.js";
 import { PANEL_IDS, registerPanel, appAllows, panelHidden, setPanelHidden, setScreen } from "../app.js";
-import { createRoutingLine, setRoutingLedFeeds, applyRoutingPatch, applyRoutingProposal, routingInputStamp, findScheme, schemesInOrder, labelOf, markSizes, markPlace, planFractionToMm, drawingBoundsMm, schemeAnchorOriginMm, setSchemeAnchor, setSchemeWallHeight, schemeAnchorOf, wallHeightOf, nextIds, wallCornerTargets } from "../model.js";
+import { createRoutingLine, setRoutingLedFeeds, applyRoutingPatch, applyRoutingProposal, routingInputStamp, findScheme, schemesInOrder, labelOf, markSizes, markPlace, effectiveMarkPlace,effectiveMarkGeometry, planFractionToMm, drawingBoundsMm, schemeAnchorOriginMm, setSchemeAnchor, setSchemeWallHeight, schemeAnchorOf, wallHeightOf, nextIds, wallCornerTargets } from "../model.js";
 import { ROUTING_SYSTEMS, routingIssue } from "../routing/model.js";
 import { routingEditPatch, routingAffectedCables } from "../routing/editing.js";
 import { routingPlanItems, drawRoutingPlan, hitRoutingPlan, routingPlanLegend } from "../routing/render.js";
@@ -1159,7 +1159,7 @@ function mountRouting(host, api) {
         if (!found) { error.textContent = words.problems.scale; return; }
         fields.x.value = found.position.xMm; fields.y.value = found.position.yMm;
         name.value = labelOf(state.project, event.target.value);
-        const height = markSizes(state.project, state.project.marks.find(mark => mark.id === event.target.value)).heightAboveFloor;
+        const height = effectiveMarkPlace(state.project, state.project.marks.find(mark => mark.id === event.target.value)).heightAboveFloor;
         fields.height.value = Number.isFinite(height) ? height : "";
         ref.value = "floor";
         error.textContent = "";
@@ -1171,10 +1171,24 @@ function mountRouting(host, api) {
         select.value = "";
       });
       const existing=routingSelectControl([["",words.manual],...(state.project.routingNodes || []).filter(n=>n.position&&(!n.host?.markId||electricalMarkIsPhysical(state.project,n.host.markId))).flatMap(n=>(n.ports || []).map(p=>[n.id+"/"+p.id,routingNodeLabel(state.project,n)+" · "+(words.portKinds[p.kind] || p.label)]))],"");existing.name="existingPort";
-      const entry = { name, fields, select, ref, box, existing, schemeInput, schemeId: state.schemeId };
-      existing.addEventListener("change",()=>{const chosen=!!existing.value;for(const control of [name,...Object.values(fields),select,ref,schemeInput])control.disabled=chosen;});
+      const inputPoint=routingSelectControl([["",strings.mounting.center]],"");
+      inputPoint.name="connectionPoint";
+      const applyInputPoint=()=>{
+        const bound=select.value?routingEndpointFromMark(state.project,select.value,null,{connectionPointId:inputPoint.value||null}):null;
+        const locked=!!inputPoint.value;
+        for(const control of [...Object.values(fields),ref])control.disabled=locked||!!existing.value;
+        if(bound&&locked){fields.x.value=bound.position.xMm;fields.y.value=bound.position.yMm;fields.height.value=bound.position.offsetMm;ref.value="floor";}
+      };
+      select.addEventListener("change",()=>{
+        const mark=state.project.marks.find(m=>m.id===select.value);
+        inputPoint.replaceChildren(...[["",strings.mounting.center],...(mark?effectiveMarkGeometry(state.project,mark).connectionPoints.map(c=>[c.id,c.label||"#"+c.id]):[])].map(([value,label])=>uiEl("option",{value,text:label})));
+        applyInputPoint();
+      });
+      inputPoint.addEventListener("change",applyInputPoint);
+      const entry = { name, fields, select, ref, box, existing, inputPoint, schemeInput, schemeId: state.schemeId };
+      existing.addEventListener("change",()=>{const chosen=!!existing.value;for(const control of [name,...Object.values(fields),select,inputPoint,ref,schemeInput])control.disabled=chosen;applyInputPoint();});
       endpoints.push(entry);
-      box.append(uiField(words.existingPort,existing),uiField(words.floor, schemeInput), uiField(words.mark, select), uiField(words.label, name), uiField(words.zRef, ref));
+      box.append(uiField(words.existingPort,existing),uiField(words.floor, schemeInput), uiField(words.mark, select),uiField(strings.mounting.connection,inputPoint), uiField(words.label, name), uiField(words.zRef, ref));
       for (const key of ["x", "y", "height"]) box.append(uiField(key === "height" ? words.offset : words[key], fields[key]));
       ref.addEventListener("change", () => { if (ref.value === "absolute") fields.height.removeAttribute("min"); else fields.height.min = "0"; });
       box.append(uiButton(words.pick, { on: { click: () => { pickEndpoint = entry; if (getState().schemeId !== entry.schemeId) setState({ schemeId: entry.schemeId }); error.textContent = words.picking; canvas.focus(); } } }));
@@ -1207,7 +1221,8 @@ function mountRouting(host, api) {
       const entries = endpoints.filter(entry => entry !== junction || topologyInput.value === "tree").map(entry => {
         if(entry.existing.value){const [nodeId,portId]=entry.existing.value.split("/");return {nodeId,portId,isJunction:entry===junction};}
         const position = { xMm: Number(entry.fields.x.value), yMm: Number(entry.fields.y.value), zRef: entry.ref.value, offsetMm: Number(entry.fields.height.value) };
-        const bound = entry.select.value ? routingEndpointFromMark(now.project, entry.select.value, position.offsetMm) : null;
+        const bound = entry.select.value ? routingEndpointFromMark(now.project, entry.select.value, position.offsetMm,{connectionPointId:entry.inputPoint.value||null}) : null;
+        if(entry.inputPoint.value&&bound)Object.assign(position,bound.position);
         return { label: entry.name.value, schemeId: entry.schemeId, position, ...(bound ? { host: bound.host } : {}), isJunction: entry === junction };
       });
       const result = createRoutingLine(now.project, { ...(options.existingLineId?{existingLineId:options.existingLineId}:{}), label: label.value, system: systemInput.value, status: statusInput.value, source: entries[0], recipients: entries.slice(1).filter(e => !e.isJunction), topology: topologyInput.value, ...(topologyInput.value === "tree" ? { junction: entries.find(e => e.isJunction) } : {}) });

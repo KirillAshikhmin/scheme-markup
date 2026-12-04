@@ -30,7 +30,7 @@ import { electricalPointRow } from "../src/routing/electricalProject.js";
 import { readFileSync } from "node:fs";
 import * as model from "../src/model.js";
 import { unpackProject } from "../src/projectFile.js";
-import { equipmentScheduleTable, equipmentTable, linksTable, marksTable, tableSections, toCsv, toMarkdown, toTsv, typesTable } from "../src/tables.js";
+import { electricalScheduleTable,equipmentScheduleTable, equipmentTable, linksTable, marksTable, tableSections, toCsv, toMarkdown, toTsv, typesTable } from "../src/tables.js";
 import { markSizesLabel, markSizesOrder } from "../src/panels/markSizes.js";
 
 /** Округление для вывода: метры и квадратные метры — два знака, не больше. */
@@ -190,9 +190,10 @@ function markRecord(project, mark) {
   const category = type ? model.findCategory(project, type.categoryId) : null;
   const room = mark.roomId ? model.findRoom(project, mark.roomId) : null;
   const scheme = model.findScheme(project, mark.schemeId);
-  const place = model.markPlace(project, mark);
+  const place = model.effectiveMarkPlace(project, mark);
+  const geometry = model.effectiveMarkGeometry(project,mark);
   const sizes = place.sizes;
-  const seat = model.axisSeatOf(place.heightAboveFloor, model.markOnWall(project, mark));
+  const seat = place.orientation || model.axisSeatOf(place.heightAboveFloor, model.markOnWall(project, mark));
   const binding = model.markWall(mark);
   const style = model.styleOf(project, mark.typeId);
   const channels = model.markControlsByChannel(project, mark.id);
@@ -210,6 +211,7 @@ function markRecord(project, mark) {
     original: mark.original || "",
     comment: model.markIsComment(mark) ? model.markCommentText(mark) : "",
     points: mark.points.length,
+    installation: geometry,
     place: { atMm: place.atMm, turnDeg: place.turnDeg, from: place.from, bridged: place.bridged },
     // Длина линейной метки — метры по калибровке плана; у точечной её нет.
     lengthM: round(model.markLengthMeters(project, mark.id)),
@@ -628,6 +630,8 @@ const METERS = (value) => (value === null || value === undefined ? "" : model.fo
  */
 export function commandTables(command, data, project, options = {}) {
   switch (command) {
+    case "electrical":
+      return [electricalScheduleTable(project,options.filter||null)];
     case "marks":
       return [marksTable(project, options.filter || null, options.groupBy || "category", { byRoom: options.byRoom === true })];
     case "types":

@@ -1,7 +1,7 @@
 import { routingContactMode, routingLineContacts } from "./contactPaths.js";
 import { routingContactKey } from "./terminals.js";
 import { electricalMarkIsPhysical } from "./electricalProject.js";
-import { applyRoutingPatch, labelOf, markSizes, nextIds, typeChannels } from "../model.js";
+import { applyRoutingPatch, labelOf, markSizes, effectiveMarkPlace, nextIds, typeChannels } from "../model.js";
 import { routingEndpointFromMark } from "./geometry.js";
 import { ROUTING_SYSTEMS, routingInputStamp, routingIssue, routingPresetRowValid } from "./model.js";
 
@@ -14,11 +14,11 @@ function connectionFailure(project, code = "input", field = "") {
   return { project, changed: false, problems: [routingIssue(code, field)] };
 }
 
-export function routingDeviceEndpoint(project, markId, heightMm) {
+export function routingDeviceEndpoint(project, markId, heightMm, options={}) {
   const mark = project.marks.find(item => item.id === markId && item.kind !== "comment");
   if (!mark || !electricalMarkIsPhysical(project,mark)) return null;
-  const height = heightMm ?? markSizes(project, mark).heightAboveFloor;
-  const endpoint = routingEndpointFromMark(project, mark.id, height);
+  const height = heightMm ?? effectiveMarkPlace(project, mark).heightAboveFloor;
+  const endpoint = routingEndpointFromMark(project, mark.id, height,options);
   return endpoint ? { ...endpoint, markId, label: labelOf(project, mark.id) } : null;
 }
 

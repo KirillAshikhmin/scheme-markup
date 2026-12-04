@@ -1,3 +1,4 @@
+import {mountingPublicProjection} from "./mountingData.js";
 import {equipmentPublicSummary} from "./equipmentReports.js";
 import { EQUIPMENT_PERSISTED_COLLECTIONS } from "./equipmentStorage.js";
 import { projectFormatVersion, idCounterKey } from "./model.js";
@@ -604,6 +605,7 @@ function viewLinkStripped(project, opts = {}) {
     if (VIEW_LINK_DROPPED.includes(key) || key.startsWith("routing")) continue;
     next[key] = value;
   }
+  Object.assign(next,mountingPublicProjection(next));
   if(Array.isArray(next.marks))next.marks=next.marks.map(mark=>{
     if(!mark.electrical)return mark;
     const {electrical,...rest}=mark;

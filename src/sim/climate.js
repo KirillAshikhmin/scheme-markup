@@ -1,3 +1,4 @@
+import {openingSectionIsOpen,openingSectionKey} from "./openingState.js";
 // Климат дома (правка после сборки сценариев): температура, влажность и CO₂
 // каждого помещения и улицы.
 //
@@ -187,9 +188,10 @@ export function climateStep(state, outdoor, geometry, open, effects, heating, dt
     // Окно — пока не распахнули створку, и воздух идёт её площадью (`ventMm2`):
     // открытое окно проветривает, а не становится дырой во всю стену. Дверь —
     // пока её не открыли; арка и проём без полотна открыты всегда.
-    if (way.window && !open.has(way.id)) continue;
+    if (way.window && !way.sections && !open.has(way.id)) continue;
     if (way.leaf && !open.has(way.id)) continue;
-    const m2 = (Number(way.window ? way.ventMm2 : way.areaMm2) || 0) / 1e6;
+    const sectionArea=way.sections?.filter(s=>s.operation!=="fixed"&&openingSectionIsOpen(open,way.id,s.id)).reduce((n,s)=>n+s.areaMm2,0);
+    const m2 = (Number(sectionArea ?? (way.window ? way.ventMm2 : way.areaMm2)) || 0) / 1e6;
     if (way.a && way.b) {
       const one = was.get(way.a);
       const two = was.get(way.b);
@@ -567,6 +569,11 @@ export function climateOwner() {
     },
     door(event, host) {
       if (!event || typeof event.openingId !== "string") return;
+      if(Array.isArray(event.openSections)){
+        for(const key of open)if(key.startsWith(event.openingId+"#"))open.delete(key);
+        open.add(event.openingId+"#sections");
+        for(const id of event.openSections)open.add(openingSectionKey(event.openingId,id));
+      }
       if (event.open) open.add(event.openingId);
       else open.delete(event.openingId);
       if (host.running()) tell(host);

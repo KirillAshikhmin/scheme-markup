@@ -63,6 +63,7 @@ import {
   markObjectId,
   markOfObject,
   markPlaceHolder,
+  effectiveSchemeObject,
   moveMarkPlace,
   objectDeviceDrop,
   objectDeviceMake,
@@ -196,6 +197,7 @@ import {
 } from "./measure.js";
 import { canRedo, canUndo, clearHistory, pushCommand, redo, undo } from "./history.js";
 import { getSetting, setSetting } from "./store.js";
+import {mountingDetachMessage} from "./mountingPresentation.js";
 import { uiConfirm, uiDialogDepth, uiEl, uiFieldTarget, uiIcon, uiPrompt, uiSpaceTarget, uiTypingTarget } from "./panels/ui.js";
 import { createFieldPlate, plateUnseen } from "./panels/plate.js";
 import { deviceGestureEnd, deviceGestureStart, deviceLiveKinds, devicePresserOf } from "./panels/deviceCard.js";
@@ -2982,7 +2984,7 @@ export function canvasObjectAt(project, schemeId, plan, hidden = []) {
     // ровно на то, чтобы полосу отвергать: на схеме, где вещи нарисованы
     // полосами, кнопка связи горела, подсветки не было, и любой щелчок
     // отвечал «здесь нет вещи чертежа» — тупик без выхода, кроме Esc.
-    if (!drawingHitObject(object, at, 0)) continue;
+    if (!drawingHitObject(effectiveSchemeObject(project,object), at, 0)) continue;
     const area = schemeObjectFootprintMm2(object);
     if (area < bestArea) {
       best = object;
@@ -3122,14 +3124,15 @@ export function canvasLinkMarkObject(markId, objectId) {
 }
 
 /** Снять связь метки с вещью одним шагом истории. Связи нет — ничего не пишется. */
-export function canvasUnlinkMarkObject(markId) {
+export function canvasUnlinkMarkObject(markId,confirmPlacement=false) {
   const state = canvasState();
   if (!state || !state.project) return { ok: false, why: strings.markObject.whyNoMark };
   if (!canvasEditAllowed(state)) return { ok: false, why: strings.markObject.whyLocked };
   const mark = findMark(state.project, markId);
   if (!mark || markObjectId(mark) === null) return { ok: true };
   try {
-    const result = setMarkObject(state.project, markId, null);
+    const result = setMarkObject(state.project, markId, null,{confirmPlacement});
+    if(result.needsPlacementConfirmation){uiConfirm({title:strings.mounting.unlinkTitle,message:mountingDetachMessage(result.placementBefore,result.placementAfter),confirmLabel:strings.mounting.unlinkAction}).then(agreed=>{if(!agreed)return;if(canvasState().project!==state.project){canvasFail(new Error(strings.mounting.stale));return;}canvasUnlinkMarkObject(markId,true);});return {ok:true,pending:true};}
     canvasCommit(state.project, result.project, strings.history.markObjectUnlink, { selection: [markId] });
     canvasApi.notify(text("markObject.unlinked", { label: labelOf(result.project, markId) }), "success");
     return { ok: true };
@@ -3157,7 +3160,7 @@ export function canvasLinkOffer(project, markId) {
   for (const object of canvasLinkCandidates(project, markId)) {
     // Полоса — такая же вещь (столешница с подсветкой): попадание считает та
     // же дверь чертежа, что и щелчок в режиме связи.
-    if (!drawingHitObject(object, at, 0)) continue;
+    if (!drawingHitObject(effectiveSchemeObject(project,object), at, 0)) continue;
     const area = schemeObjectFootprintMm2(object);
     if (area < bestArea) {
       best = object;

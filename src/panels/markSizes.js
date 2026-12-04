@@ -43,6 +43,7 @@ import {
   markDimensions,
   markOnWall,
   markSizes,
+  effectiveMarkPlace,
   typeAxisSeat,
   typeSizes,
 } from "../model.js";
@@ -234,10 +235,14 @@ export function openTypeSizesPicker(project, typeId) {
 
 export function openMarkSizesPicker(project, markId) {
   const mark = findMark(project, markId);
+  const place=effectiveMarkPlace(project,mark);
+  const effective=!!place.object||!!mark.mounting;
   return openSizesPicker({
     title: text("markSizes.title", { label: labelOf(project, markId) }),
     hints: { [MARK_AXIS_UPRIGHT]: strings.markSizes.hint, [MARK_AXIS_FLAT]: strings.markSizes.flat.hint },
-    current: markDimensions(mark),
+    current: effective?markDimensions(place.sizes):markDimensions(mark),
+    fixedSeat:effective?(place.orientation||MARK_AXIS_UPRIGHT):null,
+    heightRequired:!!(place.object?.mounting||mark.mounting),
     onWall: markOnWall(project, mark),
     // Унаследованное целиком — все четыре числа с тем, откуда каждое взято
     // (таск 243): по высоте считается посадка, как её считает объём, а
@@ -246,7 +251,7 @@ export function openMarkSizesPicker(project, markId) {
   });
 }
 
-function openSizesPicker({ title, hints, current, onWall, inherited }) {
+function openSizesPicker({ title, hints, current, onWall, inherited, fixedSeat=null, heightRequired=false }) {
   return new Promise((resolve) => {
     const inputs = new Map();
     const labels = new Map();
@@ -261,7 +266,7 @@ function openSizesPicker({ title, hints, current, onWall, inherited }) {
 
     // Посадка, с которой окно открывается: по высоте над полом, которая у
     // вещи уже есть — своей или унаследованной.
-    let seat = axisSeatOf(current.heightAboveFloor === null ? inheritedOf("heightAboveFloor") : current.heightAboveFloor, onWall);
+    let seat = fixedSeat || axisSeatOf(current.heightAboveFloor === null ? inheritedOf("heightAboveFloor") : current.heightAboveFloor, onWall);
     const hintNode = uiEl("p", { class: "modal__hint", text: hints[seat] });
 
     // Посадка по тому, что **сейчас набрано** в поле высоты над полом: именно
@@ -270,6 +275,7 @@ function openSizesPicker({ title, hints, current, onWall, inherited }) {
     // Негодное набранное («абв») посадку не меняет: о нём скажет разбор при
     // сохранении, а подписи дёргаться от опечатки не должны.
     const seatNow = (raw) => {
+      if(fixedSeat)return fixedSeat;
       let own = null;
       try {
         own = markDimensionValue(raw, "heightAboveFloor");
@@ -398,6 +404,7 @@ function openSizesPicker({ title, hints, current, onWall, inherited }) {
       const raw = {};
       for (const [field, input] of inputs) raw[field] = input.value;
       const parsed = markSizesParse(raw);
+      if(heightRequired&&parsed.values.heightAboveFloor===null)parsed.invalid.push({field:"heightAboveFloor",message:strings.mounting.requiredHeight});
       const bad = parsed.invalid.map((item) => ({ input: inputs.get(item.field), message: item.message }));
       if (uiMarkBad(error, [...inputs.values()], bad)) {
         // Фокус в плохое поле ставит **окно**, а не кирпич: здесь жест — кнопка
