@@ -68,9 +68,11 @@ export function routingConductorPath(context,from,to,fn) {
 // Zero-length terminal connections between bus ports. A port is equivalent only
 // when every declared conductor is equivalent; one connected wire cannot stand
 // in for the whole bus. A spanning tree avoids artificial triangle cycles.
-export function routingContactPortBridges(context) {
+// `nodeIds` ограничивает перемычки контактной сетью самой шины: чужие коробки
+// проекта в проверяемый граф не попадают.
+export function routingContactPortBridges(context, { nodeIds = null } = {}) {
   const links=[];
-  for(const node of context.project.routingNodes.filter(n=>n.kind==="junction")){
+  for(const node of context.project.routingNodes.filter(n=>n.kind==="junction" && (!nodeIds || nodeIds.has(n.id)))){
     const ports=(node.ports||[]).map(port=>({end:{nodeId:node.id,portId:port.id},conductors:routingPortConductors(context,{nodeId:node.id,portId:port.id})}));
     const parent=new Map(ports.map(p=>[p.end.portId,p.end.portId]));
     const find=id=>{while(parent.get(id)!==id)id=parent.get(id);return id;};

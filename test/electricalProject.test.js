@@ -68,7 +68,7 @@ test("QF связность требует физического пути; ре
   let project=model.createRoutingLine(f.project,{label:"Линия",system:"power",source:f.endpoint(0),recipients:[f.endpoint(1)]}).project;
   project=model.applyRoutingPatch(project,electrical.electricalGroupPatch(project,{lineId:"1",designation:"QF1",sourceMarkId:f.ids[0],consumerMarkIds:[f.ids[1],f.ids[2]]}).patch).project;
   const issues=electrical.electricalProjectIssues(project);
-  assert.ok(issues.some(i=>i.code==="groupDisconnected"&&i.refs.some(r=>r.collection==="marks"&&r.id===f.ids[2])));
+  assert.ok(issues.some(i=>i.code==="consumerPortMissing"&&i.refs.some(r=>r.collection==="marks"&&r.id===f.ids[2])),"потребитель без порта — незавершённость, а не разрыв");
   assert.equal(issues.some(i=>i.code==="groupDisconnected"&&i.refs.some(r=>r.collection==="marks"&&r.id===f.ids[1])),false);
   const reserved=model.applyRoutingPatch(project,{put:{routingCables:[{...project.routingCables[0],status:"reserve"}]}}).project;
   assert.ok(electrical.electricalProjectIssues(reserved).some(i=>i.code==="groupDisconnected"&&i.refs.some(r=>r.id===f.ids[1]&&r.collection==="marks")));

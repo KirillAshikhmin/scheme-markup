@@ -56,7 +56,13 @@ function routingBusEdges(project, line, cables, nodes, lengthOf, issue) {
   if(contacts){
     const checked=routingBusConductorPaths(contacts);
     for(const problem of checked.problems)if(problem.code.startsWith("contact"))issue(problem.code,problem.severity,problem.field||"contacts",problem.refs);
-    for(const [index,bridge] of routingContactPortBridges(contacts).entries()){
+    // Перемычки клемм — только коробки, входящие в эту шину. Иначе чужие
+    // силовые коробки проекта попадают в проверяемый граф и рвут его.
+    const busNodes=new Set();
+    for(const end of [line.source,...(line.members||[]),...(line.settings?.modbus?.segments||[]).flatMap(segment=>segment.points||[])])if(end?.nodeId)busNodes.add(end.nodeId);
+    for(const wire of contacts.wires){busNodes.add(wire.from.nodeId);busNodes.add(wire.to.nodeId);}
+    const busJunctions=new Set([...busNodes].filter(id=>nodes.get(id)?.kind==="junction"));
+    for(const [index,bridge] of routingContactPortBridges(contacts,{nodeIds:busJunctions}).entries()){
       const edge={cable:{id:"terminal:"+line.id+":"+index},lengthMm:0,terminal:true};
       const a=routingPortKey(bridge.from),b=routingPortKey(bridge.to);add(a,b,edge);add(b,a,edge);
     }

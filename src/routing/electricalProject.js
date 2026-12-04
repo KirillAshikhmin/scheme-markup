@@ -5,7 +5,100 @@ import {electricalInputPower} from "./loadValues.js";
 import { routingInputStamp, routingPowerGroupValid, routingServiceAccessValid } from "./model.js";
 import { electricalMarkIsPhysical } from "../model.js";
 import { electricalMarkData, ELECTRICAL_PROTOCOLS, ELECTRICAL_LOAD_FIELDS, electricalText, projectElectricalRef, electricalIssue } from "./electricalData.js";
+import { routingContactMode, routingContactPath, routingPortConductors } from "./contactPaths.js";
+import { routingContactGraph, routingContactKey } from "./terminals.js";
 export { electricalMarkData, electricalMarkIsPhysical, ELECTRICAL_PROTOCOLS, ELECTRICAL_LOAD_FIELDS };
+
+/** Класс проводника: фаза, нейтраль, земля. Коммутируемая фаза относится к
+ * классу фазы: непрерывность до управляемого контакта и через него — разные
+ * проверки, но питание потребителю даёт один класс. */
+function electricalConductorClass(fn) {
+  if (["phase", "switchedPhase", "switched", "phase1", "phase2", "phase3", "common"].includes(fn)) return "phase";
+  if (fn === "neutral") return "neutral";
+  if (fn === "earth") return "earth";
+  return fn;
+}
+
+function electricalContactReach(graph, keys, lineId) {
+  const roots = new Set();
+  for (const key of keys) { const root = graph.representatives.get(routingContactKey(key)); if (root) roots.add(root); }
+  const seen = new Set(roots), queue = [...roots];
+  while (queue.length) {
+    const root = queue.pop();
+    for (const edge of graph.adjacency.get(root) || []) {
+      if (edge.wire.lineId !== lineId || seen.has(edge.to)) continue;
+      seen.add(edge.to); queue.push(edge.to);
+    }
+  }
+  return seen;
+}
+
+/** Управляемый контакт: достижимые от источника и от потребителя проводники
+ * встречаются на одном устройстве (не коробке). Это не постоянная перемычка
+ * и не разрыв — состояние «включено/выключено» проверяется отдельно. */
+function electricalSwitchedAt(context, sourceReach, consumerReach) {
+  const nodes = new Map();
+  for (const [key, contact] of context.graph.contacts) {
+    const root = context.graph.representatives.get(key);
+    const entry = nodes.get(contact.nodeId) || { source: false, consumer: false };
+    if (sourceReach.has(root)) entry.source = true;
+    if (consumerReach.has(root)) entry.consumer = true;
+    nodes.set(contact.nodeId, entry);
+  }
+  for (const [nodeId, entry] of nodes) {
+    if (!entry.source || !entry.consumer) continue;
+    const node = context.project.routingNodes?.find(row => row.id === nodeId);
+    if (node && node.kind !== "junction") return true;
+  }
+  return false;
+}
+
+/** Питание потребителя по контактной модели: все проводники порта должны
+ * иметь непрерывный путь от источника. Отсутствие данных и физический разрыв
+ * различаются — молчание модели не становится ошибкой объекта. */
+function electricalContactSupply(context, endpoint) {
+  const consumerConductors = routingPortConductors(context, endpoint);
+  if (!consumerConductors.size) return {status: "contactsUnknown", functions: []};
+  const sourceConductors = routingPortConductors(context, context.line.source);
+  if (!sourceConductors.size) return {status: "sourceUnknown", functions: [...consumerConductors.keys()]};
+  // Классы собираются по фактическим проводникам контактного графа: у
+  // коммутируемой фазы функция называется switchedPhase, но класс тот же.
+  const byClass = conductors => {
+    const out = new Map();
+    for (const [fn, contacts] of conductors) {
+      const klass = electricalConductorClass(fn);
+      if (!out.has(klass)) out.set(klass, []);
+      out.get(klass).push(...contacts);
+    }
+    return out;
+  };
+  const consumerClasses = byClass(consumerConductors);
+  const sourceClasses = byClass(sourceConductors);
+  const results = [];
+  for (const [klass, ends] of consumerClasses) {
+    const starts = sourceClasses.get(klass) || [];
+    if (!starts.length) { results.push({class: klass, status: "sourceDataMissing"}); continue; }
+    let complete = false;
+    for (const from of starts) for (const to of ends) {
+      if (routingContactPath(context.graph, from, to, context.line.id).status === "complete") { complete = true; break; }
+    }
+    if (complete) { results.push({class: klass, status: "complete"}); continue; }
+    const sourceReach = electricalContactReach(context.graph, starts, context.line.id);
+    const consumerReach = electricalContactReach(context.graph, ends, context.line.id);
+    if (klass === "phase" && electricalSwitchedAt(context, sourceReach, consumerReach)) { results.push({class: klass, status: "switched"}); continue; }
+    results.push({class: klass, status: "broken"});
+  }
+  if (results.every(row => row.status === "complete")) return {status: "complete", results};
+  if (results.every(row => row.status === "complete" || row.status === "switched")) return {status: "switched", results};
+  if (results.some(row => row.status === "sourceDataMissing")) return {status: "sourceDataMissing", results};
+  return {status: "broken", results};
+}
+
+/** Вторичный потребитель: у него есть типизированный выход устройства. Прямой
+ * проводящей связи с QF у него не бывает, проверка идёт через устройство. */
+function electricalConsumerDevice(project, markId) {
+  return (project.equipmentFunctions || []).some(fn => ["output", "bus"].includes(fn.kind) && Array.isArray(fn.markIds) && fn.markIds.includes(markId));
+}
 
 export function electricalNodeLoad(project,node,line=null) {
   return equipmentNodeLoad(project,node,line);
@@ -134,6 +227,10 @@ export function electricalProjectIssues(project) {
     if(mark.electrical.modelEquipmentId&&!project.equipment?.some(item=>item.id===mark.electrical.modelEquipmentId))add("modelMissing",refs,"modelEquipmentId");
   }
   const assignments=new Map();
+  // Контактная модель проекта: проверка QF идёт по общему графу реальных
+  // проводников и клемм, а не по одним портам. Старый проект без контактной
+  // модели остаётся на прежнем портовом графе (совместимость).
+  const contactGraph=routingContactMode(project)?routingContactGraph(project):null;
   for(const line of project.routingLines||[])if(line.settings?.powerGroup&&!routingPowerGroupValid(line.settings.powerGroup))add("invalidGroup",[projectElectricalRef("routingLines",line.id)],"powerGroup","error");
   for(const row of electricalGroupRows(project)) {
     const refs=[projectElectricalRef("routingLines",row.lineId)],line=project.routingLines.find(l=>l.id===row.lineId);
@@ -144,8 +241,9 @@ export function electricalProjectIssues(project) {
     const sourceValid=sourcePort&&sourceNode.host?.markId===row.sourceMarkId;
     if(!sourceValid)add("groupUnrouted",refs,"source");
     const key=end=>end?.portId&&end.portId!=="0"&&nodes.get(end.nodeId)?.ports?.some(p=>p.id===end.portId)?end.nodeId+"/"+end.portId:null;
+    const context=contactGraph?{project,graph:contactGraph,wires:contactGraph.wires.filter(wire=>wire.lineId===line.id),line,problems:contactGraph.problems}:null;
     const graph=new Map(),attach=(a,b)=>{if(a&&b){if(!graph.has(a))graph.set(a,new Set());graph.get(a).add(b);}};
-    for(const cable of project.routingCables||[]) {
+    if(!context)for(const cable of project.routingCables||[]) {
       if(cable.status!=="connected")continue;
       const role=cable.roles.find(r=>r.lineId===line.id);if(!role)continue;
       const maps=role.coreMap||[];
@@ -167,7 +265,18 @@ export function electricalProjectIssues(project) {
       const assigned=(line.members||[]).filter(m=>nodes.get(m.nodeId)?.host?.markId===consumer.markId);
       const endpoints=[...new Set(assigned.map(key).filter(Boolean))];
       if(endpoints.length>1)add("consumerPortAmbiguous",cr,"port");
-      if(endpoints.length!==1||!reached.has(endpoints[0]))add("groupDisconnected",cr,"connection");
+      if(endpoints.length===0){
+        // Нет назначенного порта: это не разрыв. Вторичный потребитель за
+        // драйвером, терморегулятором или реле проверяется через устройство;
+        // без данных о такой связи честно остаётся незавершённостью.
+        add(electricalConsumerDevice(project,consumer.markId)?"consumerThroughDevice":"consumerPortMissing",cr,"connection","incomplete");
+      }else if(context){
+        const endpoint=assigned.find(end=>key(end)===endpoints[0]) || assigned[0];
+        const supply=electricalContactSupply(context,endpoint);
+        if(supply.status==="contactsUnknown")add("consumerContactsMissing",cr,"connection","incomplete");
+        else if(supply.status==="sourceUnknown"||supply.status==="sourceDataMissing")add("sourceContactsMissing",refs,"connection","incomplete");
+        else if(supply.status==="broken")add("groupDisconnected",cr,"connection","error");
+      }else if(!reached.has(endpoints[0]))add("groupDisconnected",cr,"connection","error");
       const previous=assignments.get(consumer.markId)||[];previous.push(row.lineId);assignments.set(consumer.markId,previous);
     }
     const expected=new Set(row.consumerMarkIds);

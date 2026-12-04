@@ -7715,7 +7715,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 4943879;
+    var PAGE_BYTES = 4949294;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -10089,9 +10089,9 @@ const froms=routingPortConductors(context,from).get(fn)||[];const tos=routingPor
 if(froms.length!==1||tos.length!==1)return {status:"missing",wires:[]};
 return routingContactPath(context.graph,froms[0],tos[0],context.line.id);
 }
-function routingContactPortBridges(context) {
+function routingContactPortBridges(context, { nodeIds = null } = {}) {
 const links=[];
-for(const node of context.project.routingNodes.filter(n=>n.kind==="junction")){
+for(const node of context.project.routingNodes.filter(n=>n.kind==="junction" && (!nodeIds || nodeIds.has(n.id)))){
 const ports=(node.ports||[]).map(port=>({end:{nodeId:node.id,portId:port.id},conductors:routingPortConductors(context,{nodeId:node.id,portId:port.id})}));
 const parent=new Map(ports.map(p=>[p.end.portId,p.end.portId]));
 const find=id=>{while(parent.get(id)!==id)id=parent.get(id);return id;};
@@ -11604,6 +11604,10 @@ defaultJunction: "РК", clearMark: "Очистить электрические
 "consumerAmbiguous": "У потребителя несколько разных паспортов нагрузки. Уточните назначение.",
 "consumerPortAmbiguous": "У потребителя несколько силовых портов в группе. Уточните ввод.",
 "groupDisconnected": "Нет однозначного подключённого пути от источника группы до назначенного порта потребителя.",
+"consumerThroughDevice": "Потребитель подключён через драйвер, терморегулятор или реле. Прямая связь с QF не ожидается; подтвердите вход и выход устройства.",
+"consumerPortMissing": "У потребителя нет назначенного силового порта и нет данных о связи через устройство. Укажите ввод или функцию оборудования.",
+"consumerContactsMissing": "У порта потребителя не объявлены проводники. Задайте контакты L, N и PE, иначе непрерывность не проверить.",
+"sourceContactsMissing": "У источника группы не объявлены проводники, которые требуются потребителю. Проверка непрерывности не выполнена.",
 "consumerUnassigned": "Физический потребитель линии не включён в состав QF.",
 "consumerMultipleGroups": "Потребитель включён в несколько QF. Проверьте отдельные вводы питания.",
 "accessBlocked": "К узлу нет доступа для обслуживания.",
@@ -54157,6 +54161,79 @@ return row?.fulfilledUnitIds||[];
 }
 
 // src/routing/electricalProject.js
+function electricalConductorClass(fn) {
+if (["phase", "switchedPhase", "switched", "phase1", "phase2", "phase3", "common"].includes(fn)) return "phase";
+if (fn === "neutral") return "neutral";
+if (fn === "earth") return "earth";
+return fn;
+}
+function electricalContactReach(graph, keys, lineId) {
+const roots = new Set();
+for (const key of keys) { const root = graph.representatives.get(routingContactKey(key)); if (root) roots.add(root); }
+const seen = new Set(roots), queue = [...roots];
+while (queue.length) {
+const root = queue.pop();
+for (const edge of graph.adjacency.get(root) || []) {
+if (edge.wire.lineId !== lineId || seen.has(edge.to)) continue;
+seen.add(edge.to); queue.push(edge.to);
+}
+}
+return seen;
+}
+function electricalSwitchedAt(context, sourceReach, consumerReach) {
+const nodes = new Map();
+for (const [key, contact] of context.graph.contacts) {
+const root = context.graph.representatives.get(key);
+const entry = nodes.get(contact.nodeId) || { source: false, consumer: false };
+if (sourceReach.has(root)) entry.source = true;
+if (consumerReach.has(root)) entry.consumer = true;
+nodes.set(contact.nodeId, entry);
+}
+for (const [nodeId, entry] of nodes) {
+if (!entry.source || !entry.consumer) continue;
+const node = context.project.routingNodes?.find(row => row.id === nodeId);
+if (node && node.kind !== "junction") return true;
+}
+return false;
+}
+function electricalContactSupply(context, endpoint) {
+const consumerConductors = routingPortConductors(context, endpoint);
+if (!consumerConductors.size) return {status: "contactsUnknown", functions: []};
+const sourceConductors = routingPortConductors(context, context.line.source);
+if (!sourceConductors.size) return {status: "sourceUnknown", functions: [...consumerConductors.keys()]};
+const byClass = conductors => {
+const out = new Map();
+for (const [fn, contacts] of conductors) {
+const klass = electricalConductorClass(fn);
+if (!out.has(klass)) out.set(klass, []);
+out.get(klass).push(...contacts);
+}
+return out;
+};
+const consumerClasses = byClass(consumerConductors);
+const sourceClasses = byClass(sourceConductors);
+const results = [];
+for (const [klass, ends] of consumerClasses) {
+const starts = sourceClasses.get(klass) || [];
+if (!starts.length) { results.push({class: klass, status: "sourceDataMissing"}); continue; }
+let complete = false;
+for (const from of starts) for (const to of ends) {
+if (routingContactPath(context.graph, from, to, context.line.id).status === "complete") { complete = true; break; }
+}
+if (complete) { results.push({class: klass, status: "complete"}); continue; }
+const sourceReach = electricalContactReach(context.graph, starts, context.line.id);
+const consumerReach = electricalContactReach(context.graph, ends, context.line.id);
+if (klass === "phase" && electricalSwitchedAt(context, sourceReach, consumerReach)) { results.push({class: klass, status: "switched"}); continue; }
+results.push({class: klass, status: "broken"});
+}
+if (results.every(row => row.status === "complete")) return {status: "complete", results};
+if (results.every(row => row.status === "complete" || row.status === "switched")) return {status: "switched", results};
+if (results.some(row => row.status === "sourceDataMissing")) return {status: "sourceDataMissing", results};
+return {status: "broken", results};
+}
+function electricalConsumerDevice(project, markId) {
+return (project.equipmentFunctions || []).some(fn => ["output", "bus"].includes(fn.kind) && Array.isArray(fn.markIds) && fn.markIds.includes(markId));
+}
 function electricalNodeLoad(project,node,line=null) {
 return equipmentNodeLoad(project,node,line);
 }
@@ -54282,6 +54359,7 @@ for(const code of electricalControlProblems(project,mark))add(code,refs,"control
 if(mark.electrical.modelEquipmentId&&!project.equipment?.some(item=>item.id===mark.electrical.modelEquipmentId))add("modelMissing",refs,"modelEquipmentId");
 }
 const assignments=new Map();
+const contactGraph=routingContactMode(project)?routingContactGraph(project):null;
 for(const line of project.routingLines||[])if(line.settings?.powerGroup&&!routingPowerGroupValid(line.settings.powerGroup))add("invalidGroup",[projectElectricalRef("routingLines",line.id)],"powerGroup","error");
 for(const row of electricalGroupRows(project)) {
 const refs=[projectElectricalRef("routingLines",row.lineId)],line=project.routingLines.find(l=>l.id===row.lineId);
@@ -54292,8 +54370,9 @@ const sourceNode=nodes.get(line.source.nodeId);const sourcePort=sourceNode?.port
 const sourceValid=sourcePort&&sourceNode.host?.markId===row.sourceMarkId;
 if(!sourceValid)add("groupUnrouted",refs,"source");
 const key=end=>end?.portId&&end.portId!=="0"&&nodes.get(end.nodeId)?.ports?.some(p=>p.id===end.portId)?end.nodeId+"/"+end.portId:null;
+const context=contactGraph?{project,graph:contactGraph,wires:contactGraph.wires.filter(wire=>wire.lineId===line.id),line,problems:contactGraph.problems}:null;
 const graph=new Map(),attach=(a,b)=>{if(a&&b){if(!graph.has(a))graph.set(a,new Set());graph.get(a).add(b);}};
-for(const cable of project.routingCables||[]) {
+if(!context)for(const cable of project.routingCables||[]) {
 if(cable.status!=="connected")continue;
 const role=cable.roles.find(r=>r.lineId===line.id);if(!role)continue;
 const maps=role.coreMap||[];
@@ -54313,7 +54392,15 @@ if(consumer.ambiguous)add("consumerAmbiguous",cr,"load","error");
 const assigned=(line.members||[]).filter(m=>nodes.get(m.nodeId)?.host?.markId===consumer.markId);
 const endpoints=[...new Set(assigned.map(key).filter(Boolean))];
 if(endpoints.length>1)add("consumerPortAmbiguous",cr,"port");
-if(endpoints.length!==1||!reached.has(endpoints[0]))add("groupDisconnected",cr,"connection");
+if(endpoints.length===0){
+add(electricalConsumerDevice(project,consumer.markId)?"consumerThroughDevice":"consumerPortMissing",cr,"connection","incomplete");
+}else if(context){
+const endpoint=assigned.find(end=>key(end)===endpoints[0]) || assigned[0];
+const supply=electricalContactSupply(context,endpoint);
+if(supply.status==="contactsUnknown")add("consumerContactsMissing",cr,"connection","incomplete");
+else if(supply.status==="sourceUnknown"||supply.status==="sourceDataMissing")add("sourceContactsMissing",refs,"connection","incomplete");
+else if(supply.status==="broken")add("groupDisconnected",cr,"connection","error");
+}else if(!reached.has(endpoints[0]))add("groupDisconnected",cr,"connection","error");
 const previous=assignments.get(consumer.markId)||[];previous.push(row.lineId);assignments.set(consumer.markId,previous);
 }
 const expected=new Set(row.consumerMarkIds);
@@ -57059,7 +57146,11 @@ const contacts=routingContactMode(project,line)?routingLineContacts(project,line
 if(contacts){
 const checked=routingBusConductorPaths(contacts);
 for(const problem of checked.problems)if(problem.code.startsWith("contact"))issue(problem.code,problem.severity,problem.field||"contacts",problem.refs);
-for(const [index,bridge] of routingContactPortBridges(contacts).entries()){
+const busNodes=new Set();
+for(const end of [line.source,...(line.members||[]),...(line.settings?.modbus?.segments||[]).flatMap(segment=>segment.points||[])])if(end?.nodeId)busNodes.add(end.nodeId);
+for(const wire of contacts.wires){busNodes.add(wire.from.nodeId);busNodes.add(wire.to.nodeId);}
+const busJunctions=new Set([...busNodes].filter(id=>nodes.get(id)?.kind==="junction"));
+for(const [index,bridge] of routingContactPortBridges(contacts,{nodeIds:busJunctions}).entries()){
 const edge={cable:{id:"terminal:"+line.id+":"+index},lengthMm:0,terminal:true};
 const a=routingPortKey(bridge.from),b=routingPortKey(bridge.to);add(a,b,edge);add(b,a,edge);
 }
