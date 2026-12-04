@@ -27,7 +27,7 @@ import { createRoutingLine, setRoutingLedFeeds, applyRoutingPatch, applyRoutingP
 import { ROUTING_SYSTEMS, routingIssue } from "../routing/model.js";
 import { routingEditPatch, routingAffectedCables } from "../routing/editing.js";
 import { routingPlanItems, drawRoutingPlan, hitRoutingPlan, routingPlanLegend, routingPlanLabels, layoutRoutingLabels, drawRoutingLabels } from "../routing/render.js";
-import { ROUTING_SYSTEM_ORDER, routingSystemPaint, routingSystemList } from "../routing/systemStyle.js";
+import { ROUTING_SYSTEM_ORDER, routingSystemPaint, routingSystemList, routingSystemText } from "../routing/systemStyle.js";
 import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry, routingLedGeometry, routingLedHostGeometry, routingLedHostStamp, routingLedPoint } from "../routing/geometry.js";
 import { validateRouting } from "../routing/checks.js";
 import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups } from "../routing/presentation.js";
@@ -167,7 +167,9 @@ function mountRouting(host, api) {
   const compactMedia=window.matchMedia("(max-width: 860px)");
   const compact=()=>getState().layout!=="desktop"||compactMedia.matches;
   const dock = uiEl("div", { class: "routing-dock" });
-  middle.append(canvas, hint, legend, dock);
+  // Одна краткая подсказка при наведении; на сенсоре её нет — там выбор.
+  const hoverTip = uiEl("div", { class: "routing-hover", attrs: { "aria-hidden": "true", hidden: "" } });
+  middle.append(canvas, hint, legend, dock, hoverTip);
   host.append(root);
   let view = { zoom: .1, offsetX: 40, offsetY: 40 };
   let viewKey = "";
@@ -218,6 +220,24 @@ function mountRouting(host, api) {
   const views = new Map();
   const nav = createPlanNav({ getView: () => view, setView: next => { view = next; views.set(viewKey, view); paint(); }, clampZoom: zoom => Math.max(.002, Math.min(5, zoom)), box: () => ({ width: canvas.clientWidth, height: canvas.clientHeight }) });
   const pointOf = event => { const box = canvas.getBoundingClientRect(); return { x: event.clientX - box.left, y: event.clientY - box.top }; };
+  function hideHoverTip() { if (!hoverTip.hidden) { hoverTip.hidden = true; hoverTip.textContent = ""; } }
+  function showHoverTip(point) {
+    if (!planItems || !data) { hideHoverTip(); return; }
+    const hit = hitRoutingPlan(planItems, point, view, { handles: false });
+    if (!hit || hit.kind !== "segment" || !hit.cableIds?.length) { hideHoverTip(); return; }
+    const cables = hit.cableIds.map(id => data.cables.find(cable => cable.id === id)).filter(Boolean);
+    if (!cables.length) { hideHoverTip(); return; }
+    const labels = cables.length === 1 ? cables[0].label : text("routing.hoverMany", { label: cables[0].label, count: cables.length - 1 });
+    const systems = routingSystemText([...new Set(cables.flatMap(cable => cable.systems || (cable.system ? [cable.system] : [])))], words.systems);
+    const lengths = cables.map(cable => cable.path?.lengthMm).filter(value => Number.isFinite(value));
+    const length = lengths.length ? text("routing.hoverLength", { value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(lengths.reduce((sum, value) => sum + value, 0) / 1000) }) : null;
+    hoverTip.textContent = [labels, systems, length, [...new Set(cables.map(cable => words[cable.status]))].join(" / ")].filter(Boolean).join(" · ");
+    hoverTip.hidden = false;
+    const box = middle.getBoundingClientRect();
+    const x = Math.max(8, Math.min(point.x + 16, box.width - hoverTip.offsetWidth - 8));
+    const y = Math.max(8, Math.min(point.y + 16, box.height - hoverTip.offsetHeight - 8));
+    hoverTip.style.left = x + "px"; hoverTip.style.top = y + "px";
+  }
   const filtered = (source = data) => (source?.cables || []).filter(c => (!system || c.systems.includes(system)) && (!status || c.status === status) && (!group || c.groups.includes(group)) && (!checkStatus || c.checkStatus === checkStatus) && (!floorFilter || c.schemeIds.includes(floorFilter)) && [c.label,c.fromLabel,c.toLabel,...c.groups].join(" ").toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
 
   function stopPlanning() {
@@ -1436,12 +1456,13 @@ function mountRouting(host, api) {
     note.textContent = notice; paint();
   }
 
-  canvas.addEventListener("wheel", event => { if(display==="volume"){
+  canvas.addEventListener("pointerleave", () => hideHoverTip());
+  canvas.addEventListener("wheel", event => { hideHoverTip(); if(display==="volume"){
       event.preventDefault();const step=gestureWheel(event,volumeWheelStreak);volumeWheelStreak=step.streak;
       if(step.kind==="pan")volumeSlideBy(step.panX,step.panY);else volumeZoomBy(step.factor);paint();return;
     } if (!gesture) nav.wheel(event, pointOf(event)); else event.preventDefault(); }, { passive: false });
   canvas.addEventListener("pointerdown", event => {
-    canvas.focus(); canvas.setPointerCapture(event.pointerId);
+    canvas.focus(); canvas.setPointerCapture(event.pointerId); hideHoverTip();
     const point = pointOf(event);
     if(display==="volume"){volumePointerDown(event,point);return;}
     fingers.set(event.pointerId, point);
@@ -1463,9 +1484,14 @@ function mountRouting(host, api) {
     nav.dragStart(point, { touch: event.pointerType === "touch" });
   });
   canvas.addEventListener("pointermove", event => {
-    if(display==="volume"){volumePointerMove(event,pointOf(event));return;}
+    if(display==="volume"){volumePointerMove(event,pointOf(event));hideHoverTip();return;}
     if(measuring() && display==="plan"){const p=pointOf(event);measureAim("drawing",measureKeyOf(getState()),{x:(p.x-view.offsetX)/view.zoom,y:(p.y-view.offsetY)/view.zoom});paint();}
-    if (!fingers.has(event.pointerId)) return;
+    if (!fingers.has(event.pointerId)) {
+      if (display === "plan" && event.pointerType !== "touch" && !event.buttons && !gesture) showHoverTip(pointOf(event));
+      else hideHoverTip();
+      return;
+    }
+    hideHoverTip();
     const point = pointOf(event); fingers.set(event.pointerId, point);
     if (fingers.size > 1) nav.pinchMove([...fingers.values()]);
     else if (gesture) previewGesture(point, event.ctrlKey || event.metaKey);

@@ -149,14 +149,21 @@ export function electricalPointRow(project,markId) {
   const data=mark.electrical||{},load=electricalConsumerLoad(project,markId,null);
   return {...data,markId,nature:electricalMarkIsPhysical(project,mark)?"physical":"virtual",inputPowerW:load.powerW,loadVoltageV:load.snapshot?.data?.voltageV??null,loadNetwork:load.snapshot?.data?.network??null,loadStatus:load.snapshot?.source?.status||(load.verified?"verified":null),loadOrigin:load.origin,dataVerified:load.verified,loadMissing:load.missing||[],modelName:data.modelName||project.equipment?.find(item=>item.id===data.modelEquipmentId)?.name||null};
 }
+// Строки QF пересчитываются только на новый объект: панель предупреждений и
+// монтажные листы спрашивают их повторно, а расчёт нагрузок на контрольном
+// объекте занимает секунды.
+const electricalGroupRowsCache = new WeakMap();
 export function electricalGroupRows(project) {
-  return (project.routingLines||[]).filter(l=>l.system==="power"&&routingPowerGroupValid(l.settings?.powerGroup)).map(line=>{
+  if (electricalGroupRowsCache.has(project)) return electricalGroupRowsCache.get(project);
+  const result = (project.routingLines||[]).filter(l=>l.system==="power"&&routingPowerGroupValid(l.settings?.powerGroup)).map(line=>{
     const group=line.settings.powerGroup,consumers=[...new Set(group.consumerMarkIds||[])].map(id=>electricalConsumerLoad(project,id,line));
     const loadRows=equipmentLoadRows(project,group.consumerMarkIds.flatMap(markId=>equipmentMarkNodes(project,markId,line)),line);
     const unknownCount=loadRows.unknownCount;
     const controlledIssueCount=consumers.filter(c=>electricalControlProblems(project,project.marks?.find(m=>m.id===c.markId),line).length).length;
     return {lineId:line.id,...group,consumerCount:consumers.length,consumers,loadRows:loadRows.rows,coveredTargets:loadRows.coveredTargets,knownPowerW:loadRows.knownPowerW,unknownCount,controlledIssueCount,unverifiedCount:consumers.filter(c=>!c.verified).length,complete:!unknownCount&&!controlledIssueCount&&consumers.length>0&&loadRows.rows.every(row=>!row.missing?.length&&electricalText(row.snapshot?.source?.document)&&(!row.snapshot.source.status||row.snapshot.source.status==="verified")),protection:line.settings.protectionSnapshot||null};
   });
+  electricalGroupRowsCache.set(project,result);
+  return result;
 }
 export function electricalAccessOf(node) {
   const own=node?.data?.serviceAccess;

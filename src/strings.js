@@ -2325,6 +2325,7 @@ export const strings = {
     legendForbidden: "Красный контур — запретная зона прокладки.",
     legendEquipment: "Синий контур — допустимое место оборудования.",
     legendRequired: "Синяя точка — обязательная точка трассы.",
+    hoverMany: "{label} · ещё {count}", hoverLength: "длина {value} м",
     systemLine: "Системы: {systems}",
     sharedPath: "Общий путь с другими физическими кабелями ({count}). Выберите нужный:",
     problems: {
