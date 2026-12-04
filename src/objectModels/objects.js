@@ -440,13 +440,20 @@ export const MODELS_OBJECTS = {
   // Полотенцесушитель уехал к меткам (таск 186, G279): тело то же, лежит оно
   // теперь в `objectModels/things.js`.
   // Душ — **душевая стойка**, а не кабина (правка 2026-12-05, слова
-  // заказчика: «Душ — должна быть просто душевая стойка, а у тебя прям целая
-  // душевая кабина… А тут оставь просто стойку душевую»). Труба от пола и
-  // лейка сверху; поддона нет — его убрали ещё в таске 177. Кабина с тем же
-  // габаритом — отдельная вещь `showerCabin`.
+  // заказчика: «Душ — должна быть просто душевая стойка… А тут оставь просто
+  // стойку душевую»). Стойка подробная, как кабина: труба от пола, верхнее
+  // коромысло, лейка, смеситель с рычагом, держатель и ручная лейка, нижний
+  // излив. Кабины — стекла, стенок и штанги — здесь нет; она отдельная вещь
+  // `showerCabin`.
   shower: modelParts(
-    modelBox("riser", { x: -0.07, width: 0.14, y: 0.3, depth: 0.14, z: 0, height: 0.92, material: "metal" }),
-    modelBox("head", { x: -0.18, width: 0.36, y: 0.05, depth: 0.35, z: 0.92, height: 0.08, material: "light" }),
+    modelBox("riser", { x: -0.05, width: 0.1, y: 0.38, depth: 0.1, z: 0, height: 0.94, material: "metal" }),
+    modelBox("arm", { x: -0.03, width: 0.06, y: 0.0, depth: 0.4, z: 0.9, height: 0.04, material: "metal" }),
+    modelBox("head", { x: -0.2, width: 0.4, y: -0.24, depth: 0.4, z: 0.86, height: 0.05, material: "light" }),
+    modelBox("mixer", { x: -0.24, width: 0.48, y: 0.32, depth: 0.1, z: 0.45, height: 0.06, material: "metal" }),
+    modelBox("lever", { x: -0.3, width: 0.12, y: 0.32, depth: 0.06, z: 0.46, height: 0.03, material: "metal" }),
+    modelBox("holder", { x: -0.03, width: 0.06, y: 0.3, depth: 0.12, z: 0.68, height: 0.05, material: "metal" }),
+    modelBox("handShower", { x: -0.06, width: 0.12, y: 0.2, depth: 0.12, z: 0.6, height: 0.16, material: "light" }),
+    modelBox("spout", { x: -0.04, width: 0.08, y: 0.22, depth: 0.2, z: 0.28, height: 0.04, material: "metal" }),
   ),
   // Душевая кабина — **та же стеклянная модель**, что была у «Душа»: задняя и
   // правая стенки плотные (к ним примыкают стены санузла), левая и передняя —

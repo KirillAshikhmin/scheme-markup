@@ -7731,7 +7731,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5027475;
+    var PAGE_BYTES = 5028127;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -21399,8 +21399,14 @@ modelBox("tap", { x: -0.05, width: 0.1, y: 0.34, depth: 0.1, z: 0.88, height: 0.
 modelBox("spout", { x: -0.035, width: 0.07, y: 0.1, depth: 0.26, z: 0.97, height: 0.03, material: "metal" }),
 ),
 shower: modelParts(
-modelBox("riser", { x: -0.07, width: 0.14, y: 0.3, depth: 0.14, z: 0, height: 0.92, material: "metal" }),
-modelBox("head", { x: -0.18, width: 0.36, y: 0.05, depth: 0.35, z: 0.92, height: 0.08, material: "light" }),
+modelBox("riser", { x: -0.05, width: 0.1, y: 0.38, depth: 0.1, z: 0, height: 0.94, material: "metal" }),
+modelBox("arm", { x: -0.03, width: 0.06, y: 0.0, depth: 0.4, z: 0.9, height: 0.04, material: "metal" }),
+modelBox("head", { x: -0.2, width: 0.4, y: -0.24, depth: 0.4, z: 0.86, height: 0.05, material: "light" }),
+modelBox("mixer", { x: -0.24, width: 0.48, y: 0.32, depth: 0.1, z: 0.45, height: 0.06, material: "metal" }),
+modelBox("lever", { x: -0.3, width: 0.12, y: 0.32, depth: 0.06, z: 0.46, height: 0.03, material: "metal" }),
+modelBox("holder", { x: -0.03, width: 0.06, y: 0.3, depth: 0.12, z: 0.68, height: 0.05, material: "metal" }),
+modelBox("handShower", { x: -0.06, width: 0.12, y: 0.2, depth: 0.12, z: 0.6, height: 0.16, material: "light" }),
+modelBox("spout", { x: -0.04, width: 0.08, y: 0.22, depth: 0.2, z: 0.28, height: 0.04, material: "metal" }),
 ),
 showerCabin: modelParts(
 modelBox("back", { x: -0.5, width: 1, y: 0.44, depth: 0.06, z: 0, height: 0.93, material: "light" }),
