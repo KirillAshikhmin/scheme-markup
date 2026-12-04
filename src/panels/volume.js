@@ -3270,6 +3270,9 @@ function createVolume({ api, hosts }) {
         glow: lights.light ? lights.light.glow : null,
         roomLight: lights.roomLight,
         physical: lights.setting,
+        // Ступень теней («Тени» в параметрах): оснастка видеокарты собирается
+        // под неё, поэтому смена ступени — довод кадра, а не пересборка сцены.
+        shadows: volumeParamsRead().shadows,
         skyDecals: lights.skyDecals || null,
         skyWindows: lights.skyWindows || null,
         extra: shownExtra,

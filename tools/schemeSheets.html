@@ -296,6 +296,9 @@
                 glow: glLight ? glLight.glow : null,
                 roomLight: !physical && glLight ? { shares: glLight.rooms, rgb: glLight.roomRgb || null } : null,
                 physical,
+                // `--shadows full|normal|fast`: та же ступень «Тени», что в
+                // параметрах окна; без ключа — умолчание окна.
+                shadows: job.shadows || null,
                 skyDecals: skyLight ? skyLight.skyDecals : null,
                 skyWindows: skyLight ? skyLight.windows : null,
                 extra: signs,

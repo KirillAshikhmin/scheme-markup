@@ -38,6 +38,7 @@
 import { strings, text } from "../strings.js";
 import { getSetting, setSetting } from "../store.js";
 import { VOLUME_BACKDROP_DEFAULT, VOLUME_BACKDROP_KINDS, VOLUME_SLAB_MM, volumeBackdropKindOf } from "../volume.js";
+import { VOLUME_GL_SHADOW_DEFAULT, VOLUME_GL_SHADOW_LEVELS } from "../volumeGl.js";
 
 /** Чувствительность взгляда пальцем — множители свайпа (`panels/volume.js`, `volumeTouchLook`). */
 export const VOLUME_LOOK_SENSITIVITIES = Object.freeze([0.5, 0.75, 1, 1.5, 2]);
@@ -154,6 +155,14 @@ export const VOLUME_PHYSICAL_SETTING = "volumePhysicalLight";
 // старую отрисовку». Отметка положительная, умолчание взведённое: снята —
 // кадр рисует прежний рисовальщик по Canvas 2D.
 export const VOLUME_GL_SETTING = "volumeGl";
+// ——— «Тени» (правка 2026-12-05) ————————————————————————————————————————————
+//
+// Слова заказчика: «Давай сделаем что осталось разницей» — тени у всех ламп,
+// как в запасном рисовальщике, и выбор «подробнее/дешевле» для слабого
+// железа. Ступень выбирает, сколько источников получает собственную карту
+// теней (`VOLUME_GL_SHADOW_LEVELS`), и живёт в настройках браузера: это цена
+// кадра, а не свойство дома (G68).
+export const VOLUME_SHADOWS_SETTING = "volumeShadows";
 
 // Взгляд пальцем (правка после сборки сценариев, «как стандарт в отрасли»):
 // чувствительность свайпа и «Инвертировать вертикаль». Прежняя отметка
@@ -241,6 +250,8 @@ const params = {
   physical: true,
   // Отрисовка видеокартой (ADR 042): умолчание — включена.
   gl: true,
+  // Подробность теней видеокарты: ступень по умолчанию — «подробно».
+  shadows: VOLUME_GL_SHADOW_DEFAULT,
   // Взгляд пальцем: множитель чувствительности (`VOLUME_LOOK_SENSITIVITIES`)
   // и инверсия вертикали — умолчания «средняя» и «нет».
   lookSpeed: 1,
@@ -330,6 +341,16 @@ export function volumeParamsLoad() {
       })
       .catch(() => {}),
   );
+  // Ступень теней: незнакомое имя — умолчание, как у фона.
+  waits.push(
+    Promise.resolve(getSetting(VOLUME_SHADOWS_SETTING))
+      .then((saved) => {
+        if (!saved || !VOLUME_GL_SHADOW_LEVELS[saved] || saved === params.shadows) return;
+        params.shadows = saved;
+        tell();
+      })
+      .catch(() => {}),
+  );
   // Ускорение поднимают часы приложения, а «Объём» слышит каждый их перевод —
   // и свой, и сделанный шагом в «Схеме»: поле перерисовывает час тем же путём,
   // каким принимает правку в окне параметров.
@@ -381,6 +402,7 @@ export function volumeParamsRead() {
     hideCard: params.hideCard,
     physical: params.physical,
     gl: params.gl,
+    shadows: params.shadows,
     lookSpeed: params.lookSpeed,
     lookInvert: params.lookInvert,
     objectsClear: params.objectsClear,
@@ -414,6 +436,14 @@ export function volumeParamsKind(kind) {
   if (next === params.kind) return;
   params.kind = next;
   setSetting(VOLUME_BACKDROP_SETTING, next);
+  tell();
+}
+
+/** Ступень подробности теней: «подробно», «обычно» или «быстро». */
+export function volumeParamsShadows(name) {
+  if (!VOLUME_GL_SHADOW_LEVELS[name] || name === params.shadows) return;
+  params.shadows = name;
+  setSetting(VOLUME_SHADOWS_SETTING, name);
   tell();
 }
 
@@ -795,6 +825,20 @@ export function createVolumeParamsFields(options) {
         // Отрисовка видеокартой (ADR 042): свет, тени и круглые тела. Снята —
         // прежняя отрисовка, она же запасной путь.
         checkRow(strings.volume.glRender, chosen.gl, strings.volume.glRenderHint, (on) => volumeParamsFlag("gl", on)),
+        // Подробность теней (правка 2026-12-05): «Подробно» даёт собственную
+        // карту каждой лампе квартиры, «Быстро» — только ближайшим, для
+        // слабого железа. Ряд стоит у самой отметки отрисовки: он про неё.
+        uiEl("div", { class: "volume__paramsRow" }, [
+          uiEl("span", { class: "volume__paramsName", text: strings.volume.shadows }),
+          ...Object.keys(VOLUME_GL_SHADOW_LEVELS).map((level) =>
+            uiButton(shadowLabel(level), {
+              class: "ui-btn" + (chosen.shadows === level ? " is-on" : ""),
+              title: strings.volume.shadowsHint,
+              attrs: { "aria-pressed": chosen.shadows === level ? "true" : "false" },
+              on: { click: () => volumeParamsShadows(level) },
+            }),
+          ),
+        ]),
         checkRow(strings.volume.objectsClear, chosen.objectsClear, strings.volume.objectsClearHint, (on) =>
           volumeParamsFlag("objectsClear", on),
         ),
@@ -1225,6 +1269,13 @@ function backdropLabel(kind) {
   if (kind === "city") return strings.volume.backdropCity;
   if (kind === "megapolis") return strings.volume.backdropMegapolis;
   return strings.volume.backdropNature;
+}
+
+/** Подпись ступени теней — порядок в `VOLUME_GL_SHADOW_LEVELS`. */
+function shadowLabel(level) {
+  if (level === "fast") return strings.volume.shadowsFast;
+  if (level === "normal") return strings.volume.shadowsNormal;
+  return strings.volume.shadowsFull;
 }
 
 function backdropHint(kind) {

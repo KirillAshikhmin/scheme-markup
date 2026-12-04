@@ -20,6 +20,7 @@ import {
   volumeParamsFix,
   volumeParamsFlag,
   volumeParamsRead,
+  volumeParamsShadows,
   volumeParamsSpeed,
   volumeParamsWatch,
 } from "../src/panels/volumeParams.js";
@@ -144,4 +145,24 @@ test("8.7: отметка «Не показывать карточку метк�
   volumeParamsFlag("hideCard", false);
   await settled();
   assert.equal(await getSetting("volumeHideCard"), false);
+});
+
+// ——— «Тени» (правка 2026-12-05) ————————————————————————————————————————————
+
+test("ступень «Тени» по умолчанию «подробно», помнится и не принимает чужое имя", async () => {
+  assert.equal(volumeParamsRead().shadows, "full", "умолчание — подробные тени у каждой лампы");
+  volumeParamsShadows("fast");
+  assert.equal(volumeParamsRead().shadows, "fast");
+  await settled();
+  assert.equal(await getSetting("volumeShadows"), "fast", "ступень не записана в настройки браузера");
+  // Незнакомое имя — не повод менять выбранное.
+  volumeParamsShadows("giant");
+  assert.equal(volumeParamsRead().shadows, "fast");
+  // Выбранная ступень поднимается при открытии страницы заново.
+  const fresh = await import("../src/panels/volumeParams.js?tshadows");
+  fresh.volumeParamsLoad();
+  await fresh.volumeParamsReady();
+  assert.equal(fresh.volumeParamsRead().shadows, "fast", "ступень забыта после перезагрузки");
+  volumeParamsShadows("full");
+  await settled();
 });

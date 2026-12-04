@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "../web/vendor/three/three.module.min.js";
-import { volumeGlMake } from "../src/volumeGl.js";
+import { volumeGlMake, volumeGlShadowPlan, VOLUME_GL_SHADOW_LEVELS } from "../src/volumeGl.js";
 import { volumeGlLightTable } from "../src/volumeGlLighting.js";
 import { VOLUME_CEILING_RGB } from "../src/volume.js";
 import { VOLUME_FLOOR_RGB } from "../src/volume.js";
@@ -92,7 +92,9 @@ test("изнанка двери получает свет своего backRoom"
   const harness = volumeGlTestRenderer();
   const door = { p: [{ x: -1000, y: 0, z: 0 }, { x: 1000, y: 0, z: 0 }, { x: 1000, y: 0, z: 3000 }, { x: -1000, y: 0, z: 3000 }], n: { x: 0, y: -1, z: 0 }, both: true, rgb: [180, 180, 180], room: "a", backRoom: "b" };
   try {
-    harness.painter.draw({ scene: { faces: [door] }, eye: { at: { x: 0, y: 4000, z: 1600 } }, box: { width: 400, height: 400 }, ratio: 1, lamps: Array.from({ length: 6 }, () => ({ x: 0, y: 2000, z: 1500, down: false, wall: true, room: "b", power: 1, rgb: [255, 255, 255] })) });
+    // Ступень «быстро»: пять точек на шесть настенных — шестая уходит в
+    // дополняющий свет, ради чего тест и написан.
+    harness.painter.draw({ scene: { faces: [door] }, eye: { at: { x: 0, y: 4000, z: 1600 } }, box: { width: 400, height: 400 }, ratio: 1, shadows: "fast", lamps: Array.from({ length: 6 }, () => ({ x: 0, y: 2000, z: 1500, down: false, wall: true, room: "b", power: 1, rgb: [255, 255, 255] })) });
     const mesh = harness.world().children.find((node) => node.isMesh && node.castShadow);
     const tags = mesh.geometry.getAttribute("aRoom");
     const normals = mesh.geometry.getAttribute("normal");
@@ -110,7 +112,7 @@ test("уличные поверхности сохраняют свет ламп
   const harness = volumeGlTestRenderer();
   const face = { p: [{ x: -1000, y: -1000, z: 0 }, { x: 1000, y: -1000, z: 0 }, { x: 1000, y: 1000, z: 0 }], n: { x: 0, y: 0, z: 1 }, rgb: [180, 180, 180] };
   try {
-    harness.painter.draw({ scene: { faces: [face] }, eye: { at: { x: 0, y: 0, z: 1600 } }, box: { width: 400, height: 400 }, ratio: 1, lamps: Array.from({ length: 6 }, () => ({ x: 0, y: 0, z: 2000, down: false, wall: true, room: null, power: 1, rgb: [255, 255, 255] })) });
+    harness.painter.draw({ scene: { faces: [face] }, eye: { at: { x: 0, y: 0, z: 1600 } }, box: { width: 400, height: 400 }, ratio: 1, shadows: "fast", lamps: Array.from({ length: 6 }, () => ({ x: 0, y: 0, z: 2000, down: false, wall: true, room: null, power: 1, rgb: [255, 255, 255] })) });
     const mesh = harness.world().children.find((node) => node.isMesh && node.castShadow);
     const tag = mesh.geometry.getAttribute("aRoom").getX(0);
     assert.ok(tag > 0, "уличная поверхность исключена из дополняющего света");
@@ -275,6 +277,65 @@ test("ночью направленный свет — луна, днём — с
   }
 });
 
+test("ступень «Тени» пересобирает оснастку: подробно — больше карт, быстро — меньше", () => {
+  const harness = volumeGlTestRenderer();
+  const scene = { faces: [glQuad({ room: "a" })], boundsMm: { minX: 0, maxX: 1000, minY: 0, maxY: 1000 } };
+  // Потолочных много, точечных шесть: раскладка отдаёт свободные карты конусам.
+  const lamps = [
+    ...Array.from({ length: 20 }, (_, at) => ({ x: at * 2000, y: 0, z: 2600, down: true, power: 1, rgb: [255, 224, 176], room: "a" })),
+    ...Array.from({ length: 6 }, (_, at) => ({ x: at * 2000, y: 3000, z: 2400, down: false, power: 1, rgb: [255, 224, 176], room: "b" })),
+  ];
+  const frame = (shadows) => ({ scene, eye: { at: { x: 500, y: 500, z: 1600 } }, box: { width: 400, height: 400 }, ratio: 1, lamps, shadows });
+  const count = (flag) => harness.world().children.filter((node) => node[flag]).length;
+  try {
+    harness.painter.draw(frame("fast"));
+    const fast = volumeGlShadowPlan(VOLUME_GL_SHADOW_LEVELS.fast, lamps);
+    assert.equal(count("isSpotLight"), fast.spots);
+    assert.equal(count("isPointLight"), fast.points);
+    harness.painter.draw(frame("full"));
+    const full = volumeGlShadowPlan(VOLUME_GL_SHADOW_LEVELS.full, lamps);
+    assert.equal(count("isSpotLight"), full.spots, "ступень «подробно» не собрала свои источники");
+    assert.equal(count("isPointLight"), full.points);
+    assert.ok(full.spots + full.points > fast.spots + fast.points);
+  } finally {
+    harness.painter.drop();
+  }
+});
+
+test("раскладка карт теней: свободные карты точек достаются конусам", () => {
+  const down = (count) => Array.from({ length: count }, () => ({ down: true }));
+  const up = (count) => Array.from({ length: count }, () => ({ down: false }));
+  // Потолочных много, точек нет: все карты — конусам, вплоть до общего предела.
+  assert.deepEqual(volumeGlShadowPlan(VOLUME_GL_SHADOW_LEVELS.full, down(30)), { spots: 14, points: 0 });
+  // Обеих хватает: запас точек не отнимает у конусов лишнего.
+  assert.deepEqual(volumeGlShadowPlan(VOLUME_GL_SHADOW_LEVELS.full, [...down(30), ...up(10)]), { spots: 8, points: 6 });
+  // Точек мало — остаток их карт уходит конусам.
+  assert.deepEqual(volumeGlShadowPlan(VOLUME_GL_SHADOW_LEVELS.full, [...down(30), ...up(2)]), { spots: 12, points: 2 });
+  assert.deepEqual(volumeGlShadowPlan(VOLUME_GL_SHADOW_LEVELS.full, []), { spots: 0, points: 0 });
+});
+
+test("погода серит полусферный свет днём, а ночной тон не трогает", () => {
+  const harness = volumeGlTestRenderer();
+  const scene = { faces: [glQuad({ room: "a" })], boundsMm: { minX: 0, maxX: 1000, minY: 0, maxY: 1000 } };
+  const frame = (tint) => ({ scene, eye: { at: { x: 500, y: 500, z: 1600 } }, box: { width: 400, height: 400 }, ratio: 1, lamps: [], mood: { tint, shadow: { fade: 1, rise: 30 } } });
+  const hemi = () => harness.world().children.find((node) => node.isHemisphereLight);
+  try {
+    harness.painter.draw(frame({ share: 0, rgb: [18, 26, 54] }));
+    const clear = hemi().color.r;
+    harness.painter.draw(frame({ share: 0.16, rgb: [92, 98, 108] }));
+    assert.ok(hemi().color.r < clear, "пасмурное небо не потемнело: погода не доехала до полусферы");
+    const overcast = hemi().color.r;
+    // Ночью доля тона — про ночь; небо красит тот же ночной цвет, а не погода.
+    harness.painter.draw(frame({ share: 0.85, rgb: [18, 26, 54] }));
+    const night = hemi().color.r;
+    harness.painter.draw(frame({ share: 0.85, rgb: [200, 200, 200] }));
+    assert.equal(hemi().color.r, night, "ночной тон принял дневную погоду за свет неба");
+    assert.ok(night < overcast);
+  } finally {
+    harness.painter.drop();
+  }
+});
+
 test("свет без подробной тени кладёт клин в соседнюю комнату через открытый проём", () => {
   const ways = [{
     left: "a",
@@ -283,13 +344,17 @@ test("свет без подробной тени кладёт клин в со�
     plus: [{ x: 1000, y: 0, z: 0 }, { x: 1000, y: 0, z: 2100 }],
     minus: [{ x: 1100, y: 0, z: 0 }, { x: 1100, y: 0, z: 2100 }],
   }];
-  const roomIndex = new Map([["a", 1], ["b", 2]]);
+  const roomIndex = new Map([["a", 1], ["b", 2], ["c", 3]]);
   const pick = { rest: [{ room: "a", x: 0, y: 0, z: 2400, power: 1, rgb: [255, 255, 255], down: false }], fills: [] };
   const table = volumeGlLightTable(pick, [], roomIndex, new Map(), ways);
   assert.equal(table.data[16 + 1], 1, "своё помещение потеряло источник");
   const intoStart = table.data[32];
   assert.equal(table.data[33], 1, "соседняя комната не получила клин");
   assert.equal(table.data[intoStart * 16 + 3], 2, "клин передан не конусом");
+  // Клин кладётся только в помещение за проёмом: третья комната его не видит,
+  // хотя конус геометрически мог бы её задеть. Так «свет за стеной» и не
+  // появляется — запись света привязана к помещению грани, а не к конусу.
+  assert.equal(table.data[48 + 1], 0, "клин достал до комнаты, которой не касается");
   // Закрытый проём клина не даёт.
   const shut = volumeGlLightTable(pick, [], roomIndex, new Map(), [{ ...ways[0], shut: true }]);
   assert.equal(shut.data[33], 0, "закрытая граница пропустила клин");

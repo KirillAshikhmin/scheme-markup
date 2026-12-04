@@ -430,21 +430,27 @@ export function volumeMeshLampPick(lamps, eye, limits = { spots: 8, points: 3 })
       .filter((item) => item.down === down)
       .map((item) => ({ item, d: Math.hypot(item.x - eye.x, item.y - eye.y, item.z - (eye.z || 0)) }))
       .sort((one, two) => one.d - two.d);
-    // **Один подробный источник на помещение** (правка 2026-12-05): раньше
-    // бюджет теней брал только ближайшие к глазу — у дальней комнаты теней
-    // мебели не было вовсе. Теперь сперва по одному ближайшему на комнату,
-    // остаток бюджета — по дальности. Число карт теней то же.
+    // **По кругу между помещениями** (правка 2026-12-05): сперва по одному
+    // источнику каждому помещению, затем по второму — и так, пока не кончится
+    // бюджет. Прежде остаток добирался по дальности, и вторая лампа соседней
+    // комнаты проигрывала первой ближней, хотя в ближней комнате уже была
+    // подробная тень. Число карт то же, а тени распределены ровно.
+    const rooms = new Map();
+    near.forEach((entry, at) => {
+      const key = entry.item.room || null;
+      if (!rooms.has(key)) rooms.set(key, []);
+      rooms.get(key).push(at);
+    });
     const chosen = [];
-    const seenRooms = new Set();
-    for (let at = 0; at < near.length && chosen.length < limit; at += 1) {
-      const key = near[at].item.room || null;
-      if (seenRooms.has(key)) continue;
-      seenRooms.add(key);
-      chosen.push(at);
-    }
-    for (let at = 0; at < near.length && chosen.length < limit; at += 1) {
-      if (chosen.includes(at)) continue;
-      chosen.push(at);
+    for (let rank = 0; chosen.length < limit; rank += 1) {
+      let added = false;
+      for (const list of rooms.values()) {
+        if (chosen.length >= limit) break;
+        if (rank >= list.length) continue;
+        chosen.push(list[rank]);
+        added = true;
+      }
+      if (!added) break;
     }
     const chosenAt = new Set(chosen);
     const cutoff = near[limit] ? near[limit].d : Infinity;

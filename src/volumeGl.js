@@ -51,10 +51,60 @@ import { routingSystemList, routingSystemPaint, routingSystemRgb } from "./routi
 /** Копия three.js рядом со страницей (`web/vendor/three/`, версия — в README там же). */
 export const VOLUME_GL_MODULE = "./vendor/three/three.module.min.js";
 
-/** Источников у видеокарты: число постоянно, погашенные стоят с нулевой силой. */
-export const VOLUME_GL_SPOTS = 8;
-export const VOLUME_GL_POINTS = 5;
+/**
+ * Ступени подробности теней — отметка «Тени» в параметрах объёма (правка
+ * 2026-12-05). Число — сколько источников получает **собственную карту теней**;
+ * остальные лампы и ленты светят дополняющим шейдером (`volumeGlLighting.js`).
+ * «Подробно» покрывает все источники обычной квартиры: после слияния соседних
+ * ламп (`volumeMeshLampJoin`) их десятки, а не сотни. `near` — карта первых
+ * двух конусов, `spot` — остальных, `point` — точечных. Меньше карта — дешевле
+ * память и кадр; на слабом ноутбуке человек выбирает ступень пониже.
+ *
+ * **Почему у всех ступеней не больше четырнадцати источников с тенью**
+ * (проверено кадром 2026-12-05): у видеокарты 16 текстурных блоков на весь
+ * шейдерный проход, из них одну занимает таблица комнатного света. Четырнадцать
+ * карт плюс таблица — пятнадцать, ещё есть запас; на шестнадцатом источнике
+ * шейдер перестаёт собираться, и кадр теряет все сплошные поверхности разом
+ * (видны только светящиеся тела и прозрачные вещи). Это предел любого
+ * WebGL2-устройства, поэтому ступени безопасны везде. Больше источников со
+ * своей тенью можно получить, только убрав таблицу света или часть карт.
+ *
+ * `total` — общий предел карт, `spots` и `points` — сколько каждого вида
+ * разрешено при запасе. Неиспользованные карты точек достаются конусам: в
+ * квартире почти весь свет — потолочный, и ступень «подробно» так получает до
+ * четырнадцати конусов вместо восьми. Раскладку считает `volumeGlShadowPlan`.
+ */
+export const VOLUME_GL_SHADOW_LEVELS = Object.freeze({
+  full: { spots: 14, points: 6, total: 14, near: 2048, spot: 1024, point: 1024 },
+  normal: { spots: 12, points: 5, total: 14, near: 1024, spot: 1024, point: 512 },
+  fast: { spots: 8, points: 4, total: 12, near: 1024, spot: 512, point: 512 },
+});
+export const VOLUME_GL_SHADOW_DEFAULT = "full";
+/** Сколько первых конусов получают карту `near` — они стоят у глаза и видны крупно. */
 export const VOLUME_GL_SHADOWED = 2;
+/**
+ * Раскладка карт теней по источникам: сколько конусов и точек получит свою
+ * карту. Считается по **сырому** списку `volumeMeshLamps` (до слияния соседних
+ * ламп): если точек в кадре меньше запаса, их карты достаются конусам — в
+ * квартире почти весь свет потолочный. Слияние потом только уменьшит число —
+ * лишние источники просто останутся с нулевой силой.
+ */
+export function volumeGlShadowPlan(level, lamps = []) {
+  let down = 0;
+  let up = 0;
+  for (const item of lamps || []) {
+    if (!item || item.line) continue;
+    if (item.down) down += 1;
+    else up += 1;
+  }
+  const points = Math.min(level.points, up);
+  const spots = Math.min(level.spots, down, level.total - points);
+  return { spots, points };
+}
+/** Ступень по имени; неизвестное имя — умолчание (как у фона). */
+export function volumeGlShadowLevel(name) {
+  return VOLUME_GL_SHADOW_LEVELS[name] || VOLUME_GL_SHADOW_LEVELS[VOLUME_GL_SHADOW_DEFAULT];
+}
 
 let volumeGlPromise = null;
 
@@ -275,31 +325,50 @@ export function volumeGlMake(THREE) {
   world.add(hemi, sun, sun.target);
   // Потолочные светят вниз конусом (иначе на потолке у каждого — пересвеченное
   // пятно), настенные и напольные — во все стороны.
+  //
+  // **Набор источников собирается под ступень и раскладку карт** (правка
+  // 2026-12-05): число источников в шейдере постоянно, пока они не меняются,
+  // поэтому смена ступени или раскладки пересобирает оснастку целиком, а не
+  // каждый кадр. Прежний набор освобождает и карты теней — память не копится.
   const spots = [];
-  for (let at = 0; at < VOLUME_GL_SPOTS; at += 1) {
-    const lamp = new THREE.SpotLight(0xffe6c4, 0, 0, VOLUME_GL_SPOT_ANGLE, 0.9, 2);
-    lamp.castShadow = true;
-    // Ближним — карта подробнее, остальным хватает половины.
-    lamp.shadow.mapSize.set(at < VOLUME_GL_SHADOWED ? 2048 : 1024, at < VOLUME_GL_SHADOWED ? 2048 : 1024);
-    // Запас побольше: под скользящим светом стена шла рябью (дефект заказчика).
-    lamp.shadow.bias = -0.003;
-    lamp.shadow.normalBias = 0.03;
-    lamp.shadow.camera.near = 0.05;
-    lamp.shadow.camera.far = 12;
-    world.add(lamp, lamp.target);
-    spots.push(lamp);
-  }
   const points = [];
-  for (let at = 0; at < VOLUME_GL_POINTS; at += 1) {
-    const lamp = new THREE.PointLight(0xffe6c4, 0, 0, 2);
-    lamp.castShadow = true;
-    lamp.shadow.mapSize.set(1024, 1024);
-    lamp.shadow.bias = -0.003;
-    lamp.shadow.normalBias = 0.03;
-    lamp.shadow.camera.near = 0.05;
-    lamp.shadow.camera.far = 14;
-    world.add(lamp);
-    points.push(lamp);
+  let shadowLevel = "";
+  function shadowRig(level, plan) {
+    const key = level.near + "/" + level.spot + "/" + level.point + ":" + plan.spots + "x" + plan.points;
+    if (shadowLevel === key) return;
+    shadowLevel = key;
+    for (const node of [...spots, ...points]) {
+      world.remove(node);
+      if (node.isSpotLight) world.remove(node.target);
+      node.dispose();
+    }
+    spots.length = 0;
+    points.length = 0;
+    for (let at = 0; at < plan.spots; at += 1) {
+      const lamp = new THREE.SpotLight(0xffe6c4, 0, 0, VOLUME_GL_SPOT_ANGLE, 0.9, 2);
+      lamp.castShadow = true;
+      // Ближним — карта подробнее, остальным хватает меньше.
+      const size = at < VOLUME_GL_SHADOWED ? level.near : level.spot;
+      lamp.shadow.mapSize.set(size, size);
+      // Запас побольше: под скользящим светом стена шла рябью (дефект заказчика).
+      lamp.shadow.bias = -0.003;
+      lamp.shadow.normalBias = 0.03;
+      lamp.shadow.camera.near = 0.05;
+      lamp.shadow.camera.far = 12;
+      world.add(lamp, lamp.target);
+      spots.push(lamp);
+    }
+    for (let at = 0; at < plan.points; at += 1) {
+      const lamp = new THREE.PointLight(0xffe6c4, 0, 0, 2);
+      lamp.castShadow = true;
+      lamp.shadow.mapSize.set(level.point, level.point);
+      lamp.shadow.bias = -0.003;
+      lamp.shadow.normalBias = 0.03;
+      lamp.shadow.camera.near = 0.05;
+      lamp.shadow.camera.far = 14;
+      world.add(lamp);
+      points.push(lamp);
+    }
   }
   let shadowKey = "";
 
@@ -541,8 +610,18 @@ export function volumeGlMake(THREE) {
     const day = 1 - night;
     // Ночью без ламп комната не чёрная: планировку должно быть видно.
     hemi.intensity = 0.45 + (2.1 - 0.45) * day * day;
-    linearRgb(hemi.color, volumeGlDayRgb(VOLUME_GL_SKY, day));
-    linearRgb(hemi.groundColor, volumeGlDayRgb(VOLUME_GL_LAND, day));
+    // **Погода красит небо** (правка 2026-12-05): тучи, дождь и туман серят не
+    // только фон, но и свет — запасной рисовальщик для этого смешивает цвет
+    // каждой грани с `tint.rgb` (`volumeWeatherTint`). Здесь тот же сдвиг
+    // достаётся полусферному свету, иначе в пасмурный день комнаты оставались
+    // светлее и голубее фона. Днём доля погоды — это `share` тона; ночью она
+    // уже про ночь, и небо не трогается.
+    const weather = day * Math.max(0, Math.min(1, Number(tint && tint.share) || 0));
+    const skyRgb = volumeGlDayRgb(VOLUME_GL_SKY, day);
+    const landRgb = volumeGlDayRgb(VOLUME_GL_LAND, day);
+    const weatherRgb = weather > 0 && tint.rgb && tint.rgb.length === 3 ? tint.rgb : null;
+    linearRgb(hemi.color, weatherRgb ? volumeGlMix(skyRgb, weatherRgb, weather) : skyRgb);
+    linearRgb(hemi.groundColor, weatherRgb ? volumeGlMix(landRgb, weatherRgb, weather) : landRgb);
     const shadow = mood && mood.shadow;
     const fade = shadow ? Math.max(0, Math.min(1, Number(shadow.fade) || 0)) : 0;
     const rise = shadow ? Number(shadow.rise) || 0 : 0;
@@ -600,9 +679,10 @@ export function volumeGlMake(THREE) {
     }
   }
 
-  function lampsPlace(list, eye, roomLight = null) {
+  function lampsPlace(list, eye, roomLight = null, plan = null) {
     const lamps = list || [];
-    const pick = volumeMeshLampPick(lamps, eye, { spots: VOLUME_GL_SPOTS, points: VOLUME_GL_POINTS });
+    const limits = plan || volumeGlShadowPlan(volumeGlShadowLevel(VOLUME_GL_SHADOW_DEFAULT), lamps);
+    const pick = volumeMeshLampPick(lamps, eye, { spots: limits.spots, points: limits.points });
     roomLighting.update(pick, volumeMeshRibbonSegments(lamps), roomIndex, roomBases, lampWays, roomLight);
     for (const [nodes, items] of [[spots, pick.spots], [points, pick.points]]) {
       for (let at = 0; at < nodes.length; at += 1) {
@@ -656,7 +736,10 @@ export function volumeGlMake(THREE) {
     overMesh(frame.extra || null);
     look(frame.mood, scene);
     const eye = frame.eye;
-    lampsPlace(frame.lamps, eye.at, frame.roomLight || null);
+    const level = volumeGlShadowLevel(frame.shadows);
+    const plan = volumeGlShadowPlan(level, frame.lamps);
+    shadowRig(level, plan);
+    lampsPlace(frame.lamps, eye.at, frame.roomLight || null, plan);
     // Снаружи ближняя плоскость отодвигается: буферу глубины на десятках метров
     // иначе не хватает точности развести близкие плоскости.
     const near = frame.inside ? 0.08 : 0.5;
@@ -674,8 +757,9 @@ export function volumeGlMake(THREE) {
     // «Вверх» — как у `volumeBasis`: при взгляде отвесно вниз кадр не переворачивается.
     camera.up.set(-Math.sin(pitch) * Math.cos(yaw), cp, -Math.sin(pitch) * Math.sin(yaw));
     camera.lookAt(px + Math.cos(yaw) * cp, py + Math.sin(pitch), pz + Math.sin(yaw) * cp);
-    // Что определяет тени: сцена, где стоят и горят ли источники, где солнце.
-    let lit = String(sceneStamp);
+    // Что определяет тени: сцена, где стоят и горят ли источники, где солнце,
+    // и раскладка карт (у ступеней разное число карт и их размер).
+    let lit = String(sceneStamp) + "|" + spots.length + "x" + points.length + "|" + level.near + "," + level.spot + "," + level.point;
     for (const node of [...spots, ...points, sun]) {
       lit += "|" + (node.intensity > 0 ? Math.round(node.position.x * 50) + "," + Math.round(node.position.y * 50) + "," + Math.round(node.position.z * 50) : "-");
     }
@@ -688,6 +772,14 @@ export function volumeGlMake(THREE) {
   }
 
   function drop() {
+    for (const node of [...spots, ...points]) {
+      world.remove(node);
+      if (node.isSpotLight) world.remove(node.target);
+      node.dispose();
+    }
+    spots.length = 0;
+    points.length = 0;
+    shadowLevel = null;
     for (const node of [solid, fixtures, land, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines]) node.geometry.dispose();
     for (const node of glassMeshes) node.geometry.dispose();
     glassMeshes = [];
