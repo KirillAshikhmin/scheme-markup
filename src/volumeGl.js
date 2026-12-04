@@ -133,6 +133,17 @@ export function volumeGlMake(THREE) {
     // преграждением свету независимо от прозрачности. Эта сетка в цветовой
     // проход не пишет ничего, а в карту теней попадает.
     shadowOnly: new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
+    // Свет неба из окон (правка 2026-12-05): мягкое пятно на полу/стене от
+    // окна, как `skyDecals` запасного рисовальщика. Складывается с освещением,
+    // поэтому аддитивное; цвет — небо, не краска грани.
+    window: new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    }),
     overLine: new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false }),
     // Земля плиты — только тень: сама земля нарисована фоном, и свой цвет у
     // плиты дал бы светлый прямоугольник вокруг дома.
@@ -163,11 +174,18 @@ export function volumeGlMake(THREE) {
   const solid = new THREE.Mesh(empty(), mats.solid);
   solid.castShadow = true;
   solid.receiveShadow = true;
-  const glass = new THREE.Mesh(empty(), mats.clear);
-  glass.renderOrder = 2;
+  // **Прозрачные грани — по одной сетке на предмет** (правка 2026-12-05):
+  // буфер глубины не разводит их порядок, а три.js сортирует прозрачные
+  // объекты по дальности. Одна общая сетка смешивала бы два предмета друг за
+  // другом в порядке записи; сетка на вещь/штору возвращает порядок.
+  const glassGroup = new THREE.Group();
+  let glassMeshes = [];
   // Тень прозрачных вещей — отдельной невидимой сеткой (см. mats.shadowOnly).
   const clearShadow = new THREE.Mesh(empty(), mats.shadowOnly);
   clearShadow.castShadow = true;
+  // Свет неба из окон — отдельной аддитивной сеткой поверх сцены.
+  const windowLight = new THREE.Mesh(empty(), mats.window);
+  windowLight.renderOrder = 1;
   // Тела светильников тени не бросают (дефект заказчика: «свет от люстры
   // неверно рассчитывается, откуда там такая тень?»): источник стоит внутри
   // самого светильника, и его плафоны закрывали бы от него полкомнаты.
@@ -198,7 +216,7 @@ export function volumeGlMake(THREE) {
   const routingHaloMaterial = new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false, depthTest: false, transparent: true, opacity: .5 });
   const routingHaloLines = new THREE.LineSegments(empty(), routingHaloMaterial);
   routingHaloLines.renderOrder = 7;
-  world.add(solid, fixtures, land, glass, clearShadow, lines, led, glow, overSolid, overClear, overLines, routingLines, routingFadeLines, routingHaloLines);
+  world.add(solid, fixtures, land, glassGroup, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines, routingLines, routingFadeLines, routingHaloLines);
   let routingWas = null;
   function routingMesh(overlay) {
     if (routingWas === overlay) return;
@@ -297,7 +315,73 @@ export function volumeGlMake(THREE) {
 
   const linearRgb = (color, rgb) => color.setRGB(volumeMeshLinear(rgb[0] / 255), volumeMeshLinear(rgb[1] / 255), volumeMeshLinear(rgb[2] / 255));
 
+  /** Прозрачность грани — то же правило, что в `volumeMeshBuild`. */
+  function glassAlpha(face) {
+    if (face.clear) return typeof face.alpha === "number" ? face.alpha : 0.4;
+    return typeof face.alpha === "number" ? face.alpha : 1;
+  }
+
+  let windowWas = null;
+  /**
+   * Свет неба из окон: кольца `volumeWindowDecals` (они не зависят от часа) и
+   * доля неба на окно (`windows`). Строится заново только когда сменились
+   * декали сцены или сила окон — не на каждый кадр.
+   */
+  function windowLightMesh(decals, windows) {
+    let key = decals ? "d" + decals.size : "";
+    if (decals && windows) {
+      for (const [id, share] of windows) key += "|" + id + ":" + Math.round((Number(share) || 0) * 100);
+    }
+    if (key === windowWas) return;
+    windowWas = key;
+    const faces = [];
+    for (const [host, rings] of decals || []) {
+      for (const ring of rings || []) {
+        const strength = windows && ring.markId ? windows.get(ring.markId) : 0;
+        const alpha = (Number(ring.alpha) || 0) * (Number(strength) || 0);
+        if (!(alpha > 0.01) || !ring.p || ring.p.length < 3) continue;
+        faces.push({ p: ring.p, n: ring.n || host.n, rgb: [206, 224, 255], alpha, clear: true });
+      }
+    }
+    const data = volumeMeshBuild(faces, { alpha: (face) => face.alpha, lift: () => 0.8 });
+    swap(windowLight, geometry(data.clear, 4));
+  }
+
+  /** Пересобрать прозрачные сетки: по одной на вещь, метку или прочее стекло. */
+  function glassMeshBuild(scene) {
+    for (const node of glassMeshes) {
+      glassGroup.remove(node);
+      node.geometry.dispose();
+    }
+    glassMeshes = [];
+    const groups = new Map();
+    for (const face of scene.faces || []) {
+      if (!face || face.line || !face.p || face.p.length < 3) continue;
+      if (!(glassAlpha(face) < 1)) continue;
+      const key = face.thing !== null && face.thing !== undefined && face.thing !== false
+        ? "t" + face.thing
+        : face.markId
+          ? "m" + face.markId
+          : face.clear === "sheer"
+            ? "s" + (face.markId || "0")
+            : "x";
+      let list = groups.get(key);
+      if (!list) groups.set(key, (list = []));
+      list.push(face);
+    }
+    for (const faces of groups.values()) {
+      const data = volumeMeshBuild(faces, { alpha: glassAlpha });
+      const node = new THREE.Mesh(empty(), mats.clear);
+      node.renderOrder = 2;
+      node.geometry = geometry(data.clear, 4);
+      node.visible = node.geometry.getAttribute("position") !== undefined && node.geometry.getAttribute("position").count > 0;
+      if (node.visible) glassGroup.add(node);
+      glassMeshes.push(node);
+    }
+  }
+
   function sceneMesh(scene) {
+    windowWas = null;
     // Диоды и шкалы светятся всегда своим цветом; картинка экрана — только у
     // работающего прибора. Остальное — тело под светом.
     const isScreen = (face) => face.art === "screen";
@@ -364,11 +448,15 @@ export function volumeGlMake(THREE) {
       outside: (face) => !face.room && !face.sides && !face.led && face.decal === undefined && !face.lit,
     });
     swap(solid, geometry(mesh.solid, 3));
-    swap(glass, geometry(mesh.clear, 4));
+    glassMeshBuild(scene);
     // Прозрачные вещи — в карту теней, но не в цвет: тюль и стекло тени не
     // бросают, и эта сетка берёт только тела вещей.
     swap(clearShadow, geometry(volumeMeshBuild(scene.faces, {
-      keep: (face) => Boolean(face.thing) && face.clear === true,
+      // Тела прозрачных вещей и полотно шторы. Штора гасит прямое солнце и
+      // луну (запасной рисовальщик для этого пропускает пятно, если проём
+      // закрыт шторой), а стекло и тюль-сетка — нет. Открытая штора здесь
+      // собрана у края и бросает лишь узкую тень, а не всё окно.
+      keep: (face) => (Boolean(face.thing) && face.clear === true) || face.clear === "sheer",
       alpha: () => 1,
       shift: volumeMeshThingShift,
     }).solid, 3));
@@ -503,10 +591,10 @@ export function volumeGlMake(THREE) {
     }
   }
 
-  function lampsPlace(list, eye) {
+  function lampsPlace(list, eye, roomLight = null) {
     const lamps = list || [];
     const pick = volumeMeshLampPick(lamps, eye, { spots: VOLUME_GL_SPOTS, points: VOLUME_GL_POINTS });
-    roomLighting.update(pick, volumeMeshRibbonSegments(lamps), roomIndex, roomBases, lampWays);
+    roomLighting.update(pick, volumeMeshRibbonSegments(lamps), roomIndex, roomBases, lampWays, roomLight);
     for (const [nodes, items] of [[spots, pick.spots], [points, pick.points]]) {
       for (let at = 0; at < nodes.length; at += 1) {
         const node = nodes[at];
@@ -555,10 +643,11 @@ export function volumeGlMake(THREE) {
     }
     routingMesh(frame.routing || scene.routing || null);
     glowMesh(frame.glow || null);
+    windowLightMesh(frame.skyDecals || null, frame.skyWindows || null);
     overMesh(frame.extra || null);
     look(frame.mood, scene);
     const eye = frame.eye;
-    lampsPlace(frame.lamps, eye.at);
+    lampsPlace(frame.lamps, eye.at, frame.roomLight || null);
     // Снаружи ближняя плоскость отодвигается: буферу глубины на десятках метров
     // иначе не хватает точности развести близкие плоскости.
     const near = frame.inside ? 0.08 : 0.5;
@@ -590,7 +679,9 @@ export function volumeGlMake(THREE) {
   }
 
   function drop() {
-    for (const node of [solid, fixtures, land, glass, clearShadow, lines, led, glow, overSolid, overClear, overLines]) node.geometry.dispose();
+    for (const node of [solid, fixtures, land, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines]) node.geometry.dispose();
+    for (const node of glassMeshes) node.geometry.dispose();
+    glassMeshes = [];
     for (const name of Object.keys(mats)) mats[name].dispose();
     routingLines.geometry.dispose();
     routingMaterial.dispose();

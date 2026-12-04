@@ -9,6 +9,12 @@ export const VOLUME_GL_NARROW_ANGLE = 0.42;
 export const VOLUME_GL_NARROW_GAIN = 2.2;
 /** Доля света, уходящего клином в соседнюю комнату через открытую границу. */
 export const VOLUME_GL_WEDGE_SHARE = 0.36;
+/**
+ * Сила ровной заливки помещения без «Физического света»: доля света комнаты
+ * (`volumeLiveLight().rooms`) умножается на неё. Это замена прежней заливки
+ * запасного рисовальщика (`volumeRoomTint`), без пятен и теней.
+ */
+export const VOLUME_GL_ROOM_GAIN = 2.6;
 
 /** Одна форма источника для Three.js и дополняющего шейдера. */
 export function volumeGlLampShape(item) {
@@ -29,12 +35,22 @@ export function volumeGlLampShape(item) {
  * цвет × сила, D = параметры конуса. Координаты — мировые метры Three.js.
  * От камеры таблица зависит только долей света, отданной подробным теням.
  */
-export function volumeGlLightTable(pick, ribbons, roomIndex, bases = new Map(), ways = []) {
+export function volumeGlLightTable(pick, ribbons, roomIndex, bases = new Map(), ways = [], ambient = null) {
   const S = VOLUME_MESH_SCALE;
   const groups = Array.from({ length: roomIndex.size + 1 }, () => []);
+  // `a.w = 4` — ровная заливка помещения: ни точки, ни расстояния, шейдер
+  // прибавляет её цвет к диффузу без затухания. Так отметка «Физический свет»
+  // выключает пятна и тени, оставляя комнату освещённой.
   const add = (room, a, b, rgb, gain, d = [0, 0, 0, 0]) => {
     groups[roomIndex.get(room) || 0].push([...a, ...b, ...rgb.map((value) => volumeMeshLinear(value / 255) * gain), 0, ...d]);
   };
+  if (ambient && ambient.shares) {
+    for (const [room, share] of ambient.shares) {
+      if (!(share > 0) || !roomIndex.has(room)) continue;
+      const rgb = (ambient.rgb && ambient.rgb.get(room)) || [255, 224, 176];
+      add(room, [0, 0, 0, 4], [0, 0, 0, 0], rgb, share * VOLUME_GL_ROOM_GAIN);
+    }
+  }
   /**
    * **Клин через открытую границу** (правка 2026-12-05): источник, оставшийся
    * без подробной тени, всё равно светит соседней комнате через открытый проём.
@@ -127,8 +143,8 @@ export function volumeGlLightingMake(THREE, material) {
     fogMm: { value: 1 },
   };
   let previous = null;
-  function update(pick, ribbons, roomIndex, bases, ways) {
-    const table = volumeGlLightTable(pick, ribbons, roomIndex, bases, ways);
+  function update(pick, ribbons, roomIndex, bases, ways, ambient) {
+    const table = volumeGlLightTable(pick, ribbons, roomIndex, bases, ways, ambient);
     if (previous && previous.length === table.data.length && previous.every((value, at) => value === table.data[at])) return;
     previous = table.data;
     if (!uniforms.roomLights.value || uniforms.roomLightRows.value !== table.rows) {
@@ -162,6 +178,10 @@ export function volumeGlLightingMake(THREE, material) {
         "    vec4 a = texture2D(roomLights, vec2(0.125, row));",
         "    vec3 b = texture2D(roomLights, vec2(0.375, row)).xyz;",
         "    vec3 color = texture2D(roomLights, vec2(0.625, row)).rgb;",
+        "    if (a.w > 3.5) {",
+        "      reflectedLight.directDiffuse += color * BRDF_Lambert(material.diffuseColor);",
+        "      continue;",
+        "    }",
         "    vec3 origin = a.xyz;",
         "    if (a.w < 0.5) {",
         "      vec3 segment = b - origin;",

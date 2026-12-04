@@ -3264,8 +3264,14 @@ function createVolume({ api, hosts }) {
         box,
         ratio,
         mood: at,
-        lamps: lights.light ? volumeMeshLamps(scene, lights.light, lights.live) : [],
+        // Без «Физического света» подробные источники молчат: помещение
+        // светлеет ровной заливкой (roomLight), как в запасном рисовальщике.
+        lamps: lights.setting && lights.light ? volumeMeshLamps(scene, lights.light, lights.live) : [],
         glow: lights.light ? lights.light.glow : null,
+        roomLight: lights.roomLight,
+        physical: lights.setting,
+        skyDecals: lights.skyDecals || null,
+        skyWindows: lights.skyWindows || null,
         extra: shownExtra,
         inside: view === "person" && Boolean(volumeRoomAt(scene, person)),
       });
@@ -3375,23 +3381,47 @@ function createVolume({ api, hosts }) {
   function homeLights(at, byGl = false) {
     // Видеокарта светит сама: пятна и тени многоугольниками ей не нужны, а
     // «что горит и с какой силой» она берёт из того же ответа (`lamps`, `glow`).
-    const physical = !byGl && volumeParamsRead().physical !== false;
+    //
+    // **Отметка «Физический свет» действует и здесь** (правка 2026-12-05): до
+    // неё для видеокарты она всегда значила «выключена», и галочка молчала.
+    // Включена — подробные источники и их тени; выключена — ровная заливка
+    // помещения (`roomLight`), как заливка старого рисовальщика без пятен.
+    const setting = volumeParamsRead().physical !== false;
+    const physical = !byGl && setting;
     const sky = physical ? { tint: at.tint } : {};
+    // Небо светит окна и при выключенном доме: сетка оконных пятен берётся у
+    // того же `volumeLiveLight` без ламп (он помнит декали сцены).
+    const skyLight = byGl && setting ? volumeLiveLight(scene, null, { physical: true, tint: at.tint }) : null;
+    const windows = skyLight ? { skyDecals: skyLight.skyDecals, skyWindows: skyLight.windows } : null;
     if (!homeTarget) {
       setpoints.clear();
-      return { light: physical ? volumeLiveLight(scene, null, { physical, ...sky }) : null, busy: false, signs: [], until: null };
+      return {
+        light: physical ? volumeLiveLight(scene, null, { physical, ...sky }) : null,
+        busy: false,
+        signs: [],
+        until: null,
+        setting,
+        roomLight: null,
+        ...windows,
+      };
     }
     const faded = lightFadeLive(homeTarget, homeFade, now());
     // Табло термостата (таск 257): три секунды после смены уставки на нём
     // показана заданная температура. Память «меняли только что» — здесь, у
     // поверхности, и больше нигде: в объект не идёт ничего (ADR 015).
     const shown = volumeSetpointShow(homeTarget, setpoints, now());
+    const light = volumeLiveLight(scene, faded.live, { physical, ...sky });
     return {
-      light: volumeLiveLight(scene, faded.live, { physical, ...sky }),
+      light,
       live: faded.live,
       busy: faded.busy,
       signs: volumeLiveSigns(scene, homeTarget, [], shown.marks),
       until: shown.until,
+      setting,
+      // Светлоту помещений считает `volumeLiveLight` и без физического света —
+      // её же берёт ровная заливка видеокарты.
+      roomLight: byGl && !setting && light ? { shares: light.rooms, rgb: light.roomRgb || null } : null,
+      ...(windows || {}),
     };
   }
 

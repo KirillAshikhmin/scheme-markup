@@ -151,20 +151,68 @@ const glQuad = (patch = {}) => ({
   ...patch,
 });
 
-test("прозрачная вещь бросает тень, а тюль и стекло — нет", () => {
+test("прозрачная вещь и штора бросают тень, а стекло — нет", () => {
   const harness = volumeGlTestRenderer();
   const thing = glQuad({ thing: "t1", clear: true, alpha: 0.4 });
-  const sheer = glQuad({ clear: true, alpha: 0.4 });
-  const glass = glQuad({ clear: true, alpha: 0.25, material: "glass" });
+  const sheer = glQuad({ clear: "sheer", alpha: 0.4 });
+  const glass = glQuad({ clear: "glass", alpha: 0.25 });
   try {
     harness.painter.draw({ scene: { faces: [thing, sheer, glass], boundsMm: { minX: 0, maxX: 1000, minY: 0, maxY: 1000 } }, eye: { at: { x: 500, y: 500, z: 1600 } }, box: { width: 400, height: 400 }, ratio: 1, lamps: [] });
     const shadow = harness.world().children.filter((node) => node.isMesh && node.castShadow && node.material.colorWrite === false);
-    assert.equal(shadow.length, 1, "нет отдельной сетки тени прозрачных вещей");
-    // Одна грань вещи — два треугольника, шесть вершин. Тюль и стекло в неё
-    // не попали: у них нет вещи (`face.thing`), и тени они не бросают.
-    assert.equal(shadow[0].geometry.getAttribute("position").count, 6);
+    assert.equal(shadow.length, 1, "нет отдельной сетки тени прозрачных вещей и штор");
+    // Две грани — вещь и штора — по два треугольника, двенадцать вершин.
+    // Стекло в неё не попало: окно тени не бросает.
+    assert.equal(shadow[0].geometry.getAttribute("position").count, 12);
     assert.equal(shadow[0].material.depthWrite, false);
     assert.equal(shadow[0].visible, true);
+  } finally {
+    harness.painter.drop();
+  }
+});
+
+test("прозрачные вещи — по сетке на предмет: порядок не зависит от записи", () => {
+  const harness = volumeGlTestRenderer();
+  const first = glQuad({ thing: "t1", clear: true, alpha: 0.4 });
+  const second = glQuad({ thing: "t2", clear: true, alpha: 0.4 });
+  const sheer = glQuad({ clear: "sheer", alpha: 0.4, markId: "m7" });
+  const glass = glQuad({ clear: "glass", alpha: 0.25 });
+  try {
+    harness.painter.draw({ scene: { faces: [first, second, sheer, glass], boundsMm: { minX: 0, maxX: 1000, minY: 0, maxY: 1000 } }, eye: { at: { x: 500, y: 500, z: 1600 } }, box: { width: 400, height: 400 }, ratio: 1, lamps: [] });
+    const group = harness.world().children.find((node) => node.isGroup);
+    assert.ok(group, "нет группы прозрачных сеток");
+    const meshes = group.children.filter((node) => node.isMesh && node.visible);
+    // Две вещи, штора и стекло — четыре самостоятельные сетки: три.js
+    // отсортирует их по дальности, а не по порядку записи граней.
+    assert.equal(meshes.length, 4);
+    assert.ok(meshes.every((node) => node.renderOrder === 2 && node.material.transparent === true));
+  } finally {
+    harness.painter.drop();
+  }
+});
+
+test("свет неба из окон: кольца декалей и доля окна дают аддитивные грани", () => {
+  const harness = volumeGlTestRenderer();
+  const host = glQuad({ room: "a" });
+  const decals = new Map([[host, [{ p: host.p, n: host.n, markId: "w1", alpha: 0.5 }]]]);
+  const frame = (skyWindows) => ({
+    scene: { faces: [host], boundsMm: { minX: 0, maxX: 1000, minY: 0, maxY: 1000 } },
+    eye: { at: { x: 500, y: 500, z: 1600 } },
+    box: { width: 400, height: 400 },
+    ratio: 1,
+    lamps: [],
+    skyDecals: decals,
+    skyWindows,
+  });
+  try {
+    harness.painter.draw(frame(new Map([["w1", 0.4]])));
+    const mesh = harness.world().children.find((node) => node.isMesh && node.material.blending === THREE.AdditiveBlending);
+    assert.ok(mesh, "нет сетки света неба из окон");
+    assert.equal(mesh.visible, true);
+    assert.ok(mesh.geometry.getAttribute("position").count >= 6);
+    assert.equal(mesh.material.depthWrite, false);
+    // Окно закрыто — доля нулевая, граней нет.
+    harness.painter.draw(frame(new Map([["w1", 0]])));
+    assert.equal(mesh.visible, false, "закрытое окно всё ещё светит");
   } finally {
     harness.painter.drop();
   }

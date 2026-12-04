@@ -102,6 +102,18 @@ test("круглые тела — довод сборки: по умолчани
   assert.ok(mesh.triangles > 24 * 2);
 });
 
+test("подробная тень достаётся по одному источнику на помещение, остаток — по дальности", () => {
+  // Слова заказчика не про это, но без правила дальняя комната оставалась без
+  // теней мебели: бюджет брал только ближайшие к глазу источники.
+  const lamp = (x, room) => ({ x, y: 0, z: 2600, power: 1, down: true, room, rgb: [255, 224, 176] });
+  const lamps = [lamp(0, "a"), lamp(100, "a"), lamp(5000, "b"), lamp(6000, "c")];
+  const pick = volumeMeshLampPick(lamps, { x: 0, y: 0, z: 1600 }, { spots: 2, points: 0 });
+  assert.deepEqual(pick.spots.map((item) => item.room), ["a", "b"]);
+  assert.ok(pick.rest.some((item) => item.room === "c"), "дальняя комната пропала из света");
+  // Один источник на комнату: вторая лампа «a» ушла в дополняющий свет.
+  assert.equal(pick.spots.filter((item) => item.room === "a").length, 1);
+});
+
 test("источники света: соседние сливаются, видеокарте достаются ближайшие", () => {
   const lamp = (x, y, power, down = true, room = "a") => ({ x, y, z: 2600, power, down, room, rgb: [255, 224, 176] });
   const joined = volumeMeshLampJoin([lamp(0, 0, 1), lamp(1000, 0, 1), lamp(5000, 0, 1), lamp(500, 0, 1, true, "b")]);

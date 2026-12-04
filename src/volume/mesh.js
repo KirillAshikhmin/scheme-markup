@@ -430,13 +430,36 @@ export function volumeMeshLampPick(lamps, eye, limits = { spots: 8, points: 3 })
       .filter((item) => item.down === down)
       .map((item) => ({ item, d: Math.hypot(item.x - eye.x, item.y - eye.y, item.z - (eye.z || 0)) }))
       .sort((one, two) => one.d - two.d);
+    // **Один подробный источник на помещение** (правка 2026-12-05): раньше
+    // бюджет теней брал только ближайшие к глазу — у дальней комнаты теней
+    // мебели не было вовсе. Теперь сперва по одному ближайшему на комнату,
+    // остаток бюджета — по дальности. Число карт теней то же.
+    const chosen = [];
+    const seenRooms = new Set();
+    for (let at = 0; at < near.length && chosen.length < limit; at += 1) {
+      const key = near[at].item.room || null;
+      if (seenRooms.has(key)) continue;
+      seenRooms.add(key);
+      chosen.push(at);
+    }
+    for (let at = 0; at < near.length && chosen.length < limit; at += 1) {
+      if (chosen.includes(at)) continue;
+      chosen.push(at);
+    }
+    const chosenAt = new Set(chosen);
     const cutoff = near[limit] ? near[limit].d : Infinity;
     const picked = [];
     for (let at = 0; at < near.length; at += 1) {
       const { item, d } = near[at];
-      const t = at >= limit ? 0 : cutoff === Infinity ? 1 : Math.max(0, Math.min(1, (cutoff - d) / Math.max(1500, cutoff * 0.25)));
+      if (!chosenAt.has(at)) {
+        rest.push({ ...item, power: item.power });
+        continue;
+      }
+      // Первый на комнату, взятый из глубины списка, получает полную силу:
+      // иначе комната осталась бы без подробной тени, ради которой он и взят.
+      const t = at >= limit ? 1 : cutoff === Infinity ? 1 : Math.max(0, Math.min(1, (cutoff - d) / Math.max(1500, cutoff * 0.25)));
       const weight = t * t * (3 - 2 * t);
-      if (at < limit) picked.push({ ...item, power: item.power * weight });
+      picked.push({ ...item, power: item.power * weight });
       if (weight < 1) rest.push({ ...item, power: item.power * (1 - weight) });
     }
     return picked;
