@@ -7727,7 +7727,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 4963284;
+    var PAGE_BYTES = 4964642;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -13083,7 +13083,7 @@ routingOutput: {
 headerTooLong: "Название объекта или пояснение занимает весь лист. Сократите его перед выгрузкой PDF.",
 suffix: "монтажный комплект", title: "Монтажный комплект и CSV", hint: "Планы, подключения, журнал, закупка и расчёты",
 empty: "Добавьте монтажные линии или узлы, чтобы сформировать комплект.",
-pickFloors: "Этажи и схемы", selectFloor: "Выберите хотя бы один этаж или схему.",
+pickFloors: "Этажи и схемы", pickSystems: "Системы для плана (журнал и ведомости — по всем)", selectFloor: "Выберите хотя бы один этаж или схему.",
 failed: "Комплект не сформирован: {message}", download: "Скачать монтажный PDF", preparing: "Формируем монтажный комплект…",
 plan: "Поэтажный план трасс", heights: "Высоты и привязки", passages: "Монтажные проходы",
 connections: "Схема подключений", terminations: "Жилы и контакты", schedule: "Таблица линий", problems: "Замечания и неполные проверки",
@@ -57393,7 +57393,10 @@ if (!routingBusList(profile.topologies).length || !routingBusSource(profile.pass
 else if (!profile.topologies.includes(line.topology)) issue("topology", "error", "topology.product", [], {}, "dali.product.topology", profile.passport);
 routingDaliPaths(wired.graph, issue, [line.source, ...members, ...(supply?.kind === "external" && supplyPort ? [supplyPort] : [])].map(routingPortKey), wired.links, { ...profile, maximumMa: supply?.maximumMa });
 }
+let routingValidateCache = null;
 function validateRouting(project, context = {}) {
+const external = Boolean(context.geometry || context.issues || context.cableLength);
+if (!external && routingValidateCache?.project === project) return routingValidateCache.issues;
 const geometry = context.geometry || buildRoutingGeometry(project);
 const issues = [...(geometry.problems || []), ...routingLedChecks(project, geometry), ...routingNetworkProblems(project)];
 if(routingContactMode(project))issues.push(...routingTerminalProblems(project));
@@ -57490,6 +57493,7 @@ if (!memberPort || memberPort.kind !== line.system && memberPort.protocol !== li
 if (line.system === "dali") routingDaliChecks(project, line, members, wired, issue);
 else routingModbusChecks(project, line, members, wired, nodes, issue);
 }
+if (!external) routingValidateCache = { project, issues };
 return issues;
 }
 const routingModbusFormat = ["baud", "parity", "dataBits", "stopBits"];
@@ -57977,12 +57981,15 @@ const {schemeId,datum,originMm}=geometryFloor;
 if (selected && !selected.has(schemeId)) continue;
 const floor = {schemeId,originMm,baseMm:datum ? datum.baseMm : view.geometry.floors.length===1 ? 0 : null};
 const subtitle = schemeTitle(schemeId);
-const routes = view.cables.flatMap(cable=>cable.path.spans.filter(span=>span.schemeId===schemeId || span.toSchemeId===schemeId)
+const chosenSystems = new Set(options.systems || []);
+const routeCables = chosenSystems.size ? view.cables.filter(cable => (cable.systems || []).some(system => chosenSystems.has(system))) : view.cables;
+const routes = routeCables.flatMap(cable=>cable.path.spans.filter(span=>span.schemeId===schemeId || span.toSchemeId===schemeId)
 .map(span=>({...span,locked:view.geometry.segments?.find(item=>item.id===span.segmentId)?.locked,label:cableLabel(cable),status:cable.status,
 systems:[...new Set(cable.roles.map(role=>lines.get(role.lineId)?.system).filter(Boolean))],
 system:lines.get(cable.roles[0]?.lineId)?.system})));
 for (const section of view.ledSections || []) {
 if (section.schemeId !== schemeId || !section.geometry.points.length) continue;
+if (chosenSystems.size && !chosenSystems.has("ledDc")) continue;
 routes.push({schemeId,toSchemeId:schemeId,points:section.geometry.points,label:section.label,system:"ledDc",systems:["ledDc"],status:"connected"});
 }
 const routePoints = routes.map(route=>route.points);
@@ -58268,7 +58275,7 @@ const tables=isPublic?routingPublicOutputTables(issued?.results.outputTables):[
 const createdAt=issued?.results.outputCreatedAt || options.createdAt || new Date().toISOString();
 const revision=project.updatedAt || project.createdAt;
 const madeAt=new Date(createdAt).toLocaleDateString("ru-RU");
-const sheets=options.print===false?[]:buildRoutingSheets(tableView,null,{schemes,schemeIds,madeAt,revision,outputTables:tables});
+const sheets=options.print===false?[]:buildRoutingSheets(tableView,null,{schemes,schemeIds,madeAt,revision,outputTables:tables,...(options.systems?.length?{systems:options.systems}:{})});
 return routingFreezeOutput({project,createdAt,revision,reports,view:tableView,schedule,tables,sheets});
 }
 function routingOutputCsv(table) {
@@ -81609,17 +81616,24 @@ const status=uiEl("p",{class:"modal__text",attrs:{role:"status"}});
 const snapshotLabel=uiEl("p",{class:"modal__text"});
 const csvKind=uiEl("select",{class:"ui-select",attrs:{"data-routing-csv-kind":""}});
 const floors=uiEl("fieldset",{},[uiEl("legend",{text:words.pickFloors}),...choices.map(choice=>choice.label)]);
-const body=uiEl("div",{class:"routing-output-dialog"},[floors,snapshotLabel,uiField(words.csvKind,csvKind),status]);
+const systemChoices=ROUTING_SYSTEMS.map(key=>{
+const input=uiEl("input",{attrs:{type:"checkbox",checked:"checked","data-routing-system-choice":key}});
+return {key,input,label:uiEl("label",{class:"ui-check"},[input,uiEl("span",{text:strings.routing.systems[key]})])};
+});
+const systems=uiEl("fieldset",{},[uiEl("legend",{text:words.pickSystems}),...systemChoices.map(choice=>choice.label)]);
+const body=uiEl("div",{class:"routing-output-dialog"},[floors,systems,snapshotLabel,uiField(words.csvKind,csvKind),status]);
 let snapshot=null;
 function selectSnapshot() {
 const schemeIds=choices.filter(choice=>choice.input.checked).map(choice=>choice.scheme.id);
+const chosenSystems=systemChoices.filter(choice=>choice.input.checked).map(choice=>choice.key);
+const systemsOption=chosenSystems.length&&chosenSystems.length<ROUTING_SYSTEMS.length?{systems:chosenSystems}:{};
 snapshot=null;status.textContent="";
 if(schemeIds.length){
 try {
 if(selected && schemeIds.length===schemes.length){
-const sheets=buildRoutingSheets(selected.view,null,{schemes,schemeIds,madeAt:new Date(selected.createdAt).toLocaleDateString("ru-RU"),revision:selected.revision,outputTables:selected.tables});
+const sheets=buildRoutingSheets(selected.view,null,{schemes,schemeIds,madeAt:new Date(selected.createdAt).toLocaleDateString("ru-RU"),revision:selected.revision,outputTables:selected.tables,...systemsOption});
 snapshot={...selected,sheets};
-}else snapshot=buildRoutingOutputSnapshot(project,{reports,schemes,schemeIds,readonly:!appAllows("checkRouting",state)});
+}else snapshot=buildRoutingOutputSnapshot(project,{reports,schemes,schemeIds,readonly:!appAllows("checkRouting",state),...systemsOption});
 } catch(error) {
 status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});
 }
@@ -81678,6 +81692,7 @@ event.preventDefault();(event.shiftKey?last:first)?.focus();
 }
 });
 floors.addEventListener("change",selectSnapshot);
+systems.addEventListener("change",selectSnapshot);
 selectSnapshot();
 }
 function exportMenuItems(state) {
