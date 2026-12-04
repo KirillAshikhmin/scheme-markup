@@ -469,6 +469,9 @@ export function viewLinkStrip(project, opts = {}) {
   return viewLinkStripped(project, opts).project;
 }
 
+function routingPublicNetworkFields(source,keys){
+  return {...routingPublicFields(source,keys),...(source?.source||source?.sourceHidden?{sourceHidden:true}:{})};
+}
 function routingPublicFields(source, keys) {
   return Object.fromEntries(keys.filter(key => source?.[key] === null || ["number","string","boolean"].includes(typeof source?.[key])).map(key => [key, source[key]]));
 }
@@ -503,7 +506,7 @@ function routingPublicIssue(issue) {
     ...(Object.hasOwn(strings.routingCalculation.ruleNames,issue.ruleId) ? {ruleId:issue.ruleId} : {}),
     ...(field ? {field} : {}),
     ...(["geometry","topology","routing","electrical","ledSupply"].includes(issue.scope) ? {scope:issue.scope} : {}),
-    ...(Array.isArray(issue.refs) ? {refs:issue.refs.filter(ref=>["routingCables","routingLines","routingNodes","routingSegments","routingLedSections","routingConstraints","routingPorts","schemes","marks"].includes(ref.collection)).map(ref=>({collection:ref.collection,id:ref.id}))} : {})};
+    ...(Array.isArray(issue.refs) ? {refs:issue.refs.filter(ref=>["routingCables","routingLines","routingNodes","routingSegments","routingLedSections","routingConstraints","routingPorts","routingTerminals","schemes","marks"].includes(ref.collection)).map(ref=>({collection:ref.collection,id:ref.id}))} : {})};
   return {...projected,key:"public:"+routingStampDigest(projected)};
 }
 
@@ -516,17 +519,18 @@ export function routingShareProjection(project, options = {}) {
     ...routingPublicFields(n, ["id","label","kind","schemeId"]),
     position:routingPublicPosition(n.position),
     ...(n.host ? {host:routingPublicFields(n.host, ["markId","objectId","wallId","binding"])} : {}),
-    ports:(n.ports || []).map(port=>({...routingPublicFields(port, ["id","label","kind","channel","protocol"]),signals:(port.signals || []).map(signal=>routingPublicFields(signal, ["signal","purpose"])).filter(contact=>typeof contact.signal==="string")})),
+    ports:(n.ports || []).map(port=>({...routingPublicFields(port, ["id","label","kind","channel","protocol"]),...(Array.isArray(port.requiredSignals)?{requiredSignals:[...port.requiredSignals]}:{}),signals:(port.signals || []).map(signal=>routingPublicFields(signal, ["signal","purpose"])).filter(contact=>typeof contact.signal==="string")})),
   }));
   const projection = {
     routingVersion:1,
     routingNodes:nodes,
+    ...(project.routingTerminals?.length?{routingTerminals:project.routingTerminals.map(terminal=>({...routingPublicFields(terminal,["id","nodeId","label"]),contacts:terminal.contacts.map(contact=>routingPublicFields(contact,["portId","signal"]))}))}:{}),
     routingSegments:(project.routingSegments || []).map(s=>({...routingPublicFields(s, ["id","fromNodeId","toNodeId","passageId"]),locked:false})),
     routingLines:(project.routingLines || []).map(line=>({
       ...routingPublicFields(line, ["id","label","system","topology"]),
       source:routingPublicEndpoint(line.source),
       members:(line.members || []).map(routingPublicEndpoint),
-      settings:routingPublicFields(line.settings, ["group"]),
+      settings:{...routingPublicFields(line.settings, ["group","contactModelVersion"]),...(line.settings?.ethernet?{ethernet:routingPublicNetworkFields(line.settings.ethernet,["medium","linkMode","speedMbps","pairs","category","shield","poe","maxChannelLengthMm","status"])}:{}),...(line.settings?.contact?{contact:routingPublicNetworkFields(line.settings.contact,["type","currentKind","voltageV","maxCurrentA","maxLengthMm","status"])}:{})},
       review:{},
     })),
     routingCables:(project.routingCables || []).map(cable=>({
@@ -536,7 +540,7 @@ export function routingShareProjection(project, options = {}) {
       roles:(cable.roles || []).map(role=>({lineId:role.lineId,coreMap:(role.coreMap || []).map(routingPublicCore)})),
       allowance:{}, review:{},
     })),
-    routingSettings:{floorDatums:(project.routingSettings?.floorDatums || []).map(datum=>({
+    routingSettings:{...(project.routingSettings?.separationRules?{separationRules:project.routingSettings.separationRules.map(rule=>({...routingPublicNetworkFields(rule,["distanceMm","sharedPath","sharedCable","status"]),systems:[...rule.systems]}))}:{}),floorDatums:(project.routingSettings?.floorDatums || []).map(datum=>({
       ...routingPublicFields(datum, ["schemeId","baseMm","slabMm"]),
       alignmentConfirmed:datum.alignmentConfirmed===true && datum.geometryStamp===routingFloorStamp(project,datum.schemeId),
       geometryStamp:routingFloorStamp(base,datum.schemeId),

@@ -1,5 +1,8 @@
+import { routingContactSnapshot, routingContactMode, routingLineContacts, routingContactPortBridges, routingBusConductorPaths } from "./contactPaths.js";
+import { routingTerminalProblems } from "./terminals.js";
+import { routingNetworkProblems } from "./network.js";
 import { electricalProjectIssues, electricalMarkIsPhysical } from "./electricalProject.js";
-import { routingRouteContextStamp, routingRouteStamp, routingIssue, routingInputStamp } from "./model.js";
+import { routingRouteContextStamp, routingRouteStamp, routingIssue, routingInputStamp, routingStampDigest } from "./model.js";
 // Геометрические и протокольные проверки маршрутов.
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry } from "./geometry.js";
 import { classicCircuitProblems } from "./connections.js";
@@ -25,7 +28,7 @@ function routingLineIssue(line, out) {
   };
 }
 
-function routingBusEdges(line, cables, nodes, lengthOf, issue) {
+function routingBusEdges(project, line, cables, nodes, lengthOf, issue) {
   const graph = new Map();
   const links = [];
   const add = (from, to, edge) => {
@@ -49,7 +52,16 @@ function routingBusEdges(line, cables, nodes, lengthOf, issue) {
     add(a, b, edge);
     add(b, a, edge);
   }
-  return { graph, links };
+  const contacts=routingContactMode(project,line)?routingLineContacts(project,line):null;
+  if(contacts){
+    const checked=routingBusConductorPaths(contacts);
+    for(const problem of checked.problems)if(problem.code.startsWith("contact"))issue(problem.code,problem.severity,problem.field||"contacts",problem.refs);
+    for(const [index,bridge] of routingContactPortBridges(contacts).entries()){
+      const edge={cable:{id:"terminal:"+line.id+":"+index},lengthMm:0,terminal:true};
+      const a=routingPortKey(bridge.from),b=routingPortKey(bridge.to);add(a,b,edge);add(b,a,edge);
+    }
+  }
+  return { graph, links, contacts };
 }
 
 function routingBusProfile(project, line, system) {
@@ -174,7 +186,8 @@ function routingDaliChecks(project, line, members, wired, issue) {
 
 export function validateRouting(project, context = {}) {
   const geometry = context.geometry || buildRoutingGeometry(project);
-  const issues = [...(geometry.problems || []), ...routingLedChecks(project, geometry)];
+  const issues = [...(geometry.problems || []), ...routingLedChecks(project, geometry), ...routingNetworkProblems(project)];
+  if(routingContactMode(project))issues.push(...routingTerminalProblems(project));
   const hasElectricalProject=project.marks?.some(mark=>mark.electrical)||(project.routingLines||[]).some(line=>line.settings?.powerGroup)||(project.routingNodes||[]).some(node=>node.data?.serviceAccess||node.ports?.some(port=>port.ioBinding));
   if(hasElectricalProject)issues.push(...electricalProjectIssues(project).map(issue=>({...issue,scope:"topology"})));
   if (Array.isArray(geometry.segments)) for (const cable of project.routingCables || []) issues.push(...routingCablePath(project, cable.id, geometry).problems);
@@ -242,7 +255,7 @@ export function validateRouting(project, context = {}) {
       });
       return routingBusKnown(routeMm) && values.every(routingBusKnown) ? routeMm + values.reduce((sum,value)=>sum+value,0) : null;
     };
-    const wired = routingBusEdges(line, cables, nodes, lengthOf, issue);
+    const wired = routingBusEdges(project, line, cables, nodes, lengthOf, issue);
     if (line.system === "dali") {
       for (const cable of cables) {
         const other = cable.roles.filter(role => role.lineId !== line.id);
@@ -302,16 +315,29 @@ function routingModbusChecks(project, line, members, wired, nodes, issue) {
   if (!segments.length) issue("segments", "incomplete", "settings.modbus.segments");
 
   function edgeBetween(from, to, field) {
-    const matches = (wired.graph.get(from) || []).filter(edge => edge.to === to);
-    if (matches.length !== 1) { issue("segmentOrder", "error", field); return null; }
-    if (reachedCables.has(matches[0].cable.id)) issue("segmentOrder", "error", field);
-    reachedCables.add(matches[0].cable.id);
-    const cable = matches[0].cable;
-    const passport = cable.busCable || cable.profileSnapshot?.data;
-    if (!routingBusSource(passport?.passport) || passport.rs485Compatible !== true) {
-      issue("cablePassport", passport?.rs485Compatible === false ? "error" : "incomplete", field + "." + cable.id, [{ collection: "routingCables", id: cable.id }]);
+    let matches=(wired.graph.get(from)||[]).filter(edge=>edge.to===to);
+    let path=matches.length===1?[matches[0]]:null;
+    if(wired.contacts){
+      const paths=new Map([[from,[]]]),queue=[from];let ambiguous=false;
+      for(const at of queue)for(const edge of wired.graph.get(at)||[]){
+        if(paths.get(at).at(-1)?.cable.id===edge.cable.id)continue;
+        if(edge.to!==to&&nodes.get(edge.to.split("/")[0])?.kind!=="junction")continue;
+        if(paths.has(edge.to)){ambiguous=true;continue;}
+        paths.set(edge.to,[...paths.get(at),edge]);queue.push(edge.to);
+      }
+      path=ambiguous?null:paths.get(to)||null;
     }
-    return matches[0].lengthMm;
+    if(!path){issue("segmentOrder","error",field);return null;}
+    let length=0;
+    for(const edge of path){
+      if(edge.terminal)continue;
+      if(reachedCables.has(edge.cable.id))issue("segmentOrder","error",field);
+      reachedCables.add(edge.cable.id);
+      const cable=edge.cable,passport=cable.busCable||cable.profileSnapshot?.data;
+      if(!routingBusSource(passport?.passport)||passport.rs485Compatible!==true)issue("cablePassport",passport?.rs485Compatible===false?"error":"incomplete",field+"."+cable.id,[{collection:"routingCables",id:cable.id}]);
+      length=length===null||!routingBusKnown(edge.lengthMm)?null:length+edge.lengthMm;
+    }
+    return length;
   }
 
   for (const [index, segment] of segments.entries()) {
@@ -463,12 +489,12 @@ export function routingCheckInput(project, kind, selection = {}) {
     } : {}),
   }));
   const profileIds = new Set([...cables.map(c => c.profileId), ...lines.map(l => l.profileId), ...segments.map(s => s.installationProfileId)]);
-  const common = { projectId: project.id, selection, kind, cables: cableData, lines: lineData,
+  const common = { projectId: project.id, selection, kind, cables: cableData, lines: lineData, ...(project.routingTerminals?.length?{terminals:project.routingTerminals}:{}), ...(project.routingSettings?.separationRules?.length?{separationRules:project.routingSettings.separationRules}:{}),
     profiles: (project.routingProfiles || []).filter(p => profileIds.has(p.id)) };
   if (kind === "topology") {
     const bus = lines.some(l => ["dali","modbusRtu"].includes(l.system));
     const designStamp=routingInputStamp({marks:(project.marks||[]).filter(m=>m.electrical||!electricalMarkIsPhysical(project,m)).map(m=>({id:m.id,electrical:m.electrical,physical:electricalMarkIsPhysical(project,m)})),nodes:(project.routingNodes||[]).filter(n=>n.data?.serviceAccess||n.data?.loadSnapshot||n.data?.loadQuantity!=null||n.ports?.some(p=>p.ioBinding)).map(n=>({id:n.id,loadSnapshot:n.data?.loadSnapshot,loadQuantity:n.data?.loadQuantity,serviceAccess:n.data?.serviceAccess,ledAccess:n.data?.ledConditions?.accessible,ports:n.ports})),groups:(project.routingLines||[]).filter(l=>l.settings?.powerGroup).map(l=>({id:l.id,group:l.settings.powerGroup}))});
-    return { ...common, designStamp, nodes: nodes.map(n => ({ id: n.id, ports: n.ports, kind: n.kind, host: n.host })), ...(bus ? { physical } : {}) };
+    return { ...common, designStamp, ...(routingContactMode(project)?{contactStamp:routingStampDigest(routingContactSnapshot(project))}:{}), nodes: nodes.map(n => ({ id: n.id, ports: n.ports||[], kind: n.kind, ...(n.host?{host:n.host}:{}) })), ...(bus ? { physical } : {}) };
   }
   // Separation checks also depend on other systems in the same physical floor.
   const neighbouring = (project.routingCables || []).filter(c => !cables.includes(c) && c.walk.some(step => {
@@ -476,7 +502,7 @@ export function routingCheckInput(project, kind, selection = {}) {
     return segment && [segment.fromNodeId,segment.toNodeId].some(id => project.routingNodes?.some(n => n.id === id && schemeIds.has(n.schemeId)));
   }));
   const neighbourSegments = (project.routingSegments || []).filter(s => neighbouring.some(c => c.walk.some(step => step.segmentId === s.id)));
-  return { ...common, physical, sections, separation: { distanceMm: project.routingSettings?.systemDistanceMm ?? null,
+  return { ...common, physical, sections, separation: { distanceMm: project.routingSettings?.systemDistanceMm ?? null, ...(project.routingSettings?.separationRules?.length?{rules:project.routingSettings.separationRules}:{}),
     cables: neighbouring.map(({review,...c}) => c), segments: neighbourSegments,
     nodes: (project.routingNodes || []).filter(n => neighbourSegments.some(s => s.fromNodeId === n.id || s.toNodeId === n.id)) } };
 }

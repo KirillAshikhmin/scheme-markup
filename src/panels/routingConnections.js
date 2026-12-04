@@ -1,3 +1,4 @@
+import { routingCableCoreDialog } from "./routingTerminals.js";
 import { electricalMarkIsPhysical } from "../routing/electricalProject.js";
 import { appAllows } from "../app.js";
 import { canvasCommit } from "../canvas.js";
@@ -423,28 +424,7 @@ export function routingCableContacts(api, cable) {
   const details = uiEl("details", {}, [uiEl("summary", { text: connectionWords.coreMap })]);
   const display = item => (refs.get(item.nodeId)?.label || routingWords.missing) + " · " + signalLabel(item, item.signal);
   for (const { core } of coreMap.filter(({ core }) => core.from?.signal && core.to?.signal)) details.append(uiEl("p", { text: display(core.from) + " → " + display(core.to) }));
-  if (appAllows("editRouting", api.getState())) details.append(connectionButton(connectionWords.edit, () => {
-    const body = connectionBody();
-    const controls = cable.roles.map(role => role.coreMap.map(core => {
-      if (!core.from?.signal || !core.to?.signal) return null;
-      return ["from", "to"].map(key => {
-        const end = core[key];
-        const port = findPort(end);
-        if (!port) return null;
-        const input = connectionChoose(port.signals.map(item => [item.signal, signalLabel(end, item.signal)]), end.signal);
-        body.append(connectionField(refs.get(end.nodeId).label, input));
-        return input;
-      });
-    }));
-    connectionMountDialog(api, { title: connectionWords.coreMap, body, submit: (current, expectedStamp) => applyRoutingPatch(current, { put: { routingCables: [{
-      ...current.routingCables.find(item => item.id === cable.id), roles: cable.roles.map((role, i) => ({
-        ...role, coreMap: role.coreMap.map((core, j) => {
-          const pair = controls[i][j];
-          return pair?.every(Boolean) ? { ...core, from: { ...core.from, signal: pair[0].value }, to: { ...core.to, signal: pair[1].value } } : core;
-        }),
-      })),
-    }] } }, { expectedStamp }) });
-  }));
+  if (appAllows("editRouting", api.getState())) details.append(connectionButton(connectionWords.edit, () => routingCableCoreDialog(api, cable.id)));
   return details;
 }
 

@@ -271,7 +271,8 @@ function routingIdGraph(project, scene) {
   put("routingSegments", [{ ...project.routingSegments.at(-1), installationProfileId: profile.id, passageId: constraint.id }]);
   put("routingLines", [{ ...line, profileId: profile.id, settings: { busOrder: nodes.map(node => node.id), address: 0 } }]);
   put("routingCables", [{ ...cable, profileId: profile.id, profileSnapshot: { equipmentId }, roles: [{ lineId: line.id, coreMap: [{ role: "L", from: cable.from, to: cable.to }] }] }]);
-  put("routingNodes", nodes.map(node => ({ ...node, data: { equipmentId } })));
+  put("routingNodes", nodes.map((node,index) => ({ ...node, data: { equipmentId }, ...(index===0?{kind:"junction",ports:node.ports.map(port=>({...port,signals:[{signal:"a"},{signal:"b"}]}))}:{}) })));
+  put("routingTerminals", [{label:"X",nodeId:nodes[0].id,contacts:[{portId:nodes[0].ports[0].id,signal:"a"},{portId:nodes[0].ports[0].id,signal:"b"}]}]);
   put("routingLedSections", [{ markId: project.marks[0].id, start: { alongMm: 0, hostGeometryStamp: "s" }, end: { alongMm: 1000, hostGeometryStamp: "s" }, feedNodeIds: [nodes[0].id], profileSnapshot: { equipmentId }, powerSupplyNodeId: nodes[0].id, controllerNodeId: nodes[1].id, channelMap: [{ nodeId: nodes[1].id, portId: nodes[1].ports[0].id }] }]);
   put("routingReports", [{ createdAt: "2026-12-03T00:00:00Z", kind: "publicSummary", inputStamp: "s", issuedState: "draft", results: { lineStates: [{ lineId: line.id }], tables: [{ cableId: cable.id, lineId: line.id }], issues: [] } }]);
   project = applyRoutingPatch(project, { settings: { floorDatums: [{ schemeId: scene.schemeId, baseMm: 0, slabMm: null, alignmentConfirmed: false, geometryStamp: "s" }] }, presets: [{ typeId: project.markTypes[0].id, preset: { profileId: profile.id } }] }).project;
@@ -279,7 +280,7 @@ function routingIdGraph(project, scene) {
 }
 
 const ID_DOORS = [
-  ...["routingNodes", "routingPorts", "routingSegments", "routingLines", "routingCables", "routingConstraints", "routingProfiles", "routingLedSections", "routingReports"].map(kind => ({
+  ...["routingNodes", "routingPorts", "routingSegments", "routingLines", "routingCables", "routingConstraints", "routingProfiles", "routingLedSections", "routingReports", "routingTerminals"].map(kind => ({
     what: kind,
     cost: kind === "routingNodes" || kind === "routingPorts" ? 2 : 1,
     make(project, scene) { const next = routingIdGraph(project, scene); return { project: next, id: listOf(next, kind).at(-1).id }; },

@@ -1705,3 +1705,56 @@ body {
 .electrical-project-form .ui-select { max-width:none; }
 .electrical-project-tabs .ui-btn.is-on { color:#fff; border-color:var(--accent); background:var(--accent); }
 .electrical-project .electrical-form-actions { position:sticky; bottom:0; z-index:2; margin:0 -2px; padding:10px 2px; background:var(--panel-bg); border-top:1px solid var(--panel-line); }
+
+.routing-network-form, .routing-network-rule-list, .routing-network-rule { display: grid; gap: 14px; min-width: 0; }
+.routing-network-form > p { margin: 0; }
+.routing-network-rule { margin: 0; padding: 14px; }
+.routing-network-rule > .ui-btn { justify-self: start; }
+
+
+/* Contact editing and source tracing share the calculation modal shell. */
+.routing-terminal-modal { width:min(1120px,96vw); }
+.routing-terminal-modal .modal__body { min-width:0; overflow:auto; }
+.routing-terminal-hint { color:var(--panel-muted); margin:8px 0 12px; line-height:1.45; }
+.routing-terminal-error { color:#ff9aa2; white-space:pre-line; overflow-wrap:anywhere; }
+.routing-terminal-row, .routing-core-row, .routing-trace-conductor { min-width:0; margin:12px 0; padding:12px; border:1px solid var(--panel-line); border-radius:8px; }
+.routing-terminal-row h4, .routing-trace-conductor h4 { margin:0 0 8px; }
+.routing-terminal-row .ui-btn { margin:4px 8px 0 0; }
+.routing-terminal-choices { display:grid; gap:8px; min-width:0; margin:12px 0; }
+.routing-terminal-choice { display:flex; align-items:flex-start; gap:10px; padding:8px 4px; overflow-wrap:anywhere; }
+.routing-terminal-choice input { flex:none; margin-top:3px; }
+.routing-core-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.routing-core-grid > .ui-field:nth-child(3) { grid-column:span 2; }
+.routing-core-grid > .ui-field:nth-child(4) { grid-column:1 / -1; }
+.routing-core-end { grid-column:span 2; min-width:0; display:grid; gap:8px; align-content:start; }
+.routing-core-grid .ui-input, .routing-core-grid .ui-select, .routing-trace-fields .ui-select, .routing-network-form .ui-select { width:100%; max-width:none; min-width:0; box-sizing:border-box; }
+.routing-core-row > .ui-btn { margin-top:12px; }
+.routing-core-grid[hidden], .routing-core-grid [hidden], .routing-terminal-editor [hidden], .routing-trace-editor [hidden] { display:none; }
+.routing-trace-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.routing-trace-status { display:block; margin:12px 0; }
+.routing-trace-steps { padding-left:22px; }
+.routing-trace-steps li { padding:6px 0; overflow-wrap:anywhere; }
+.routing-trace-steps .ui-btn { margin-left:8px; }
+.routing-trace-table-wrap { max-width:100%; overflow:auto; margin:12px 0; }
+.routing-trace-table { width:100%; border-collapse:collapse; }
+.routing-trace-table th, .routing-trace-table td { padding:8px; border-bottom:1px solid var(--panel-line); text-align:left; overflow-wrap:anywhere; }
+.routing-trace-table td { text-align:right; white-space:nowrap; }
+.routing-trace-total { font-weight:600; }
+@media (max-width:600px) {
+  .routing-terminal-modal { width:96vw; }
+  .routing-core-grid, .routing-trace-fields { grid-template-columns:minmax(0,1fr); }
+  .routing-core-grid > .ui-field:nth-child(3), .routing-core-grid > .ui-field:nth-child(4), .routing-core-end { grid-column:1; }
+  .routing-terminal-modal .ui-btn, .routing-terminal-modal .ui-input, .routing-terminal-modal .ui-select { min-height:44px; }
+  .routing-terminal-modal .modal__actions { flex-wrap:wrap; }
+  .routing-trace-steps .ui-btn { display:block; margin:6px 0 0; }
+  .routing-core-row, .routing-terminal-row, .routing-trace-conductor { padding:10px; }
+}
+
+.routing-terminal-choices { border:1px solid var(--panel-line); border-radius:8px; padding:12px; }
+.routing-terminal-modal .ui-btn--primary, .routing-network-modal .ui-btn--primary { color:#fff; background:var(--accent); border-color:var(--accent); }
+.routing-network-rule { border:1px solid var(--panel-line); border-radius:8px; }
+
+@media (max-width:640px) {
+  .routing-network-modal .ui-btn, .routing-network-modal .ui-input, .routing-network-modal .ui-select { min-height:44px; }
+  .routing-network-modal .modal__actions { flex-wrap:wrap; }
+}

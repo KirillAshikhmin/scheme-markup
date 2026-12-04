@@ -22,14 +22,15 @@ export function routingNodeLabel(project, node) {
 export function routingIssueTarget(project, issue) {
   const refs = issue.refs || [], ref = kind => refs.find(r => r.collection === kind)?.id;
   const section = project.routingLedSections?.find(s => s.id === ref("routingLedSections"));
-  const node = project.routingNodes?.find(n => n.id === ref("routingNodes") || n.ports?.some(p => p.id === ref("routingPorts")));
+  const terminal = project.routingTerminals?.find(item=>item.id===ref("routingTerminals"));
+  const node = project.routingNodes?.find(n => n.id === (terminal?.nodeId || ref("routingNodes")) || n.ports?.some(p => p.id === ref("routingPorts")));
   const cable = project.routingCables?.find(c => c.id === ref("routingCables")) || project.routingCables?.find(c => c.roles.some(r => r.lineId === ref("routingLines")) || c.walk.some(s => s.segmentId === ref("routingSegments")) || node && (c.from.nodeId === node.id || c.to.nodeId === node.id));
   const segment = project.routingSegments?.find(s => s.id === ref("routingSegments"));
   const firstNode = node || project.routingNodes?.find(n => n.id === (segment?.fromNodeId || cable?.from.nodeId));
   const mark = project.marks?.find(m => m.id === (section?.markId || ref("marks")));
-  return { selection: section ? {kind:"ledSection",id:section.id} : node && ["powerSupply","controller","ledFeed"].includes(node.kind) ? {kind:"node",id:node.id} : cable ? {kind:"cable",id:cable.id} : node ? {kind:"node",id:node.id} : null,
+  return { selection: section ? {kind:"ledSection",id:section.id} : node && ["junction","powerSupply","controller","ledFeed"].includes(node.kind) ? {kind:"node",id:node.id} : cable ? {kind:"cable",id:cable.id} : node ? {kind:"node",id:node.id} : null,
     cableId:cable?.id, lineId:ref("routingLines"), segmentId:segment?.id, nodeId:node?.id,
-    schemeId:firstNode?.schemeId || mark?.schemeId || ref("schemes"), field:issue.field || "", issueKey:issue.key };
+    schemeId:firstNode?.schemeId || mark?.schemeId || ref("schemes"), field:issue.field || "", terminalId:terminal?.id, issueKey:issue.key };
 }
 
 function routingViewCheck(project, reports, kind, cable = null) {

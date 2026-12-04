@@ -144,7 +144,8 @@ export const FORMAT_VERSION_KIND_IDS = 9;
 export const FORMAT_VERSION_WORKSPACE = 10;
 export const FORMAT_VERSION_ROUTING = 11;
 export const FORMAT_VERSION_ELECTRICAL = 12;
-export const FORMAT_VERSION_MAX = FORMAT_VERSION_ELECTRICAL;
+export const FORMAT_VERSION_NETWORK = 13;
+export const FORMAT_VERSION_MAX = FORMAT_VERSION_NETWORK;
 
 // Условные обозначения, которые предлагает сетка выбора. Их различают на
 // чёрно-белой распечатке в размере метки, поэтому семейства разведены контуром,
@@ -13001,7 +13002,7 @@ function idsRewrite(project, maps, aids, whole) {
     if (report.kind === "electrical") return next;
     if (report.kind === "ledSupply") return next;
     if (!report.inputSnapshot || typeof report.inputSnapshot !== "object") return next;
-    return { ...next, inputSnapshot: { ...report.inputSnapshot, ...idsRewrite(report.inputSnapshot, maps, null, whole) } };
+    return { ...next, inputSnapshot: { ...report.inputSnapshot, ...idsRewrite(report.inputSnapshot, maps, null, whole), ...(next.inputSnapshot?.terminals?{terminals:next.inputSnapshot.terminals}:{}) } };
   });
   if (project.routingSettings) patch.routingSettings = routingMovePath(project.routingSettings, ["floorDatums", "*", "schemeId"], "schemes", moveBy);
   if (patch.markTypes) patch.markTypes = patch.markTypes.map(type => routingMovePath(type, ["routingPreset", "profileId"], "routingProfiles", moveBy));
@@ -14025,6 +14026,7 @@ function dropLogicBindings(project, removed) {
  * сборка пишет девятку всегда.
  */
 export function projectFormatVersion(project) {
+  if ((project.routingTerminals || []).length || project.routingSettings?.separationRules?.length || (project.routingLines || []).some(line => line.system === "ethernet" || line.settings?.ethernet != null || line.settings?.contact != null || line.settings?.contactModelVersion != null) || (project.routingNodes || []).some(node => node.ports?.some(port => port.requiredSignals != null))) return FORMAT_VERSION_NETWORK;
   if ((project.marks || []).some(mark => mark.electrical != null)) return FORMAT_VERSION_ELECTRICAL;
   if (project.routingVersion === 1) return FORMAT_VERSION_ROUTING;
   if ((project.reviewNotes || []).length || (project.savedViews || []).length) return FORMAT_VERSION_WORKSPACE;

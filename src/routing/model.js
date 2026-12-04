@@ -1,10 +1,13 @@
+import { routingTerminalRecordValid } from "./terminalData.js";
+import { ROUTING_NETWORK_SYSTEMS, routingNetworkSettingsValid, routingSeparationRulesValid } from "./networkData.js";
 import { slopeContourSimple } from "../slopeEditing.js";
 // Монтажный граф не зависит от имитации дома, DOM и файлов. Касса ID и
 // запись снимка остаются в model.js; этот модуль готовит и проверяет данные.
-export const ROUTING_COLLECTIONS = Object.freeze(["routingNodes", "routingSegments", "routingLines", "routingCables", "routingConstraints", "routingProfiles", "routingLedSections", "routingReports"]);
+export const ROUTING_COLLECTIONS = Object.freeze(["routingNodes", "routingSegments", "routingLines", "routingCables", "routingConstraints", "routingProfiles", "routingLedSections", "routingReports", "routingTerminals"]);
 export const ROUTING_FIELDS = Object.freeze([...ROUTING_COLLECTIONS, "routingSettings", "routingVersion"]);
-export const ROUTING_SYSTEMS = Object.freeze(["power", "signal", "dali", "modbusRtu", "ledDc"]);
+export const ROUTING_SYSTEMS = ROUTING_NETWORK_SYSTEMS;
 export const ROUTING_ID_OWNERS = [
+  { key: "routingTerminals", refs: { nodeId: "routingNodes" }, paths: { "contacts.*.portId": "routingPorts" } },
   { key: "routingNodes", refs: { schemeId: "schemes" }, nested: "ports", nestedKey: "routingPorts", paths: { "host.markId": "marks", "host.objectId": "schemeObjects", "host.wallId": "walls", "data.equipmentId": "equipment", "ports.*.ioBinding.moduleMarkId": "marks" } },
   { key: "routingSegments", refs: { fromNodeId: "routingNodes", toNodeId: "routingNodes", installationProfileId: "routingProfiles", passageId: "routingConstraints" } },
   { key: "routingLines", refs: { profileId: "routingProfiles" }, paths: { "source.nodeId": "routingNodes", "source.portId": "routingPorts", "members.*.nodeId": "routingNodes", "members.*.portId": "routingPorts", "settings.busOrder.*": "routingNodes", "settings.powerGroup.sourceMarkId": "marks", "settings.powerGroup.consumerMarkIds.*": "marks",
@@ -223,6 +226,9 @@ export function routingIoBindingValid(binding) {
 }
 
 function routingRecordValid(kind, item) {
+  if(kind==="routingTerminals")return routingTerminalRecordValid(item);
+  if(kind==="routingNodes"&&Array.isArray(item.ports)&&item.ports.some(port=>port.requiredSignals!=null&&(!Array.isArray(port.requiredSignals)||new Set(port.requiredSignals).size!==port.requiredSignals.length||port.requiredSignals.some(signal=>typeof signal!=="string"||!signal.trim()))))return false;
+  if(kind==="routingLines"&&!routingNetworkSettingsValid(item.settings))return false;
   if(kind==="routingLines"&&item.settings?.powerGroup!=null&&!routingPowerGroupValid(item.settings.powerGroup))return false;
   if(kind==="routingNodes"&&(item.data?.serviceAccess!=null&&!routingServiceAccessValid(item.data.serviceAccess)||Array.isArray(item.ports)&&item.ports.some(port=>port.ioBinding!=null&&!routingIoBindingValid(port.ioBinding))))return false;
   if (!routingJsonValid(item) || !/^[1-9][0-9]*$/.test(item.id) || !Number.isSafeInteger(Number(item.id)) || !routingEveryEndpoint(kind, item, routingEndpointValid)) return false;
@@ -284,6 +290,7 @@ export function routingPreparePatch(project, input, options, mint) {
     if (!input.settings || !routingJsonValid(input.settings) || Array.isArray(input.settings)) return fail("input", "settings");
     if (input.settings.floorDatums !== undefined && (!Array.isArray(input.settings.floorDatums) || input.settings.floorDatums.some(datum => typeof datum.schemeId !== "string" || datum.baseMm !== null && !Number.isFinite(datum.baseMm) || datum.slabMm != null && (!Number.isFinite(datum.slabMm) || datum.slabMm < 0)))) return fail("input", "settings.floorDatums");
     for (const key of ["startAllowanceMm", "endAllowanceMm", "otherInstalledAllowanceMm", "purchasePercent", "systemDistanceMm"]) if (input.settings[key] != null && (!Number.isFinite(input.settings[key]) || input.settings[key] < 0)) return fail("input", "settings." + key);
+    if (!routingSeparationRulesValid(input.settings.separationRules)) return fail("input", "settings.separationRules");
     if (routingInputStamp(input.settings) !== routingInputStamp(project.routingSettings || {})) patch.routingSettings = structuredClone(input.settings);
   }
   if (Object.hasOwn(input, "presets")) {
@@ -311,6 +318,11 @@ export function routingPreparePatch(project, input, options, mint) {
   // Удалённые этим patch цели дальше гасятся в "0" общим согласованием.
   const liveNodes = findIds("routingNodes", candidate);
   const portNodes = new Map((candidate.routingNodes || []).flatMap(node => (node.ports || []).map(port => [port.id, node.id])));
+  for(const terminal of candidate.routingTerminals||[]) {
+    const node=(candidate.routingNodes||[]).find(n=>n.id===terminal.nodeId);
+    if(node&&node.kind!=="junction")return fail("reference","routingTerminals");
+    if(terminal.contacts.some(contact=>node&&contact.portId!=="0"&&portNodes.has(contact.portId)&&portNodes.get(contact.portId)!==node.id))return fail("reference","routingTerminals");
+  }
   for (const owner of ROUTING_ID_OWNERS) {
     for (const item of candidate[owner.key] || []) {
       const valid = routingEveryEndpoint(owner.key, item, end => {
@@ -338,6 +350,7 @@ export function routingReportReferences(report, move) {
   const known = new Set([...ROUTING_COLLECTIONS, "routingPorts", "marks", "schemes", "walls", "schemeObjects", "equipment", "markTypes", "rooms"]);
   const mapRef = ref => ref && known.has(ref.collection) ? { ...ref, id: move(ref.collection, ref.id) } : ref;
   if (report.kind === 'electrical' || report.kind === 'ledSupply') return { ...report, inputSnapshot: routingCalculationSnapshotReferences(report.inputSnapshot, move), results: routingCalculationResultReferences(report.results, move, known) };
+  if(report.inputSnapshot?.terminals)report={...report,inputSnapshot:{...report.inputSnapshot,terminals:routingCalculationSnapshotReferences({terminals:report.inputSnapshot.terminals},move).terminals}};
   if (!report.results || !Array.isArray(report.results.issues)) return report;
   return { ...report, results: { ...report.results, issues: report.results.issues.map(issue => ({ ...issue, ...(Array.isArray(issue.refs) ? { refs: issue.refs.map(mapRef) } : {}) })) } };
 }
@@ -578,7 +591,8 @@ function routingCalculationResultReferences(value,move,known){
 function routingCalculationSnapshotReferences(input,move){
   if(!input||typeof input!=='object')return input;
   const out={...input};
-  const aliases={cables:'routingCables',lines:'routingLines',nodes:'routingNodes',segments:'routingSegments',sections:'routingLedSections'};
+  if(input.contactNetwork)out.contactNetwork=routingCalculationSnapshotReferences(input.contactNetwork,move);
+  const aliases={cables:'routingCables',lines:'routingLines',nodes:'routingNodes',segments:'routingSegments',sections:'routingLedSections',terminals:'routingTerminals'};
   for(const [field,kind] of Object.entries(aliases)){
     const owner=ROUTING_ID_OWNERS.find(row=>row.key===kind);
     if(!Array.isArray(input[field]))continue;

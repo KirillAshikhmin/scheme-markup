@@ -1,3 +1,5 @@
+import { routingCableCoreDialog, routingTerminalDialog, routingPortSignalsDialog, routingTraceDialog, routingTraceLinesForMark } from "./routingTerminals.js";
+import { routingNetworkDialog, routingSeparationDialog } from "./routingNetwork.js";
 import { routingJunctionPatch, splitCableAtJunction } from "../routing/junctions.js";
 import { openElectricalProject } from "./electricalProject.js";
 import { electricalAccessOf, electricalMarkIsPhysical } from "../routing/electricalProject.js";
@@ -313,17 +315,20 @@ function mountRouting(host, api) {
     const contacts = routingCableContacts(api, cable);
     if (contacts) right.append(contacts);
     const actions=uiEl("div",{class:"routing-panel-actions",attrs:{role:"group","aria-label":words.panelActions}});right.append(actions);
+    actions.append(uiButton(strings.routingTerminals.coresTitle,{attrs:{"data-routing-core-open":cable.id},on:{click:()=>routingCableCoreDialog(api,cable.id)}}));
     const bus = data.lines.find(line => ["dali", "modbusRtu"].includes(line.system) && cable.roles.some(role => role.lineId === line.id));
     if (bus) actions.append(
       uiButton(text("routingBus.title", { system: words.systems[bus.system] }), { attrs: { "data-routing-bus": bus.id }, on: { click: () => routingBusDialog(api, bus.id) } }),
       uiButton(strings.routingBus.cable, { attrs: { "data-routing-bus-cable": cable.id }, on: { click: () => routingBusCableDialog(api, cable.id, bus) } }),
     );
+    for(const line of data.lines.filter(l=>["ethernet","signal"].includes(l.system)&&cable.roles.some(r=>r.lineId===l.id)))actions.append(uiButton(line.system==="ethernet"?strings.routingNetwork.ethernet:strings.routingNetwork.contact,{attrs:{"data-routing-network":line.id},on:{click:()=>routingNetworkDialog(api,line.id)}}));
     for (const markId of new Set([cable.fromMarkId, cable.toMarkId].filter(Boolean))) {
       const button = routingConnectionsButton(getState(), api, markId, { showCable: showConnectionCable });
       if (button) {
         button.textContent += " · " + labelOf(getState().project, markId);
         actions.append(button);
       }
+      if(routingTraceLinesForMark(getState().project,markId).length)actions.append(uiButton(strings.routingTerminals.traceTitle+" · "+labelOf(getState().project,markId),{attrs:{"data-routing-trace-mark":markId},on:{click:()=>routingTraceDialog(api,{markId})}}));
     }
     for (const issue of cable.path.problems) right.append(uiEl("p", { class: "routing-error", text: text(issue.messageKey, issue.args) }));
     if (appAllows("editRouting", getState())) {
@@ -554,7 +559,7 @@ function mountRouting(host, api) {
     const value = numberInput(project.routingSettings?.systemDistanceMm, "systemDistanceMm", false); value.min = "0";
     const distanceError = errorNode(); distanceForm.append(uiEl("p", { text: words.distanceHint }), uiField(words.systemDistance, value), distanceError, submitButton());
     distanceForm.addEventListener("submit", event => { event.preventDefault(); if (distanceForm.reportValidity()) commitPatch({ settings: { ...getState().project.routingSettings, systemDistanceMm: numberValue(value) } }, words.distanceSaved, distanceError); });
-    distance.append(distanceForm); target.append(distance);
+    distance.append(distanceForm,uiButton(strings.routingNetwork.separation,{attrs:{"data-network-separation-open":""},on:{click:()=>routingSeparationDialog(api)}})); target.append(distance);
   }
 
   function focusIssue(issue) {
@@ -854,6 +859,9 @@ function mountRouting(host, api) {
     const access=electricalAccessOf(existing);const accessStatus=routingSelectControl(Object.entries(strings.electricalProject.accessStates),access.status);const accessLocation=uiEl("input",{class:"ui-input",value:access.location||"",attrs:{name:"serviceLocation"}});const accessNote=uiEl("input",{class:"ui-input",value:access.note||"",attrs:{name:"serviceNote"}});
     if(["junction","powerSupply","controller"].includes(kind))editor.append(uiField(strings.electricalProject.access,accessStatus),uiField(strings.electricalProject.accessLocation,accessLocation),uiField(strings.electricalProject.accessNote,accessNote));
     if(existing?.kind==="junction"&&editable)editor.append(uiButton(strings.electricalProject.branch,{attrs:{"data-junction-branch":existing.id},on:{click:()=>showJunctionBranch(existing.id)}}));
+    if(existing?.kind==="junction")editor.append(uiButton(strings.routingTerminals.terminalsTitle,{attrs:{"data-routing-terminals-open":existing.id},on:{click:()=>routingTerminalDialog(api,existing.id)}}));
+    if(existing?.ports?.length)editor.append(uiButton(strings.routingTerminals.requiredTitle,{attrs:{"data-routing-required-open":existing.id},on:{click:()=>routingPortSignalsDialog(api,existing.id)}}));
+    if(existing?.host?.markId&&routingTraceLinesForMark(getState().project,existing.host.markId).length)editor.append(uiButton(strings.routingTerminals.traceTitle,{attrs:{"data-routing-trace-mark":existing.host.markId},on:{click:()=>routingTraceDialog(api,{markId:existing.host.markId})}}));
     for(const port of existing?.ports || []) editor.append(uiEl("p",{text:words.portKinds[port.kind] || port.label}));
     if(kind==="ledFeed") editor.append(uiEl("p",{text:words.feedEditHint}));
     if(editable && kind!=="ledFeed") {

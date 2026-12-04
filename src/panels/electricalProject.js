@@ -1,3 +1,4 @@
+import { routingTerminalDialog, routingPortSignalsDialog, routingTraceDialog } from "./routingTerminals.js";
 import { appAllows } from "../app.js";
 import { applyRoutingPatch, setMarkElectrical, labelOf, findType, findRoom, findScheme, routingInputStamp } from "../model.js";
 import { electricalGroupPatch, electricalGroupRows, electricalNodeAccessPatch, electricalPortBindingPatch, electricalAccessOf, electricalProjectIssues, electricalPointRow, electricalMarkIsPhysical, ELECTRICAL_PROTOCOLS } from "../routing/electricalProject.js";
@@ -115,6 +116,7 @@ export function openElectricalProject(api,options={}) {
       if(row.unverifiedCount)card.append(uiEl("p",{text:text("electricalProject.unverified",{count:row.unverifiedCount})}));
       card.append(uiEl("p",{text:w.protection+": "+(row.protection?.label||w.noProtection)}),uiEl("p",{text:row.consumerMarkIds.map(id=>labelOf(p,id)||w.unknown).join(", ")}));
       const controls=uiEl("div",{class:"routing-actions"},[uiButton(w.edit,{on:{click:()=>groupForm(row.lineId)}})]);
+      controls.append(uiButton(strings.routingTerminals.traceTitle,{attrs:{"data-routing-trace-group":row.lineId},on:{click:()=>{close();routingTraceDialog(api,{lineId:row.lineId});}}}));
       if(editable()&&options.onRouteGroup)controls.append(uiButton(w.routeGroup,{attrs:{"data-power-group-route":row.lineId},on:{click:()=>{close();options.onRouteGroup(row.lineId);}}}));
       controls.append(uiButton(strings.routingCalculation.electrical,{on:{click:()=>{close();openRoutingCalculation(api,{page:"electrical",lineId:row.lineId});}}}));
       card.append(controls);body.append(card);
@@ -123,6 +125,7 @@ export function openElectricalProject(api,options={}) {
   function markForm(markId) {
     const p=project(),mark=p.marks.find(m=>m.id===markId&&m.kind!=="comment");if(!mark)return render();
     header(w.markTitle+" · "+labelOf(p,markId));
+    body.append(uiButton(strings.routingTerminals.traceTitle,{attrs:{"data-routing-trace-mark":markId},on:{click:()=>{close();routingTraceDialog(api,{markId});}}}));
     const data=mark.electrical||{},form=uiEl("form",{class:"electrical-project-form",attrs:{"data-electrical-mark-form":markId}}),grid=uiEl("div",{class:"electrical-field-grid"}),err=error(),fields={};
     const effective=electricalPointRow(p,markId);
     if(effective.loadOrigin==="passport")hint(w.passportPriority,form);
@@ -203,6 +206,8 @@ export function openElectricalProject(api,options={}) {
   function accessForm(nodeId) {
     const p=project(),node=p.routingNodes?.find(n=>n.id===nodeId);if(!node)return render();
     header(w.nodes+" · "+node.label);
+    if(node.kind==="junction")body.append(uiButton(strings.routingTerminals.terminalsTitle,{attrs:{"data-routing-terminals-open":node.id},on:{click:()=>{close();routingTerminalDialog(api,node.id);}}}));
+    if(node.ports?.length)body.append(uiButton(strings.routingTerminals.requiredTitle,{attrs:{"data-routing-required-open":node.id},on:{click:()=>{close();routingPortSignalsDialog(api,node.id);}}}));
     const current=electricalAccessOf(node),form=uiEl("form",{class:"electrical-project-form",attrs:{"data-electrical-access-form":nodeId}}),err=error();
     const status=field(w.access,projectElectricalSelect(Object.entries(w.accessStates),current.status,"accessStatus"),form);
     const location=field(w.accessLocation,input(current.location,"accessLocation"),form),note=field(w.accessNote,input(current.note,"accessNote"),form);

@@ -1,3 +1,4 @@
+import { routingSeparationBetween, routingSharedSpan } from "./networkData.js";
 import { markPlace, planFractionToMm, schemeAnchorOriginMm, pointInOutline, wallHeightOf, schemeAnchorOf, applyRoutingPatch } from '../model.js';
 import { routingInputStamp, routingIssue, routingConstraintValid, routingApplyProposal } from './model.js';
 import { calculatePowerSupplyPlacement } from './calculations.js';
@@ -311,9 +312,10 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
     const systemsOf = cable => {if(!systemsCache.has(cable.id)) systemsCache.set(cable.id,[...new Set(cable.roles.map(r=>lines.get(r.lineId)?.system).filter(Boolean))]);return systemsCache.get(cable.id);};
     const differentSystems = (a,b) => a.some(x=>b.some(y=>x!==y));
     const allSystems=[...new Set((project.routingCables||[]).flatMap(systemsOf))];
-    if ((project.routingCables||[]).length>1 && cables.some(c=>differentSystems(systemsOf(c),allSystems)) && !Number.isFinite(project.routingSettings?.systemDistanceMm)) {
+    if ((project.routingCables||[]).length>1 && cables.some(c=>!Number.isFinite(routingSeparationBetween(project,systemsOf(c),allSystems).distanceMm))) {
       proposal.diagnostics.push(routingIssue('distanceMissing','systemDistanceMm'));proposal.status='blocked';return proposal;
     }
+    for(const cable of cables) {const systems=systemsOf(cable);if(systems.some((a,i)=>systems.slice(i+1).some(b=>routingSeparationBetween(project,[a],[b]).sharedCable==="forbidden")))proposal.diagnostics.push(routeIssue("sharedCableForbidden","routingCables",cable.id));}
     for (const segment of segments.values()) if(segment.locked && [segment.fromNodeId,segment.toNodeId].some(id=>nodeUpdates.has(id))) proposal.diagnostics.push(routeIssue('plannerLocked','routingSegments',segment.id));
     if(proposal.diagnostics.length) {proposal.status='blocked';return proposal;}
     const edgeCache = new Map();
@@ -397,7 +399,10 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
       if(!materialNodes.has(key)) { const id=mint('routingNodes'); materialNodes.set(key,id); put.routingNodes.push({id,label:'',kind:'waypoint',schemeId:node.schemeId,position:node.position}); }
       return materialNodes.get(key);
     }
-    const distanceAllowed=(geometry,systems)=>!(project.routingSettings?.systemDistanceMm>0)||!occupiedSpatial.query(geometry.points,project.routingSettings.systemDistanceMm).some(span=>differentSystems(systems,span.systems)&&routePolylineDistance(geometry.points,span.geometry.points)+routeEpsilon<project.routingSettings.systemDistanceMm);
+    const distanceAllowed=(geometry,systems)=>{
+      const radius=Math.max(routeEpsilon,routingSeparationBetween(project,systems,allSystems).distanceMm||0);
+      return !occupiedSpatial.query(geometry.points,radius).some(span=>{const rule=routingSeparationBetween(project,systems,span.systems);return !Number.isFinite(rule.distanceMm)||routePolylineDistance(geometry.points,span.geometry.points)+routeEpsilon<rule.distanceMm||rule.sharedPath!=="allowed"&&routingSharedSpan(geometry.points,span.geometry.points);});
+    };
     const passageIds=new Map();
     const passageId=crossing=>{
       if(passageIds.has(crossing.key)) return passageIds.get(crossing.key);
@@ -443,7 +448,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
         const node=c.geometry.nodeId?nodes.get(c.geometry.nodeId):{schemeId:c.schemeId,position:c.geometry.position};
         if(node?.position) must.push(vertex(node)); else proposal.diagnostics.push(routeIssue('position','routingConstraints',c.id));
       }
-      const compatible=span=>!differentSystems(systems,span.systems)||project.routingSettings?.systemDistanceMm===0;
+      const compatible=span=>{const rule=routingSeparationBetween(project,systems,span.systems);return rule.distanceMm===0&&rule.sharedPath==='allowed';};
       const direct=edgeGeometry(from,to,systems);
       // A straight, already occupied corridor reaches the lexicographic lower bound
       // (0 new mm, 0 holes, 0 bends, Euclidean length). No quadratic graph is needed.

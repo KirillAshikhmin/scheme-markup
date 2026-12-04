@@ -1,3 +1,5 @@
+import { routingContactMode, routingLineContacts } from "./contactPaths.js";
+import { routingContactKey } from "./terminals.js";
 import { electricalMarkIsPhysical } from "./electricalProject.js";
 import { applyRoutingPatch, labelOf, markSizes, nextIds, typeChannels } from "../model.js";
 import { routingEndpointFromMark } from "./geometry.js";
@@ -159,12 +161,33 @@ export function classicCircuitProblems(project, lineId) {
       (template === "twoWay" ? count !== 2 : template === "cross" ? count < 3 : true) ||
         mechanisms.some((port, index) => port.kind !== (index === 0 || index === count - 1 ? "twoWay" : "crossover")))) return problem();
 
-  const contactKey = (port, signal) => port.id + ":" + signal;
-  const contacts = new Map();
-  for (const { port, node } of byId.values()) {
-    for (const { signal, purpose } of port.signals) contacts.set(contactKey(port, signal), purpose && node.kind === "junction" ? 2 : 1);
-  }
-  const graph = new Map([...contacts.keys()].map(key => [key, []]));
+  const contactContext=routingContactMode(project,line)?routingLineContacts(project,line):null;
+  if(contactContext?.problems.some(issue=>issue.severity==="error"))return problem();
+  const unknown=contactContext?.problems.filter(issue=>issue.code!=="terminalCoreMissing")||[];if(unknown.length)return unknown;
+  const contactKey=(port,signal)=>{
+    if(!contactContext)return port.id+":"+signal;
+    const node=ports.get(port.id)?.node;
+    const key=routingContactKey({nodeId:node?.id,portId:port.id,signal});
+    return contactContext.graph.representatives.get(key)||key;
+  };
+  const contacts=new Map();
+  if(contactContext){
+    for(const {port,node} of byId.values())if(node.kind!=="junction")for(const {signal} of port.signals||[])contacts.set(contactKey(port,signal),1);
+    for(const wire of contactContext.wires)for(const end of [wire.from,wire.to]){
+      const target=ports.get(end.portId);
+      if(!target||target.node.id!==end.nodeId)return problem();
+      const key=contactKey(target.port,end.signal);
+      if(!contacts.has(key))contacts.set(key,target.node.kind==="junction"?2:1);
+    }
+  }else for(const {port,node} of byId.values())for(const {signal,purpose} of port.signals)contacts.set(contactKey(port,signal),purpose&&node.kind==="junction"?2:1);
+  const graph=new Map([...contacts.keys()].map(key=>[key,[]]));
+  if(contactContext){
+    for(const wire of contactContext.wires){
+      const from=wire.fromRoot,to=wire.toRoot;
+      if(from===to||!graph.has(from)||!graph.has(to))return problem();
+      graph.get(from).push(to);graph.get(to).push(from);
+    }
+  }else {
   for (const cable of project.routingCables || []) {
     for (const role of cable.roles.filter(role => role.lineId === lineId)) {
       if (cable.status !== "connected" || !role.coreMap.length) return problem();
@@ -177,6 +200,7 @@ export function classicCircuitProblems(project, lineId) {
         graph.get(to).push(from);
       }
     }
+  }
   }
   if ([...graph].some(([key, neighbours]) => neighbours.length !== contacts.get(key))) return problem();
   function peer(port, signal) {

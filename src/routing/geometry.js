@@ -1,3 +1,4 @@
+import { routingSeparationBetween, routingSharedSpan } from "./networkData.js";
 import { schemeAnchorOriginMm, findScheme, wallHeightOf, planFractionToMm, markPlace, outlineSlopes, outlineHasCeiling, roomHasFloor, pointInOutline, schemeAnchorOf, outlinesInOrder } from "../model.js";
 import { slopeProfile, slopesHeightAt, slopePlane } from "../slopes.js";
 import { routingState, routingIssue, routingInputStamp, routingConstraintValid } from "./model.js";
@@ -381,12 +382,15 @@ function routingConstraintProblems(project, geometry) {
     const cable = state.routingCables[i]; const spans = cableSegments(cable);
     for (let j = i + 1; j < state.routingCables.length; j++) {
       const other = state.routingCables[j];
-      if (!cableSystems(cable).some(a => cableSystems(other).some(b => a !== b))) continue;
+      const separation = routingSeparationBetween(project,cableSystems(cable),cableSystems(other));
+      if (separation.pairs.every(pair=>pair.origin==="same")) continue;
       const distance = Math.min(...spans.flatMap(a => cableSegments(other).map(b => routingPolylineDistance(a.points, b.points))));
       if (!Number.isFinite(distance)) continue;
-      const limit = state.routingSettings.systemDistanceMm;
+      const limit = separation.distanceMm;
       if (!Number.isFinite(limit)) issues.push(routingGeomIssue("distanceMissing", "routingCables", cable.id, "systemDistanceMm", [{ collection: "routingCables", id: other.id }]));
       else if (distance + ROUTING_EPS_MM < limit) issues.push({ ...routingGeomIssue("systemDistance", "routingCables", cable.id, "cable:" + other.id, [{ collection: "routingCables", id: other.id }]), evidence: { distanceMm: distance, limitMm: limit } });
+      const shared = spans.some(a=>cableSegments(other).some(b=>routingSharedSpan(a.points,b.points)));
+      if(shared && separation.sharedPath!=="allowed")issues.push({...routingGeomIssue(separation.sharedPath==="forbidden"?"sharedPathForbidden":"sharedPathUnknown","routingCables",cable.id,"cable:"+other.id,[{collection:"routingCables",id:other.id}]),severity:separation.sharedPath==="forbidden"?"error":"incomplete"});
     }
     for (let a = 0; a < spans.length; a++) for (let b = a + 2; b < spans.length; b++) {
       const first = spans[a]; const last = spans[b];
