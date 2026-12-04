@@ -7728,7 +7728,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 4967104;
+    var PAGE_BYTES = 4967644;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -67571,7 +67571,10 @@ const boxes = occupied.slice(), result = [];
 const overlaps = (a, b) => a.x < b.x + b.width + 3 && b.x < a.x + a.width + 3 && a.y < b.y + b.height + 3 && b.y < a.y + a.height + 3;
 const inside = b => b.x >= bounds.x && b.y >= bounds.y && b.x + b.width <= bounds.x + bounds.width && b.y + b.height <= bounds.y + bounds.height;
 for (const entry of entries) {
-const width = measure(entry.text ?? entry.mark) + 10, height = lineHeight;
+const outside = entry.point.x < bounds.x || entry.point.x > bounds.x + bounds.width
+|| entry.point.y < bounds.y || entry.point.y > bounds.y + bounds.height;
+if (outside) { result.push({ ...entry, box: null }); continue; }
+const width = Math.ceil(measure(entry.text ?? entry.mark) * 1.12) + 14, height = lineHeight;
 let box = null;
 const offsets = [[1, -1], [1, 1], [-1, -1], [-1, 1], [0, -1], [0, 1], [1, 0], [-1, 0]];
 const limit = Math.min(reach, Math.max(bounds.width, bounds.height));
@@ -67591,11 +67594,15 @@ function drawRoutingLabels(ctx, labels, { color = "#173952", border = "#64748b" 
 ctx.save(); ctx.setLineDash([]); ctx.lineWidth = 1;
 for (const entry of labels) {
 if (!entry.box) continue;
-const b = entry.box;
+const text = entry.text ?? entry.mark;
+const width = Math.max(entry.box.width, Math.ceil(ctx.measureText(text).width) + 12);
+const canvasWidth = ctx.canvas?.clientWidth || ctx.canvas?.width || Infinity;
+const x = Math.min(entry.box.x, Math.max(0, canvasWidth - width - 2));
+const b = { ...entry.box, x, width };
 ctx.strokeStyle = border; ctx.beginPath(); ctx.moveTo(entry.point.x, entry.point.y);
 ctx.lineTo(Math.max(b.x, Math.min(b.x + b.width, entry.point.x)), Math.max(b.y, Math.min(b.y + b.height, entry.point.y))); ctx.stroke();
 ctx.fillStyle = "#ffffffef"; ctx.fillRect(b.x, b.y, b.width, b.height); ctx.strokeRect(b.x, b.y, b.width, b.height);
-ctx.fillStyle = color; ctx.fillText(entry.text ?? entry.mark, b.x + 5, b.y + b.height - 5);
+ctx.fillStyle = color; ctx.fillText(text, b.x + 5, b.y + b.height - 5);
 }
 ctx.restore();
 }
@@ -98141,7 +98148,7 @@ ctx.fillRect(0, 0, width, height);
 if(display==="volume"){paintVolume(ctx,width,height,dpr);return;}
 const bridge = drawingUnitBridge(view);
 const scheme = findScheme(state.project, state.schemeId);
-if (image && scheme) {
+if (image && scheme && state.planShown !== false) {
 const corners = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }].map(point => planFractionToMm(state.project, state.schemeId, point));
 if (corners.every(Boolean)) {
 const [a, b, c] = corners.map(point => bridge.toScreen(point));

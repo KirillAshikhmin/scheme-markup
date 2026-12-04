@@ -109,7 +109,12 @@ export function layoutRoutingLabels(entries, { bounds, occupied = [], measure, l
   const overlaps = (a, b) => a.x < b.x + b.width + 3 && b.x < a.x + a.width + 3 && a.y < b.y + b.height + 3 && b.y < a.y + a.height + 3;
   const inside = b => b.x >= bounds.x && b.y >= bounds.y && b.x + b.width <= bounds.x + bounds.width && b.y + b.height <= bounds.y + bounds.height;
   for (const entry of entries) {
-    const width = measure(entry.text ?? entry.mark) + 10, height = lineHeight;
+    // Точка за рамкой плана — подписи нет: тянуть её к краю и складывать
+    // там столбик нельзя, край перестаёт быть краем.
+    const outside = entry.point.x < bounds.x || entry.point.x > bounds.x + bounds.width
+      || entry.point.y < bounds.y || entry.point.y > bounds.y + bounds.height;
+    if (outside) { result.push({ ...entry, box: null }); continue; }
+    const width = Math.ceil(measure(entry.text ?? entry.mark) * 1.12) + 14, height = lineHeight;
     let box = null;
     const offsets = [[1, -1], [1, 1], [-1, -1], [-1, 1], [0, -1], [0, 1], [1, 0], [-1, 0]];
     const limit = Math.min(reach, Math.max(bounds.width, bounds.height));
@@ -130,11 +135,17 @@ export function drawRoutingLabels(ctx, labels, { color = "#173952", border = "#6
   ctx.save(); ctx.setLineDash([]); ctx.lineWidth = 1;
   for (const entry of labels) {
     if (!entry.box) continue;
-    const b = entry.box;
+    const text = entry.text ?? entry.mark;
+    // Ширина пересчитывается тем же шрифтом, которым рисуем: раскладка могла
+    // померить до прихода файла шрифта, и плашка не имеет права резать текст.
+    const width = Math.max(entry.box.width, Math.ceil(ctx.measureText(text).width) + 12);
+    const canvasWidth = ctx.canvas?.clientWidth || ctx.canvas?.width || Infinity;
+    const x = Math.min(entry.box.x, Math.max(0, canvasWidth - width - 2));
+    const b = { ...entry.box, x, width };
     ctx.strokeStyle = border; ctx.beginPath(); ctx.moveTo(entry.point.x, entry.point.y);
     ctx.lineTo(Math.max(b.x, Math.min(b.x + b.width, entry.point.x)), Math.max(b.y, Math.min(b.y + b.height, entry.point.y))); ctx.stroke();
     ctx.fillStyle = "#ffffffef"; ctx.fillRect(b.x, b.y, b.width, b.height); ctx.strokeRect(b.x, b.y, b.width, b.height);
-    ctx.fillStyle = color; ctx.fillText(entry.text ?? entry.mark, b.x + 5, b.y + b.height - 5);
+    ctx.fillStyle = color; ctx.fillText(text, b.x + 5, b.y + b.height - 5);
   }
   ctx.restore();
 }

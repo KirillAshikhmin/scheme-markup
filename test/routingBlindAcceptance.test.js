@@ -68,6 +68,8 @@ test('подписи блока и узлов раскладываются ря�
   assert.ok(laid.every(row=>Number.isFinite(row.box?.x)),'короткие подписи разложены');
   const far=render.layoutRoutingLabels([{key:'x',text:'Очень длинная подпись',point:{x:50,y:50}}],{bounds:{x:0,y:0,width:200,height:200},occupied:[{x:0,y:0,width:200,height:200}],measure:text=>text.length*7,reach:40});
   assert.equal(far[0].box,null,'не влезла рядом — остаётся перечню, а не выноске через лист');
+  const outside=render.layoutRoutingLabels([{key:'o',text:'За краем',point:{x:-30,y:10}}],{bounds:{x:0,y:0,width:200,height:200},measure:text=>text.length*7,reach:40});
+  assert.equal(outside[0].box,null,'точка за рамкой плана — подписи нет, к краю её не тянем');
 });
 
 test('PDF объединяет выноску общего участка, сохраняет оба кабеля и все XYZ в отдельной легенде',()=>{

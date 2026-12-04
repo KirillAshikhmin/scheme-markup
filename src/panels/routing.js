@@ -380,7 +380,7 @@ function mountRouting(host, api) {
     if(display==="volume"){paintVolume(ctx,width,height,dpr);return;}
     const bridge = drawingUnitBridge(view);
     const scheme = findScheme(state.project, state.schemeId);
-    if (image && scheme) {
+    if (image && scheme && state.planShown !== false) {
       const corners = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }].map(point => planFractionToMm(state.project, state.schemeId, point));
       if (corners.every(Boolean)) {
         const [a, b, c] = corners.map(point => bridge.toScreen(point));
