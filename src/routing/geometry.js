@@ -425,6 +425,18 @@ function routingConstraintProblems(project, geometry) {
   const lineById = new Map(state.routingLines.map(l => [l.id, l]));
   const cableSystems = cable => [...new Set(cable.roles.map(role => lineById.get(role.lineId)?.system).filter(Boolean))];
   const cableSegments = cable => cable.walk.map(step => segmentById.get(step.segmentId)).filter(s => s?.points.length);
+  // Внутренняя зона щита — только по явной принадлежности линии. Два кабеля,
+  // чьи концы привязаны к одному прибору, сами по себе зону не образуют.
+  const cableZone = cable => {
+    let internal = null, external = false;
+    for (const role of cable.roles || []) {
+      const zone = lineById.get(role.lineId)?.settings?.zone;
+      if (!zone || zone.kind === "external") { external = true; continue; }
+      if (!internal) internal = zone;
+      else if (internal.boardUnitId !== zone.boardUnitId) external = true;
+    }
+    return { internal, external };
+  };
   const base = id => geometry.nodes.find(n => n.schemeId === id && Number.isFinite(n.source?.baseMm))?.source.baseMm ?? project.routingSettings?.floorDatums?.find(d => d.schemeId === id)?.baseMm ?? (project.schemes.length === 1 ? 0 : null);
   const passageProblems = new Map();
   for (const c of constraints.filter(c => c.kind === "passage")) {
@@ -504,34 +516,74 @@ function routingConstraintProblems(project, geometry) {
     const cable = state.routingCables[i]; const spans = cableSegments(cable);
     for (let j = i + 1; j < state.routingCables.length; j++) {
       const other = state.routingCables[j];
-      const separation = routingSeparationBetween(project,cableSystems(cable),cableSystems(other));
-      if (separation.pairs.every(pair=>pair.origin==="same")) continue;
       const otherSpans = cableSegments(other);
       const distance = Math.min(...spans.flatMap(a => otherSpans.map(b => routingPolylineDistance(a.points, b.points))));
       if (!Number.isFinite(distance)) continue;
+      const nearest = routingClosestCablePair(spans, otherSpans);
+      // Способ прокладки — по ближайшим участкам, а не по всему проекту.
+      const segmentMethod = id => project.routingSegments?.find(segment => segment.id === id)?.installationProfileSnapshot?.data?.method ?? null;
+      const methods = [segmentMethod(nearest?.segmentId), segmentMethod(nearest?.otherSegmentId)].filter(Boolean);
+      const separation = routingSeparationBetween(project,cableSystems(cable),cableSystems(other),{methods});
+      if (separation.pairs.every(pair=>pair.origin==="same")) continue;
+      const zoneA = cableZone(cable), zoneB = cableZone(other);
+      if (zoneA.internal && !zoneA.external && zoneB.internal && !zoneB.external) {
+        const complete = zoneA.internal.boardUnitId && zoneA.internal.boardUnitId === zoneB.internal.boardUnitId &&
+          [zoneA.internal.boundaries, zoneA.internal.conditions, zoneB.internal.boundaries, zoneB.internal.conditions].every(value => typeof value === "string" && value.trim());
+        if (complete) continue;
+        issues.push({ ...routingGeomIssue("internalZoneIncomplete", "routingCables", cable.id, "cable:" + other.id, [{ collection: "routingCables", id: other.id }]),
+          severity: "incomplete", evidence: { segments: [nearest?.segmentId || null, nearest?.otherSegmentId || null], pointMm: nearest?.pointMm || null,
+            zones: [zoneA.internal, zoneB.internal] } });
+        continue;
+      }
       const limit = separation.distanceMm;
       const shared = spans.some(a=>otherSpans.some(b=>routingSharedSpan(a.points,b.points)));
+      if (separation.contextMissing) {
+        const rule = separation.pairs.find(pair => pair.origin === "context");
+        issues.push({ ...routingGeomIssue("separationRuleContext", "routingCables", cable.id, "cable:" + other.id, [{ collection: "routingCables", id: other.id }]),
+          severity: "incomplete", evidence: { rule: "separationRules:" + rule.systems.join("/"), requiredMethod: rule.requiredMethod,
+            methods, source: rule.source || null, ruleStatus: rule.status || null,
+            segments: [nearest?.segmentId || null, nearest?.otherSegmentId || null], pointMm: nearest?.pointMm || null } });
+        continue;
+      }
+      const endNodes = new Set([cable.from?.nodeId, cable.to?.nodeId].filter(Boolean));
+      const sharedEquipment = [other.from?.nodeId, other.to?.nodeId].some(id => id && endNodes.has(id));
+      // Ввод в оборудование — допустимое исключение только по подтверждённому
+      // правилу с источником. Общая точка сама по себе ничего не разрешает.
+      const entryRules = separation.pairs.filter(pair => pair.entry === "allowed");
+      const entryProven = sharedEquipment && entryRules.length > 0 && entryRules.every(pair => pair.status === "verified" && (String(pair.source || "").trim() || pair.sourceHidden === true));
+      if (sharedEquipment && entryRules.length && !entryProven) {
+        issues.push({ ...routingGeomIssue("entryRuleUnconfirmed", "routingCables", cable.id, "cable:" + other.id, [{ collection: "routingCables", id: other.id }]),
+          severity: "incomplete", evidence: { rule: "separationRules:" + entryRules[0].systems.join("/"), source: entryRules[0].source || null, ruleStatus: entryRules[0].status || null,
+            segments: [nearest?.segmentId || null, nearest?.otherSegmentId || null], pointMm: nearest?.pointMm || null } });
+      }
+      if (entryProven) continue;
       if(shared && separation.sharedPath!=="allowed")issues.push({...routingGeomIssue(separation.sharedPath==="forbidden"?"sharedPathForbidden":"sharedPathUnknown","routingCables",cable.id,"cable:"+other.id,[{collection:"routingCables",id:other.id}]),severity:separation.sharedPath==="forbidden"?"error":"incomplete"});
       // Общий путь — отдельное замечание; расстояние для совпавшей геометрии
       // ничего не говорит о сближении.
       if (shared) continue;
+      if (separation.screenUnconfirmed) {
+        const screen = separation.screens[0]?.screen;
+        issues.push({ ...routingGeomIssue("screenUnconfirmed", "routingCables", cable.id, "cable:" + other.id, [{ collection: "routingCables", id: other.id }]),
+          severity: "incomplete", evidence: { rule: "separationRules:" + separation.screens[0].systems.join("/"), screen, source: screen?.source || null, ruleStatus: screen?.status || null,
+            segments: [nearest?.segmentId || null, nearest?.otherSegmentId || null], pointMm: nearest?.pointMm || null } });
+      }
       if (!Number.isFinite(limit)) { issues.push(routingGeomIssue("distanceMissing", "routingCables", cable.id, "systemDistanceMm", [{ collection: "routingCables", id: other.id }])); continue; }
       if (distance + ROUTING_EPS_MM >= limit) continue;
-      const nearest = routingClosestCablePair(spans, otherSpans);
       const angleDeg = nearest?.angleDeg ?? 0;
       // Параллельное соседство — принятое ограничение; локальное пересечение
       // одним числом не решается и остаётся предметом проверки, а не ошибкой.
       const kind = angleDeg <= 25 ? "parallel" : angleDeg >= 60 ? "crossing" : "oblique";
       const parallelLengthMm = kind === "parallel" ? routingParallelLength(spans, otherSpans, limit) : 0;
-      const endNodes = new Set([cable.from?.nodeId, cable.to?.nodeId].filter(Boolean));
-      const sharedEquipment = [other.from?.nodeId, other.to?.nodeId].some(id => id && endNodes.has(id));
       const explicit = separation.pairs.find(pair => pair.origin === "explicit");
+      const appliedScreen = separation.screens.find(pair => pair.screen?.status === "verified" && pair.screen?.source && pair.screen?.scope)?.screen;
       const evidence = { distanceMm: distance, limitMm: limit, angleDeg, parallelLengthMm, kind,
         segments: [nearest?.segmentId || null, nearest?.otherSegmentId || null], pointMm: nearest?.pointMm || null,
         rule: explicit ? "separationRules:" + explicit.systems.join("/") : "routingSettings.systemDistanceMm",
         source: explicit?.source || "Проектное условие объекта",
         ruleStatus: explicit?.status || "owner",
         ...(explicit?.sourceHidden ? { sourceHidden: true } : {}),
+        ...(methods.length ? { installationMethods: methods } : {}),
+        ...(appliedScreen ? { screen: appliedScreen } : {}),
         ...(sharedEquipment ? { equipmentEntry: true } : {}) };
       if (kind === "parallel") {
         issues.push({ ...routingGeomIssue("systemDistance", "routingCables", cable.id, "cable:" + other.id, [{ collection: "routingCables", id: other.id }]), evidence });

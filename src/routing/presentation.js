@@ -261,7 +261,8 @@ export function buildRoutingView(project, selection = null, context = {}) {
     const point = (schemeId,position)=>position && routingPointWorld(project,{id:c.id,schemeId,position},{surfaces:geometry.surfaces}).xyzMm;
     return {id:c.id,label:c.label || text("routingOutput.passageMark",{number:index+1}),schemeId:c.schemeId,toSchemeId:g.toSchemeId || c.schemeId,
       entry:point(c.schemeId,g.entry),exit:point(g.toSchemeId || c.schemeId,g.exit),wallId:g.wallId,
-      widthMm:g.widthMm,heightMm:g.heightMm,confirmed:c.confirmation?.confirmed===true && c.confirmation.geometryStamp===routingPassageStamp(project,c)};
+      widthMm:g.widthMm,heightMm:g.heightMm,confirmed:c.confirmation?.confirmed===true && c.confirmation.geometryStamp===routingPassageStamp(project,c),
+      state:c.confirmation?.status || "projected", source:c.confirmation?.source || null};
   });
   const endpoints = nodes.map(node=>({...node,label:routingNodeLabel(project,node),hostLabel:node.host?.markId ? labelOf(project,node.host.markId) : null}));
   return {geometry,cables,visibleCables,lines:state.routingLines,nodes:endpoints,ledSections,passages,segmentPointsWorld,groups:[...new Set(cables.flatMap(c=>c.groups))],
@@ -421,7 +422,8 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
     tabulate("routeSegments",words.routeSegments,words.routeSegmentHeaders,segmentRows,subtitle);
     tabulate("heights",words.heights,words.heightHeaders,heightRows,subtitle);
     const passageRows = passages.map(p=>[[p.mark+" · "+p.label,schemeTitle(p.schemeId)].filter(Boolean).join("\n"),schemeTitle(p.toSchemeId),routingSheetXYZ(p.entry),
-      routingSheetXYZ(p.exit),[p.widthMm,p.heightMm].map(routingSheetNumber).join(" × "),p.confirmed ? words.confirmed : words.unconfirmed]);
+      routingSheetXYZ(p.exit),[p.widthMm,p.heightMm].map(routingSheetNumber).join(" × "),
+      (strings.routing.passageStates[p.state] || strings.routing.passageStates.projected)+(p.confirmed ? "" : " · "+words.unconfirmed)]);
     tabulate("passages",words.passages,words.passageHeaders,passageRows,subtitle);
   }
   const outputCables = view.cables.filter(cable=>!selected || cable.schemeIds.some(id=>selected.has(id)));

@@ -73,6 +73,29 @@ export function routingNetworkDialog(api,lineId) {
     };
   });
 }
+export function routingZoneDialog(api,lineId) {
+  const line=api.getState().project?.routingLines?.find(row=>row.id===lineId);
+  if(!line)return null;
+  const w=strings.routingNetwork,zone=line.settings?.zone||{kind:"external"};
+  return routingNetworkModal(api,w.zoneTitle+" · "+line.label,(form,p)=>{
+    form.dataset.networkZone="";
+    form.append(uiEl("p",{text:w.zoneHint}));
+    const kind=routingNetworkChoose(Object.entries(w.zoneKinds),zone.kind||"external","zoneKind");
+    const board=routingNetworkChoose([["",w.none],...(p.equipmentUnits||[]).map(unit=>[unit.id,(unit.label||unit.id)+" · "+(strings.equipmentProject?.unitKinds?.[unit.kind]||unit.kind)])],zone.boardUnitId||"","zoneBoard");
+    const boundaries=routingNetworkInput(zone.boundaries||"","zoneBoundaries");
+    const conditions=routingNetworkInput(zone.conditions||"","zoneConditions");
+    const fields=[uiField(w.zoneBoard,board),uiField(w.zoneBoundaries,boundaries),uiField(w.zoneConditions,conditions)];
+    const sync=()=>{for(const field of fields)field.hidden=kind.value!=="internal";};
+    kind.addEventListener("change",sync);sync();
+    form.append(uiField(w.zoneKind,kind),...fields);
+    return ()=>{
+      const settings={...line.settings};
+      if(kind.value==="internal")settings.zone={kind:"internal",...(board.value?{boardUnitId:board.value}:{}),...(boundaries.value.trim()?{boundaries:boundaries.value.trim()}:{}),...(conditions.value.trim()?{conditions:conditions.value.trim()}:{})};
+      else delete settings.zone;
+      return {put:{routingLines:[{...line,settings}]}};
+    };
+  });
+}
 export function routingSeparationDialog(api) {
   const w=strings.routingNetwork;
   return routingNetworkModal(api,w.separation,(form,p)=>{
@@ -89,9 +112,30 @@ export function routingSeparationDialog(api) {
       const sharedCable=routingNetworkChoose(Object.entries(w.permission),initial?.sharedCable||"unknown","sharedCable");
       const source=routingNetworkInput(initial?.source,"source");
       const status=routingNetworkChoose(Object.entries(w.statuses),initial?.status||"draft","status");
-      const read=()=>({systems:[a.value,b.value],distanceMm:distance.value===""?null:Number(distance.value),sharedPath:sharedPath.value,sharedCable:sharedCable.value,source:source.value,status:status.value});
+      // Способ прокладки, ввод в оборудование и экран — контекст участка.
+      // Без него правило применяется как прежнее общее правило пары.
+      const method=routingNetworkChoose([["",w.methodAny],...Object.entries(w.methods)],initial?.method||"","method");
+      const entry=routingNetworkChoose(Object.entries(w.entryRules),initial?.entry||"","entry");
+      const screenType=routingNetworkChoose(Object.entries(w.screenTypes),initial?.screen?.type||"none","screenType");
+      const screenScope=routingNetworkChoose(Object.entries(w.screenScopes),initial?.screen?.scope||"pair","screenScope");
+      const screenDistance=routingNetworkInput(initial?.screen?.distanceMm,"screenDistanceMm","number");
+      const screenSource=routingNetworkInput(initial?.screen?.source,"screenSource");
+      const screenStatus=routingNetworkChoose(Object.entries(w.statuses),initial?.screen?.status||"draft","screenStatus");
+      const screenFields=[uiField(w.screenScope,screenScope),uiField(w.screenDistanceMm,screenDistance),uiField(w.screenStatus,screenStatus),uiField(w.screenSource,screenSource)];
+      const screenBox=uiEl("div",{class:"electrical-field-grid"},[uiField(w.screen,screenType),...screenFields]);
+      const syncScreen=()=>{for(const field of screenFields)field.hidden=screenType.value==="none";};
+      screenType.addEventListener("change",syncScreen);syncScreen();
+      const context=uiEl("details",{class:"routing-network-context"},[uiEl("summary",{text:w.context}),
+        uiEl("div",{class:"electrical-field-grid"},[uiField(w.method,method),uiField(w.entry,entry)]),screenBox,uiEl("p",{class:"routing-note",text:w.screenHint})]);
+      const read=()=>{
+        const next={systems:[a.value,b.value],distanceMm:distance.value===""?null:Number(distance.value),sharedPath:sharedPath.value,sharedCable:sharedCable.value,source:source.value,status:status.value};
+        if(method.value)next.method=method.value;
+        if(entry.value)next.entry=entry.value;
+        if(screenType.value!=="none")next.screen={type:screenType.value,scope:screenScope.value,status:screenStatus.value,...(screenDistance.value===""?{}:{distanceMm:Number(screenDistance.value)}),...(screenSource.value.trim()?{source:screenSource.value.trim()}:{})};
+        return next;
+      };
       const grid=uiEl("div",{class:"electrical-field-grid"},[uiField(w.systemA,a),uiField(w.systemB,b),uiField(w.distanceMm,distance),uiField(w.sharedPath,sharedPath),uiField(w.sharedCable,sharedCable),uiField(w.status,status)]);
-      row.append(head,grid,uiField(w.source,source),uiButton(w.remove,{class:"ui-btn ui-btn--danger",on:{click:()=>{drafts.splice(drafts.indexOf(read),1);row.remove();}}}));
+      row.append(head,grid,uiField(w.source,source),context,uiButton(w.remove,{class:"ui-btn ui-btn--danger",on:{click:()=>{drafts.splice(drafts.indexOf(read),1);row.remove();}}}));
       drafts.push(read);rows.append(row);
     };
     for(const rule of p.routingSettings?.separationRules||[])add(rule);

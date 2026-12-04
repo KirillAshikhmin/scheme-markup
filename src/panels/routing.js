@@ -1,7 +1,7 @@
 import {openEquipmentNodeUnit} from "./equipmentElectrical.js";
 import { openEquipmentWindow } from "./equipment.js";
 import { routingCableCoreDialog, routingTerminalDialog, routingPortSignalsDialog, routingTraceDialog, routingTraceLinesForMark } from "./routingTerminals.js";
-import { routingNetworkDialog, routingSeparationDialog } from "./routingNetwork.js";
+import { routingNetworkDialog, routingSeparationDialog, routingZoneDialog } from "./routingNetwork.js";
 import { routingJunctionPatch, splitCableAtJunction } from "../routing/junctions.js";
 import { openElectricalProject } from "./electricalProject.js";
 import { electricalAccessOf, electricalMarkIsPhysical } from "../routing/electricalProject.js";
@@ -490,6 +490,7 @@ function mountRouting(host, api) {
       uiButton(strings.routingBus.cable, { attrs: { "data-routing-bus-cable": cable.id }, on: { click: () => routingBusCableDialog(api, cable.id, bus) } }),
     );
     for(const line of data.lines.filter(l=>["ethernet","signal"].includes(l.system)&&cable.roles.some(r=>r.lineId===l.id)))actions.append(uiButton(line.system==="ethernet"?strings.routingNetwork.ethernet:strings.routingNetwork.contact,{attrs:{"data-routing-network":line.id},on:{click:()=>routingNetworkDialog(api,line.id)}}));
+    for(const line of data.lines.filter(l=>cable.roles.some(r=>r.lineId===l.id)))actions.append(uiButton(text("routing.zoneButton",{line:line.label}),{attrs:{"data-routing-zone":line.id},on:{click:()=>routingZoneDialog(api,line.id)}}));
     for (const markId of new Set([cable.fromMarkId, cable.toMarkId].filter(Boolean))) {
       const button = routingConnectionsButton(getState(), api, markId, { showCable: showConnectionCable });
       if (button) {
@@ -672,7 +673,12 @@ function mountRouting(host, api) {
       if (from?.position && to?.position) editor.append(uiButton(words.insertBend, { attrs: { "data-routing-insert": "" }, on: { click: () => applyEdit({ kind: "insertBend", segmentId: segment.id, schemeId: getState().schemeId, position: midpointPosition(project, segment) }, error) } }));
       heightFields(right, from?.position, words.nodeHeight, { segmentIds: [segment.id] });
       const passages = (project.routingConstraints || []).filter(c => c.kind === "passage");
-      const passage = routingSelectControl([["", words.noPassage], ...passages.map((c, i) => [c.id, (c.label || words.constraintKinds.passage + " " + (i + 1)) + " · " + (c.confirmation.confirmed && c.confirmation.geometryStamp === routingPassageStamp(project, c) ? words.confirmed : words.unconfirmed)])], segment.passageId === "0" ? "" : segment.passageId || "", event => {
+      const passageLabelOf = (c, i) => {
+        const current = c.confirmation.confirmed && c.confirmation.geometryStamp === routingPassageStamp(project, c);
+        const state = words.passageStates[c.confirmation.status] || words.passageStates.projected;
+        return (c.label || words.constraintKinds.passage + " " + (i + 1)) + " · " + state + (current ? "" : " · " + words.unconfirmed);
+      };
+      const passage = routingSelectControl([["", words.noPassage], ...passages.map((c, i) => [c.id, passageLabelOf(c, i)])], segment.passageId === "0" ? "" : segment.passageId || "", event => {
         const copy = { ...segment }; if (event.target.value) copy.passageId = event.target.value; else delete copy.passageId;
         commitPatch({ put: { routingSegments: [copy] } }, words.assignPassage, error);
       });
@@ -698,6 +704,14 @@ function mountRouting(host, api) {
     // физическим местам. Цвет строки — только признак серьёзности, не весь
     // список красным.
     const issuesBox = detailBox(words.issues + " (" + data.problems.length + ")", true);
+    // Состояние проверок — агрегат интерфейса, исходный результат он не меняет:
+    // устаревшее, неполное и непроверенное называются явно.
+    const checkStates = Object.values(data.checks || {}).map(check => routingOutputCheckState(check));
+    const checkSummary = uiEl("p", { class: "routing-note routing-issue-check", attrs: { "data-routing-check-summary": "" },
+      text: checkStates.some(state => state === "stale") ? words.issueCheckStale
+        : checkStates.some(state => ["draft", "partial"].includes(state)) ? words.issueCheckIncomplete
+        : checkStates.every(state => state === "notRun") || !checkStates.length ? words.issueCheckNotRun
+        : words.issueCheckActual });
     const counts = uiEl("p", { class: "routing-issue-counts" });
     const severityChoice = routingSelectControl([["", words.issueAll], ...Object.entries(words.issueSeverities)], issueSeverity, event => { issueSeverity = event.target.value; drawIssues(); });
     severityChoice.name = "issueSeverity";
@@ -781,7 +795,7 @@ function mountRouting(host, api) {
       if (!visible.length) groupList.append(uiEl("p", { text: words.noIssues }));
     };
     drawIssues();
-    issuesBox.append(counts, severityChoice, roomChoice, groupList);
+    issuesBox.append(checkSummary, counts, severityChoice, roomChoice, groupList);
     target.append(issuesBox);
     const editable = appAllows("editRouting", state);
     const constraints = detailBox(words.constraints);
@@ -938,10 +952,16 @@ function mountRouting(host, api) {
       const width = numberInput(g.widthMm, "widthMm"); const height = numberInput(g.heightMm, "heightMm"); width.min = "0.001"; height.min = "0.001";
       const allSegments = initial.routingSegments || [];
       assign = routingSelectControl([["", words.noPassage], ...allSegments.map((s, i) => [s.id, (initial.routingCables || []).filter(c => c.walk.some(step => step.segmentId === s.id)).map(c => c.label).join(" / ") + " · " + words.segment + " " + (i + 1)])], editSelection?.kind === "segment" ? editSelection.id : allSegments.find(s => s.passageId === id)?.id || "");
-      editor.append(uiField(words.passageWidth, width), uiField(words.passageHeight, height), uiField(words.segment, assign), uiField(words.confirmPassage, confirm));
+      // Проектный проход, обследованный существующий и разрешение на отверстие
+      // — разные состояния. Источник и статус сохраняются вместе с отметкой
+      // геометрии; изменение хозяина по-прежнему делает подтверждение устаревшим.
+      const passageState = routingSelectControl(Object.entries(words.passageStates), existing?.confirmation?.status || "projected");
+      passageState.name = "passageState";
+      const passageSource = uiEl("input", { class: "ui-input", value: existing?.confirmation?.source || "", attrs: { name: "passageSource" } });
+      editor.append(uiField(words.passageWidth, width), uiField(words.passageHeight, height), uiField(words.segment, assign), uiField(words.passageStateLabel, passageState), uiField(words.passageSource, passageSource), uiField(words.confirmPassage, confirm));
       readGeometry = () => ({ ...(wall.value ? { wallId: wall.value } : { toSchemeId: next.value }), entry: entry(), exit: exit(), widthMm: numberValue(width), heightMm: numberValue(height) });
       readSettings = () => ({});
-      editor.addEventListener("input", event => { if (event.target !== confirm && event.target !== label) confirm.checked = false; });
+      editor.addEventListener("input", event => { if (![confirm, label, passageSource, passageState].includes(event.target)) confirm.checked = false; });
     }
     editor.append(error, submitButton(), uiButton(words.cancel, { on: { click: cancelForm } }));
     if (existing) editor.append(uiButton(words.deleteConstraint, { class: "ui-btn ui-btn--danger", on: { click: () => commitPatch({ remove: { routingConstraints: [existing.id] } }, words.deleteConstraint, error) } }));
@@ -949,6 +969,7 @@ function mountRouting(host, api) {
       event.preventDefault(); if (!editor.reportValidity()) return;
       if (getState().project !== initial) { error.textContent = words.problems.stale; return; }
       const record = { id, label: label.value, kind, schemeId, geometry: readGeometry(), settings: readSettings(), confirmation: { confirmed: kind === "passage" && confirm.checked } };
+      if (kind === "passage") record.confirmation = { ...record.confirmation, status: passageState.value, ...(passageSource.value.trim() ? { source: passageSource.value.trim() } : {}) };
       if (record.confirmation.confirmed) record.confirmation.geometryStamp = routingPassageStamp(initial, record);
       const put = { routingConstraints: [record] };
       if (assign?.value) put.routingSegments = [{ ...initial.routingSegments.find(s => s.id === assign.value), passageId: id }];
