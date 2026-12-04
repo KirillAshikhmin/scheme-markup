@@ -247,6 +247,19 @@ export function openEquipmentFunction(api,id=null) {
     if(chosen){markIds=chosen;marks.textContent=markText();}
   }}});
   form.append(uiField(w.label,label),uiField(w.unit,unit),uiField(w.kind,kind),uiField(w.channel,channel),uiField(w.functionMarks,marks));
+  // Переключающий контакт реле/термостата: тип, управляющий вход и
+  // коммутируемый выход. Пустой тип — постоянное соединение, как раньше.
+  const switching=equipmentUiSelect(equipmentUiChoices(w.switchingContacts),current?.electrical?.switching?.contactType||"","electrical.switching.contactType");
+  const condition=equipmentUiInput(current?.electrical?.switching?.condition||"","electrical.switching.condition");
+  const conditionField=uiField(w.switchingCondition,condition);
+  const peerLabel=row=>(project.equipmentUnits?.find(item=>item.id===row.unitId)?.label||row.unitId)+" · "+(row.label||row.id);
+  const inputChoices=[["",w.none],...(project.equipmentFunctions||[]).filter(row=>row.id!==id&&["input","control"].includes(row.kind)).map(row=>[row.id,peerLabel(row)])];
+  const outputChoices=[["",w.none],...(project.equipmentFunctions||[]).filter(row=>row.id!==id&&["output","control"].includes(row.kind)).map(row=>[row.id,peerLabel(row)])];
+  const switchInput=equipmentUiSelect(inputChoices,current?.electrical?.switching?.inputFunctionId||"","electrical.switching.inputFunctionId");
+  const switchOutput=equipmentUiSelect(outputChoices,current?.electrical?.switching?.outputFunctionId||"","electrical.switching.outputFunctionId");
+  const showCondition=()=>{conditionField.hidden=switching.value!=="conditional";};
+  switching.addEventListener("change",showCondition);showCondition();
+  form.append(uiEl("h4",{text:w.switching}),uiEl("p",{class:"equipment-project__hint",text:w.switchingHint}),uiField(w.switching,switching),conditionField,uiField(w.switchingInput,switchInput),uiField(w.switchingOutput,switchOutput));
   const ports=uiEl("div",{class:"equipment-project__endpoints"});
   const rows=[];
   function appendEndpoint(old={}) {
@@ -265,6 +278,17 @@ export function openEquipmentFunction(api,id=null) {
   form.append(uiEl("h4",{text:w.endpoints}),ports,uiButton(w.addEndpoint,{on:{click:()=>appendEndpoint()}}));
   return equipmentUiMount(api,{project,title:current?w.edit+" · "+current.label:w.addFunction,form,read:()=>{
     const input={label:label.value.trim(),kind:kind.value,unitId:unit.value||null,channelKey:channel.value.trim()||null,markIds,endpoints:rows.filter(row=>!row.removed).map(row=>({...row.old,nodeId:row.node.value,portId:row.port().value,signal:row.signal.value.trim()||null}))};
+    let electrical=current?.electrical?{...current.electrical}:undefined;
+    if(switching.value){
+      const nextSwitching={contactType:switching.value,...(switching.value==="conditional"?{condition:condition.value.trim()}:{})};
+      if(switchInput.value)nextSwitching.inputFunctionId=switchInput.value;
+      if(switchOutput.value)nextSwitching.outputFunctionId=switchOutput.value;
+      electrical={...(electrical||{}),switching:nextSwitching};
+    }else if(electrical?.switching){
+      electrical={...electrical};delete electrical.switching;
+      if(!Object.keys(electrical).length)electrical=undefined;
+    }
+    if(electrical)input.electrical=electrical;
     return id?updateEquipmentFunction(project,id,input):addEquipmentFunction(project,input);
   }});
 }

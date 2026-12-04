@@ -34,10 +34,24 @@ function equipmentWireSnapshotValid(snapshot,families) {
   return true;
 }
 export function equipmentUnitElectricalValid(value) {
-  return value==null||equipmentWireDataObject(value)&&(value.inputBasis==null||['passport','outputs'].includes(value.inputBasis))&&equipmentWireSnapshotValid(value.inputSnapshot,['load'])&&equipmentWireSnapshotValid(value.driverSnapshot,['powerSupply']);
+  return value==null||equipmentWireDataObject(value)&&(value.inputBasis==null||['passport','outputs'].includes(value.inputBasis))
+    &&(value.sharedConductor==null||typeof value.sharedConductor==='boolean')
+    &&equipmentWireSnapshotValid(value.inputSnapshot,['load'])&&equipmentWireSnapshotValid(value.driverSnapshot,['powerSupply']);
+}
+const EQUIPMENT_SWITCHING_CONTACTS=Object.freeze(['NO','NC','conditional']);
+/** Переключающий контакт реле/термостата: тип, управляющий вход и выход
+ * хранятся отдельно от проводников. Само наличие функции не доказывает
+ * замыкание: связность и состояние контакта — разные проверки. */
+export function equipmentFunctionSwitchingValid(value) {
+  if(value==null)return true;
+  if(!equipmentWireDataObject(value)||!EQUIPMENT_SWITCHING_CONTACTS.includes(value.contactType)||
+    value.condition!=null&&typeof value.condition!=='string'||
+    value.contactType==='conditional'&&!equipmentWireDataText(value.condition))return false;
+  for(const key of ['inputFunctionId','outputFunctionId'])if(value[key]!=null&&!equipmentWireDataId(value[key],false))return false;
+  return true;
 }
 export function equipmentFunctionElectricalValid(value) {
-  return value==null||equipmentWireDataObject(value)&&equipmentWireSnapshotValid(value.snapshot,['load','driverChannel']);
+  return value==null||equipmentWireDataObject(value)&&equipmentWireSnapshotValid(value.snapshot,['load','driverChannel'])&&equipmentFunctionSwitchingValid(value.switching);
 }
 export function equipmentDriverBindingValid(record) {
   if(!equipmentWireDataObject(record)||!equipmentWireDataId(record.id,false)||record.key!=null&&!equipmentWireDataText(record.key)||!equipmentWireDataId(record.outputFunctionId)||record.lineId!=null&&!equipmentWireDataId(record.lineId)||!equipmentWireEvidenceValid(record.evidence)||!equipmentWireDataObject(record.target))return false;

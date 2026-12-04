@@ -7,7 +7,7 @@ import { buildRoutingGeometry, routingCablePath, routingLedGeometry, routingPass
 import { routingState } from "./model.js";
 import { validateRouting, routingIssueState } from "./checks.js";
 
-import { labelOf } from "../model.js";
+import { labelOf, findScheme, planPixelsPerMeter, schemeWidthPx, schemeHeightPx, schemeAnchorOriginMm } from "../model.js";
 import { toCsv } from "../tables.js";
 import { strings, text } from "../strings.js";
 
@@ -43,7 +43,7 @@ export function routingIssueTarget(project, issue, index = null) {
   const section = lookup.sections.get(ref("routingLedSections"));
   const terminal = lookup.terminals.get(ref("routingTerminals"));
   const node = lookup.nodes.get(terminal?.nodeId || ref("routingNodes")) || lookup.portNode.get(ref("routingPorts"));
-  const cable = lookup.cables.find(c => c.id === ref("routingCables")) || lookup.cables.find(c => c.roles.some(r => r.lineId === ref("routingLines")) || c.walk.some(s => s.segmentId === ref("routingSegments")) || node && (c.from.nodeId === node.id || c.to.nodeId === node.id));
+  const cable = lookup.cables.find(c => c.id === ref("routingCables")) || lookup.cables.find(c => (c.roles || []).some(r => r.lineId === ref("routingLines")) || (c.walk || []).some(s => s.segmentId === ref("routingSegments")) || node && (c.from.nodeId === node.id || c.to.nodeId === node.id));
   const segment = lookup.segments.get(ref("routingSegments"));
   const firstNode = node || lookup.nodes.get(segment?.fromNodeId || cable?.from?.nodeId);
   const mark = lookup.marks.get(section?.markId || ref("marks"));
@@ -52,8 +52,73 @@ export function routingIssueTarget(project, issue, index = null) {
     schemeId:firstNode?.schemeId || mark?.schemeId || ref("schemes"), field:issue.field || "", terminalId:terminal?.id, issueKey:issue.key };
 }
 
-const ROUTING_ISSUE_RANK = Object.freeze({ error: 0, incomplete: 1, warning: 2 });
-const ROUTING_PLACE_CODES = new Set(["systemDistance", "distanceCrossing", "sharedPathForbidden", "sharedPathUnknown", "passage", "passageStale", "forbidden", "selfIntersection"]);
+/** Комнаты замечания. Для фильтра по помещению: прямая ссылка, точка
+ * конфликта, концы кабеля или узел. Кабель может проходить через несколько
+ * комнат — тогда он виден в каждой из них. */
+export function routingRoomIndex(project) {
+  const marks = new Map((project.marks || []).map(mark => [mark.id, mark]));
+  const nodes = new Map((project.routingNodes || []).map(node => [node.id, node]));
+  const segments = new Map((project.routingSegments || []).map(segment => [segment.id, segment]));
+  const outlines = new Map();
+  for (const outline of project.outlines || []) {
+    if (!outline?.roomId || !outline.schemeId) continue;
+    if (!outlines.has(outline.schemeId)) outlines.set(outline.schemeId, []);
+    outlines.get(outline.schemeId).push(outline);
+  }
+  const nodeRoom = nodeId => {
+    const node = nodes.get(nodeId);
+    const mark = node?.host?.markId != null ? marks.get(node.host.markId) : null;
+    return mark?.roomId ?? null;
+  };
+  const cableRooms = new Map();
+  for (const cable of project.routingCables || []) {
+    const rooms = new Set();
+    const add = nodeId => { const room = nodeId != null ? nodeRoom(nodeId) : null; if (room) rooms.add(room); };
+    add(cable.from?.nodeId); add(cable.to?.nodeId);
+    for (const step of cable.walk || []) { const segment = segments.get(step.segmentId); if (segment) { add(segment.fromNodeId); add(segment.toNodeId); } }
+    cableRooms.set(cable.id, rooms);
+  }
+  return { project, marks, nodes, outlines, cableRooms, nodeRoom };
+}
+
+function routingPointInOutline(project, schemeId, pointMm, outline) {
+  const scheme = findScheme(project, schemeId);
+  const ppm = planPixelsPerMeter(project, schemeId);
+  if (!scheme || !(ppm > 0) || !Array.isArray(outline.points) || outline.points.length < 3) return false;
+  const origin = schemeAnchorOriginMm(project, schemeId);
+  const x = ((pointMm.x - origin.x) / 1000 * ppm) / schemeWidthPx(scheme);
+  const y = ((pointMm.y - origin.y) / 1000 * ppm) / schemeHeightPx(scheme);
+  let inside = false;
+  for (let i = 0, j = outline.points.length - 1; i < outline.points.length; j = i, i += 1) {
+    const a = outline.points[i], b = outline.points[j];
+    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+export function routingIssueRooms(index, issue, target = null) {
+  const direct = (issue.refs || []).find(ref => ref.collection === "rooms")?.id ?? issue.evidence?.roomId;
+  if (direct) return new Set([direct]);
+  const found = target || routingIssueTarget(index.project, issue);
+  if (!found) {
+    // Прямая ссылка на метку или узел без адреса плана.
+    for (const ref of issue.refs || []) {
+      if (ref.collection === "marks") { const room = index.marks.get(ref.id)?.roomId; if (room) return new Set([room]); }
+      if (ref.collection === "routingNodes") { const room = index.nodeRoom(ref.id); if (room) return new Set([room]); }
+    }
+    return new Set();
+  }
+  const point = issue.evidence?.pointMm;
+  if (point && Number.isFinite(point.x) && found.schemeId) {
+    const room = (index.outlines.get(found.schemeId) || []).find(outline => routingPointInOutline(index.project, found.schemeId, point, outline));
+    if (room) return new Set([room.roomId]);
+  }
+  if (found.cableId && index.cableRooms.has(found.cableId)) return new Set(index.cableRooms.get(found.cableId));
+  if (found.nodeId) { const room = index.nodeRoom(found.nodeId); if (room) return new Set([room]); }
+  return new Set();
+}
+
+const ROUTING_ISSUE_RANK = Object.freeze({ error: 0, incomplete: 1, warning: 2 });const ROUTING_PLACE_CODES = new Set(["systemDistance", "distanceCrossing", "sharedPathForbidden", "sharedPathUnknown", "passage", "passageStale", "forbidden", "selfIntersection"]);
 
 /** Группировка повторяющихся геометрических замечаний по физическому месту:
  * считаются места и пары, каждая исходная пара остаётся доступной. */
@@ -196,7 +261,8 @@ export function buildRoutingView(project, selection = null, context = {}) {
     const point = (schemeId,position)=>position && routingPointWorld(project,{id:c.id,schemeId,position},{surfaces:geometry.surfaces}).xyzMm;
     return {id:c.id,label:c.label || text("routingOutput.passageMark",{number:index+1}),schemeId:c.schemeId,toSchemeId:g.toSchemeId || c.schemeId,
       entry:point(c.schemeId,g.entry),exit:point(g.toSchemeId || c.schemeId,g.exit),wallId:g.wallId,
-      widthMm:g.widthMm,heightMm:g.heightMm,confirmed:c.confirmation?.confirmed===true && c.confirmation.geometryStamp===routingPassageStamp(project,c)};
+      widthMm:g.widthMm,heightMm:g.heightMm,confirmed:c.confirmation?.confirmed===true && c.confirmation.geometryStamp===routingPassageStamp(project,c),
+      state:c.confirmation?.status || "projected", source:c.confirmation?.source || null};
   });
   const endpoints = nodes.map(node=>({...node,label:routingNodeLabel(project,node),hostLabel:node.host?.markId ? labelOf(project,node.host.markId) : null}));
   return {geometry,cables,visibleCables,lines:state.routingLines,nodes:endpoints,ledSections,passages,segmentPointsWorld,groups:[...new Set(cables.flatMap(c=>c.groups))],
@@ -356,7 +422,8 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
     tabulate("routeSegments",words.routeSegments,words.routeSegmentHeaders,segmentRows,subtitle);
     tabulate("heights",words.heights,words.heightHeaders,heightRows,subtitle);
     const passageRows = passages.map(p=>[[p.mark+" · "+p.label,schemeTitle(p.schemeId)].filter(Boolean).join("\n"),schemeTitle(p.toSchemeId),routingSheetXYZ(p.entry),
-      routingSheetXYZ(p.exit),[p.widthMm,p.heightMm].map(routingSheetNumber).join(" × "),p.confirmed ? words.confirmed : words.unconfirmed]);
+      routingSheetXYZ(p.exit),[p.widthMm,p.heightMm].map(routingSheetNumber).join(" × "),
+      (strings.routing.passageStates[p.state] || strings.routing.passageStates.projected)+(p.confirmed ? "" : " · "+words.unconfirmed)]);
     tabulate("passages",words.passages,words.passageHeaders,passageRows,subtitle);
   }
   const outputCables = view.cables.filter(cable=>!selected || cable.schemeIds.some(id=>selected.has(id)));

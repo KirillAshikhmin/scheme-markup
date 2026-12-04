@@ -11,7 +11,7 @@ export const ROUTING_ID_OWNERS = [
   { key: "routingTerminals", refs: { nodeId: "routingNodes" }, paths: { "contacts.*.portId": "routingPorts" } },
   { key: "routingNodes", refs: { schemeId: "schemes" }, nested: "ports", nestedKey: "routingPorts", paths: { "host.markId": "marks", "host.objectId": "schemeObjects", "host.wallId": "walls", "data.equipmentId": "equipment", "data.equipmentUnitId":"equipmentUnits", "ports.*.ioBinding.equipmentFunctionId":"equipmentFunctions", "ports.*.ioBinding.moduleMarkId": "marks" } },
   { key: "routingSegments", refs: { fromNodeId: "routingNodes", toNodeId: "routingNodes", installationProfileId: "routingProfiles", passageId: "routingConstraints" } },
-  { key: "routingLines", refs: { profileId: "routingProfiles" }, paths: { "source.nodeId": "routingNodes", "source.portId": "routingPorts", "members.*.nodeId": "routingNodes", "members.*.portId": "routingPorts", "settings.busOrder.*": "routingNodes", "settings.protectionUnitId":"equipmentUnits", "settings.powerGroup.sourceMarkId": "marks", "settings.powerGroup.consumerMarkIds.*": "marks",
+  { key: "routingLines", refs: { profileId: "routingProfiles" }, paths: { "source.nodeId": "routingNodes", "source.portId": "routingPorts", "members.*.nodeId": "routingNodes", "members.*.portId": "routingPorts", "settings.busOrder.*": "routingNodes", "settings.protectionUnitId":"equipmentUnits", "settings.zone.boardUnitId":"equipmentUnits", "settings.powerGroup.sourceMarkId": "marks", "settings.powerGroup.consumerMarkIds.*": "marks",
     "settings.dali.supply.endpoint.nodeId": "routingNodes", "settings.dali.supply.endpoint.portId": "routingPorts",
     "settings.dali.profileSnapshot.id": "routingProfiles", "settings.dali.profileSnapshot.equipmentId": "equipment",
     "settings.modbus.profileSnapshot.id": "routingProfiles", "settings.modbus.profileSnapshot.equipmentId": "equipment",
@@ -183,6 +183,12 @@ export function routingConstraintValid(item) {
   if (item.kind === "forbiddenZone" || item.kind === "equipmentZone") return slopeContourSimple(g.pointsMm) && (item.settings.fullHeight === true || [g.minZMm, g.maxZMm].every(Number.isFinite) && g.minZMm <= g.maxZMm);
   if (item.kind === "requiredPoint") return (typeof g.nodeId === "string" || routingPositionValid(g.position)) && Number.isFinite(item.settings.toleranceMm) && item.settings.toleranceMm >= 0;
   const complete = item.confirmation.confirmed === true;
+  if (item.kind === "passage") {
+    // Старые подтверждённые проходы без статуса читаются как проектные:
+    // готовый объект не ломается. Новый статус проверяется по списку.
+    if (item.confirmation.status != null && !["projected", "surveyed", "permit"].includes(item.confirmation.status)) return false;
+    if (item.confirmation.source != null && typeof item.confirmation.source !== "string") return false;
+  }
   const position = value => value == null ? !complete : routingPositionValid(value);
   const dimension = value => value == null ? !complete : Number.isFinite(value) && value > 0;
   return (typeof g.wallId === "string" || typeof g.toSchemeId === "string") && position(g.entry) && position(g.exit) && dimension(g.widthMm) && dimension(g.heightMm);
