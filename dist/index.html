@@ -7733,7 +7733,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 4968607;
+    var PAGE_BYTES = 4968699;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -94460,26 +94460,28 @@ const rise = shadow ? Number(shadow.rise) || 0 : 0;
 const moon = mood && mood.moonLight;
 const moonFade = moon ? Math.max(0, Math.min(1, Number(moon.fade) || 0)) : 0;
 const moonRise = moon ? Number(moon.rise) || 0 : 0;
-if (fade > 0 && rise > 0) {
 const high = Math.max(0, Math.min(1, (rise - 4) / 16));
-sun.intensity = (1.6 + (3.6 - 1.6) * high) * fade;
-linearRgb(sun.color, volumeGlMix(VOLUME_GL_SUN.low, VOLUME_GL_SUN.high, high));
-const b = scene.boundsMm || { minX: 0, maxX: 0, minY: 0, maxY: 0 };
-const cx = ((b.minX + b.maxX) / 2) * S;
-const cz = ((b.minY + b.maxY) / 2) * S;
-const az = ((Number(shadow.az) || 0) * Math.PI) / 180;
-const up = (Math.max(rise, 3) * Math.PI) / 180;
-const far = 60;
-sun.target.position.set(cx, 0, cz);
-sun.position.set(cx + Math.cos(az) * Math.cos(up) * far, Math.sin(up) * far, cz + Math.sin(az) * Math.cos(up) * far);
-} else if (moonFade > 0.01 && moonRise > 0) {
-sun.intensity = VOLUME_GL_MOON_GAIN * moonFade;
+const sunStrength = rise > 0 ? (1.6 + (3.6 - 1.6) * high) * fade : 0;
+const moonStrength = moonRise > 0 ? VOLUME_GL_MOON_GAIN * moonFade : 0;
+if (moonStrength > sunStrength) {
+sun.intensity = moonStrength;
 linearRgb(sun.color, VOLUME_MOON_LIGHT_RGB);
 const b = scene.boundsMm || { minX: 0, maxX: 0, minY: 0, maxY: 0 };
 const cx = ((b.minX + b.maxX) / 2) * S;
 const cz = ((b.minY + b.maxY) / 2) * S;
 const az = ((Number(moon.az) || 0) * Math.PI) / 180;
 const up = (Math.max(moonRise, 3) * Math.PI) / 180;
+const far = 60;
+sun.target.position.set(cx, 0, cz);
+sun.position.set(cx + Math.cos(az) * Math.cos(up) * far, Math.sin(up) * far, cz + Math.sin(az) * Math.cos(up) * far);
+} else if (sunStrength > 0) {
+sun.intensity = sunStrength;
+linearRgb(sun.color, volumeGlMix(VOLUME_GL_SUN.low, VOLUME_GL_SUN.high, high));
+const b = scene.boundsMm || { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+const cx = ((b.minX + b.maxX) / 2) * S;
+const cz = ((b.minY + b.maxY) / 2) * S;
+const az = ((Number(shadow.az) || 0) * Math.PI) / 180;
+const up = (Math.max(rise, 3) * Math.PI) / 180;
 const far = 60;
 sun.target.position.set(cx, 0, cz);
 sun.position.set(cx + Math.cos(az) * Math.cos(up) * far, Math.sin(up) * far, cz + Math.sin(az) * Math.cos(up) * far);

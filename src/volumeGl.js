@@ -551,29 +551,38 @@ export function volumeGlMake(THREE) {
     // проём и ложится на пол пятном — то же, что запасной рисовальщик рисует
     // `volumeMoonSpotFaces`; второго источника с собственной картой теней не
     // заводится, иначе кадр стоил бы вдвое.
+    //
+    // **В сумерки светит то светило, что ярче** (продолжение той же правки):
+    // пока солнце не село, его `fade` ещё не ноль, и прежде луна не получала
+    // направленного света вовсе — пятно пропадало, хотя в запасном
+    // рисовальщике солнце и луна складываются. Сравниваем силу, которую дал бы
+    // каждый источник, и оставляем один — их сумма всё равно не влезла бы в
+    // одну карту теней.
     const moon = mood && mood.moonLight;
     const moonFade = moon ? Math.max(0, Math.min(1, Number(moon.fade) || 0)) : 0;
     const moonRise = moon ? Number(moon.rise) || 0 : 0;
-    if (fade > 0 && rise > 0) {
-      const high = Math.max(0, Math.min(1, (rise - 4) / 16));
-      sun.intensity = (1.6 + (3.6 - 1.6) * high) * fade;
-      linearRgb(sun.color, volumeGlMix(VOLUME_GL_SUN.low, VOLUME_GL_SUN.high, high));
-      const b = scene.boundsMm || { minX: 0, maxX: 0, minY: 0, maxY: 0 };
-      const cx = ((b.minX + b.maxX) / 2) * S;
-      const cz = ((b.minY + b.maxY) / 2) * S;
-      const az = ((Number(shadow.az) || 0) * Math.PI) / 180;
-      const up = (Math.max(rise, 3) * Math.PI) / 180;
-      const far = 60;
-      sun.target.position.set(cx, 0, cz);
-      sun.position.set(cx + Math.cos(az) * Math.cos(up) * far, Math.sin(up) * far, cz + Math.sin(az) * Math.cos(up) * far);
-    } else if (moonFade > 0.01 && moonRise > 0) {
-      sun.intensity = VOLUME_GL_MOON_GAIN * moonFade;
+    const high = Math.max(0, Math.min(1, (rise - 4) / 16));
+    const sunStrength = rise > 0 ? (1.6 + (3.6 - 1.6) * high) * fade : 0;
+    const moonStrength = moonRise > 0 ? VOLUME_GL_MOON_GAIN * moonFade : 0;
+    if (moonStrength > sunStrength) {
+      sun.intensity = moonStrength;
       linearRgb(sun.color, VOLUME_MOON_LIGHT_RGB);
       const b = scene.boundsMm || { minX: 0, maxX: 0, minY: 0, maxY: 0 };
       const cx = ((b.minX + b.maxX) / 2) * S;
       const cz = ((b.minY + b.maxY) / 2) * S;
       const az = ((Number(moon.az) || 0) * Math.PI) / 180;
       const up = (Math.max(moonRise, 3) * Math.PI) / 180;
+      const far = 60;
+      sun.target.position.set(cx, 0, cz);
+      sun.position.set(cx + Math.cos(az) * Math.cos(up) * far, Math.sin(up) * far, cz + Math.sin(az) * Math.cos(up) * far);
+    } else if (sunStrength > 0) {
+      sun.intensity = sunStrength;
+      linearRgb(sun.color, volumeGlMix(VOLUME_GL_SUN.low, VOLUME_GL_SUN.high, high));
+      const b = scene.boundsMm || { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+      const cx = ((b.minX + b.maxX) / 2) * S;
+      const cz = ((b.minY + b.maxY) / 2) * S;
+      const az = ((Number(shadow.az) || 0) * Math.PI) / 180;
+      const up = (Math.max(rise, 3) * Math.PI) / 180;
       const far = 60;
       sun.target.position.set(cx, 0, cz);
       sun.position.set(cx + Math.cos(az) * Math.cos(up) * far, Math.sin(up) * far, cz + Math.sin(az) * Math.cos(up) * far);

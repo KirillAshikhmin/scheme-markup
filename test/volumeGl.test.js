@@ -261,6 +261,15 @@ test("ночью направленный свет — луна, днём — с
     // Оба светила погашены — источник молчит.
     harness.painter.draw(frame({ shadow: { fade: 0, rise: 0 }, moonLight: { fade: 0, az: 0, rise: 0 }, tint: { share: 0.9, rgb: [20, 22, 30] } }));
     assert.equal(light.intensity, 0);
+    // Сумерки: солнце ещё не село, но луна ярче — светит луна. Прежде
+    // направленный источник доставался солнцу до самого заката, и лунное
+    // пятно пропадало, хотя запасной рисовальщик складывает оба.
+    harness.painter.draw(frame({ shadow: { fade: 0.1, rise: 8, az: 180 }, moonLight: { fade: 1, az: 0, rise: 40 }, tint: { share: 0.6, rgb: [40, 46, 70] } }));
+    assert.ok(light.intensity > 0.8, "в сумерки не зажглась луна");
+    assert.ok(light.color.b > light.color.r, "в сумерки свет должен быть лунным");
+    // А ярким днём луна направленному свету не соперник.
+    harness.painter.draw(frame({ shadow: { fade: 1, rise: 30, az: 180 }, moonLight: { fade: 0.5, az: 0, rise: 20 }, tint: { share: 0.2, rgb: [120, 130, 150] } }));
+    assert.ok(light.color.r > light.color.b, "днём солнце должно остаться главным");
   } finally {
     harness.painter.drop();
   }
