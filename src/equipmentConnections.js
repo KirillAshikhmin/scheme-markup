@@ -255,8 +255,12 @@ function equipmentWireTargetLoad(state,binding) {
     if(!fn)return {snapshot:null,powerW:null,missing:['target.functionId'],ambiguous:true,coveredTargets:[]};
     const row=equipmentWireUnitLoad(state,fn.unitId);
     const inputs=equipmentWireRows(state.project,'equipmentFunctions').filter(item=>item.unitId===fn.unitId&&item.kind==='input');
-    const exact=inputs.length===1&&inputs[0].id===fn.id;
-    return {...row,powerW:exact?row.powerW:null,ambiguous:row.ambiguous||!exact,missing:[...row.missing,...(!exact?['target.inputFunctionAmbiguous']:[])],coveredTargets:!row.ambiguous&&exact?[{target:equipmentWireClone(target),key:row.key,unitId:fn.unitId},...row.coveredTargets]:[],endpoints:fn.endpoints||[]};
+    // CCT и подобные потребители: несколько входных функций — один физический
+    // вход с общим проводником. Иначе это по-прежнему неоднозначность.
+    const unit=equipmentWireGet(state.project,'equipmentUnits',fn.unitId);
+    const shared=unit?.electrical?.sharedConductor===true&&inputs.length>=1;
+    const exact=(inputs.length===1&&inputs[0].id===fn.id)||(shared&&inputs.some(item=>item.id===fn.id));
+    return {...row,shared,powerW:exact?row.powerW:null,ambiguous:row.ambiguous||!exact,missing:[...row.missing,...(!exact?['target.inputFunctionAmbiguous']:[])],coveredTargets:!row.ambiguous&&exact?[{target:equipmentWireClone(target),key:row.key,unitId:fn.unitId},...row.coveredTargets]:[],endpoints:fn.endpoints||[]};
   }
   if(typeof state.context.readTargetLoad!=='function')return {snapshot:null,powerW:null,missing:['target.loadReader'],ambiguous:false,coveredTargets:[],endpoints:equipmentWireTargetEnds(state.project,target)};
   const supplied=state.context.readTargetLoad(state.project,equipmentWireClone(target));
@@ -329,7 +333,7 @@ function equipmentWireDriverReport(state,unit) {
   if(!Number.isSafeInteger(driver.channelCount)||driver.channelCount<1||typeof driver.channelsIndependent!=='boolean')add('channelInventoryMissing','electrical.driverSnapshot.channelCount');
   else if(functions.length>driver.channelCount)add('channelInventoryConflict','electrical.driverSnapshot.channelCount',[],true);
   else if(functions.length!==driver.channelCount)add('channelInventoryMissing','electrical.driverSnapshot.channelCount');
-  if(driver.channelsIndependent===false&&functions.length>1)add('channelCouplingUnknown','electrical.driverSnapshot.channelsIndependent');
+  if(driver.channelsIndependent===false&&functions.length>1&&!equipmentWireSourceVerified(passport))add('channelCouplingUnknown','electrical.driverSnapshot.channelsIndependent');
   if(!functions.length)add('channelInventoryMissing','equipmentFunctions');
   for(const key of ['ratedPowerW','ratedCurrentA'])if(!equipmentWirePositive(driver[key]))add('passportMissing','electrical.driverSnapshot.'+key);
   const channels=[];
@@ -356,8 +360,12 @@ function equipmentWireDriverReport(state,unit) {
       problems.push(...(load.problems||[]));
       coveredTargets.push(...(load.coveredTargets||[]));
       for(const key of new Set([load.key,...(load.coveredTargets||[]).map(row=>row.key)].filter(Boolean))){
-        if(!targetClaims.has(key))targetClaims.set(key,new Set());targetClaims.get(key).add(binding.id);
-        if(targetClaims.get(key).size>1){ambiguous=true;add('targetLoadAmbiguous','binding.'+binding.id,[equipmentWireRef('driverBindings',binding.id)]);}
+        if(!targetClaims.has(key))targetClaims.set(key,new Set());
+        const claims=targetClaims.get(key);
+        if(claims.has(binding.id))continue;
+        claims.add(binding.id);
+        // Общий физический вход CCT может питаться двумя каналами — это не спор.
+        if(claims.size>1&&!load.shared){ambiguous=true;add('targetLoadAmbiguous','binding.'+binding.id,[equipmentWireRef('driverBindings',binding.id)]);}
       }
       const path=equipmentWireBindingPath(state,binding,fn,load.endpoints);
       if(channel.outputKind==='CC'){

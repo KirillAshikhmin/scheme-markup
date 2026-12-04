@@ -7728,7 +7728,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 4974487;
+    var PAGE_BYTES = 4974858;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -8742,7 +8742,9 @@ for(const [low,high] of [['minimumVoltageV','maximumVoltageV'],['minimumOutputVo
 return true;
 }
 function equipmentUnitElectricalValid(value) {
-return value==null||equipmentWireDataObject(value)&&(value.inputBasis==null||['passport','outputs'].includes(value.inputBasis))&&equipmentWireSnapshotValid(value.inputSnapshot,['load'])&&equipmentWireSnapshotValid(value.driverSnapshot,['powerSupply']);
+return value==null||equipmentWireDataObject(value)&&(value.inputBasis==null||['passport','outputs'].includes(value.inputBasis))
+&&(value.sharedConductor==null||typeof value.sharedConductor==='boolean')
+&&equipmentWireSnapshotValid(value.inputSnapshot,['load'])&&equipmentWireSnapshotValid(value.driverSnapshot,['powerSupply']);
 }
 function equipmentFunctionElectricalValid(value) {
 return value==null||equipmentWireDataObject(value)&&equipmentWireSnapshotValid(value.snapshot,['load','driverChannel']);
@@ -10386,8 +10388,10 @@ const fn=equipmentWireGet(state.project,'equipmentFunctions',target.functionId);
 if(!fn)return {snapshot:null,powerW:null,missing:['target.functionId'],ambiguous:true,coveredTargets:[]};
 const row=equipmentWireUnitLoad(state,fn.unitId);
 const inputs=equipmentWireRows(state.project,'equipmentFunctions').filter(item=>item.unitId===fn.unitId&&item.kind==='input');
-const exact=inputs.length===1&&inputs[0].id===fn.id;
-return {...row,powerW:exact?row.powerW:null,ambiguous:row.ambiguous||!exact,missing:[...row.missing,...(!exact?['target.inputFunctionAmbiguous']:[])],coveredTargets:!row.ambiguous&&exact?[{target:equipmentWireClone(target),key:row.key,unitId:fn.unitId},...row.coveredTargets]:[],endpoints:fn.endpoints||[]};
+const unit=equipmentWireGet(state.project,'equipmentUnits',fn.unitId);
+const shared=unit?.electrical?.sharedConductor===true&&inputs.length>=1;
+const exact=(inputs.length===1&&inputs[0].id===fn.id)||(shared&&inputs.some(item=>item.id===fn.id));
+return {...row,shared,powerW:exact?row.powerW:null,ambiguous:row.ambiguous||!exact,missing:[...row.missing,...(!exact?['target.inputFunctionAmbiguous']:[])],coveredTargets:!row.ambiguous&&exact?[{target:equipmentWireClone(target),key:row.key,unitId:fn.unitId},...row.coveredTargets]:[],endpoints:fn.endpoints||[]};
 }
 if(typeof state.context.readTargetLoad!=='function')return {snapshot:null,powerW:null,missing:['target.loadReader'],ambiguous:false,coveredTargets:[],endpoints:equipmentWireTargetEnds(state.project,target)};
 const supplied=state.context.readTargetLoad(state.project,equipmentWireClone(target));
@@ -10459,7 +10463,7 @@ if(!['CV','CC'].includes(driver.outputKind))add('passportMissing','electrical.dr
 if(!Number.isSafeInteger(driver.channelCount)||driver.channelCount<1||typeof driver.channelsIndependent!=='boolean')add('channelInventoryMissing','electrical.driverSnapshot.channelCount');
 else if(functions.length>driver.channelCount)add('channelInventoryConflict','electrical.driverSnapshot.channelCount',[],true);
 else if(functions.length!==driver.channelCount)add('channelInventoryMissing','electrical.driverSnapshot.channelCount');
-if(driver.channelsIndependent===false&&functions.length>1)add('channelCouplingUnknown','electrical.driverSnapshot.channelsIndependent');
+if(driver.channelsIndependent===false&&functions.length>1&&!equipmentWireSourceVerified(passport))add('channelCouplingUnknown','electrical.driverSnapshot.channelsIndependent');
 if(!functions.length)add('channelInventoryMissing','equipmentFunctions');
 for(const key of ['ratedPowerW','ratedCurrentA'])if(!equipmentWirePositive(driver[key]))add('passportMissing','electrical.driverSnapshot.'+key);
 const channels=[];
@@ -10486,8 +10490,11 @@ if(!load.snapshot||!equipmentWireSourceVerified(load.snapshot)||load.missing?.so
 problems.push(...(load.problems||[]));
 coveredTargets.push(...(load.coveredTargets||[]));
 for(const key of new Set([load.key,...(load.coveredTargets||[]).map(row=>row.key)].filter(Boolean))){
-if(!targetClaims.has(key))targetClaims.set(key,new Set());targetClaims.get(key).add(binding.id);
-if(targetClaims.get(key).size>1){ambiguous=true;add('targetLoadAmbiguous','binding.'+binding.id,[equipmentWireRef('driverBindings',binding.id)]);}
+if(!targetClaims.has(key))targetClaims.set(key,new Set());
+const claims=targetClaims.get(key);
+if(claims.has(binding.id))continue;
+claims.add(binding.id);
+if(claims.size>1&&!load.shared){ambiguous=true;add('targetLoadAmbiguous','binding.'+binding.id,[equipmentWireRef('driverBindings',binding.id)]);}
 }
 const path=equipmentWireBindingPath(state,binding,fn,load.endpoints);
 if(channel.outputKind==='CC'){

@@ -34,7 +34,9 @@ function equipmentWireSnapshotValid(snapshot,families) {
   return true;
 }
 export function equipmentUnitElectricalValid(value) {
-  return value==null||equipmentWireDataObject(value)&&(value.inputBasis==null||['passport','outputs'].includes(value.inputBasis))&&equipmentWireSnapshotValid(value.inputSnapshot,['load'])&&equipmentWireSnapshotValid(value.driverSnapshot,['powerSupply']);
+  return value==null||equipmentWireDataObject(value)&&(value.inputBasis==null||['passport','outputs'].includes(value.inputBasis))
+    &&(value.sharedConductor==null||typeof value.sharedConductor==='boolean')
+    &&equipmentWireSnapshotValid(value.inputSnapshot,['load'])&&equipmentWireSnapshotValid(value.driverSnapshot,['powerSupply']);
 }
 export function equipmentFunctionElectricalValid(value) {
   return value==null||equipmentWireDataObject(value)&&equipmentWireSnapshotValid(value.snapshot,['load','driverChannel']);
