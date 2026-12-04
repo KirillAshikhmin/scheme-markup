@@ -54,6 +54,7 @@ import {
   volumeMood,
   volumeReadoutDigits,
   volumeScene,
+  volumeScreenAt,
   volumeSetpointMemo,
   volumeSetpointShow,
 } from "../src/volume.js";
@@ -962,6 +963,55 @@ test("257: остановленный дом и выключенный терм�
   const shown = volumeLiveSigns(scene, mute).filter((face) => face.markId === box.marks.thermo);
   // Начальное значение характеристики — 22 °C: его термостат и показывает.
   assert.equal(shown.length, 11, "термостат без изменений показывает не своё начальное значение");
+});
+
+test("табло термостата читается 22° с обеих сторон стен любого направления", () => {
+  for (const degrees of [0, 45, 90, 135, 180, 225, 270, 315]) {
+    const angle = degrees * Math.PI / 180;
+    const along = { x: Math.cos(angle), y: Math.sin(angle) };
+    for (const side of [-1, 1]) {
+      const box = { ...standProject(), marks: {} };
+      box.project = addWall(box.project, {
+        schemeId: box.schemeId,
+        aMm: { x: -2000 * along.x, y: -2000 * along.y },
+        bMm: { x: 2000 * along.x, y: 2000 * along.y },
+        thicknessMm: 200,
+      }).project;
+      put(box, "thermo", "ТМ", [{ x: -along.y * side * 150, y: along.x * side * 150 }]);
+      const scene = volumeScene(box.project, box.schemeId, { roofOff: true });
+      const { place } = thermoScreen(scene, box);
+      assert.equal(place.mode, "wall");
+      const { origin, normal } = place.face;
+      const camera = {
+        at: { x: origin.x + normal.x * 700, y: origin.y + normal.y * 700, z: origin.z },
+        yaw: Math.atan2(-normal.y, -normal.x), pitch: 0,
+      };
+      const signs = volumeLiveSigns(scene, thermoLive(box, { now: 22, want: 22, heat: true }));
+      const bounds = face => {
+        const points = face.p.map(point => volumeScreenAt(point, camera, STAND_BOX));
+        const x1 = Math.min(...points.map(p => p.x)), x2 = Math.max(...points.map(p => p.x));
+        const y1 = Math.min(...points.map(p => p.y)), y2 = Math.max(...points.map(p => p.y));
+        return { x1, x2, y1, y2, cx: (x1 + x2) / 2, cy: (y1 + y2) / 2 };
+      };
+      const white = signs.filter(face => String(face.rgb) === String(VOLUME_READOUT_RGB)).map(bounds);
+      const heat = signs.filter(face => String(face.rgb) === String(VOLUME_LED_HEAT_RGB)).map(bounds);
+      assert.equal(white.length, 11);
+      // Градус — самый маленький знак; измеряем экран, а не локальную ось модели.
+      const area = r => (r.x2 - r.x1) * (r.y2 - r.y1);
+      const degree = white.reduce((smallest, r) => area(r) < area(smallest) ? r : smallest);
+      const digits = white.filter(r => r !== degree);
+      const context = degrees + "°, сторона " + side;
+      assert.ok(degree.x1 > Math.max(...digits.map(r => r.x2)), "градус слева: " + context);
+      assert.ok(Math.max(...heat.map(r => r.x2)) < Math.min(...digits.map(r => r.x1)), "нагрев справа: " + context);
+      // У каждой двойки верхняя стойка справа, нижняя слева: это 2, а не 5.
+      const ordered = digits.toSorted((a, b) => a.cx - b.cx);
+      for (const digit of [ordered.slice(0, 5), ordered.slice(5)]) {
+        const strokes = digit.filter(r => r.y2 - r.y1 > r.x2 - r.x1).toSorted((a, b) => a.cy - b.cy);
+        assert.equal(strokes.length, 2);
+        assert.ok(strokes[0].cx > strokes[1].cx, "двойка отзеркалена: " + context);
+      }
+    }
+  }
 });
 
 test("257: разряды табло — два, и ниже нуля у него перекладина вместо старшего", () => {

@@ -555,10 +555,20 @@ export function volumeReadoutDigits(value) {
 
 /** Прямоугольник в долях экрана (`u` слева направо, `w` снизу вверх) — на лице. */
 function volumeScreenRect(place, screen, u1, u2, w1, w2, rgb, out) {
+  // Ось модели идёт вдоль стены и на обратной стороне смотрит влево.
+  // В плановых координатах y растёт вниз: у читаемого лица u × v = −normal.
+  // Отражаем знаки внутри экрана, сохраняя положение самого экрана и корпуса.
+  const { u, v, normal } = place.face;
+  const mirrored =
+    (u.y * v.z - u.z * v.y) * normal.x +
+    (u.z * v.x - u.x * v.z) * normal.y +
+    (u.x * v.y - u.y * v.x) * normal.z > 0;
+  const left = mirrored ? 1 - u2 : u1;
+  const right = mirrored ? 1 - u1 : u2;
   volumeFaceRect(
     place,
-    screen.x + screen.width * u1,
-    screen.x + screen.width * u2,
+    screen.x + screen.width * left,
+    screen.x + screen.width * right,
     screen.z + screen.height * w1,
     screen.z + screen.height * w2,
     rgb,
