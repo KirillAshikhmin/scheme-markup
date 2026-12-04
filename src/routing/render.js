@@ -1,5 +1,13 @@
 import { strings, text } from "../strings.js";
 import { drawFont } from "../render.js";
+import { blockLabelOf, labelOf, markPlace } from "../model.js";
+import { routingSystemList, routingSystemPaint } from "./systemStyle.js";
+
+const ROUTING_PASSAGE_KINDS = new Set(["passage"]);
+
+function routingSegmentSystems(cables) {
+  return routingSystemList(cables.flatMap(cable => cable?.systems?.length ? cable.systems : cable?.system ? [cable.system] : []));
+}
 
 export function routingPlanItems(geometry, cables, schemeId, selectedCableId = null) {
   const floor = geometry.floors.find(item => item.schemeId === schemeId);
@@ -9,13 +17,13 @@ export function routingPlanItems(geometry, cables, schemeId, selectedCableId = n
   const local = point => ({ x: point.x - origin.x, y: point.y - origin.y, z: point.z });
   const selected = cables.find(cable => cable.id === selectedCableId);
   const activeIds = new Set(selected?.walk.map(step => step.segmentId) || []);
-  const segments = geometry.segments.flatMap((segment,index) => {
+  const segments = geometry.segments.flatMap(segment => {
     const owners = cables.filter(cable => cable.walk.some(step => step.segmentId === segment.id));
     const a = nodes.get(segment.fromNodeId); const b = nodes.get(segment.toNodeId);
     if (!owners.length || !onFloor(a) && !onFloor(b)) return [];
     const points = segment.points.length ? segment.points.map(local) : [a, b].filter(Boolean).map(node => ({ x: node.position.xMm, y: node.position.yMm, z: node.xyzMm?.z ?? null }));
     const issues = geometry.problems.filter(issue => issue.refs.some(ref => ref.collection === "routingSegments" && ref.id === segment.id));
-    return [{ ...segment, mark:text("routingOutput.routeMark",{number:index+1}), points, cableIds: owners.map(c => c.id), cableLabels: owners.map(c => c.label), selected: activeIds.has(segment.id), reserve: owners.every(c => c.status === "reserve"), issues }];
+    return [{ ...segment, points, systems: routingSegmentSystems(owners), cableIds: owners.map(c => c.id), cableLabels: owners.map(c => c.label), selected: activeIds.has(segment.id), reserve: owners.every(c => c.status === "reserve"), issues }];
   });
   const activeNodes = new Set(segments.filter(s => s.selected).flatMap(s => [s.fromNodeId, s.toNodeId]));
   const handles = geometry.nodes.filter(node => activeNodes.has(node.id) && onFloor(node)).map(node => ({ kind: "node", id: node.id, point: { x: node.position.xMm, y: node.position.yMm }, xyzMm: node.xyzMm }));
@@ -24,9 +32,10 @@ export function routingPlanItems(geometry, cables, schemeId, selectedCableId = n
     if (Math.hypot(b.position.xMm - a.position.xMm, b.position.yMm - a.position.yMm) < 1) continue;
     handles.push({ kind: "insert", id: segment.id, point: { x: (segment.points[0].x + segment.points.at(-1).x) / 2, y: (segment.points[0].y + segment.points.at(-1).y) / 2 } });
   }
-  const passages = geometry.obstacles.filter(item=>item.kind==="passage");
-  return { segments, handles, obstacles: geometry.obstacles.filter(item => item.schemeId === schemeId && item.kind !== "wall").map((item,index)=>({...item,
-    mark:text(item.kind==="passage"?"routingOutput.passageCode":"routingOutput.constraintCode",{number:item.kind==="passage"?passages.indexOf(item)+1:index+1})})) };
+  // Участок трассы больше не носит экранного обозначения «У…»: номер
+  // остаётся в диагностической ведомости, но не становится условным
+  // обозначением монтажного чертежа.
+  return { segments, handles, obstacles: geometry.obstacles.filter(item => item.schemeId === schemeId && item.kind !== "wall") };
 }
 
 export function hitRoutingPlan(items, point, view, { handles = true } = {}) {
@@ -35,104 +44,215 @@ export function hitRoutingPlan(items, point, view, { handles = true } = {}) {
     const at = screen(handle.point);
     if (Math.hypot(point.x - at.x, point.y - at.y) <= 11) return { ...handle };
   }
+  for (const obstacle of items.obstacles || []) {
+    const at = obstacle.geometry?.position || obstacle.geometry?.entry;
+    if (!at) continue;
+    const p = screen({ x: at.xMm, y: at.yMm });
+    if (Math.hypot(point.x - p.x, point.y - p.y) <= 12) return { kind: "constraint", id: obstacle.id, obstacleKind: obstacle.kind };
+  }
   let best = null;
   for (const segment of items.segments) for (let i = 1; i < segment.points.length; i++) {
     const a = screen(segment.points[i - 1]); const b = screen(segment.points[i]);
     const dx = b.x - a.x; const dy = b.y - a.y; const den = dx * dx + dy * dy;
     const t = den ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / den)) : 0;
     const distance = Math.hypot(point.x - a.x - dx * t, point.y - a.y - dy * t);
-    if (distance <= 9 && (!best || distance < best.distance)) best = { kind: "segment", id: segment.id, cableIds: segment.cableIds, selected: segment.selected, distance };
+    if (distance <= 9 && (!best || distance < best.distance)) best = { kind: "segment", id: segment.id, cableIds: segment.cableIds, selected: segment.selected, systems: segment.systems || [], distance };
   }
   return best;
 }
 
-/** Short callouts and their complete, display-only legend; no project IDs are printed. */
+/** Компактная легенда: системы, встреченные на плане, и знаки ограничений. */
 export function routingPlanLegend(items) {
-  const height = points => [...new Set(points.map(p=>Number.isFinite(p.z)?Math.round(p.z):strings.routing.unknown))].join(" → ");
-  return [...items.segments.flatMap((segment,index)=>{
-    const a=segment.points[0],b=segment.points.at(-1);
-    if(!a||!b)return [];
-    return [{key:"segment:"+segment.id,mark:segment.mark||text("routingOutput.routeMark",{number:index+1}),
-      description:[...new Set(segment.cableLabels || [])].join(" / ")+" · "+text("routing.worldHeight",{value:height(segment.points)})+(segment.locked?" · "+strings.routing.locked:""),
-      point:{x:(a.x+b.x)/2,y:(a.y+b.y)/2},kind:"segment"}];
-  }),...items.obstacles.flatMap((obstacle,index)=>{
-    const g=obstacle.geometry,at=g.position||g.entry;
-    const point=at?{x:at.xMm,y:at.yMm}:g.pointsMm?.[0];
-    if(!point)return [];
-    return [{key:"constraint:"+obstacle.id,mark:obstacle.mark||text("routingOutput.passageCode",{number:index+1}),
-      description:[obstacle.label,strings.routing.constraintKinds[obstacle.kind],Number.isFinite(g.widthMm)&&Number.isFinite(g.heightMm)?g.widthMm+" × "+g.heightMm+" "+strings.routing.mm:null].filter(Boolean).join(" · "),point,kind:obstacle.kind}];
-  })];
+  const systems = routingSystemList(items.segments.flatMap(segment => segment.systems || []));
+  const rows = systems.map(system => ({ key: "system:" + system, kind: "system", system,
+    mark: strings.routing.systems[system] || system, description: text("routing.legendSystem", { system: strings.routing.systems[system] || system }) }));
+  const kinds = new Set(items.obstacles.map(item => item.kind));
+  if (kinds.has("passage")) rows.push({ key: "sign:passage", kind: "passage", mark: strings.routing.constraintKinds.passage, description: text("routing.legendPassage", {}) });
+  if (kinds.has("forbiddenZone")) rows.push({ key: "sign:forbiddenZone", kind: "forbiddenZone", mark: strings.routing.constraintKinds.forbiddenZone, description: text("routing.legendForbidden", {}) });
+  if (kinds.has("equipmentZone")) rows.push({ key: "sign:equipmentZone", kind: "equipmentZone", mark: strings.routing.constraintKinds.equipmentZone, description: text("routing.legendEquipment", {}) });
+  if (kinds.has("requiredPoint")) rows.push({ key: "sign:requiredPoint", kind: "requiredPoint", mark: strings.routing.constraintKinds.requiredPoint, description: text("routing.legendRequired", {}) });
+  return rows;
 }
 
-/** Collision-free labels in screen/page coordinates. Crowded entries stay in the legend. */
-export function layoutRoutingLabels(entries,{bounds,occupied=[],measure,lineHeight=20}) {
-  const boxes=occupied.slice(),result=[];
-  const overlaps=(a,b)=>a.x<b.x+b.width+3&&b.x<a.x+a.width+3&&a.y<b.y+b.height+3&&b.y<a.y+a.height+3;
-  const inside=b=>b.x>=bounds.x&&b.y>=bounds.y&&b.x+b.width<=bounds.x+bounds.width&&b.y+b.height<=bounds.y+bounds.height;
-  for(const entry of entries) {
-    const width=measure(entry.mark)+10,height=lineHeight;
-    let box=null;
-    const offsets=[[1,-1],[1,1],[-1,-1],[-1,1],[0,-1],[0,1],[1,0],[-1,0]];
-    for(let radius=14;radius<Math.max(bounds.width,bounds.height)*2&&!box;radius+=lineHeight+4) {
-      for(const [dx,dy] of offsets) {
-        const candidate={x:Math.max(bounds.x,Math.min(bounds.x+bounds.width-width,entry.point.x+dx*radius-(dx<0?width:dx===0?width/2:0))),
-          y:Math.max(bounds.y,Math.min(bounds.y+bounds.height-height,entry.point.y+dy*radius-(dy<=0?height:0))),width,height};
-        if(inside(candidate)&&!boxes.some(other=>overlaps(candidate,other))){box=candidate;break;}
+/** Осмысленные подписи плана: обозначения электроточек (блок — одной подписью)
+ * и узлы трасс. Участки сюда не попадают: их место — в ведомости.
+ * Мировые координаты локальные для схемы (от начала чертежа). */
+export function routingPlanLabels(project, schemeId, nodes = []) {
+  const entries = [];
+  const blocks = new Map();
+  for (const mark of project.marks || []) {
+    if (mark.schemeId !== schemeId) continue;
+    const mm = markPlace(project, mark)?.atMm;
+    if (!mm) continue;
+    if (mark.groupId && project.groups?.some(group => group.id === mark.groupId)) {
+      let entry = blocks.get(mark.groupId);
+      if (!entry) { entry = { key: "block:" + mark.groupId, kind: "block", point: { x: 0, y: 0 }, points: [], count: 0 }; blocks.set(mark.groupId, entry); }
+      entry.point.x += mm.x; entry.point.y += mm.y; entry.count += 1; entry.points.push(mm);
+      continue;
+    }
+    entries.push({ key: "mark:" + mark.id, kind: "mark", text: labelOf(project, mark.id), point: { x: mm.x, y: mm.y }, points: [mm], markIds: [mark.id] });
+  }
+  for (const [groupId, entry] of blocks) entries.push({ key: entry.key, kind: "block", text: blockLabelOf(project, groupId), point: { x: entry.point.x / entry.count, y: entry.point.y / entry.count }, points: entry.points });
+  for (const node of nodes) {
+    if (node.schemeId !== schemeId || !node.position) continue;
+    if (!["junction", "powerSupply", "controller", "ledFeed"].includes(node.kind)) continue;
+    entries.push({ key: "node:" + node.id, kind: "node", nodeKind: node.kind, text: node.label || strings.routing.nodeKinds[node.kind] || strings.routing.node, point: { x: node.position.xMm, y: node.position.yMm }, points: [{ x: node.position.xMm, y: node.position.yMm }] });
+  }
+  return entries;
+}
+
+/** Collision-free labels in screen/page coordinates. Crowded entries stay in
+ * the legend (box=null). Выноска не тянется через весь лист: не нашлось
+ * места ближе `reach` — подпись остаётся в перечне, а не в паутине. */
+export function layoutRoutingLabels(entries, { bounds, occupied = [], measure, lineHeight = 20, reach = 90 }) {
+  const boxes = occupied.slice(), result = [];
+  const overlaps = (a, b) => a.x < b.x + b.width + 3 && b.x < a.x + a.width + 3 && a.y < b.y + b.height + 3 && b.y < a.y + a.height + 3;
+  const inside = b => b.x >= bounds.x && b.y >= bounds.y && b.x + b.width <= bounds.x + bounds.width && b.y + b.height <= bounds.y + bounds.height;
+  for (const entry of entries) {
+    const width = measure(entry.text ?? entry.mark) + 10, height = lineHeight;
+    let box = null;
+    const offsets = [[1, -1], [1, 1], [-1, -1], [-1, 1], [0, -1], [0, 1], [1, 0], [-1, 0]];
+    const limit = Math.min(reach, Math.max(bounds.width, bounds.height));
+    for (let radius = 14; radius <= limit && !box; radius += lineHeight + 4) {
+      for (const [dx, dy] of offsets) {
+        const candidate = { x: Math.max(bounds.x, Math.min(bounds.x + bounds.width - width, entry.point.x + dx * radius - (dx < 0 ? width : dx === 0 ? width / 2 : 0))),
+          y: Math.max(bounds.y, Math.min(bounds.y + bounds.height - height, entry.point.y + dy * radius - (dy <= 0 ? height : 0))), width, height };
+        if (inside(candidate) && !boxes.some(other => overlaps(candidate, other))) { box = candidate; break; }
       }
     }
-    if(box)boxes.push(box);
-    result.push({...entry,box});
+    if (box) boxes.push(box);
+    result.push({ ...entry, box });
   }
   return result;
 }
 
-export function drawRoutingLabels(ctx,labels) {
-  ctx.save();ctx.setLineDash([]);ctx.lineWidth=1;
-  for(const entry of labels) {
-    if(!entry.box)continue;
-    const b=entry.box;
-    ctx.strokeStyle="#64748b";ctx.beginPath();ctx.moveTo(entry.point.x,entry.point.y);
-    ctx.lineTo(Math.max(b.x,Math.min(b.x+b.width,entry.point.x)),Math.max(b.y,Math.min(b.y+b.height,entry.point.y)));ctx.stroke();
-    ctx.fillStyle="#ffffffef";ctx.fillRect(b.x,b.y,b.width,b.height);ctx.strokeRect(b.x,b.y,b.width,b.height);
-    ctx.fillStyle="#173952";ctx.fillText(entry.mark,b.x+5,b.y+b.height-5);
+export function drawRoutingLabels(ctx, labels, { color = "#173952", border = "#64748b" } = {}) {
+  ctx.save(); ctx.setLineDash([]); ctx.lineWidth = 1;
+  for (const entry of labels) {
+    if (!entry.box) continue;
+    const b = entry.box;
+    ctx.strokeStyle = border; ctx.beginPath(); ctx.moveTo(entry.point.x, entry.point.y);
+    ctx.lineTo(Math.max(b.x, Math.min(b.x + b.width, entry.point.x)), Math.max(b.y, Math.min(b.y + b.height, entry.point.y))); ctx.stroke();
+    ctx.fillStyle = "#ffffffef"; ctx.fillRect(b.x, b.y, b.width, b.height); ctx.strokeRect(b.x, b.y, b.width, b.height);
+    ctx.fillStyle = color; ctx.fillText(entry.text ?? entry.mark, b.x + 5, b.y + b.height - 5);
   }
+  ctx.restore();
+}
+
+/** Знак прохода в месте пересечения: ромб с крестом. Подпись — по выбору и в
+ * ведомости, а не выноской через весь план. */
+export function drawRoutingPassageSign(ctx, point, { confirmed = false, selected = false, scale = 1 } = {}) {
+  const radius = 7 * scale;
+  ctx.save();
+  ctx.lineWidth = selected ? 2.5 : 1.6;
+  ctx.strokeStyle = selected ? "#0f172a" : confirmed ? "#0f766e" : "#b45309";
+  ctx.fillStyle = selected ? "#fde68a" : "#ffffff";
+  ctx.beginPath();
+  ctx.moveTo(point.x, point.y - radius); ctx.lineTo(point.x + radius, point.y);
+  ctx.lineTo(point.x, point.y + radius); ctx.lineTo(point.x - radius, point.y);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(point.x - radius * .45, point.y); ctx.lineTo(point.x + radius * .45, point.y);
+  ctx.moveTo(point.x, point.y - radius * .45); ctx.lineTo(point.x, point.y + radius * .45);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function routingStrokePath(ctx, points, { color, width, dash = [], alpha = 1 }) {
+  if (!points || points.length < 2) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash);
+  ctx.beginPath(); points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke();
+  ctx.restore();
+}
+
+/** Параллельные полосы по нормали отрезка: общий путь разных систем читается
+ * как пучок, не превращаясь в две физические трассы. */
+function routingStrokeRuns(ctx, points, color, width, { dash = [], alpha = 1, offset = 0 } = {}) {
+  if (!points || points.length < 2) return;
+  ctx.save();
+  ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash);
+  ctx.beginPath();
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (!length) continue;
+    const nx = -(b.y - a.y) / length * offset, ny = (b.x - a.x) / length * offset;
+    ctx.moveTo(a.x + nx, a.y + ny); ctx.lineTo(b.x + nx, b.y + ny);
+  }
+  ctx.stroke();
   ctx.restore();
 }
 
 export function drawRoutingPlan(ctx, items, view, { editSelection = null, editing = true, bounds = null, occupied = [] } = {}) {
   const screen = p => ({ x: view.offsetX + p.x * view.zoom, y: view.offsetY + p.y * view.zoom });
-  const stroke = points => { ctx.beginPath(); points.forEach((p, i) => { const at = screen(p); if (i) ctx.lineTo(at.x, at.y); else ctx.moveTo(at.x, at.y); }); };
+  let selectedPassage = null;
   ctx.save(); ctx.font = drawFont(12);
   for (const obstacle of items.obstacles) {
     const g = obstacle.geometry;
-    ctx.strokeStyle = obstacle.kind === "forbiddenZone" ? "#b42330" : "#0e7490"; ctx.fillStyle = obstacle.kind === "forbiddenZone" ? "#dc262620" : "#0e749020"; ctx.lineWidth = 2;
-    if (g.pointsMm?.length) { stroke(g.pointsMm); ctx.closePath(); ctx.fill(); ctx.stroke(); }
     const p = g.position || g.entry;
+    if (ROUTING_PASSAGE_KINDS.has(obstacle.kind)) {
+      if (!p) continue;
+      const at = screen({ x: p.xMm, y: p.yMm });
+      const confirmed = obstacle.passageConfirmed ?? obstacle.confirmation?.confirmed === true;
+      const selected = editSelection?.kind === "constraint" && editSelection.id === obstacle.id;
+      drawRoutingPassageSign(ctx, at, { confirmed, selected });
+      if (selected) selectedPassage = { at, text: obstacle.label || strings.routing.constraintKinds.passage };
+      if (g.exit) {
+        ctx.save(); ctx.strokeStyle = confirmed ? "#0f766e" : "#b45309"; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+        const exit = screen({ x: g.exit.xMm, y: g.exit.yMm });
+        ctx.beginPath(); ctx.moveTo(at.x, at.y); ctx.lineTo(exit.x, exit.y); ctx.stroke(); ctx.restore();
+      }
+      continue;
+    }
+    ctx.strokeStyle = obstacle.kind === "forbiddenZone" ? "#b42330" : "#0e7490"; ctx.fillStyle = obstacle.kind === "forbiddenZone" ? "#dc262620" : "#0e749020"; ctx.lineWidth = 2;
+    if (g.pointsMm?.length) {
+      ctx.beginPath(); g.pointsMm.forEach((point, i) => { const at = screen(point); if (i) ctx.lineTo(at.x, at.y); else ctx.moveTo(at.x, at.y); }); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
     if (p) {
       const at = screen({ x: p.xMm, y: p.yMm });
       ctx.beginPath(); ctx.arc(at.x, at.y, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-
-      if (g.exit) { stroke([{ x: p.xMm, y: p.yMm }, { x: g.exit.xMm, y: g.exit.yMm }]); ctx.stroke(); }
+      if (g.exit) { ctx.beginPath(); ctx.moveTo(at.x, at.y); const exit = screen({ x: g.exit.xMm, y: g.exit.yMm }); ctx.lineTo(exit.x, exit.y); ctx.stroke(); }
     }
   }
   for (const segment of items.segments) {
     const focused = editSelection?.kind === "segment" && editSelection.id === segment.id;
-    ctx.strokeStyle = segment.issues.some(p => p.severity === "error") ? "#b42330" : focused ? "#ea580c" : segment.selected ? "#b66b00" : segment.reserve ? "#64748b" : "#1565c0";
-    ctx.lineWidth = focused ? 5 : segment.selected ? 4 : 2;
-    ctx.setLineDash(segment.reserve || segment.schemeId !== segment.toSchemeId ? [7, 5] : []);
-    stroke(segment.points); ctx.stroke(); ctx.setLineDash([]);
-    if(segment.selected)for(const point of segment.points.slice(1,-1)){const p=screen(point);ctx.fillStyle=ctx.strokeStyle;ctx.fillRect(p.x-3,p.y-3,6,6);}
+    if (segment.points.length < 2) continue;
+    const points = segment.points.map(screen);
+    const systems = segment.systems || [];
+    const reserve = segment.reserve === true;
+    const failed = segment.issues.some(issue => issue.severity === "error");
+    const width = focused ? 5 : segment.selected ? 4 : 2.4;
+    if (failed) routingStrokePath(ctx, points, { color: "#b42330", width: width + 6, alpha: .38 });
+    if (focused || segment.selected) routingStrokePath(ctx, points, { color: "#f59e0b", width: width + 7, alpha: .35 });
+    const dash = reserve ? [7, 5] : [];
+    const alpha = reserve ? .55 : 1;
+    if (systems.length <= 1) {
+      routingStrokePath(ctx, points, { color: routingSystemPaint(systems[0]).ink, width, dash, alpha });
+    } else {
+      const spread = Math.min(2.2, 1.1 * (systems.length - 1));
+      systems.forEach((system, index) => {
+        const offset = systems.length === 1 ? 0 : -spread + (2 * spread) * (index / (systems.length - 1));
+        routingStrokeRuns(ctx, points, routingSystemPaint(system).ink, Math.max(2, width * .8), { dash, alpha, offset });
+      });
+    }
+    if (segment.selected) for (const point of points.slice(1, -1)) { ctx.fillStyle = "#b66b00"; ctx.fillRect(point.x - 3, point.y - 3, 6, 6); }
   }
-  const entries=routingPlanLegend(items).map(entry=>({...entry,point:screen(entry.point)}));
-  const markers=items.segments.flatMap(segment=>segment.points.map(p=>{const at=screen(p);return {x:at.x-8,y:at.y-8,width:16,height:16};}));
-  const area=bounds||{x:8,y:8,width:Math.max(0,(ctx.canvas?.clientWidth||ctx.canvas?.width||1000)-16),height:Math.max(0,(ctx.canvas?.clientHeight||ctx.canvas?.height||800)-16)};
-  drawRoutingLabels(ctx,layoutRoutingLabels(entries,{bounds:area,occupied:[...occupied,...markers],measure:label=>ctx.measureText(label).width}));
   for (const handle of items.handles) {
     if (handle.kind === "insert" && !editing) continue;
     const p = screen(handle.point); const active = editSelection?.kind === handle.kind && editSelection.id === handle.id;
     ctx.fillStyle = active ? "#ea580c" : "#fff"; ctx.strokeStyle = "#b66b00"; ctx.lineWidth = 2;
     if (handle.kind === "node") { ctx.fillRect(p.x - 6, p.y - 6, 12, 12); ctx.strokeRect(p.x - 6, p.y - 6, 12, 12); }
     else { ctx.beginPath(); ctx.arc(p.x, p.y, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(p.x - 4, p.y); ctx.lineTo(p.x + 4, p.y); ctx.moveTo(p.x, p.y - 4); ctx.lineTo(p.x, p.y + 4); ctx.stroke(); }
+  }
+  // Имя выбранного прохода — короткая подпись у знака, а не выноска через план.
+  if (selectedPassage) {
+    const width = ctx.measureText(selectedPassage.text).width + 10;
+    const box = { x: selectedPassage.at.x + 11, y: selectedPassage.at.y - 22, width, height: 17 };
+    ctx.fillStyle = "#ffffffef"; ctx.fillRect(box.x, box.y, box.width, box.height);
+    ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1; ctx.strokeRect(box.x, box.y, box.width, box.height);
+    ctx.fillStyle = "#173952"; ctx.fillText(selectedPassage.text, box.x + 5, box.y + box.height - 4);
   }
   ctx.restore();
 }

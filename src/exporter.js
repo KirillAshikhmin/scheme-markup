@@ -47,7 +47,8 @@ import { pdfDocument, pdfImage } from "./pdf.js";
 import { projectFileName, writeZip } from "./projectFile.js";
 import { pngWithDpi } from "./pngDpi.js";
 import { tableSections, tableRowCount } from "./tables.js";
-import { layoutRoutingLabels, drawRoutingLabels } from "./routing/render.js";
+import { layoutRoutingLabels, drawRoutingLabels, routingPlanLabels, drawRoutingPassageSign } from "./routing/render.js";
+import { ROUTING_SYSTEM_PAINT, routingSystemList, routingSystemPaint } from "./routing/systemStyle.js";
 import { routingOutputCell } from "./routing/presentation.js";
 import {
   GOST_DPI_SCALE_DEFAULT,
@@ -209,7 +210,6 @@ const ROUTING_PAGE_DETAILS_RULE = 83;
 const ROUTING_TABLE_TOP = 181;
 
 const routingPrintFont = (size,weight) => drawFont(size,weight,fontFamilyOf(FONT_SYSTEM));
-const ROUTING_ROUTE_COLOR = {power:"#1d4f97",signal:"#655018",dali:"#06756a",modbusRtu:"#862e8f",ledDc:"#ad365f"};
 const ROUTING_TABLE_WIDTHS = {
   routeLegend:[.08,.32,.46,.14],
   journal:[.12,.094,.057,.065,.056,.062,.066,.07,.069,.07,.19,.081],
@@ -289,44 +289,49 @@ function exportRoutingPlan(ctx, project, sheet, image, width, height) {
   drawDrawing(ctx,{project,schemeId:sheet.floor.schemeId,bridge,letters:false});
   ctx.font=routingPrintFont(15);
   const occupied=[];
-  ctx.fillStyle="#4e586a";
-  for (const mark of project.marks || []) {
-    if (!sheet.markIds.includes(mark.id)) continue;
-    const mm=effectiveMarkPlace(project,mark)?.atMm;
-    if (!mm) continue;
-    const p=bridge.toScreen(mm);
-    ctx.fillRect(p.x-2,p.y-2,4,4);
-    const label=labelOf(project,mark.id);
-    ctx.fillText(label,p.x+5,p.y-5,130);
-    occupied.push({x:p.x+3,y:p.y-21,width:Math.min(130,ctx.measureText(label).width)+4,height:19});
-  }
+  // Осмысленные обозначения: электроточки и узлы трасс. Участки «У…» на
+  // плане не печатаются — они живут в диагностической ведомости.
+  const planNodes=(project.routingNodes||[]).filter(node=>node.schemeId===sheet.floor.schemeId);
+  const annotations=routingPlanLabels(project,sheet.floor.schemeId,planNodes).map(entry=>({...entry,point:bridge.toScreen(entry.point)}));
   const systems = new Set();
   for (const route of sheet.routes) {
     if (route.points.length<2) continue;
     const points=route.points.map(screen);
-    const color=ROUTING_ROUTE_COLOR[route.system] || "#334155";
-    if (route.system) systems.add(route.system);
-    ctx.beginPath();
-    points.forEach((p,i)=>i ? ctx.lineTo(p.x,p.y) : ctx.moveTo(p.x,p.y));
-    ctx.lineWidth=3;
-    ctx.strokeStyle=color;
-    ctx.setLineDash(route.status==="reserve" || route.schemeId!==route.toSchemeId ? [9,6] : []);
-    ctx.stroke();
+    const keys=routingSystemList(route.systems?.length?route.systems:[route.system]);
+    for (const key of keys) if (key) systems.add(key);
+    const dash=route.status==="reserve" || route.schemeId!==route.toSchemeId ? [9,6] : [];
+    ctx.setLineDash(dash);
+    if(keys.length<=1){
+      ctx.beginPath();
+      points.forEach((p,i)=>i ? ctx.lineTo(p.x,p.y) : ctx.moveTo(p.x,p.y));
+      ctx.lineWidth=3;
+      ctx.strokeStyle=routingSystemPaint(keys[0]).ink;
+      ctx.stroke();
+    }else{
+      const spread=1.2*(keys.length-1);
+      keys.forEach((key,index)=>{
+        const offset=-spread+2*spread*(index/(keys.length-1));
+        ctx.strokeStyle=routingSystemPaint(key).ink;ctx.lineWidth=2.4;
+        ctx.beginPath();
+        for(let i=1;i<points.length;i++){
+          const a=points[i-1],b=points[i],length=Math.hypot(b.x-a.x,b.y-a.y);
+          if(!length)continue;
+          const nx=-(b.y-a.y)/length*offset,ny=(b.x-a.x)/length*offset;
+          ctx.moveTo(a.x+nx,a.y+ny);ctx.lineTo(b.x+nx,b.y+ny);
+        }
+        ctx.stroke();
+      });
+    }
     ctx.setLineDash([]);
     occupied.push(...points.map(p=>({x:p.x-10,y:p.y-10,width:20,height:20})));
   }
   ctx.font=routingPrintFont(16,650);
-  const annotations=(sheet.annotations||[]).map(item=>({...item,point:screen(item.point)}));
-  drawRoutingLabels(ctx,layoutRoutingLabels(annotations,{bounds:{x:margin,y:173,width:width-2*margin,height:height-350},occupied,measure:label=>ctx.measureText(label).width,lineHeight:24}));
-  sheet.passages.forEach(passage=>{
-    if (!passage.point) return;
-    const p=screen(passage.point);
-    ctx.strokeStyle=passage.confirmed ? "#007265" : "#bb4822";
-    ctx.lineWidth=3;
-    ctx.strokeRect(p.x-8,p.y-8,16,16);
-    ctx.fillStyle=ctx.strokeStyle;
-
-  });
+  drawRoutingLabels(ctx,layoutRoutingLabels(annotations,{bounds:{x:margin,y:173,width:width-2*margin,height:height-350},occupied,measure:label=>ctx.measureText(label.text??label.mark).width,lineHeight:24,reach:150}));
+  for(const passage of sheet.passages){
+    if (!passage.point) continue;
+    const at=screen(passage.point);
+    drawRoutingPassageSign(ctx,at,{confirmed:passage.confirmed === true,scale:1.4});
+  }
   const metric = value=>Number.isFinite(value) ? value : "—";
   const notes = [
     text("routingOutput.base",{height:metric(sheet.floor.baseMm)}),
@@ -337,9 +342,9 @@ function exportRoutingPlan(ctx, project, sheet, image, width, height) {
   ctx.font=routingPrintFont(18);
   ctx.fillText(notes.join("    •    "),margin,height-145,width-margin*2);
   let legendX=margin;
-  for (const system of systems) {
-    const label=strings.routing.systems[system];
-    ctx.fillStyle=ROUTING_ROUTE_COLOR[system];
+  for (const system of routingSystemList([...systems])) {
+    const label=strings.routing.systems[system] || system;
+    ctx.fillStyle=routingSystemPaint(system).ink;
     ctx.fillRect(legendX,height-127,20,4);
     ctx.fillText(label,legendX+27,height-121);
     legendX+=ctx.measureText(label).width+48;
@@ -352,7 +357,7 @@ function exportRoutingPlan(ctx, project, sheet, image, width, height) {
 function exportRoutingDiagram(ctx, sheet, width, height) {
   const words=strings.routingOutput;
   const margin=ROUTING_PAGE_MARGIN;
-  const color=ROUTING_ROUTE_COLOR[sheet.system] || "#334155";
+  const color=routingSystemPaint(sheet.system).ink;
   const columns=new Map();
   for (const node of sheet.nodes) {
     if (!columns.has(node.depth)) columns.set(node.depth,[]);
