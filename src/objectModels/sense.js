@@ -50,4 +50,13 @@ export const MODELS_SENSE = {
     modelBox("case", { x: -0.42, width: 0.84, y: -0.1, depth: 0.45, z: 0.12, height: 0.76 }),
     modelBox("mount", { x: -0.12, width: 0.24, y: 0.35, depth: 0.15, z: 0.3, height: 0.4, material: "metal" }),
   ),
+  // Датчик дыма (правка 2026-12-05, слова заказчика: «давай всё добавим»).
+  // Имитация знает устройство `smoke` (`sim/catalog.js`), а ни изображения, ни
+  // тела у метки не было — выбирать приходилось чужое. Потолочная шайба:
+  // основание, тёмное кольцо и светлый купол.
+  smoke: modelParts(
+    modelCyl("base", { z: 0, height: 0.18 }),
+    modelCyl("ring", { x: -0.44, width: 0.88, y: -0.44, depth: 0.88, z: 0.18, height: 0.08, material: "dark" }),
+    modelCyl("dome", { x: -0.36, width: 0.72, y: -0.36, depth: 0.72, z: 0.26, height: 0.74, material: "light" }),
+  ),
 };

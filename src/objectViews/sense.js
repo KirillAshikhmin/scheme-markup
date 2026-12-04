@@ -83,4 +83,16 @@ export const VIEWS_SENSE = {
       viewLine(-0.2, 0.2, -0.2, 0.42),
     ),
   },
+  // Датчик дыма (правка 2026-12-05): потолочная шайба с кольцом и дугами
+  // дыма — так его и обозначают на плане.
+  smoke: {
+    shapes: [],
+    mm: { width: 110, height: 110 },
+    parts: viewParts(
+      viewCircle(0, 0, 0.46),
+      viewCircle(0, 0, 0.28),
+      viewArc(0, -0.04, 0.16, Math.PI * 0.15, Math.PI * 0.85, false),
+      viewArc(0, -0.12, 0.24, Math.PI * 0.15, Math.PI * 0.85, false),
+    ),
+  },
 };

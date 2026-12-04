@@ -558,7 +558,11 @@ const REDRAWN_T264 = ["vacuum"];
 // `climateSensor`, `thermostat`, `warmFloor`, `xmasTree`, `lightSensor` —
 // датчик климата, термостат, тёплый пол, новогодняя ель и датчик
 // освещённости: правки после сборки сценариев.
-const ADDED_AFTER = ["vent", "mirror", "chandelier", "climateSensor", "thermostat", "warmFloor", "xmasTree", "lightSensor"];
+// Правка 2026-12-05: пять новых изображений меток по слову владельца —
+// датчик дыма, умный замок, вызывная панель, потолочный вентилятор и
+// настенный осушитель. Вещи каталога той же правки приходят сюда через
+// `ADDED_OBJECTS`, а эти пять — нет: они метки.
+const ADDED_AFTER = ["vent", "mirror", "chandelier", "climateSensor", "thermostat", "warmFloor", "xmasTree", "lightSensor", "smoke", "lock", "doorbell", "ceilingFan", "dehumidifierWall"];
 
 // Вещи встроенного каталога (таск 154). Они живут в том же реестре, что
 // изображения меток, и отпечатка «до» у них тоже нет и быть не может —

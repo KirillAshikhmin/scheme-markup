@@ -287,7 +287,9 @@ export const MODELS_OBJECTS = {
   // Шкаф: корпус и фасад. Он же «шкаф» из брифа — вид и вещь каталога здесь
   // одно и то же.
   cabinet: modelParts(
-    modelBox("door", { x: -0.46, width: 0.92, y: -0.5, depth: 0.15, z: 0.03, height: 0.94, material: "light", leaf: true }),
+    modelBox("door", { x: -0.46, width: 0.92, y: -0.48, depth: 0.13, z: 0.03, height: 0.94, material: "light", leaf: true }),
+    modelBox("handle", { x: 0.34, width: 0.03, y: -0.5, depth: 0.15, z: 0.42, height: 0.16, material: "metal" }),
+    modelBox("plinth", { x: -0.46, width: 0.92, y: -0.46, depth: 0.12, z: 0, height: 0.03, material: "dark" }),
     modelBox("case", { y: -0.35, depth: 0.85 }),
   ),
   // ——— гардеробная, обувница и вешалка (правка 2026-10-27) ———
@@ -342,8 +344,10 @@ export const MODELS_OBJECTS = {
   // читается стол по столешнице.
   table: modelParts(
     modelBox("top", { z: 0.88, height: 0.12, material: "light" }),
-    modelBox("legLeft", { x: -0.46, width: 0.16, y: -0.3, depth: 0.6, z: 0, height: 0.88 }),
-    modelBox("legRight", { x: 0.3, width: 0.16, y: -0.3, depth: 0.6, z: 0, height: 0.88 }),
+    modelBox("legFrontLeft", { x: -0.46, width: 0.08, y: -0.42, depth: 0.08, z: 0, height: 0.88 }),
+    modelBox("legFrontRight", { x: 0.38, width: 0.08, y: -0.42, depth: 0.08, z: 0, height: 0.88 }),
+    modelBox("legBackLeft", { x: -0.46, width: 0.08, y: 0.34, depth: 0.08, z: 0, height: 0.88 }),
+    modelBox("legBackRight", { x: 0.38, width: 0.08, y: 0.34, depth: 0.08, z: 0, height: 0.88 }),
   ),
   // Кровать: каркас, матрас, спинка — «матрас плюс спинка» заказчика, плюс то,
   // на чём они лежат. Спинка сзади, в головах: перёд кровати — её ножной край,
@@ -435,13 +439,27 @@ export const MODELS_OBJECTS = {
   ),
   // Полотенцесушитель уехал к меткам (таск 186, G279): тело то же, лежит оно
   // теперь в `objectModels/things.js`.
-  // Душ: стойка и лейка. **Поддона нет** — таск 177, слова заказчика «У Душа
-  // убери поддон»: плита во весь габарит читалась ступенью посреди санузла, а
-  // ставят сегодня трап в полу. Решение таска 154 «душ стоит на полу» при этом
-  // осталось: стойка начинается от нуля, то есть от пола, а не от борта.
+  // Душ: **кабина без поддона** — стеклянная, со стойкой и лейкой. Поддон
+  // убран словом заказчика (таск 177): «У Душа убери поддон» — плита во весь
+  // габарит читалась ступенью посреди санузла, а ставят сегодня трап в полу.
+  // Поэтому у кабины нет ни ступени, ни борта: стекло стоит прямо от пола.
+  //
+  // Правка 2026-12-05 (слово заказчика: «улучшим все модели»): прежде это была
+  // одна стойка с лейкой на габарите 900 × 900 × 2200, и душ не читался вовсе.
+  // Теперь угловая кабина: задняя и правая стенки плотные (к ним примыкают
+  // стены санузла), левая и передняя — стекло, сверху штанга, на задней стенке
+  // смеситель, на переднем стекле ручка. Доли от габарита: стекло до 0.93
+  // (2046 мм), смеситель на 0.45 (990 мм) — под руку.
   shower: modelParts(
-    modelBox("riser", { x: -0.07, width: 0.14, y: 0.3, depth: 0.14, z: 0, height: 0.92, material: "metal" }),
-    modelBox("head", { x: -0.18, width: 0.36, y: 0.05, depth: 0.35, z: 0.92, height: 0.08, material: "light" }),
+    modelBox("back", { x: -0.5, width: 1, y: 0.44, depth: 0.06, z: 0, height: 0.93, material: "light" }),
+    modelBox("side", { x: 0.44, width: 0.06, y: -0.5, depth: 0.94, z: 0, height: 0.93, material: "light" }),
+    modelBox("glassLeft", { x: -0.5, width: 0.04, y: -0.5, depth: 0.88, z: 0.01, height: 0.92, material: "glass", clear: "glass" }),
+    modelBox("glassFront", { x: -0.42, width: 0.8, y: -0.48, depth: 0.03, z: 0.01, height: 0.92, material: "glass", clear: "glass" }),
+    modelBox("rail", { x: -0.5, width: 1, y: -0.5, depth: 0.94, z: 0.94, height: 0.03, material: "metal" }),
+    modelBox("mixer", { x: -0.32, width: 0.64, y: 0.38, depth: 0.08, z: 0.45, height: 0.05, material: "metal" }),
+    modelBox("riser", { x: -0.05, width: 0.1, y: 0.38, depth: 0.1, z: 0.5, height: 0.42, material: "metal" }),
+    modelBox("head", { x: -0.2, width: 0.4, y: 0.1, depth: 0.3, z: 0.89, height: 0.04, material: "light" }),
+    modelBox("handle", { x: 0.28, width: 0.03, y: -0.5, depth: 0.07, z: 0.44, height: 0.16, material: "metal" }),
   ),
   // Тумба: корпус и два ящика. Двумя ящиками и отличается от шкафа с его одним
   // фасадом — на кадре это видно сразу.
@@ -482,17 +500,31 @@ export const MODELS_OBJECTS = {
     modelBox("canvas", { x: -0.42, width: 0.84, y: -0.5, depth: 0.5, z: 0.08, height: 0.84, material: "light", art: "geometry" }),
     modelBox("frame", { y: 0, depth: 0.5 }),
   ),
-  // Плита: тёмная варочная поверхность сверху, стекло дверцы спереди.
+  // Плита: тёмная варочная поверхность с четырьмя конфорками, панель
+  // управления, ручка духовки и стекло дверцы (правка 2026-12-05: прежде была
+  // глухая коробка, и по виду её нельзя было отличить от тумбы). Доли от
+  // габарита 600 × 600 × 900: конфорки на 0.93 (837 мм), ручка духовки на
+  // 0.72 (648 мм), панель на 0.74–0.84.
   stove: modelParts(
-    modelBox("oven", { x: -0.4, width: 0.8, y: -0.5, depth: 0.2, z: 0.1, height: 0.72, material: "glass" }),
     modelBox("case", { y: -0.3, depth: 0.8, z: 0, height: 0.9 }),
-    modelBox("hob", { z: 0.9, height: 0.1, material: "dark" }),
+    modelBox("oven", { x: -0.4, width: 0.8, y: -0.48, depth: 0.18, z: 0.1, height: 0.62, material: "glass" }),
+    modelBox("handle", { x: -0.36, width: 0.72, y: -0.5, depth: 0.06, z: 0.7, height: 0.035, material: "metal" }),
+    modelBox("panel", { x: -0.4, width: 0.8, y: -0.48, depth: 0.18, z: 0.74, height: 0.1, material: "dark" }),
+    modelBox("hob", { z: 0.9, height: 0.03, material: "dark" }),
+    modelCyl("burner1", { x: -0.4, width: 0.3, y: -0.4, depth: 0.3, z: 0.932, height: 0.018, material: "metal" }),
+    modelCyl("burner2", { x: 0.1, width: 0.3, y: -0.4, depth: 0.3, z: 0.932, height: 0.018, material: "metal" }),
+    modelCyl("burner3", { x: -0.4, width: 0.3, y: 0.1, depth: 0.3, z: 0.932, height: 0.018, material: "metal" }),
+    modelCyl("burner4", { x: 0.1, width: 0.3, y: 0.1, depth: 0.3, z: 0.932, height: 0.018, material: "metal" }),
   ),
-  // Посудомойка: фасад во всю высоту и тёмная панель кнопок над ним. Люка у
-  // неё нет — этим и отличается от стиральной машины.
+  // Посудомойка: фасад во всю высоту, ручка и панель кнопок над ним. Люка у
+  // неё нет — этим и отличается от стиральной машины. Ручка и полоса кнопок
+  // добавлены правкой 2026-12-05: прежде фасад был гладким, и машина читалась
+  // шкафчиком.
   dishwasher: modelParts(
-    modelBox("front", { x: -0.46, width: 0.92, y: -0.5, depth: 0.2, z: 0, height: 0.86, material: "light" }),
-    modelBox("panel", { x: -0.46, width: 0.92, y: -0.5, depth: 0.2, z: 0.86, height: 0.14, material: "dark" }),
+    modelBox("front", { x: -0.46, width: 0.92, y: -0.46, depth: 0.16, z: 0, height: 0.86, material: "light" }),
+    modelBox("panel", { x: -0.46, width: 0.92, y: -0.46, depth: 0.16, z: 0.86, height: 0.14, material: "dark" }),
+    modelBox("handle", { x: -0.3, width: 0.6, y: -0.5, depth: 0.06, z: 0.8, height: 0.03, material: "metal" }),
+    modelBox("buttons", { x: -0.4, width: 0.34, y: -0.5, depth: 0.06, z: 0.9, height: 0.05, material: "metal" }),
     modelBox("case", { y: -0.3, depth: 0.8 }),
   ),
   // ——— мягкая мебель и столы таска 177 (G262) ———
@@ -501,27 +533,37 @@ export const MODELS_OBJECTS = {
   // краям. Перёд у вещи — её лицо (`y: -0.5`), поэтому спинка уходит назад, в
   // стену, а садятся с лица: то же, что у кровати с её спинкой в головах.
   sofa: modelParts(
-    modelBox("back", { y: 0.2, depth: 0.3 }),
-    modelBox("seat", { x: -0.46, width: 0.92, y: -0.42, depth: 0.62, z: 0, height: 0.5, material: "light" }),
-    modelBox("armLeft", { x: -0.5, width: 0.12, y: -0.5, depth: 0.7, z: 0, height: 0.62 }),
-    modelBox("armRight", { x: 0.38, width: 0.12, y: -0.5, depth: 0.7, z: 0, height: 0.62 }),
+    modelBox("back", { y: 0.2, depth: 0.3, z: 0.08, height: 0.92 }),
+    modelBox("seat", { x: -0.46, width: 0.92, y: -0.42, depth: 0.62, z: 0.08, height: 0.42, material: "light" }),
+    modelBox("armLeft", { x: -0.5, width: 0.12, y: -0.5, depth: 0.7, z: 0.08, height: 0.54 }),
+    modelBox("armRight", { x: 0.38, width: 0.12, y: -0.5, depth: 0.7, z: 0.08, height: 0.54 }),
+    modelBox("legFrontLeft", { x: -0.46, width: 0.06, y: -0.46, depth: 0.06, z: 0, height: 0.08, material: "dark" }),
+    modelBox("legFrontRight", { x: 0.4, width: 0.06, y: -0.46, depth: 0.06, z: 0, height: 0.08, material: "dark" }),
+    modelBox("legBackLeft", { x: -0.46, width: 0.06, y: 0.4, depth: 0.06, z: 0, height: 0.08, material: "dark" }),
+    modelBox("legBackRight", { x: 0.4, width: 0.06, y: 0.4, depth: 0.06, z: 0, height: 0.08, material: "dark" }),
   ),
   // Кресло — тот же разбор, но на одно место, и доли у него **свои**: сиденье
   // уже, подлокотники толще, спинка ниже по доле. Повтори я доли дивана —
   // отпечатки силуэтов совпали бы, и две разные вещи стали бы одной.
   armchair: modelParts(
-    modelBox("back", { y: 0.16, depth: 0.34 }),
-    modelBox("seat", { x: -0.34, width: 0.68, y: -0.4, depth: 0.56, z: 0, height: 0.46, material: "light" }),
-    modelBox("armLeft", { x: -0.5, width: 0.2, y: -0.46, depth: 0.62, z: 0, height: 0.58 }),
-    modelBox("armRight", { x: 0.3, width: 0.2, y: -0.46, depth: 0.62, z: 0, height: 0.58 }),
+    modelBox("back", { y: 0.16, depth: 0.34, z: 0.08, height: 0.92 }),
+    modelBox("seat", { x: -0.34, width: 0.68, y: -0.4, depth: 0.56, z: 0.08, height: 0.38, material: "light" }),
+    modelBox("armLeft", { x: -0.5, width: 0.2, y: -0.46, depth: 0.62, z: 0.08, height: 0.5 }),
+    modelBox("armRight", { x: 0.3, width: 0.2, y: -0.46, depth: 0.62, z: 0.08, height: 0.5 }),
+    modelBox("legFrontLeft", { x: -0.46, width: 0.06, y: -0.44, depth: 0.06, z: 0, height: 0.08, material: "dark" }),
+    modelBox("legFrontRight", { x: 0.4, width: 0.06, y: -0.44, depth: 0.06, z: 0, height: 0.08, material: "dark" }),
+    modelBox("legBackLeft", { x: -0.46, width: 0.06, y: 0.38, depth: 0.06, z: 0, height: 0.08, material: "dark" }),
+    modelBox("legBackRight", { x: 0.4, width: 0.06, y: 0.38, depth: 0.06, z: 0, height: 0.08, material: "dark" }),
   ),
   // Журнальный стол: светлая столешница, полка под ней и две опоры. Полкой он
   // и отличается от обеденного — у того под столешницей пусто.
   coffeeTable: modelParts(
     modelBox("top", { z: 0.78, height: 0.22, material: "light" }),
     modelBox("shelf", { x: -0.36, width: 0.72, y: -0.36, depth: 0.72, z: 0.2, height: 0.1, material: "light" }),
-    modelBox("legLeft", { x: -0.44, width: 0.1, y: -0.2, depth: 0.4, z: 0, height: 0.78 }),
-    modelBox("legRight", { x: 0.34, width: 0.1, y: -0.2, depth: 0.4, z: 0, height: 0.78 }),
+    modelBox("legFrontLeft", { x: -0.44, width: 0.08, y: -0.44, depth: 0.08, z: 0, height: 0.78 }),
+    modelBox("legFrontRight", { x: 0.36, width: 0.08, y: -0.44, depth: 0.08, z: 0, height: 0.78 }),
+    modelBox("legBackLeft", { x: -0.44, width: 0.08, y: 0.36, depth: 0.08, z: 0, height: 0.78 }),
+    modelBox("legBackRight", { x: 0.36, width: 0.08, y: 0.36, depth: 0.08, z: 0, height: 0.78 }),
   ),
   // Компьютерный стол с креслом — **одна модель на одну вещь**: столешница с
   // монитором у задней кромки и кресло перед ней. Высота габарита здесь по
@@ -615,10 +657,14 @@ export const MODELS_OBJECTS = {
   // Телевизор уехал к меткам (таск 186, G279): тело то же, лежит оно теперь в
   // `objectModels/things.js`.
 
-  // Холодильник: две дверцы со швом между ними — по шву его и узнают.
+  // Холодильник: две дверцы со швом между ними — по шву его и узнают. Ручки и
+  // экран добавлены правкой 2026-12-05: гладкие дверцы читались шкафом.
   fridge: modelParts(
-    modelBox("doorHigh", { x: -0.46, width: 0.92, y: -0.5, depth: 0.18, z: 0.36, height: 0.62, material: "light" }),
-    modelBox("doorLow", { x: -0.46, width: 0.92, y: -0.5, depth: 0.18, z: 0.02, height: 0.31, material: "light" }),
+    modelBox("doorHigh", { x: -0.46, width: 0.92, y: -0.46, depth: 0.16, z: 0.36, height: 0.62, material: "light" }),
+    modelBox("doorLow", { x: -0.46, width: 0.92, y: -0.46, depth: 0.16, z: 0.02, height: 0.31, material: "light" }),
+    modelBox("handleHigh", { x: 0.3, width: 0.035, y: -0.5, depth: 0.08, z: 0.44, height: 0.3, material: "metal" }),
+    modelBox("handleLow", { x: 0.3, width: 0.035, y: -0.5, depth: 0.08, z: 0.06, height: 0.2, material: "metal" }),
+    modelBox("display", { x: -0.22, width: 0.44, y: -0.5, depth: 0.06, z: 0.86, height: 0.08, material: "dark" }),
     modelBox("case", { y: -0.32, depth: 0.82 }),
   ),
 
@@ -807,8 +853,13 @@ export const MODELS_OBJECTS = {
   // Бойлер: бак цилиндром и кронштейн к стене. Цилиндр здесь обязателен —
   // круглый бок и есть то, чем бойлер отличается от шкафа.
   waterHeater: modelParts(
-    modelCyl("tank", { x: -0.46, width: 0.92, y: -0.46, depth: 0.84, z: 0.04, height: 0.92 }),
+    modelCyl("tank", { x: -0.46, width: 0.92, y: -0.46, depth: 0.84, z: 0.12, height: 0.84 }),
     modelBox("bracket", { x: -0.2, width: 0.4, y: 0.3, depth: 0.2, z: 0.2, height: 0.6, material: "metal" }),
+    // Патрубки и панель (правка 2026-12-05): бак читался одной бочкой, а у
+    // бойлера видно подводку снизу и регулятор на боку.
+    modelBox("pipeCold", { x: -0.34, width: 0.06, y: -0.4, depth: 0.06, z: 0, height: 0.14, material: "metal" }),
+    modelBox("pipeHot", { x: 0.28, width: 0.06, y: -0.4, depth: 0.06, z: 0, height: 0.14, material: "metal" }),
+    modelBox("panel", { x: -0.12, width: 0.24, y: -0.48, depth: 0.06, z: 0.5, height: 0.1, material: "dark" }),
   ),
   // Коллектор: шкаф, гребёнка поперёк и выход петель книзу.
   manifold: modelParts(
@@ -830,7 +881,12 @@ export const MODELS_OBJECTS = {
   // Камин: портал, тёмная топка в нём и полка сверху.
   fireplace: modelParts(
     modelBox("case", { z: 0, height: 0.92 }),
-    modelBox("firebox", { x: -0.34, width: 0.68, y: -0.5, depth: 0.5, z: 0.12, height: 0.5, material: "dark" }),
+    modelBox("firebox", { x: -0.34, width: 0.68, y: -0.46, depth: 0.46, z: 0.12, height: 0.5, material: "dark" }),
+    // Дрова и пламя (правка 2026-12-05): топка была глухим тёмным
+    // прямоугольником. Пламя светится, когда у камина включено устройство, —
+    // то же правило `lit`, что у ламп и экрана.
+    modelBox("logs", { x: -0.2, width: 0.4, y: -0.5, depth: 0.1, z: 0.16, height: 0.06, material: "dark" }),
+    modelBox("flame", { x: -0.16, width: 0.32, y: -0.5, depth: 0.06, z: 0.225, height: 0.255, material: "light", lit: true }),
     modelBox("mantel", { x: -0.5, width: 1, y: -0.5, depth: 1, z: 0.92, height: 0.08, material: "light" }),
   ),
   // Кухонный остров: светлая столешница, тумба под ней и цоколь. От стола его
@@ -839,6 +895,11 @@ export const MODELS_OBJECTS = {
     modelBox("top", { z: 0.9, height: 0.1, material: "light" }),
     modelBox("body", { x: -0.48, width: 0.96, y: -0.48, depth: 0.96, z: 0.08, height: 0.82 }),
     modelBox("plinth", { x: -0.44, width: 0.88, y: -0.44, depth: 0.88, z: 0, height: 0.08, material: "dark" }),
+    // Ящики на лице (правка 2026-12-05): глухая тумба читалась столом.
+    modelBox("drawerHigh", { x: -0.44, width: 0.88, y: -0.48, depth: 0.08, z: 0.5, height: 0.28, material: "light" }),
+    modelBox("drawerLow", { x: -0.44, width: 0.88, y: -0.48, depth: 0.08, z: 0.18, height: 0.28, material: "light" }),
+    modelBox("handleHigh", { x: -0.12, width: 0.24, y: -0.5, depth: 0.1, z: 0.62, height: 0.03, material: "metal" }),
+    modelBox("handleLow", { x: -0.12, width: 0.24, y: -0.5, depth: 0.1, z: 0.3, height: 0.03, material: "metal" }),
   ),
   // Барная стойка: столешница, тумба и подножка у лица — за неё и держат ноги,
   // сидя на барном табурете.
@@ -899,8 +960,10 @@ export const MODELS_OBJECTS = {
   ),
   kitchenCabinet: modelParts(
     modelBox("case", { y: -0.3, depth: 0.8 }),
-    modelBox("doorLeft", { x: -0.46, width: 0.45, y: -0.5, depth: 0.22, z: 0.06, height: 0.88, material: "light", leaf: true }),
-    modelBox("doorRight", { x: 0.01, width: 0.45, y: -0.5, depth: 0.22, z: 0.06, height: 0.88, material: "light", leaf: true }),
+    modelBox("doorLeft", { x: -0.46, width: 0.45, y: -0.48, depth: 0.2, z: 0.06, height: 0.88, material: "light", leaf: true }),
+    modelBox("doorRight", { x: 0.01, width: 0.45, y: -0.48, depth: 0.2, z: 0.06, height: 0.88, material: "light", leaf: true }),
+    modelBox("handleLeft", { x: -0.1, width: 0.03, y: -0.5, depth: 0.24, z: 0.5, height: 0.12, material: "metal" }),
+    modelBox("handleRight", { x: 0.07, width: 0.03, y: -0.5, depth: 0.24, z: 0.5, height: 0.12, material: "metal" }),
   ),
   // Стеллаж: боковины и две полки между ними. Полки видны насквозь — у шкафа
   // на их месте сплошной фасад, и в кадре это две разные вещи.
@@ -941,20 +1004,110 @@ export const MODELS_OBJECTS = {
     modelBox("stem", { x: -0.04, width: 0.08, y: -0.04, depth: 0.08, z: 0.04, height: 0.74, material: "metal" }),
     modelCyl("shade", { x: -0.5, width: 1, y: -0.5, depth: 1, z: 0.78, height: 0.22, material: "light" }),
   ),
-  // Автомобиль: кузов, остекление кабины и два колёсных ряда. Колёса ряд за
-  // ряд, а не четырьмя цилиндрами: цилиндр стоит десять граней, четыре колеса
-  // съели бы весь предел вещи (сорок граней при потолке тридцать), а узнаётся
-  // машина просветом под кузовом и тёмной полосой колёс.
+  // Настольная лампа (правка 2026-12-05): основание, стойка и светящийся
+  // абажур. Тело общее с меткой: имя изображения и ключ каталога — `tableLamp`,
+  // и реестр меток берёт модель по нему же.
+  tableLamp: modelParts(
+    modelCyl("base", { x: -0.32, width: 0.64, y: -0.32, depth: 0.64, z: 0, height: 0.05, material: "metal" }),
+    modelBox("stem", { x: -0.03, width: 0.06, y: -0.03, depth: 0.06, z: 0.05, height: 0.5, material: "metal" }),
+    modelCyl("shade", { x: -0.5, width: 1, y: -0.5, depth: 1, z: 0.5, height: 0.5, material: "light", lit: true }),
+  ),
+  // Автомобиль: кузов, остекление кабины, крыша и **четыре колеса** (правка
+  // 2026-12-05). Прежде колёса были двумя брусками во всю длину: при потолке
+  // тридцать граней четыре цилиндра съели бы сорок, и брусок был честной
+  // уступкой. Потолок вещи давно девяносто — уступка стала ошибкой, и колёса
+  // теперь круглые.
   //
-  // Доли от габарита 1800 × 4600 × 1500: кузов от 0.12 — просвет 180 мм, как у
-  // легковой; кабина от 0.62 — крыша 930…1500; колёса 0.4 высоты — это 600 мм
-  // диаметра, ходовое колесо в сборе. Капот от лица до кабины: перёд вещи —
-  // бампер.
+  // Доли от габарита 1800 × 4600 × 1500: кузов от 0.12 — просвет 180 мм;
+  // кабина от 0.54 — крыша 1320…1350; колёса 0.4 высоты (600 мм) с осью поперёк
+  // машины (`axis: "x"`), пара по краям габарита. Перед вещи — бампер, поэтому
+  // фары и решётка стоят у `y = −0.5`, а кузов за ними начинается с −0.46.
   car: modelParts(
-    modelBox("body", { z: 0.12, height: 0.5 }),
-    modelBox("cabin", { x: -0.44, width: 0.88, y: -0.1, depth: 0.44, z: 0.62, height: 0.38, material: "glass" }),
-    modelBox("wheelFront", { y: -0.36, depth: 0.13, z: 0, height: 0.4, material: "dark" }),
-    modelBox("wheelRear", { y: 0.2, depth: 0.13, z: 0, height: 0.4, material: "dark" }),
+    modelBox("body", { x: -0.42, width: 0.84, y: -0.46, depth: 0.96, z: 0.12, height: 0.42 }),
+    modelBox("cabin", { x: -0.34, width: 0.68, y: -0.08, depth: 0.4, z: 0.542, height: 0.3, material: "glass" }),
+    modelBox("roof", { x: -0.34, width: 0.68, y: -0.08, depth: 0.4, z: 0.845, height: 0.055 }),
+    modelTube("wheelFrontLeft", { x: -0.5, width: 0.12, y: -0.44, depth: 0.4, z: 0, height: 0.4, axis: "x", material: "dark" }),
+    modelTube("wheelFrontRight", { x: 0.38, width: 0.12, y: -0.44, depth: 0.4, z: 0, height: 0.4, axis: "x", material: "dark" }),
+    modelTube("wheelRearLeft", { x: -0.5, width: 0.12, y: 0.04, depth: 0.4, z: 0, height: 0.4, axis: "x", material: "dark" }),
+    modelTube("wheelRearRight", { x: 0.38, width: 0.12, y: 0.04, depth: 0.4, z: 0, height: 0.4, axis: "x", material: "dark" }),
+    modelBox("headlightLeft", { x: -0.36, width: 0.18, y: -0.5, depth: 0.06, z: 0.38, height: 0.08, material: "light" }),
+    modelBox("headlightRight", { x: 0.18, width: 0.18, y: -0.5, depth: 0.06, z: 0.38, height: 0.08, material: "light" }),
+    modelBox("grille", { x: -0.16, width: 0.32, y: -0.5, depth: 0.06, z: 0.24, height: 0.1, material: "dark" }),
+  ),
+
+  // ——— новые вещи правки 2026-12-05 («давай всё добавим») ————————————————
+  //
+  // Кухня, санузел, климат и электрика. Каждая — из тех же долей габарита, что
+  // и остальные вещи; встроенная техника стоит на своей высоте от пола, и
+  // модель от этого не меняется.
+  pouf: modelParts(
+    modelCyl("seat", { x: -0.5, width: 1, y: -0.5, depth: 1, z: 0.15, height: 0.7, material: "light" }),
+    modelCyl("base", { x: -0.4, width: 0.8, y: -0.4, depth: 0.8, z: 0, height: 0.15, material: "dark" }),
+  ),
+  // Биде: чаша, сиденье и кран сзади — унитаз без бачка, этим и отличается.
+  bidet: modelParts(
+    modelBox("foot", { x: -0.14, width: 0.28, y: -0.1, depth: 0.2, z: 0, height: 0.3 }),
+    modelCyl("bowl", { x: -0.42, width: 0.84, y: -0.44, depth: 0.78, z: 0.3, height: 0.5, material: "light" }),
+    modelCyl("seat", { x: -0.34, width: 0.68, y: -0.36, depth: 0.62, z: 0.8, height: 0.08, material: "dark" }),
+    modelBox("tap", { x: -0.06, width: 0.12, y: 0.4, depth: 0.1, z: 0.8, height: 0.12, material: "metal" }),
+  ),
+  // Микроволновка: корпус, стекло дверцы, панель кнопок и ручка.
+  microwave: modelParts(
+    modelBox("case", { y: -0.3, depth: 0.8, z: 0, height: 1 }),
+    modelBox("door", { x: -0.46, width: 0.62, y: -0.48, depth: 0.18, z: 0.12, height: 0.66, material: "glass" }),
+    modelBox("panel", { x: 0.2, width: 0.24, y: -0.48, depth: 0.16, z: 0.12, height: 0.66, material: "dark" }),
+    modelBox("handle", { x: 0.1, width: 0.03, y: -0.5, depth: 0.2, z: 0.3, height: 0.3, material: "metal" }),
+  ),
+  // Варочная панель: тонкая плита с четырьмя конфорками и полосой управления.
+  hob: modelParts(
+    modelBox("top", { y: -0.46, depth: 0.96, z: 0, height: 0.5, material: "dark" }),
+    modelBox("panel", { x: -0.4, width: 0.8, y: -0.5, depth: 0.1, z: 0.02, height: 0.12, material: "light" }),
+    modelCyl("burner1", { x: -0.4, width: 0.3, y: -0.4, depth: 0.3, z: 0.505, height: 0.295, material: "metal" }),
+    modelCyl("burner2", { x: 0.1, width: 0.3, y: -0.4, depth: 0.3, z: 0.505, height: 0.295, material: "metal" }),
+    modelCyl("burner3", { x: -0.4, width: 0.3, y: 0.1, depth: 0.3, z: 0.505, height: 0.295, material: "metal" }),
+    modelCyl("burner4", { x: 0.1, width: 0.3, y: 0.1, depth: 0.3, z: 0.505, height: 0.295, material: "metal" }),
+  ),
+  // Духовой шкаф: корпус, стекло дверцы, ручка и панель.
+  oven: modelParts(
+    modelBox("case", { y: -0.3, depth: 0.8, z: 0, height: 1 }),
+    modelBox("door", { x: -0.44, width: 0.88, y: -0.48, depth: 0.18, z: 0.1, height: 0.66, material: "glass" }),
+    modelBox("handle", { x: -0.4, width: 0.8, y: -0.5, depth: 0.2, z: 0.74, height: 0.05, material: "metal" }),
+    modelBox("panel", { x: -0.44, width: 0.88, y: -0.48, depth: 0.18, z: 0.82, height: 0.14, material: "dark" }),
+  ),
+  // Кофемашина: корпус сверху, лицо с панелью, поддон и чашка под ним.
+  coffeeMachine: modelParts(
+    modelBox("case", { x: -0.4, width: 0.8, y: -0.3, depth: 0.8, z: 0.35, height: 0.65 }),
+    modelBox("face", { x: -0.3, width: 0.6, y: -0.5, depth: 0.2, z: 0.45, height: 0.45, material: "dark" }),
+    modelBox("tray", { x: -0.3, width: 0.6, y: -0.5, depth: 0.4, z: 0.25, height: 0.05, material: "metal" }),
+    modelCyl("cup", { x: -0.08, width: 0.16, y: -0.44, depth: 0.12, z: 0.305, height: 0.1, material: "light" }),
+  ),
+  // Звуковая панель: длинная балка с тёмной решёткой и двумя ножками.
+  soundbar: modelParts(
+    modelBox("bar", { z: 0.25, height: 0.75 }),
+    modelBox("grille", { x: -0.46, width: 0.92, y: -0.5, depth: 0.12, z: 0.35, height: 0.55, material: "dark" }),
+    modelBox("footLeft", { x: -0.36, width: 0.08, y: -0.3, depth: 0.6, z: 0, height: 0.25, material: "metal" }),
+    modelBox("footRight", { x: 0.28, width: 0.08, y: -0.3, depth: 0.6, z: 0, height: 0.25, material: "metal" }),
+  ),
+  // Очиститель воздуха: тумба с тёмной решёткой посередине и светлой крышкой.
+  airPurifier: modelParts(
+    modelCyl("base", { x: -0.46, width: 0.92, y: -0.46, depth: 0.92, z: 0, height: 0.08, material: "dark" }),
+    modelCyl("grille", { x: -0.4, width: 0.8, y: -0.4, depth: 0.8, z: 0.08, height: 0.64, material: "dark" }),
+    modelCyl("top", { x: -0.46, width: 0.92, y: -0.46, depth: 0.92, z: 0.72, height: 0.28, material: "light" }),
+    modelBox("panel", { x: -0.08, width: 0.16, y: -0.48, depth: 0.06, z: 0.86, height: 0.06, material: "light" }),
+  ),
+  // Увлажнитель: низкий корпус и прозрачный бак сверху.
+  humidifier: modelParts(
+    modelCyl("body", { z: 0, height: 0.62 }),
+    modelCyl("tank", { x: -0.4, width: 0.8, y: -0.4, depth: 0.8, z: 0.62, height: 0.3, material: "glass" }),
+    modelBox("panel", { x: -0.1, width: 0.2, y: -0.5, depth: 0.1, z: 0.2, height: 0.08, material: "light" }),
+  ),
+  // Шкаф автоматики: корпус, две дверцы, вентиляционная решётка и цоколь.
+  automationCabinet: modelParts(
+    modelBox("case", { y: -0.4, depth: 0.8, z: 0, height: 1 }),
+    modelBox("doorLeft", { x: -0.46, width: 0.44, y: -0.48, depth: 0.14, z: 0.04, height: 0.92, material: "light" }),
+    modelBox("doorRight", { x: 0.02, width: 0.44, y: -0.48, depth: 0.14, z: 0.04, height: 0.92, material: "light" }),
+    modelBox("vent", { x: -0.3, width: 0.6, y: -0.5, depth: 0.12, z: 0.8, height: 0.1, material: "dark" }),
+    modelBox("plinth", { x: -0.46, width: 0.92, y: -0.44, depth: 0.12, z: 0, height: 0.04, material: "dark" }),
   ),
 
   // ——— робот-пылесос (таск 261, G403) ———

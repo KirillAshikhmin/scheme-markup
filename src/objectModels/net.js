@@ -36,4 +36,22 @@ export const MODELS_NET = {
     modelBox("panel", { x: -0.44, width: 0.88, y: -0.5, depth: 0.3, z: 0.15, height: 0.7, material: "glass" }),
     modelBox("case", { y: -0.2, depth: 0.7 }),
   ),
+  // Умный замок (правка 2026-12-05): панель на двери, клавиатура сверху,
+  // ручка снизу и стойка к полотну. Имитация знает устройство `lock`, а тела
+  // у метки не было.
+  lock: modelParts(
+    modelBox("panel", { x: -0.34, width: 0.68, y: -0.46, depth: 0.26, z: 0.16, height: 0.74, material: "dark" }),
+    modelBox("keypad", { x: -0.28, width: 0.56, y: -0.5, depth: 0.12, z: 0.54, height: 0.28, material: "light" }),
+    modelBox("handle", { x: -0.2, width: 0.4, y: -0.5, depth: 0.14, z: 0.28, height: 0.08, material: "metal" }),
+    modelBox("bracket", { y: -0.3, depth: 0.8 }),
+  ),
+  // Вызывная панель (правка 2026-12-05): рамка на стене, корпус, камера и
+  // кнопка вызова. Имитация знает устройство `doorbell`; внутренний монитор —
+  // это `intercom`, и путать их нельзя.
+  doorbell: modelParts(
+    modelBox("frame", { x: -0.44, width: 0.88, y: -0.42, depth: 0.42, z: 0.005, height: 0.99, material: "metal" }),
+    modelBox("panel", { x: -0.4, width: 0.8, y: -0.48, depth: 0.23, z: 0, height: 1, material: "dark" }),
+    modelCyl("camera", { x: -0.12, width: 0.24, y: -0.5, depth: 0.12, z: 0.62, height: 0.2, material: "glass" }),
+    modelCyl("button", { x: -0.1, width: 0.2, y: -0.5, depth: 0.12, z: 0.22, height: 0.14, material: "light" }),
+  ),
 };

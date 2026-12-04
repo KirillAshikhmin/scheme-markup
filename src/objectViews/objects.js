@@ -17,7 +17,7 @@
 // `shapes` у всех пустые: формы знаков — про метки, и вещь чертежа по форме
 // знака не ищут. `mm` нет вовсе: размер вещи живёт в каталоге, и второго
 // владельца у него быть не должно.
-import { viewArc, viewCircle, viewLine, viewParts, viewPoly, viewRect } from "./kit.js";
+import { viewArc, viewCircle, viewDrop, viewLine, viewLouvers, viewParts, viewPoly, viewRect } from "./kit.js";
 
 // Корпус бытовой техники: у холодильника, плиты, машин и посудомойки он один и
 // тот же — квадрат 600 × 600. Отличает их то, что нарисовано внутри, и эта
@@ -992,6 +992,98 @@ export const VIEWS_OBJECTS = {
       viewRect(0.34, 0.14, 0.1, 0.22, 0.03),
       viewRect(-0.44, -0.36, 0.1, 0.22, 0.03),
       viewRect(0.34, -0.36, 0.1, 0.22, 0.03),
+    ),
+  },
+
+  // ——— новые вещи правки 2026-12-05 ———
+  //
+  // Рисунки сверху, как у остальных вещей чертежа; у настенных — с лица.
+  // Плитки выбора обязаны отличать вещь от соседей: у варочной панели четыре
+  // круга, у духовки — дверца и ручка, у звуковой панели — длинная балка.
+  pouf: {
+    shapes: [],
+    parts: viewParts(viewCircle(0, 0, 0.46), viewCircle(0, 0, 0.34)),
+  },
+  bidet: {
+    shapes: [],
+    parts: viewParts(
+      viewRect(-0.4, -0.34, 0.8, 0.68, 0.06),
+      viewCircle(0, 0.02, 0.24),
+      viewCircle(0, 0.36, 0.05),
+    ),
+  },
+  microwave: {
+    shapes: [],
+    parts: viewParts(
+      viewRect(-0.46, -0.36, 0.92, 0.72, 0.08),
+      viewRect(-0.4, -0.28, 0.55, 0.56, 0.04),
+      viewRect(0.2, -0.28, 0.2, 0.56, 0.03),
+      viewLine(0.12, -0.24, 0.12, 0.24),
+    ),
+  },
+  hob: {
+    shapes: [],
+    parts: viewParts(
+      viewRect(-0.46, -0.4, 0.92, 0.8, 0.06),
+      viewCircle(-0.22, -0.18, 0.14),
+      viewCircle(0.22, -0.18, 0.14),
+      viewCircle(-0.22, 0.18, 0.14),
+      viewCircle(0.22, 0.18, 0.14),
+    ),
+  },
+  oven: {
+    shapes: [],
+    parts: viewParts(
+      viewRect(-0.46, -0.4, 0.92, 0.8, 0.08),
+      viewRect(-0.4, -0.3, 0.8, 0.52, 0.04),
+      viewLine(-0.36, 0.3, 0.36, 0.3),
+      viewLine(-0.36, 0.36, 0.36, 0.36),
+    ),
+  },
+  coffeeMachine: {
+    shapes: [],
+    parts: viewParts(
+      viewRect(-0.36, -0.4, 0.72, 0.8, 0.08),
+      viewRect(-0.28, -0.4, 0.56, 0.2, 0.04),
+      viewCircle(0, 0.06, 0.08),
+    ),
+  },
+  soundbar: {
+    shapes: [],
+    parts: viewParts(
+      viewRect(-0.5, -0.16, 1, 0.32, 0.06),
+      viewLine(-0.44, 0, 0.44, 0),
+      viewRect(-0.36, -0.22, 0.08, 0.44, 0.03),
+      viewRect(0.28, -0.22, 0.08, 0.44, 0.03),
+    ),
+  },
+  airPurifier: {
+    shapes: [],
+    parts: viewParts(
+      viewCircle(0, 0, 0.46),
+      viewCircle(0, 0, 0.4),
+      viewCircle(0, 0, 0.16),
+      viewLine(-0.06, 0.3, 0.06, 0.3),
+    ),
+  },
+  humidifier: {
+    shapes: [],
+    parts: viewParts(
+      viewCircle(0, 0, 0.42),
+      viewCircle(0, 0, 0.28),
+      viewDrop(0.26, -0.24, 0.1),
+    ),
+  },
+  tableLamp: {
+    shapes: [],
+    parts: viewParts(viewCircle(0, 0, 0.4), viewCircle(0, 0, 0.18), viewCircle(0, 0, 0.05)),
+  },
+  automationCabinet: {
+    shapes: [],
+    parts: viewParts(
+      viewRect(-0.46, -0.4, 0.92, 0.8, 0.08),
+      viewLine(0, -0.36, 0, 0.36),
+      viewLouvers(3, 0.18, 0.3, -0.3, 0.3),
     ),
   },
 };

@@ -172,6 +172,8 @@ export function jobOf(command, project, keys) {
       lamps: keys.has("lamps") ? (typeof keys.get("lamps") === "string" ? keys.get("lamps") : "all") : null,
       // Отметка «Физический свет» — та же, что в окне параметров объёма.
       flatLight: keys.has("flat-light"),
+      // Осмотр моделей: вещи чертежа плотные, а не просвечивают.
+      objectsSolid: keys.has("objects-solid"),
       // Ступень теней («Тени» в параметрах): full | normal | fast. Без ключа —
       // умолчание окна, «подробно».
       shadows: typeof keys.get("shadows") === "string" ? keys.get("shadows") : null,

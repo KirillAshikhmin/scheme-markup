@@ -49,7 +49,12 @@ export const MODELS_CLIMATE = {
   // Вытяжка: зонт и труба к потолку. Скоса у зонта нет — ни коробка, ни
   // цилиндр его не умеют, а трапеция была бы третьим телом в наборе.
   hood: modelParts(
-    modelBox("canopy", { z: 0, height: 0.55 }),
+    // Козырёк снизу и решётка на нём (правка 2026-12-05): глухой короб с
+    // патрубком читался вытяжкой только по месту на стене.
+    modelBox("visor", { y: -0.46, depth: 0.96, z: 0, height: 0.08, material: "dark" }),
+    modelBox("grille", { x: -0.36, width: 0.72, y: -0.5, depth: 0.08, z: 0.02, height: 0.04, material: "metal" }),
+    modelBox("canopy", { y: -0.46, depth: 0.96, z: 0.075, height: 0.475 }),
+    modelBox("panel", { x: 0.2, width: 0.24, y: -0.5, depth: 0.08, z: 0.1, height: 0.04, material: "metal" }),
     modelBox("duct", { x: -0.14, width: 0.28, y: 0.08, depth: 0.3, z: 0.55, height: 0.45, material: "metal" }),
   ),
   // Вентиляция — **круглый вентилятор, а не квадратный блок** (правка
@@ -78,6 +83,35 @@ export const MODELS_CLIMATE = {
   // ним в воздухе.
   dehumidifier: modelParts(
     modelBox("grille", { x: -0.3, width: 0.6, y: -0.5, depth: 0.2, z: 0.12, height: 0.48, material: "dark" }),
+    modelBox("seam", { x: -0.3, width: 0.6, y: -0.5, depth: 0.08, z: 0.06, height: 0.04, material: "dark" }),
+    modelBox("panel", { x: -0.3, width: 0.6, y: -0.5, depth: 0.1, z: 0.72, height: 0.1, material: "light" }),
+    modelBox("base", { x: -0.44, width: 0.88, y: -0.5, depth: 0.16, z: 0, height: 0.05, material: "dark" }),
     modelBox("case", { y: -0.48, depth: 0.98, z: 0, height: 0.9 }),
+  ),
+  // Стационарный настенный осушитель (правка 2026-12-05, слова заказчика:
+  // «сейчас в одном из объектов используется стационарный настенный,
+  // расположен в бассейне… должны быть и такие и такие»). Это **второе
+  // изображение** (`dehumidifierWall`), а не отметка метки: тип выбирает себе
+  // имя изображения, и одного типа с переключателем здесь не заводится.
+  // Корпус во весь габарит, решётка и панель на лице, дренаж по правому боку.
+  dehumidifierWall: modelParts(
+    modelBox("case", { x: -0.5, width: 0.94, y: -0.46, depth: 0.96, z: 0, height: 1 }),
+    modelBox("grille", { x: -0.4, width: 0.8, y: -0.5, depth: 0.08, z: 0.24, height: 0.56, material: "dark" }),
+    modelBox("panel", { x: -0.28, width: 0.56, y: -0.5, depth: 0.08, z: 0.86, height: 0.08, material: "light" }),
+    modelBox("drain", { x: 0.44, width: 0.06, y: 0.3, depth: 0.08, z: 0, height: 0.18, material: "metal" }),
+  ),
+  // Потолочный вентилятор (правка 2026-12-05): чашка у потолка, стойка, ступица,
+  // четыре лопасти крестом и светильник снизу. Имитация знает устройство `fan`;
+  // у потолочного вентилятора до этого не было ни изображения, ни тела.
+  // `z = 1` — потолок, как у люстры: чашка вверху, лопасти ниже, свет внизу.
+  ceilingFan: modelParts(
+    modelBox("canopy", { x: -0.16, width: 0.32, y: -0.16, depth: 0.32, z: 0.86, height: 0.14, material: "metal" }),
+    modelBox("rod", { x: -0.03, width: 0.06, y: -0.03, depth: 0.06, z: 0.78, height: 0.1, material: "metal" }),
+    modelBox("hub", { x: -0.12, width: 0.24, y: -0.12, depth: 0.24, z: 0.7, height: 0.1 }),
+    modelBox("bladeLeft", { x: -0.5, width: 0.5, y: -0.06, depth: 0.12, z: 0.72, height: 0.04, material: "light" }),
+    modelBox("bladeRight", { x: 0, width: 0.5, y: -0.06, depth: 0.12, z: 0.72, height: 0.04, material: "light" }),
+    modelBox("bladeFront", { x: -0.06, width: 0.12, y: -0.5, depth: 0.5, z: 0.72, height: 0.04, material: "light" }),
+    modelBox("bladeBack", { x: -0.06, width: 0.12, y: 0, depth: 0.5, z: 0.72, height: 0.04, material: "light" }),
+    modelCyl("lamp", { x: -0.14, width: 0.28, y: -0.14, depth: 0.28, z: 0.6, height: 0.12, material: "light", lit: true }),
   ),
 };

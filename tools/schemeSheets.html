@@ -211,6 +211,9 @@
             // (отметка «Прозрачные объекты») с правки 2026-12-04 работают и здесь:
             // умолчание окна — да, оснастка повторяет его.
             const glOptions = job.gl ? { roundSides: volume.VOLUME_ROUND_SIDES } : {};
+            // `--objects-solid`: вещи чертежа плотные — так их и рассматривают
+            // при приёмке модели. Без ключа — умолчание окна, просвечивают.
+            if (job.objectsSolid === true) glOptions.objectsClear = false;
             // `--all-floors`: стопка этажей, как отметка «Все этажи» в окне объёма.
             const sceneOf = (options) => {
               if (job.allFloors) {

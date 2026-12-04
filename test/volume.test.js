@@ -5000,7 +5000,7 @@ test("просвечивает вещь чертежа — и только он�
   const own = volumeObjectFaces(stand.project, stand.schemeId, stand.object, WALL_HEIGHT_FALLBACK_MM);
   const clear = built.faces.filter((face) => face.clear);
   assert.equal(clear.length, own.length, "прозрачны ровно грани вещи: " + clear.length + " против " + own.length);
-  assert.equal(clear.length, 11, "шкаф нарисован моделью из двух тел");
+  assert.equal(clear.length, 22, "шкаф нарисован моделью из четырёх тел (правка 2026-12-05: ручка и цоколь)");
   for (const face of clear) assert.equal(face.markId, null, "у вещи чертежа хозяина нет — и не появилось");
   // Стены, пол, потолок, плита и метки — как были. Это правило таска 146:
   // сквозь стену видно быть не должно.
