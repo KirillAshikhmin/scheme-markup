@@ -312,8 +312,17 @@ function volumeSignLeds(place, item, out) {
     }
     return;
   }
-  const corner = (rgb, glowing) =>
-    volumeLed(place, 0.5 - marginX(radius + 7), -0.5 + margin(radius + 7), rgb, glowing, out);
+  // Где диод, решает форма тела, а не только лицо (правка 2026-12-04):
+  //
+  //   у **круглого вентилятора** угол лица лежит вне круга, и диод висел бы в
+  //     воздухе — он ставится сверху по середине (`vent`);
+  //   у **тёплого пола** лицо — верх квадрата метки, а мат теперь по всему
+  //     помещению; диод ставится в середину, на якорь метки (`warmFloor`);
+  //   у остальных — прежний правый верхний угол лица.
+  const view = place.view ? place.view.name : null;
+  const ledX = view === "vent" || view === "warmFloor" ? 0 : 0.5 - marginX(radius + 7);
+  const ledY = view === "warmFloor" ? 0 : -0.5 + margin(radius + 7);
+  const corner = (rgb, glowing) => volumeLed(place, ledX, ledY, rgb, glowing, out);
   if (item.kind === "outlet" || item.keys) {
     corner(item.on ? VOLUME_LED_ON_RGB : VOLUME_LED_OFF_RGB, item.on);
     return;

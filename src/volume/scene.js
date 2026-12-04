@@ -1341,7 +1341,9 @@ function volumeSceneBuild(project, schemeId, options = {}) {
     // метки на стене лицо лежит на кромке контура.
     if (rooms.length > 0) volumeTagRoom(faces, markFrom, where, volumeMarkProbe(place));
     volumeTagThing(faces, markFrom);
-    if (markImages || !place.model) volumeMarkViewLines(place, faces);
+    // У тёплого пола изображения на полу нет: его роль играет сам мат, а значок
+    // «ТП» в квадратном метре посреди комнаты спорил бы с трубами.
+    if (!place.warmFloor && (markImages || !place.model)) volumeMarkViewLines(place, faces);
   }
   faces = volumeFloorSurfaceFaces(faces);
   volumeTagIndoor(faces, rooms);

@@ -563,9 +563,21 @@ test("предел модели разделён: метке сто граней
   // двенадцати, и средняя ушла с 20,7 на 21,4. Потолок поднят с двадцати одной
   // до двадцати двух тем же порядком, что у люстры: модель просил заказчик, и
   // оплачивается это одной вещью. Запас снова оставлен малым нарочно.
+  //
+  // **Четвёртый приход — перерисовка рабочих мест и техники** (правка
+  // 2026-12-04). Слова заказчика: «Сделай компьютерный стол с креслом понятнее
+  // и деталихированнее. Кресло должно быть компьютерное полноценное, на столе
+  // системный блок и монитор побольше и не такой толстый и на ножке… У
+  // стиральной и сушильной машины сделай верхние панели… Вытяжной вентилятор
+  // сделай именно вентилятором». Компьютерный стол вырос с 24 граней до 76,
+  // машины — с 26 до 48 (и считаются дважды: ключи `washer` и `dryerMachine`
+  // делят одно тело), вентилятор — с 16 до 22. Каждое тело названо в шапке
+  // своей модели и просило заказчик — но средняя всё же ушла с 24,3 на 25,1,
+  // поэтому потолок поднят с 25 до 26 тем же порядком, что предыдущие три:
+  // модель просил человек, и цена названа числом, а не спрятана.
   const average = worst.reduce((sum, value) => sum + value, 0) / worst.length;
-  // 25 — после шкафа-витрины в пятнадцать тел (правка 2026-11-21).
-  assert.ok(average < 25, "средняя цена модели в гранях: " + average.toFixed(1));
+  // 26 — после перерисовки стола, машин и вентилятора (правка 2026-12-04).
+  assert.ok(average < 26, "средняя цена модели в гранях: " + average.toFixed(1));
 });
 
 // ——— ванна, унитаз и кухонный шкаф (таск 254, G393, G395, G396) ——————————
@@ -1011,6 +1023,119 @@ test("барабан стиральной машины лежачий и вну�
   assert.equal(hatch.kind, "tube");
   assert.ok(hatch.depth <= 0.1, "люк выпирает из лица машины: " + hatch.depth);
   assert.equal(bodies("washer"), bodies("dryerMachine"), "машины разошлись телами");
+});
+
+// ——— рабочие места и техника (правка 2026-12-04) ——————————————————————————
+
+test("компьютерный стол: монитор на ножке, системный блок и полноценное кресло", () => {
+  // Слова заказчика: «Сделай компьютерный стол с креслом понятнее и
+  // деталихированнее. Кресло должно быть компьютерное полноценное, на столе
+  // системный блок и монитор побольше и не такой толстый и на ножке».
+  const parts = bodies("deskSet");
+  const named = new Map(parts.map((part) => [part.name, part]));
+  assert.deepEqual(
+    [...named.keys()],
+    ["top", "legLeft", "legRight", "tower", "screen", "stand", "chairSeat", "chairBack", "armLeft", "armRight", "lift", "base"],
+    "состав компьютерного стола изменился",
+  );
+  const screen = named.get("screen");
+  // **Больше и тоньше прежнего**: было 0.48 × 0.33 при глубине 0.08, стало
+  // 0.52 × 0.32 при 0.025 — то есть 728 × 384 мм при толщине 35 мм.
+  assert.ok(screen.width > 0.48, "монитор не стал больше");
+  assert.ok(screen.depth <= 0.03, "монитор остался толстым: " + screen.depth);
+  assert.equal(screen.lit, true, "монитор перестал включаться");
+  assert.equal(screen.art, "desktop", "у монитора пропала картинка");
+  // **На ножке**: подставка от столешницы до низа экрана, без щели.
+  const stand = named.get("stand");
+  const top = named.get("top");
+  const near = (one, other) => Math.abs(one - other) < 1e-9;
+  assert.ok(near(stand.z, top.z + top.height), "ножка не стоит на столешнице");
+  assert.ok(near(stand.z + stand.height, screen.z), "между ножкой и монитором щель");
+  // Системный блок стоит на столешнице, а не висит над ней.
+  const tower = named.get("tower");
+  assert.ok(near(tower.z, top.z + top.height), "системный блок не на столе");
+  assert.ok(tower.z + tower.height < screen.z + screen.height, "системный блок выше монитора");
+  // **Кресло**: высокая спинка до верха габарита, подлокотники, стойка на
+  // круглой опоре — по ним оно и читается офисным, а не табуреткой со спинкой.
+  assert.ok(near(named.get("chairBack").z + named.get("chairBack").height, 1), "спинка кресла не до верха");
+  assert.ok(near(named.get("lift").z, named.get("base").z + named.get("base").height), "стойка не стоит на опоре");
+  assert.ok(near(named.get("lift").z + named.get("lift").height, named.get("chairSeat").z), "стойка не держит сиденье");
+  assert.equal(named.get("base").kind, "cyl", "опора кресла не круглая");
+  for (const name of ["armLeft", "armRight"]) assert.ok(named.get(name), "нет подлокотника " + name);
+  // И в пределы вещи: пятнадцать тел и девяносто граней.
+  const limits = objectModelLimits("deskSet");
+  assert.ok(parts.length <= limits.bodies, "тел у стола больше предела");
+  assert.ok(objectModelFaceCount(objectModelByKey("deskSet")) <= limits.faces, "граней у стола больше предела");
+});
+
+test("у стиральной и сушильной машин верхняя панель с ручкой режимов и отсеком", () => {
+  // Слова заказчика: «У стиральной и сушильной машины сделай верхние панели с
+  // выбором режимов и отсеком для моющего\ёмкости для воды».
+  const parts = bodies("washer");
+  const named = new Map(parts.map((part) => [part.name, part]));
+  for (const name of ["panel", "drawer", "knob"]) assert.ok(named.get(name), "у машины нет " + name);
+  const panel = named.get("panel");
+  const drawer = named.get("drawer");
+  const knob = named.get("knob");
+  const hatch = named.get("hatch");
+  // Панель — над люком, тёмная, и **почти плоская**: впереди корпуса на
+  // двенадцать миллиметров и заходит в него, а не висит перед ним — иначе диод
+  // на лице снова оказался бы в воздухе.
+  assert.ok(panel.z >= hatch.z + hatch.height, "панель налезла на люк");
+  assert.equal(panel.material, "dark");
+  assert.ok(panel.y < named.get("case").y, "панель не выступает из корпуса");
+  assert.ok(panel.y + panel.depth > named.get("case").y, "панель висит перед корпусом");
+  // Отсек — светлый и впереди панели; ручка — круглая (лежачий цилиндр в лицо).
+  assert.equal(drawer.material, "light");
+  assert.ok(drawer.y < panel.y, "отсек не выступает из панели");
+  assert.equal(knob.kind, "tube");
+  assert.equal(knob.axis, "y", "ручка смотрит не из лица");
+  assert.ok(knob.y < panel.y, "ручка не выступает из панели");
+  const defaults = objectCatalogDefaults("washer");
+  const knobWidth = knob.width * defaults.widthMm;
+  const knobHeight = knob.height * defaults.heightMm;
+  assert.ok(Math.abs(knobWidth - knobHeight) <= 1, "ручка вышла овальной: " + knobWidth + " × " + knobHeight);
+  assert.equal(bodies("washer"), bodies("dryerMachine"), "машины разошлись телами");
+});
+
+test("вентиляция — круглый вентилятор с лопастями, а не квадратный блок", () => {
+  // Слова заказчика: «Вытяжной вентилятор сделай именно вентилятором, а не
+  // квадратным блоком». Тело круглое, прямоугольника во весь габарит нет.
+  const parts = bodies("vent");
+  const named = new Map(parts.map((part) => [part.name, part]));
+  assert.deepEqual([...named.keys()], ["housing", "bladeVertical", "bladeHorizontal"], "состав вентилятора изменился");
+  const housing = named.get("housing");
+  assert.equal(housing.kind, "tube", "корпус вентилятора не круглый");
+  assert.equal(housing.axis, "y", "круг корпуса смотрит не из лица");
+  assert.equal(housing.width, 1);
+  assert.equal(housing.height, 1);
+  // Лопасти — крест на лице корпуса, а не спрятанный внутри кружок.
+  for (const name of ["bladeVertical", "bladeHorizontal"]) {
+    const blade = named.get(name);
+    assert.equal(blade.kind, "box");
+    assert.ok(blade.y + blade.depth > housing.y, name + " не заходит в корпус");
+  }
+  assert.ok(
+    !parts.some((part) => part.kind === "box" && part.width === 1 && part.height === 1),
+    "у вентилятора остался квадратный блок во всё лицо",
+  );
+  // Цена — под тридцатью гранями: дороже стала одна модель метки, и это не она.
+  assert.ok(objectModelFaceCount(objectModelByKey("vent")) <= 30, "вентилятор перешёл порог дорогой модели метки");
+});
+
+test("корпус бризера и осушителя доходит до лица: диод на нём, а не в воздухе", () => {
+  // Жалоба заказчика: «У бризера точка индикатор вообще где-то вне модели
+  // летает». Диод кадра ложится на **лицо метки**, а корпус стоял в 60 мм за
+  // ним; теперь передняя грань корпуса — в четырёх миллиметрах от лица.
+  for (const key of ["breezer", "dehumidifier"]) {
+    const parts = bodies(key);
+    const shell = parts.find((part) => part.name === "case");
+    assert.ok(shell, key + ": у корпуса нет имени case");
+    assert.ok(shell.y <= -0.45, key + ": корпус отодвинут от лица, диод повиснет в воздухе");
+    // Самое переднее тело — на лице (или решётка впереди корпуса).
+    const front = Math.min(...parts.map((part) => part.y));
+    assert.ok(front <= -0.5 + 1e-9, key + ": ни одно тело не доходит до лица");
+  }
 });
 
 test("у душа нет поддона, и он по-прежнему стоит на полу", () => {

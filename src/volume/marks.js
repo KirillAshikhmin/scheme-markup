@@ -43,6 +43,7 @@ import {
   VOLUME_ROOM_PROBE_MM,
   volumeBoxCorners,
   volumeMix,
+  volumePointInside,
   volumePrismFaces,
   volumeTiltLift,
   volumeRoomAt,
@@ -1608,6 +1609,8 @@ export function volumeMarks(project, schemeId, { marks, rooms, walls } = {}) {
   const unplaced = [];
   const spare = [];
   const spared = new Set();
+  // Помещения, в которых мат тёплого пола уже нарисован: один мат на комнату.
+  const warmFloors = new Set();
   const where = { rooms: rooms || [], walls: walls || [] };
   // Посты считаются по **всем** меткам схемы, а не по видимым: рамка — вещь на
   // стене, и спрятанная фильтром розетка не должна двигать соседний
@@ -1626,6 +1629,18 @@ export function volumeMarks(project, schemeId, { marks, rooms, walls } = {}) {
       if (place.skip) {
         unplaced.push({ markId: mark.id, label: labelOf(project, mark.id), reason: place.skip });
         break;
+      }
+      // Тёплый пол — мат по контуру помещения (см. раздел ниже). Контур
+      // кладётся в место метки, а второй мат в той же комнате не рисуется:
+      // грань второго лежала бы ровно на первой.
+      if (place.view && place.view.name === "warmFloor") {
+        const room = volumeWarmFloorRoom(where.rooms, place);
+        if (room) {
+          place.warmFloor = { pointsMm: room.pointsMm };
+          const key = room.outlineId || room.roomId;
+          if (warmFloors.has(key)) place.warmFloorSkip = true;
+          else warmFloors.add(key);
+        }
       }
       placed.push(place);
       if (place.spare && !spared.has(place.markId)) {
@@ -1655,6 +1670,13 @@ export function volumeMarks(project, schemeId, { marks, rooms, walls } = {}) {
  * **каждой** грани модели, поэтому выделяется вещь целиком, а не одно тело.
  */
 export function volumeMarkFaces(place, out = [], open = 0) {
+  // Тёплый пол — **мат по помещению**, а не тело метки (правка 2026-12-04): см.
+  // раздел ниже. Пропуск нужен телу второго и следующих постов одной метки и
+  // второй метке того же помещения: мат уже нарисован.
+  if (place.warmFloor) {
+    if (place.warmFloorSkip) return out;
+    return volumeWarmFloorFaces(place, out);
+  }
   // Штора по позиции (таск 09 сценариев): ткань собирается к краю, карниз
   // стоит. Закрытая (0) — та же штора, что без позиции, грань в грань.
   const keep = open > 0 && volumeSheerPlace(place) ? 1 - Math.min(1, open) * (1 - VOLUME_CURTAIN_BUNCH) : 1;
@@ -1681,6 +1703,179 @@ export function volumeMarkFaces(place, out = [], open = 0) {
     volumeModelFaces(frame, place.repeat, place.bodyRgb, out, { markId: place.markId });
   }
   return out;
+}
+
+// ——— тёплый пол: мат по помещению (правка 2026-12-04) ————————————————————
+//
+// Слова заказчика: «Для Тёплого пола сделай вообще отдельно, что бы он
+// растягивался по площади всего помещения и был как мат из труб зигзагом».
+//
+// До правки «ТП» был обычной меткой с габаритом 1000 × 1000 × 5: светлый мат и
+// рдеющий греющий слой — маленький квадрат в середине комнаты, и по нему нельзя
+// было понять, что пол греется **везде**. Теперь мат берёт контур **своего
+// помещения** (`volumeRooms`), а трубы ложатся по нему зигзагом.
+//
+// ——— почему комната, а не габарит метки ———
+//
+// Габарит 1000 × 1000 — это размер мата из справочника, а не площадь тёплого
+// пола: у заказчика пол греется в комнате целиком, и размеров этой комнаты в
+// метке нет (G68 — в объект ничего не пишется). Комнату метка и так знает
+// (`place.roomId`), а его контур уже посчитан сборкой сцены. Если контура нет
+// (чертёж без калибровки или метка вне помещения), остаётся прежнее тело — так
+// объект без обводки рисуется как рисовался.
+//
+// ——— почему трубы плоские ———
+//
+// Мат лежит на полу, и видно его сверху: труба — полоса на плоскости мата, а не
+// призма. Призма стоила бы шесть граней на отрезок, а зигзаг в комнате 6 × 4
+// это полсотни отрезков — триста граней на одну метку при бюджете кадра (§6.4
+// карты). Полоса стоит одну грань и с высоты роста читается трубой; вдобавок
+// она **светится** тем же признаком `lit`, что греющий слой прежней модели, —
+// поэтому рдеет, пока пол греет, без второго механизма.
+//
+// Петли рисуются зигзагом по габариту контура и **обрезаются контуром**
+// поштучно: в прямоугольной комнате это ровный змей, в Г-образной — те же
+// полосы, обрезанные по стенам. Шаг 300 мм и ширина полосы 50 — это видимый
+// образ мата; настоящий шаг петли (100–200 мм) в кадре с высоты роста слился бы
+// в сплошное поле.
+//
+// **Один мат на помещение.** Две метки «ТП» в одной комнате — по-прежнему один
+// мат: вторая не кладёт второй слой поверх первого (совпадающие грани дали бы
+// рябь в видеокарте), а её диод и состояние остаются при ней — свет и климат
+// живут на метках, а не на мате.
+const VOLUME_WARM_FLOOR_MAT_MM = 4;
+const VOLUME_WARM_FLOOR_PIPE_MM = 50;
+const VOLUME_WARM_FLOOR_PIPE_LIFT_MM = 1.5;
+const VOLUME_WARM_FLOOR_STEP_MM = 300;
+const VOLUME_WARM_FLOOR_EDGE_MM = 120;
+const VOLUME_WARM_FLOOR_PIPE_MIN_MM = 100;
+
+/**
+ * Помещение, по которому раскладывается мат: контур, в котором лежит якорь
+ * метки. Спрашивается **точкой**, а не `place.roomId`: у стоящей на полу метки
+ * (а «ТП» именно такая) помещение в месте метки не записано — его ищет сборка
+ * сцены тем же `volumeRoomAt` уже после тел. Комнат с одним `roomId` бывает
+ * несколько (помещение из двух контуров) — берётся тот, в котором метка
+ * нарисована.
+ */
+function volumeWarmFloorRoom(rooms, place) {
+  if (!place || !place.anchor) return null;
+  const found = volumeRoomAt(rooms || [], place.anchor);
+  if (!found || found.hasFloor === false || !found.pointsMm || found.pointsMm.length < 3) return null;
+  return found;
+}
+
+/** Мат и его трубы: плоскость на полу, чуть выше пола, и полосы-петли поверх. */
+function volumeWarmFloorFaces(place, out) {
+  const points = place.warmFloor && place.warmFloor.pointsMm;
+  if (!points || points.length < 3) return out;
+  // Мат — тот же светлый материал, которым рисовался прежний: цвет тела
+  // принадлежит категории (ADR 005), и своего у модели нет.
+  const matRgb = volumeModelRgb("light", place.bodyRgb);
+  const pipeRgb = volumeModelRgb("metal", place.bodyRgb);
+  out.push(
+    volumeFace(
+      points.map((point) => ({ x: point.x, y: point.y, z: VOLUME_WARM_FLOOR_MAT_MM })),
+      matRgb,
+      { normal: { x: 0, y: 0, z: 1 }, markId: place.markId },
+    ),
+  );
+  const z = VOLUME_WARM_FLOOR_MAT_MM + VOLUME_WARM_FLOOR_PIPE_LIFT_MM;
+  for (const [a, b] of volumeWarmFloorPipes(points)) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const length = Math.hypot(dx, dy);
+    if (!(length >= VOLUME_WARM_FLOOR_PIPE_MIN_MM)) continue;
+    const half = VOLUME_WARM_FLOOR_PIPE_MM / 2;
+    const nx = (-dy / length) * half;
+    const ny = (dx / length) * half;
+    out.push(
+      volumeFace(
+        [
+          { x: a.x + nx, y: a.y + ny, z },
+          { x: b.x + nx, y: b.y + ny, z },
+          { x: b.x - nx, y: b.y - ny, z },
+          { x: a.x - nx, y: a.y - ny, z },
+        ],
+        pipeRgb,
+        { normal: { x: 0, y: 0, z: 1 }, markId: place.markId, lit: true },
+      ),
+    );
+  }
+  return out;
+}
+
+/** Петли зигзагом по габариту контура, обрезанные самим контуром. */
+function volumeWarmFloorPipes(points) {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const point of points) {
+    minX = Math.min(minX, point.x);
+    maxX = Math.max(maxX, point.x);
+    minY = Math.min(minY, point.y);
+    maxY = Math.max(maxY, point.y);
+  }
+  if (!(maxX > minX) || !(maxY > minY)) return [];
+  const inset = Math.min(VOLUME_WARM_FLOOR_EDGE_MM, (maxX - minX) / 4, (maxY - minY) / 4);
+  const left = minX + inset;
+  const right = maxX - inset;
+  const top = minY + inset;
+  const bottom = maxY - inset;
+  const segments = [];
+  let previousEnd = null;
+  let forward = true;
+  for (let y = top; y <= bottom + 1e-9; y += VOLUME_WARM_FLOOR_STEP_MM) {
+    const a = { x: forward ? left : right, y };
+    const b = { x: forward ? right : left, y };
+    if (previousEnd) segments.push([previousEnd, { x: a.x, y }]);
+    segments.push([a, b]);
+    previousEnd = b;
+    forward = !forward;
+  }
+  const runs = [];
+  for (const [from, to] of segments) {
+    for (const [t0, t1] of volumeWarmFloorInside(from, to, points)) {
+      const at = (t) => ({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t });
+      runs.push([at(t0), at(t1)]);
+    }
+  }
+  return runs;
+}
+
+/**
+ * Куски отрезка внутри контура: параметры `t` начала и конца каждого куска.
+ * Точки пересечения со сторонами делят отрезок на промежутки, и середина
+ * каждого проверяется на «внутри» — так работает и невыпуклое помещение, для
+ * которого отсечение выпуклым (`volumeClipPolygon`) не годится.
+ */
+function volumeWarmFloorInside(from, to, points) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const ts = [0, 1];
+  for (let index = 0; index < points.length; index += 1) {
+    const a = points[index];
+    const b = points[(index + 1) % points.length];
+    const ex = b.x - a.x;
+    const ey = b.y - a.y;
+    const den = dx * ey - dy * ex;
+    if (Math.abs(den) < 1e-9) continue;
+    const t = ((a.x - from.x) * ey - (a.y - from.y) * ex) / den;
+    const u = ((a.x - from.x) * dy - (a.y - from.y) * dx) / den;
+    if (t > 1e-9 && t < 1 - 1e-9 && u >= -1e-9 && u <= 1 + 1e-9) ts.push(t);
+  }
+  ts.sort((one, other) => one - other);
+  const runs = [];
+  for (let index = 0; index + 1 < ts.length; index += 1) {
+    const t0 = ts[index];
+    const t1 = ts[index + 1];
+    if (t1 - t0 < 1e-9) continue;
+    const middle = (t0 + t1) / 2;
+    if (!volumePointInside({ x: from.x + dx * middle, y: from.y + dy * middle }, points)) continue;
+    runs.push([t0, t1]);
+  }
+  return runs;
 }
 
 /**

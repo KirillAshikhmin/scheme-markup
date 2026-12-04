@@ -128,6 +128,31 @@ test("тёплый пол: на полу, свой термостат; грее�
   assert.deepEqual(light.glow.get(box.marks.floor).rgb, VOLUME_HEAT_GLOW_RGB, "греющий пол не рдеет");
   const idle = liveOf(box, "floor", { "0.TargetHeatingCoolingState": "HEAT", "0.CurrentHeatingCoolingState": "OFF" });
   assert.equal(idle.heat, false);
+  // **Мат по всему помещению, а не квадрат метки** (правка 2026-12-04). Слова
+  // заказчика: «Для Тёплого пола сделай вообще отдельно, что бы он растягивался
+  // по площади всего помещения и был как мат из труб зигзагом». Комната стенда
+  // 5800 × 3800: прежнее тело метки было 1000 × 1000, и мат обязан быть шире.
+  const mine = scene.faces.filter((face) => face.markId === box.marks.floor);
+  const mat = mine.find((face) => !face.lit && face.p.length === 4);
+  assert.ok(mat, "у тёплого пола нет мата");
+  const span = (axis) => Math.max(...mat.p.map((point) => point[axis])) - Math.min(...mat.p.map((point) => point[axis]));
+  assert.ok(span("x") > 5700, "мат не растянулся по ширине комнаты: " + span("x"));
+  assert.ok(span("y") > 3700, "мат не растянулся по глубине комнаты: " + span("y"));
+  assert.ok(span("x") > 1000 && span("y") > 1000, "мат остался габаритом метки");
+  // Трубы — полосы на мате, и они **горят** тем же признаком, что греющий слой
+  // прежнего тела: поэтому и рдеют.
+  const pipes = mine.filter((face) => face.lit);
+  assert.ok(pipes.length >= 15, "петель зигзага нет: " + pipes.length);
+  assert.ok(pipes.every((face) => face.p.length === 4), "труба нарисована не полосой");
+  const matZ = mat.p[0].z;
+  assert.ok(pipes.every((face) => face.p.every((point) => point.z > matZ)), "трубы не лежат на мате");
+  // Зигзаг: среди полос есть идущие в обе стороны, а не только параллельные.
+  const directions = new Set(
+    pipes.map((face) => Math.sign(face.p[1].x - face.p[0].x) || 0),
+  );
+  assert.ok(directions.has(1) && directions.has(-1), "трубы идут не зигзагом");
+  // Изображения метки на полу больше нет: его роль играет сам мат.
+  assert.ok(!mine.some((face) => face.line), "значок «ТП» остался поверх мата");
 });
 
 // ——— сторона открывания шторы ——————————————————————————————————————————————

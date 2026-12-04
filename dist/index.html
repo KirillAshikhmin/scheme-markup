@@ -7271,7 +7271,7 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 3414173;
+    var PAGE_BYTES = 3419841;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -15128,20 +15128,21 @@ modelBox("panel", { x: -0.46, width: 0.92, y: -0.5, depth: 0.3, z: 0.3, height: 
 modelBox("case", { y: -0.2, depth: 0.7 }),
 ),
 breezer: modelParts(
-modelCyl("grille", { x: -0.26, width: 0.52, y: -0.5, depth: 0.3, z: 0.24, height: 0.52, material: "dark" }),
-modelBox("case", { y: -0.2, depth: 0.7 }),
+modelCyl("grille", { x: -0.26, width: 0.52, y: -0.5, depth: 0.25, z: 0.24, height: 0.52, material: "dark" }),
+modelBox("case", { y: -0.48, depth: 0.98 }),
 ),
 hood: modelParts(
 modelBox("canopy", { z: 0, height: 0.55 }),
 modelBox("duct", { x: -0.14, width: 0.28, y: 0.08, depth: 0.3, z: 0.55, height: 0.45, material: "metal" }),
 ),
 vent: modelParts(
-modelCyl("wheel", { x: -0.3, width: 0.6, y: -0.5, depth: 0.4, z: 0.2, height: 0.6, material: "dark" }),
-modelBox("frame", { y: -0.1, depth: 0.6 }),
+modelTube("housing", { axis: "y", x: -0.5, width: 1, y: -0.35, depth: 0.85, z: 0, height: 1, material: "metal" }),
+modelBox("bladeVertical", { x: -0.04, width: 0.08, y: -0.5, depth: 0.2, z: 0.06, height: 0.88, material: "light" }),
+modelBox("bladeHorizontal", { x: -0.44, width: 0.88, y: -0.5, depth: 0.2, z: 0.46, height: 0.08, material: "light" }),
 ),
 dehumidifier: modelParts(
 modelBox("grille", { x: -0.3, width: 0.6, y: -0.5, depth: 0.2, z: 0.12, height: 0.48, material: "dark" }),
-modelBox("case", { y: -0.3, depth: 0.8, z: 0, height: 0.9 }),
+modelBox("case", { y: -0.48, depth: 0.98, z: 0, height: 0.9 }),
 ),
 };
 
@@ -15557,6 +15558,9 @@ const MODEL_LAUNDRY = modelParts(
 modelTube("drum", { axis: "y", x: -0.4, width: 0.8, y: -0.4, depth: 0.74, z: 0.2, height: 0.56, material: "metal" }),
 modelTube("hatch", { axis: "y", x: -0.36, width: 0.72, y: -0.5, depth: 0.08, z: 0.235, height: 0.5, material: "glass" }),
 modelBox("case", { y: -0.42, depth: 0.92 }),
+modelBox("panel", { x: -0.47, width: 0.94, y: -0.44, depth: 0.03, z: 0.8, height: 0.14, material: "dark" }),
+modelBox("drawer", { x: -0.45, width: 0.28, y: -0.46, depth: 0.06, z: 0.805, height: 0.13, material: "light" }),
+modelTube("knob", { axis: "y", x: 0.22, width: 0.1, y: -0.47, depth: 0.09, z: 0.83, height: 0.07, material: "metal" }),
 );
 const MODELS_OBJECTS = {
 column: MODEL_SHAFT,
@@ -15796,9 +15800,17 @@ modelBox("legRight", { x: 0.34, width: 0.1, y: -0.2, depth: 0.4, z: 0, height: 0
 ),
 deskSet: modelParts(
 modelBox("top", { x: -0.48, width: 0.96, y: 0.05, depth: 0.45, z: 0.56, height: 0.06, material: "light" }),
-modelBox("screen", { x: -0.24, width: 0.48, y: 0.3, depth: 0.08, z: 0.62, height: 0.33, material: "dark", lit: true, art: "desktop" }),
-modelBox("chairSeat", { x: -0.2, width: 0.4, y: -0.4, depth: 0.4, z: 0.3, height: 0.1 }),
-modelBox("chairBack", { x: -0.2, width: 0.4, y: -0.4, depth: 0.08, z: 0.4, height: 0.6, material: "light" }),
+modelBox("legLeft", { x: -0.48, width: 0.04, y: 0.08, depth: 0.4, z: 0, height: 0.56, material: "dark" }),
+modelBox("legRight", { x: 0.44, width: 0.04, y: 0.08, depth: 0.4, z: 0, height: 0.56, material: "dark" }),
+modelBox("tower", { x: -0.44, width: 0.14, y: 0.14, depth: 0.34, z: 0.62, height: 0.32, material: "dark" }),
+modelBox("screen", { x: -0.26, width: 0.52, y: 0.3, depth: 0.025, z: 0.68, height: 0.32, material: "dark", lit: true, art: "desktop" }),
+modelBox("stand", { x: -0.05, width: 0.1, y: 0.28, depth: 0.06, z: 0.62, height: 0.06, material: "metal" }),
+modelBox("chairSeat", { x: -0.2, width: 0.4, y: -0.42, depth: 0.4, z: 0.35, height: 0.06, material: "light" }),
+modelBox("chairBack", { x: -0.18, width: 0.36, y: -0.47, depth: 0.06, z: 0.4, height: 0.6, material: "light" }),
+modelBox("armLeft", { x: -0.29, width: 0.08, y: -0.36, depth: 0.3, z: 0.41, height: 0.12, material: "dark" }),
+modelBox("armRight", { x: 0.21, width: 0.08, y: -0.36, depth: 0.3, z: 0.41, height: 0.12, material: "dark" }),
+modelBox("lift", { x: -0.03, width: 0.06, y: -0.25, depth: 0.06, z: 0.06, height: 0.29, material: "metal" }),
+modelCyl("base", { x: -0.24, width: 0.48, y: -0.46, depth: 0.48, z: 0, height: 0.06, material: "dark" }),
 ),
 stool: modelParts(
 modelCyl("seat", { z: 0.8, height: 0.2, material: "light" }),
@@ -44081,6 +44093,7 @@ const placed = [];
 const unplaced = [];
 const spare = [];
 const spared = new Set();
+const warmFloors = new Set();
 const where = { rooms: rooms || [], walls: walls || [] };
 const seats = volumeBlockSeats(
 project,
@@ -44096,6 +44109,15 @@ if (place.skip) {
 unplaced.push({ markId: mark.id, label: labelOf(project, mark.id), reason: place.skip });
 break;
 }
+if (place.view && place.view.name === "warmFloor") {
+const room = volumeWarmFloorRoom(where.rooms, place);
+if (room) {
+place.warmFloor = { pointsMm: room.pointsMm };
+const key = room.outlineId || room.roomId;
+if (warmFloors.has(key)) place.warmFloorSkip = true;
+else warmFloors.add(key);
+}
+}
 placed.push(place);
 if (place.spare && !spared.has(place.markId)) {
 spared.add(place.markId);
@@ -44108,6 +44130,10 @@ spare.push(said);
 return { placed, unplaced, spare };
 }
 function volumeMarkFaces(place, out = [], open = 0) {
+if (place.warmFloor) {
+if (place.warmFloorSkip) return out;
+return volumeWarmFloorFaces(place, out);
+}
 const keep = open > 0 && volumeSheerPlace(place) ? 1 - Math.min(1, open) * (1 - VOLUME_CURTAIN_BUNCH) : 1;
 if (place.model && place.frame) {
 const gather = volumeCurtainGather(place, place.frame.u);
@@ -44124,6 +44150,118 @@ for (const frame of keep < 1 && volumeSheerParts(place.repeat.parts) ? volumeCur
 volumeModelFaces(frame, place.repeat, place.bodyRgb, out, { markId: place.markId });
 }
 return out;
+}
+const VOLUME_WARM_FLOOR_MAT_MM = 4;
+const VOLUME_WARM_FLOOR_PIPE_MM = 50;
+const VOLUME_WARM_FLOOR_PIPE_LIFT_MM = 1.5;
+const VOLUME_WARM_FLOOR_STEP_MM = 300;
+const VOLUME_WARM_FLOOR_EDGE_MM = 120;
+const VOLUME_WARM_FLOOR_PIPE_MIN_MM = 100;
+function volumeWarmFloorRoom(rooms, place) {
+if (!place || !place.anchor) return null;
+const found = volumeRoomAt(rooms || [], place.anchor);
+if (!found || found.hasFloor === false || !found.pointsMm || found.pointsMm.length < 3) return null;
+return found;
+}
+function volumeWarmFloorFaces(place, out) {
+const points = place.warmFloor && place.warmFloor.pointsMm;
+if (!points || points.length < 3) return out;
+const matRgb = volumeModelRgb("light", place.bodyRgb);
+const pipeRgb = volumeModelRgb("metal", place.bodyRgb);
+out.push(
+volumeFace(
+points.map((point) => ({ x: point.x, y: point.y, z: VOLUME_WARM_FLOOR_MAT_MM })),
+matRgb,
+{ normal: { x: 0, y: 0, z: 1 }, markId: place.markId },
+),
+);
+const z = VOLUME_WARM_FLOOR_MAT_MM + VOLUME_WARM_FLOOR_PIPE_LIFT_MM;
+for (const [a, b] of volumeWarmFloorPipes(points)) {
+const dx = b.x - a.x;
+const dy = b.y - a.y;
+const length = Math.hypot(dx, dy);
+if (!(length >= VOLUME_WARM_FLOOR_PIPE_MIN_MM)) continue;
+const half = VOLUME_WARM_FLOOR_PIPE_MM / 2;
+const nx = (-dy / length) * half;
+const ny = (dx / length) * half;
+out.push(
+volumeFace(
+[
+{ x: a.x + nx, y: a.y + ny, z },
+{ x: b.x + nx, y: b.y + ny, z },
+{ x: b.x - nx, y: b.y - ny, z },
+{ x: a.x - nx, y: a.y - ny, z },
+],
+pipeRgb,
+{ normal: { x: 0, y: 0, z: 1 }, markId: place.markId, lit: true },
+),
+);
+}
+return out;
+}
+function volumeWarmFloorPipes(points) {
+let minX = Infinity;
+let maxX = -Infinity;
+let minY = Infinity;
+let maxY = -Infinity;
+for (const point of points) {
+minX = Math.min(minX, point.x);
+maxX = Math.max(maxX, point.x);
+minY = Math.min(minY, point.y);
+maxY = Math.max(maxY, point.y);
+}
+if (!(maxX > minX) || !(maxY > minY)) return [];
+const inset = Math.min(VOLUME_WARM_FLOOR_EDGE_MM, (maxX - minX) / 4, (maxY - minY) / 4);
+const left = minX + inset;
+const right = maxX - inset;
+const top = minY + inset;
+const bottom = maxY - inset;
+const segments = [];
+let previousEnd = null;
+let forward = true;
+for (let y = top; y <= bottom + 1e-9; y += VOLUME_WARM_FLOOR_STEP_MM) {
+const a = { x: forward ? left : right, y };
+const b = { x: forward ? right : left, y };
+if (previousEnd) segments.push([previousEnd, { x: a.x, y }]);
+segments.push([a, b]);
+previousEnd = b;
+forward = !forward;
+}
+const runs = [];
+for (const [from, to] of segments) {
+for (const [t0, t1] of volumeWarmFloorInside(from, to, points)) {
+const at = (t) => ({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t });
+runs.push([at(t0), at(t1)]);
+}
+}
+return runs;
+}
+function volumeWarmFloorInside(from, to, points) {
+const dx = to.x - from.x;
+const dy = to.y - from.y;
+const ts = [0, 1];
+for (let index = 0; index < points.length; index += 1) {
+const a = points[index];
+const b = points[(index + 1) % points.length];
+const ex = b.x - a.x;
+const ey = b.y - a.y;
+const den = dx * ey - dy * ex;
+if (Math.abs(den) < 1e-9) continue;
+const t = ((a.x - from.x) * ey - (a.y - from.y) * ex) / den;
+const u = ((a.x - from.x) * dy - (a.y - from.y) * dx) / den;
+if (t > 1e-9 && t < 1 - 1e-9 && u >= -1e-9 && u <= 1 + 1e-9) ts.push(t);
+}
+ts.sort((one, other) => one - other);
+const runs = [];
+for (let index = 0; index + 1 < ts.length; index += 1) {
+const t0 = ts[index];
+const t1 = ts[index + 1];
+if (t1 - t0 < 1e-9) continue;
+const middle = (t0 + t1) / 2;
+if (!volumePointInside({ x: from.x + dx * middle, y: from.y + dy * middle }, points)) continue;
+runs.push([t0, t1]);
+}
+return runs;
 }
 function volumeMarkProbe(place) {
 if (!place || !place.anchor) return null;
@@ -46367,7 +46505,7 @@ volumeMarkFaces(place, faces, options.curtainShares ? volumeCurtainShare(options
 }
 if (rooms.length > 0) volumeTagRoom(faces, markFrom, where, volumeMarkProbe(place));
 volumeTagThing(faces, markFrom);
-if (markImages || !place.model) volumeMarkViewLines(place, faces);
+if (!place.warmFloor && (markImages || !place.model)) volumeMarkViewLines(place, faces);
 }
 faces = volumeFloorSurfaceFaces(faces);
 volumeTagIndoor(faces, rooms);
@@ -48141,8 +48279,10 @@ volumeLed(place, fx, fy, on ? VOLUME_LED_KEY_RGB : VOLUME_LED_OFF_RGB, on, out);
 }
 return;
 }
-const corner = (rgb, glowing) =>
-volumeLed(place, 0.5 - marginX(radius + 7), -0.5 + margin(radius + 7), rgb, glowing, out);
+const view = place.view ? place.view.name : null;
+const ledX = view === "vent" || view === "warmFloor" ? 0 : 0.5 - marginX(radius + 7);
+const ledY = view === "warmFloor" ? 0 : -0.5 + margin(radius + 7);
+const corner = (rgb, glowing) => volumeLed(place, ledX, ledY, rgb, glowing, out);
 if (item.kind === "outlet" || item.keys) {
 corner(item.on ? VOLUME_LED_ON_RGB : VOLUME_LED_OFF_RGB, item.on);
 return;
