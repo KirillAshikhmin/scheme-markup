@@ -7717,7 +7717,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 4920197;
+    var PAGE_BYTES = 4920445;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -60732,10 +60732,17 @@ const held = Math.min(99, number);
 return held < 10 ? [null, String(held)] : String(held).split("");
 }
 function volumeScreenRect(place, screen, u1, u2, w1, w2, rgb, out) {
+const { u, v, normal } = place.face;
+const mirrored =
+(u.y * v.z - u.z * v.y) * normal.x +
+(u.z * v.x - u.x * v.z) * normal.y +
+(u.x * v.y - u.y * v.x) * normal.z > 0;
+const left = mirrored ? 1 - u2 : u1;
+const right = mirrored ? 1 - u1 : u2;
 volumeFaceRect(
 place,
-screen.x + screen.width * u1,
-screen.x + screen.width * u2,
+screen.x + screen.width * left,
+screen.x + screen.width * right,
 screen.z + screen.height * w1,
 screen.z + screen.height * w2,
 rgb,
