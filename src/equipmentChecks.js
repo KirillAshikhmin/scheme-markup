@@ -5,7 +5,6 @@ import {equipmentLoadContext} from './equipmentLoads.js';
 import {equipmentBoardReadContext} from './equipmentBoardRead.js';
 import {equipmentBoardProblems} from './equipmentBoards.js';
 import {equipmentHasProjectData} from './equipmentStorage.js';
-import {equipmentParameterRows} from './equipmentParameters.js';
 import {strings} from './strings.js';
 /** The overview, detailed cards and exports share the same engineering checks. */
 export function equipmentProjectChecks(project) {
@@ -14,11 +13,16 @@ export function equipmentProjectChecks(project) {
  const drivers=(project.equipmentUnits||[]).filter(unit=>unit.electrical?.driverSnapshot||(project.equipmentFunctions||[]).some(fn=>fn.kind==='output'&&fn.unitId===unit.id));
  const all=[...equipmentSchedule(project).problems,...equipmentConnectionProblems(project,context),...drivers.flatMap(unit=>equipmentDriverReport(project,unit.id,context).problems),...equipmentBoardProblems(project,equipmentBoardReadContext(project))];
  // Противоречие источников — не ошибка одного числа: оба значения остаются
- // в карточке и таблице, решение принимает инженер.
- all.push(...equipmentParameterRows(project).filter(row=>row.status==="conflict").map(row=>({
-   key:"equipment:parameterConflict:"+row.subject+":"+row.subjectId+":"+row.parameter,code:"parameterConflict",severity:"incomplete",scope:"equipment",
-   refs:[{collection:row.subject==="unit"?"equipmentUnits":"marks",id:row.subjectId}],field:"electrical."+row.parameter,
-   messageKey:"equipmentProject.problems.parameterConflict",args:{design:row.designValue,passport:row.passportValue}})));
+ // в карточке и таблице, решение принимает инженер. Здесь сравниваются
+ // значения самой метки: полный паспортный расчёт для каждой точки на
+ // открытии объекта стоил бы секунд и живёт в таблице параметров.
+ all.push(...(project.marks || []).flatMap(mark => {
+   const design = mark.electrical?.designPowerW, passport = mark.electrical?.powerW;
+   if (!Number.isFinite(design) || !Number.isFinite(passport) || Math.abs(design - passport) <= Math.max(1, Math.abs(passport) * .01)) return [];
+   return [{ key: "equipment:parameterConflict:marks:" + mark.id + ":powerW", code: "parameterConflict", severity: "incomplete", scope: "equipment",
+     refs: [{ collection: "marks", id: mark.id }], field: "electrical.powerW",
+     messageKey: "equipmentProject.problems.parameterConflict", args: { design, passport } }];
+ }));
  const byKey=new Map();
  for(const issue of all){const prior=byKey.get(issue.key);byKey.set(issue.key,prior?{...issue,refs:[...new Map([...prior.refs,...issue.refs].map(ref=>[ref.collection+':'+ref.id,ref])).values()]}:issue);}
  return [...byKey.values()];

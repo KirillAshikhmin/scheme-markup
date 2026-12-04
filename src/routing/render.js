@@ -17,12 +17,24 @@ export function routingPlanItems(geometry, cables, schemeId, selectedCableId = n
   const local = point => ({ x: point.x - origin.x, y: point.y - origin.y, z: point.z });
   const selected = cables.find(cable => cable.id === selectedCableId);
   const activeIds = new Set(selected?.walk.map(step => step.segmentId) || []);
+  // Один проход по кабелям и замечаниям вместо перебора всех пар на каждый
+  // участок: на контрольном объекте это 762 участка и тысячи замечаний.
+  const ownersBySegment = new Map();
+  for (const cable of cables) for (const step of cable.walk || []) {
+    if (!ownersBySegment.has(step.segmentId)) ownersBySegment.set(step.segmentId, []);
+    ownersBySegment.get(step.segmentId).push(cable);
+  }
+  const issuesBySegment = new Map();
+  for (const issue of geometry.problems || []) for (const ref of issue.refs || []) if (ref.collection === "routingSegments") {
+    if (!issuesBySegment.has(ref.id)) issuesBySegment.set(ref.id, []);
+    issuesBySegment.get(ref.id).push(issue);
+  }
   const segments = geometry.segments.flatMap(segment => {
-    const owners = cables.filter(cable => cable.walk.some(step => step.segmentId === segment.id));
+    const owners = ownersBySegment.get(segment.id) || [];
     const a = nodes.get(segment.fromNodeId); const b = nodes.get(segment.toNodeId);
     if (!owners.length || !onFloor(a) && !onFloor(b)) return [];
     const points = segment.points.length ? segment.points.map(local) : [a, b].filter(Boolean).map(node => ({ x: node.position.xMm, y: node.position.yMm, z: node.xyzMm?.z ?? null }));
-    const issues = geometry.problems.filter(issue => issue.refs.some(ref => ref.collection === "routingSegments" && ref.id === segment.id));
+    const issues = issuesBySegment.get(segment.id) || [];
     return [{ ...segment, points, systems: routingSegmentSystems(owners), cableIds: owners.map(c => c.id), cableLabels: owners.map(c => c.label), selected: activeIds.has(segment.id), reserve: owners.every(c => c.status === "reserve"), issues }];
   });
   const activeNodes = new Set(segments.filter(s => s.selected).flatMap(s => [s.fromNodeId, s.toNodeId]));

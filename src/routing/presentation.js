@@ -27,11 +27,22 @@ export function routingIssueIndex(project) {
   const nodes = new Map((project.routingNodes || []).map(node => [node.id, node]));
   const portNode = new Map();
   for (const node of project.routingNodes || []) for (const port of node.ports || []) portNode.set(port.id, node);
+  const cables = project.routingCables || [];
+  const cablesById = new Map(cables.map(cable => [cable.id, cable]));
+  const cableBySegment = new Map();
+  const cablesByNode = new Map();
+  const cablesByLine = new Map();
+  for (const cable of cables) {
+    for (const step of cable.walk || []) if (step.segmentId != null && !cableBySegment.has(step.segmentId)) cableBySegment.set(step.segmentId, cable);
+    for (const id of [cable.from?.nodeId, cable.to?.nodeId]) if (id != null && !cablesByNode.has(id)) cablesByNode.set(id, cable);
+    for (const role of cable.roles || []) if (role.lineId != null && !cablesByLine.has(role.lineId)) cablesByLine.set(role.lineId, cable);
+  }
   return {
     sections: new Map((project.routingLedSections || []).map(row => [row.id, row])),
     terminals: new Map((project.routingTerminals || []).map(row => [row.id, row])),
     nodes, portNode,
-    cables: project.routingCables || [], segments: new Map((project.routingSegments || []).map(row => [row.id, row])),
+    cables, cablesById, cableBySegment, cablesByNode, cablesByLine,
+    segments: new Map((project.routingSegments || []).map(row => [row.id, row])),
     marks: new Map((project.marks || []).map(row => [row.id, row])),
   };
 }
@@ -43,8 +54,12 @@ export function routingIssueTarget(project, issue, index = null) {
   const section = lookup.sections.get(ref("routingLedSections"));
   const terminal = lookup.terminals.get(ref("routingTerminals"));
   const node = lookup.nodes.get(terminal?.nodeId || ref("routingNodes")) || lookup.portNode.get(ref("routingPorts"));
-  const cable = lookup.cables.find(c => c.id === ref("routingCables")) || lookup.cables.find(c => (c.roles || []).some(r => r.lineId === ref("routingLines")) || (c.walk || []).some(s => s.segmentId === ref("routingSegments")) || node && (c.from.nodeId === node.id || c.to.nodeId === node.id));
   const segment = lookup.segments.get(ref("routingSegments"));
+  const cableId = ref("routingCables"), lineId = ref("routingLines");
+  const cable = cableId ? lookup.cablesById.get(cableId)
+    : lineId ? lookup.cablesByLine.get(lineId)
+    : segment ? lookup.cableBySegment.get(segment.id)
+    : node ? lookup.cablesByNode.get(node.id) : null;
   const firstNode = node || lookup.nodes.get(segment?.fromNodeId || cable?.from?.nodeId);
   const mark = lookup.marks.get(section?.markId || ref("marks"));
   return { selection: section ? {kind:"ledSection",id:section.id} : node && ["junction","powerSupply","controller","ledFeed"].includes(node.kind) ? {kind:"node",id:node.id} : cable ? {kind:"cable",id:cable.id} : node ? {kind:"node",id:node.id} : null,

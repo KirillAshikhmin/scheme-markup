@@ -1009,6 +1009,8 @@ function mountRouting(host, api) {
     if (checksPending) return null;
     checksProject = project; checksIssues = null; checksPending = true; checksCancelled = false;
     const token = ++checksToken;
+    // Даём браузеру нарисовать план до тяжёлой проверки: иначе первый кадр
+    // «Кабелей» ждёт полный перебор пар и участков.
     setTimeout(() => {
       const issues = validateRouting(project, { geometry: buildRoutingGeometry(project) });
       if (token !== checksToken || checksCancelled || getState().project !== project) {
@@ -1016,7 +1018,7 @@ function mountRouting(host, api) {
         return;
       }
       checksIssues = issues; checksPending = false; render();
-    }, 0);
+    }, 200);
     return null;
   }
   function cancelChecks() {
@@ -1048,7 +1050,7 @@ function mountRouting(host, api) {
       routingWorkspaceChecks.run(project);
       checksPending = false; checksProject = null;
       render();
-    }, 0);
+    }, 100);
   }
 
   function volumeGround() { return volumeSceneData?.stackMm?.bottomMm ?? volumeSceneData?.groundMm ?? 0; }

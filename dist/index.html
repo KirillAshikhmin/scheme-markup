@@ -7737,7 +7737,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5015585;
+    var PAGE_BYTES = 5017702;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -14080,6 +14080,8 @@ okTitle: "Всё в порядке",
 okText: "Ни повторов номеров, ни потерянных связей — смотреть нечего.",
 hint: "Клик по строке — перейти к виновнику на плане. Панель ничего не правит сама.",
 noProject: "Объект не открыт",
+checking: "Идёт проверка объекта…",
+checkingHint: "Проверка трасс выполняется в фоне; план уже доступен.",
 expand: "Показать по одному",
 collapse: "Свернуть в строку",
 accept: "Так и задумано",
@@ -54628,87 +54630,19 @@ const context=equipmentBoardReadContext(project,options);
 return (project.equipmentBoards||[]).map(board=>equipmentBoardCheck(project,board.id,context));
 }
 
-// src/equipmentParameters.js
-function equipmentParameterRows(project) {
-const w = strings.equipmentParameters;
-const rows = [];
-const modelName = id => (project.equipment || []).find(item => item.id === id)?.name || null;
-const sourceOf = snapshot => {
-const source = snapshot?.source;
-if (!source) return { status: "missing", text: null };
-const text = source.document || source.url || null;
-return { status: source.status === "verified" && text ? "passport" : text ? "draft" : "missing", text };
-};
-const conflict = (design, passport) => Number.isFinite(design) && Number.isFinite(passport) && Math.abs(design - passport) > Math.max(1, Math.abs(passport) * .01);
-for (const mark of project.marks || []) {
-const data = mark.electrical;
-if (!data) continue;
-const load = equipmentMarkLoad(project, mark.id, null);
-const passport = Number.isFinite(data.powerW) ? data.powerW : load.snapshot?.data?.powerW ?? null;
-const design = Number.isFinite(data.designPowerW) ? data.designPowerW : null;
-const effective = Number.isFinite(load.powerW) ? load.powerW : (passport ?? null);
-const source = sourceOf(load.snapshot);
-const status = conflict(design, passport) ? "conflict" : source.status !== "missing" ? source.status : design != null ? "design" : "missing";
-rows.push({ subject: "mark", subjectId: mark.id, subjectLabel: null, parameter: "powerW",
-designValue: design, selectedModel: modelName(data.modelEquipmentId), passportValue: passport ?? null,
-effectiveValue: effective, status, source: source.text, loadOrigin: load.origin ?? null, ambiguous: load.ambiguous === true });
-for (const [key, value] of [["voltageV", load.snapshot?.data?.voltageV], ["currentA", load.snapshot?.data?.currentA]]) {
-if (value == null && data[key] == null) continue;
-rows.push({ subject: "mark", subjectId: mark.id, subjectLabel: null, parameter: key,
-designValue: Number.isFinite(data[key]) ? data[key] : null, selectedModel: modelName(data.modelEquipmentId),
-passportValue: Number.isFinite(value) ? value : null, effectiveValue: Number.isFinite(value) ? value : data[key] ?? null,
-status: source.status !== "missing" ? source.status : "design", source: source.text, loadOrigin: load.origin ?? null, ambiguous: false });
-}
-}
-for (const unit of project.equipmentUnits || []) {
-const snapshots = [
-["inputPowerW", unit.electrical?.inputSnapshot],
-["ratedPowerW", unit.electrical?.driverSnapshot],
-...(project.equipmentFunctions || []).filter(fn => fn.unitId === unit.id && fn.electrical?.snapshot).map(fn => ["channel" + fn.id, fn.electrical.snapshot]),
-];
-for (const [parameter, snapshot] of snapshots) {
-if (!snapshot?.data) continue;
-const source = sourceOf(snapshot);
-const value = parameter === "ratedPowerW" ? snapshot.data.ratedPowerW : parameter === "inputPowerW" ? snapshot.data.powerW : snapshot.data.ratedPowerW ?? snapshot.data.powerW;
-rows.push({ subject: "unit", subjectId: unit.id, subjectLabel: unit.label || null, parameter,
-designValue: null, selectedModel: modelName(unit.equipmentId), passportValue: Number.isFinite(value) ? value : null,
-effectiveValue: Number.isFinite(value) ? value : null, status: source.status, source: source.text, loadOrigin: null, ambiguous: false });
-}
-}
-return rows;
-}
-function equipmentOpenData(project) {
-const w = strings.equipmentParameters;
-const open = [];
-const push = (code, subject, id, hint) => open.push({ code, subject, id, hint });
-for (const unit of project.equipmentUnits || []) {
-if (unit.kind !== "device") continue;
-if (!unit.equipmentId) push("unitModelMissing", "equipmentUnits", unit.id, w.openUnitModel);
-const hasInput = unit.electrical?.inputSnapshot || unit.electrical?.inputBasis === "outputs";
-if (unit.electrical?.inputBasis == null && !unit.electrical?.inputSnapshot && !unit.electrical?.driverSnapshot) push("unitElectricalMissing", "equipmentUnits", unit.id, w.openUnitElectrical);
-if (unit.electrical?.driverSnapshot && !unit.electrical?.inputSnapshot && unit.electrical?.inputBasis !== "outputs") push("unitInputMissing", "equipmentUnits", unit.id, w.openUnitInput);
-if (hasInput && unit.electrical?.inputSnapshot?.data?.powerW == null) push("unitPowerMissing", "equipmentUnits", unit.id, w.openUnitPower);
-}
-for (const line of project.routingLines || []) {
-if (line.system === "power" && line.settings?.powerGroup && !line.settings?.protectionSnapshot) push("groupProtectionMissing", "routingLines", line.id, w.openProtection);
-}
-for (const fn of project.equipmentFunctions || []) {
-if (fn.kind === "sense" && !fn.electrical?.snapshot) push("sensorDataMissing", "equipmentFunctions", fn.id, w.openSensor);
-if (fn.electrical?.switching && (fn.electrical.switching.inputFunctionId == null && fn.electrical.switching.outputFunctionId == null)) push("switchingLinksMissing", "equipmentFunctions", fn.id, w.openSwitching);
-}
-return open;
-}
-
 // src/equipmentChecks.js
 function equipmentProjectChecks(project) {
 if(!equipmentHasProjectData(project))return [];
 const context=equipmentLoadContext(project);
 const drivers=(project.equipmentUnits||[]).filter(unit=>unit.electrical?.driverSnapshot||(project.equipmentFunctions||[]).some(fn=>fn.kind==='output'&&fn.unitId===unit.id));
 const all=[...equipmentSchedule(project).problems,...equipmentConnectionProblems(project,context),...drivers.flatMap(unit=>equipmentDriverReport(project,unit.id,context).problems),...equipmentBoardProblems(project,equipmentBoardReadContext(project))];
-all.push(...equipmentParameterRows(project).filter(row=>row.status==="conflict").map(row=>({
-key:"equipment:parameterConflict:"+row.subject+":"+row.subjectId+":"+row.parameter,code:"parameterConflict",severity:"incomplete",scope:"equipment",
-refs:[{collection:row.subject==="unit"?"equipmentUnits":"marks",id:row.subjectId}],field:"electrical."+row.parameter,
-messageKey:"equipmentProject.problems.parameterConflict",args:{design:row.designValue,passport:row.passportValue}})));
+all.push(...(project.marks || []).flatMap(mark => {
+const design = mark.electrical?.designPowerW, passport = mark.electrical?.powerW;
+if (!Number.isFinite(design) || !Number.isFinite(passport) || Math.abs(design - passport) <= Math.max(1, Math.abs(passport) * .01)) return [];
+return [{ key: "equipment:parameterConflict:marks:" + mark.id + ":powerW", code: "parameterConflict", severity: "incomplete", scope: "equipment",
+refs: [{ collection: "marks", id: mark.id }], field: "electrical.powerW",
+messageKey: "equipmentProject.problems.parameterConflict", args: { design, passport } }];
+}));
 const byKey=new Map();
 for(const issue of all){const prior=byKey.get(issue.key);byKey.set(issue.key,prior?{...issue,refs:[...new Map([...prior.refs,...issue.refs].map(ref=>[ref.collection+':'+ref.id,ref])).values()]}:issue);}
 return [...byKey.values()];
@@ -55950,6 +55884,77 @@ text("equipmentProject.legacyCount",{count:group.placements.length}),w.status.in
 })});
 return {kind:"equipmentSchedule",title:project?.name||w.title,room:tableRoomTitle(project,filter),note:[w.hint,w.functionalSupplyHint,tableFilterNote(project,filter)].filter(Boolean).join(" "),
 groupColumn:w.section,columns:[strings.tables.vendor,w.model,w.supplyColumn,w.installed,w.required,w.delivery,w.basis,w.dataStatus],groups,totals:[],schedule,inputStamp:schedule.inputStamp};
+}
+
+// src/equipmentParameters.js
+function equipmentParameterRows(project) {
+const w = strings.equipmentParameters;
+const rows = [];
+const modelName = id => (project.equipment || []).find(item => item.id === id)?.name || null;
+const sourceOf = snapshot => {
+const source = snapshot?.source;
+if (!source) return { status: "missing", text: null };
+const text = source.document || source.url || null;
+return { status: source.status === "verified" && text ? "passport" : text ? "draft" : "missing", text };
+};
+const conflict = (design, passport) => Number.isFinite(design) && Number.isFinite(passport) && Math.abs(design - passport) > Math.max(1, Math.abs(passport) * .01);
+for (const mark of project.marks || []) {
+const data = mark.electrical;
+if (!data) continue;
+const load = equipmentMarkLoad(project, mark.id, null);
+const passport = Number.isFinite(data.powerW) ? data.powerW : load.snapshot?.data?.powerW ?? null;
+const design = Number.isFinite(data.designPowerW) ? data.designPowerW : null;
+const effective = Number.isFinite(load.powerW) ? load.powerW : (passport ?? null);
+const source = sourceOf(load.snapshot);
+const status = conflict(design, passport) ? "conflict" : source.status !== "missing" ? source.status : design != null ? "design" : "missing";
+rows.push({ subject: "mark", subjectId: mark.id, subjectLabel: null, parameter: "powerW",
+designValue: design, selectedModel: modelName(data.modelEquipmentId), passportValue: passport ?? null,
+effectiveValue: effective, status, source: source.text, loadOrigin: load.origin ?? null, ambiguous: load.ambiguous === true });
+for (const [key, value] of [["voltageV", load.snapshot?.data?.voltageV], ["currentA", load.snapshot?.data?.currentA]]) {
+if (value == null && data[key] == null) continue;
+rows.push({ subject: "mark", subjectId: mark.id, subjectLabel: null, parameter: key,
+designValue: Number.isFinite(data[key]) ? data[key] : null, selectedModel: modelName(data.modelEquipmentId),
+passportValue: Number.isFinite(value) ? value : null, effectiveValue: Number.isFinite(value) ? value : data[key] ?? null,
+status: source.status !== "missing" ? source.status : "design", source: source.text, loadOrigin: load.origin ?? null, ambiguous: false });
+}
+}
+for (const unit of project.equipmentUnits || []) {
+const snapshots = [
+["inputPowerW", unit.electrical?.inputSnapshot],
+["ratedPowerW", unit.electrical?.driverSnapshot],
+...(project.equipmentFunctions || []).filter(fn => fn.unitId === unit.id && fn.electrical?.snapshot).map(fn => ["channel" + fn.id, fn.electrical.snapshot]),
+];
+for (const [parameter, snapshot] of snapshots) {
+if (!snapshot?.data) continue;
+const source = sourceOf(snapshot);
+const value = parameter === "ratedPowerW" ? snapshot.data.ratedPowerW : parameter === "inputPowerW" ? snapshot.data.powerW : snapshot.data.ratedPowerW ?? snapshot.data.powerW;
+rows.push({ subject: "unit", subjectId: unit.id, subjectLabel: unit.label || null, parameter,
+designValue: null, selectedModel: modelName(unit.equipmentId), passportValue: Number.isFinite(value) ? value : null,
+effectiveValue: Number.isFinite(value) ? value : null, status: source.status, source: source.text, loadOrigin: null, ambiguous: false });
+}
+}
+return rows;
+}
+function equipmentOpenData(project) {
+const w = strings.equipmentParameters;
+const open = [];
+const push = (code, subject, id, hint) => open.push({ code, subject, id, hint });
+for (const unit of project.equipmentUnits || []) {
+if (unit.kind !== "device") continue;
+if (!unit.equipmentId) push("unitModelMissing", "equipmentUnits", unit.id, w.openUnitModel);
+const hasInput = unit.electrical?.inputSnapshot || unit.electrical?.inputBasis === "outputs";
+if (unit.electrical?.inputBasis == null && !unit.electrical?.inputSnapshot && !unit.electrical?.driverSnapshot) push("unitElectricalMissing", "equipmentUnits", unit.id, w.openUnitElectrical);
+if (unit.electrical?.driverSnapshot && !unit.electrical?.inputSnapshot && unit.electrical?.inputBasis !== "outputs") push("unitInputMissing", "equipmentUnits", unit.id, w.openUnitInput);
+if (hasInput && unit.electrical?.inputSnapshot?.data?.powerW == null) push("unitPowerMissing", "equipmentUnits", unit.id, w.openUnitPower);
+}
+for (const line of project.routingLines || []) {
+if (line.system === "power" && line.settings?.powerGroup && !line.settings?.protectionSnapshot) push("groupProtectionMissing", "routingLines", line.id, w.openProtection);
+}
+for (const fn of project.equipmentFunctions || []) {
+if (fn.kind === "sense" && !fn.electrical?.snapshot) push("sensorDataMissing", "equipmentFunctions", fn.id, w.openSensor);
+if (fn.electrical?.switching && (fn.electrical.switching.inputFunctionId == null && fn.electrical.switching.outputFunctionId == null)) push("switchingLinksMissing", "equipmentFunctions", fn.id, w.openSwitching);
+}
+return open;
 }
 
 // src/equipmentReports.js
@@ -58233,11 +58238,22 @@ function routingIssueIndex(project) {
 const nodes = new Map((project.routingNodes || []).map(node => [node.id, node]));
 const portNode = new Map();
 for (const node of project.routingNodes || []) for (const port of node.ports || []) portNode.set(port.id, node);
+const cables = project.routingCables || [];
+const cablesById = new Map(cables.map(cable => [cable.id, cable]));
+const cableBySegment = new Map();
+const cablesByNode = new Map();
+const cablesByLine = new Map();
+for (const cable of cables) {
+for (const step of cable.walk || []) if (step.segmentId != null && !cableBySegment.has(step.segmentId)) cableBySegment.set(step.segmentId, cable);
+for (const id of [cable.from?.nodeId, cable.to?.nodeId]) if (id != null && !cablesByNode.has(id)) cablesByNode.set(id, cable);
+for (const role of cable.roles || []) if (role.lineId != null && !cablesByLine.has(role.lineId)) cablesByLine.set(role.lineId, cable);
+}
 return {
 sections: new Map((project.routingLedSections || []).map(row => [row.id, row])),
 terminals: new Map((project.routingTerminals || []).map(row => [row.id, row])),
 nodes, portNode,
-cables: project.routingCables || [], segments: new Map((project.routingSegments || []).map(row => [row.id, row])),
+cables, cablesById, cableBySegment, cablesByNode, cablesByLine,
+segments: new Map((project.routingSegments || []).map(row => [row.id, row])),
 marks: new Map((project.marks || []).map(row => [row.id, row])),
 };
 }
@@ -58247,8 +58263,12 @@ const lookup = index || routingIssueIndex(project);
 const section = lookup.sections.get(ref("routingLedSections"));
 const terminal = lookup.terminals.get(ref("routingTerminals"));
 const node = lookup.nodes.get(terminal?.nodeId || ref("routingNodes")) || lookup.portNode.get(ref("routingPorts"));
-const cable = lookup.cables.find(c => c.id === ref("routingCables")) || lookup.cables.find(c => (c.roles || []).some(r => r.lineId === ref("routingLines")) || (c.walk || []).some(s => s.segmentId === ref("routingSegments")) || node && (c.from.nodeId === node.id || c.to.nodeId === node.id));
 const segment = lookup.segments.get(ref("routingSegments"));
+const cableId = ref("routingCables"), lineId = ref("routingLines");
+const cable = cableId ? lookup.cablesById.get(cableId)
+: lineId ? lookup.cablesByLine.get(lineId)
+: segment ? lookup.cableBySegment.get(segment.id)
+: node ? lookup.cablesByNode.get(node.id) : null;
 const firstNode = node || lookup.nodes.get(segment?.fromNodeId || cable?.from?.nodeId);
 const mark = lookup.marks.get(section?.markId || ref("marks"));
 return { selection: section ? {kind:"ledSection",id:section.id} : node && ["junction","powerSupply","controller","ledFeed"].includes(node.kind) ? {kind:"node",id:node.id} : cable ? {kind:"cable",id:cable.id} : node ? {kind:"node",id:node.id} : null,
@@ -68073,12 +68093,22 @@ const onFloor = node => node?.schemeId === schemeId;
 const local = point => ({ x: point.x - origin.x, y: point.y - origin.y, z: point.z });
 const selected = cables.find(cable => cable.id === selectedCableId);
 const activeIds = new Set(selected?.walk.map(step => step.segmentId) || []);
+const ownersBySegment = new Map();
+for (const cable of cables) for (const step of cable.walk || []) {
+if (!ownersBySegment.has(step.segmentId)) ownersBySegment.set(step.segmentId, []);
+ownersBySegment.get(step.segmentId).push(cable);
+}
+const issuesBySegment = new Map();
+for (const issue of geometry.problems || []) for (const ref of issue.refs || []) if (ref.collection === "routingSegments") {
+if (!issuesBySegment.has(ref.id)) issuesBySegment.set(ref.id, []);
+issuesBySegment.get(ref.id).push(issue);
+}
 const segments = geometry.segments.flatMap(segment => {
-const owners = cables.filter(cable => cable.walk.some(step => step.segmentId === segment.id));
+const owners = ownersBySegment.get(segment.id) || [];
 const a = nodes.get(segment.fromNodeId); const b = nodes.get(segment.toNodeId);
 if (!owners.length || !onFloor(a) && !onFloor(b)) return [];
 const points = segment.points.length ? segment.points.map(local) : [a, b].filter(Boolean).map(node => ({ x: node.position.xMm, y: node.position.yMm, z: node.xyzMm?.z ?? null }));
-const issues = geometry.problems.filter(issue => issue.refs.some(ref => ref.collection === "routingSegments" && ref.id === segment.id));
+const issues = issuesBySegment.get(segment.id) || [];
 return [{ ...segment, points, systems: routingSegmentSystems(owners), cableIds: owners.map(c => c.id), cableLabels: owners.map(c => c.label), selected: activeIds.has(segment.id), reserve: owners.every(c => c.status === "reserve"), issues }];
 });
 const activeNodes = new Set(segments.filter(s => s.selected).flatMap(s => [s.fromNodeId, s.toNodeId]));
@@ -99494,7 +99524,7 @@ if (token === checksToken) { checksPending = false; checksCancelled = false; che
 return;
 }
 checksIssues = issues; checksPending = false; render();
-}, 0);
+}, 200);
 return null;
 }
 function cancelChecks() {
@@ -99522,7 +99552,7 @@ if (token !== checksToken || checksCancelled || getState().project !== project) 
 routingWorkspaceChecks.run(project);
 checksPending = false; checksProject = null;
 render();
-}, 0);
+}, 100);
 }
 function volumeGround() { return volumeSceneData?.stackMm?.bottomMm ?? volumeSceneData?.groundMm ?? 0; }
 function volumeZoomBy(factor) { freeCamera = volumeNavigationZoom(freeCamera, factor, volumeGround()); }
@@ -107755,6 +107785,10 @@ renderDropBody();
 drop.scrollTop = scroll;
 }
 function renderDropBody() {
+if (model.total == null) {
+drop.replaceChildren(uiEl("p", { class: "warnings__why", text: strings.warnings.checking }));
+return;
+}
 const accepted = model.accepted.length > 0 ? acceptedNode() : null;
 const state = getState();
 const status = checks.status(state.project);
@@ -107805,24 +107839,42 @@ uiEl("p", { class: "warnings__why warnings__hint", text: strings.warnings.hint }
 }
 function renderToggle() {
 const level = model.level;
-toggle.classList.toggle("is-error", level === "error");
-toggle.classList.toggle("is-warning", level === "warning");
-toggle.classList.toggle("is-ask", level === "ask");
-toggle.classList.toggle("is-ok", level === "ok");
-const icon = uiIcon(level === "ok" ? "ok" : "warning");
-count.textContent = model.total > 0 ? String(model.total) : "";
+const pending = model.total == null;
+toggle.classList.toggle("is-error", !pending && level === "error");
+toggle.classList.toggle("is-warning", !pending && level === "warning");
+toggle.classList.toggle("is-ask", pending || level === "ask");
+toggle.classList.toggle("is-ok", !pending && level === "ok");
+const icon = uiIcon(!pending && level === "ok" ? "ok" : "warning");
+count.textContent = pending ? "…" : model.total > 0 ? String(model.total) : "";
 toggle.replaceChildren(icon, count);
-const label = model.total > 0 ? strings.warnings.open : strings.warnings.okLabel;
+const label = pending ? strings.warnings.checking : model.total > 0 ? strings.warnings.open : strings.warnings.okLabel;
 toggle.setAttribute("aria-label", label);
-toggle.title = model.total > 0 ? strings.warnings.openHint : strings.warnings.okLabel;
+toggle.title = pending ? strings.warnings.checkingHint : model.total > 0 ? strings.warnings.openHint : strings.warnings.okLabel;
 }
+let modelProject = null;
+let refreshToken = 0;
 function refresh(state) {
-model = warningsModel(state.project, checks.issues(state.project));
-const shown = Boolean(state.project) && appAllows("warnings", state);
+const project = state.project;
+const shown = Boolean(project) && appAllows("warnings", state);
 host.hidden = !shown;
 if (!shown && open) setOpen(false);
+if (modelProject !== project) {
+model = { total: null, level: "ask", groups: [], accepted: [], routingIssues: [] };
+renderToggle();
+}
+const token = ++refreshToken;
+const schedule = typeof requestIdleCallback === "function"
+? callback => requestIdleCallback(callback, { timeout: 2000 })
+: callback => setTimeout(callback, 300);
+schedule(() => {
+if (token !== refreshToken || getState().project !== project) return;
+if (modelProject !== project) {
+modelProject = project;
+model = warningsModel(project, checks.issues(project));
+}
 renderToggle();
 if (open) renderDrop();
+});
 }
 subscribe((state, changed) => {
 if ("project" in changed || "layout" in changed) refresh(state);
