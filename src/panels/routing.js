@@ -707,11 +707,14 @@ function mountRouting(host, api) {
     // Состояние проверок — агрегат интерфейса, исходный результат он не меняет:
     // устаревшее, неполное и непроверенное называются явно.
     const checkStates = Object.values(data.checks || {}).map(check => routingOutputCheckState(check));
+    const checksArePending = checkStates.includes("pending");
     const checkSummary = uiEl("p", { class: "routing-note routing-issue-check", attrs: { "data-routing-check-summary": "" },
-      text: checkStates.some(state => state === "stale") ? words.issueCheckStale
+      text: checksArePending ? words.issueCheckPending
+        : checkStates.some(state => state === "stale") ? words.issueCheckStale
         : checkStates.some(state => ["draft", "partial"].includes(state)) ? words.issueCheckIncomplete
         : checkStates.every(state => state === "notRun") || !checkStates.length ? words.issueCheckNotRun
         : words.issueCheckActual });
+    const cancelChecksButton = checksArePending ? uiButton(words.issueCheckCancel, { class: "ui-btn", attrs: { "data-routing-check-cancel": "" }, on: { click: () => { notice = words.issueCheckCancelled; cancelChecks(); } } }) : null;
     const counts = uiEl("p", { class: "routing-issue-counts" });
     const severityChoice = routingSelectControl([["", words.issueAll], ...Object.entries(words.issueSeverities)], issueSeverity, event => { issueSeverity = event.target.value; drawIssues(); });
     severityChoice.name = "issueSeverity";
@@ -795,7 +798,7 @@ function mountRouting(host, api) {
       if (!visible.length) groupList.append(uiEl("p", { text: words.noIssues }));
     };
     drawIssues();
-    issuesBox.append(checkSummary, counts, severityChoice, roomChoice, groupList);
+    issuesBox.append(checkSummary, ...(cancelChecksButton ? [cancelChecksButton] : []), counts, severityChoice, roomChoice, groupList);
     target.append(issuesBox);
     const editable = appAllows("editRouting", state);
     const constraints = detailBox(words.constraints);
@@ -993,15 +996,59 @@ function mountRouting(host, api) {
     const state = getState();
     return appAllows("checkRouting",state) ? routingWorkspaceChecks.reports(state.project) : state.project.routingReports || [];
   }
+  // Тяжёлая проверка не считается внутри отрисовки: план показывается сразу,
+  // замечания приходят следующим кадром. Повторный расчёт на ту же редакцию
+  // объекта не запускается; отменённый результат не применяется.
+  let checksProject = null;
+  let checksIssues = null;
+  let checksPending = false;
+  let checksCancelled = false;
+  let checksToken = 0;
+  function ensureChecks(project) {
+    if (checksProject === project) return checksIssues;
+    if (checksPending) return null;
+    checksProject = project; checksIssues = null; checksPending = true; checksCancelled = false;
+    const token = ++checksToken;
+    setTimeout(() => {
+      const issues = validateRouting(project, { geometry: buildRoutingGeometry(project) });
+      if (token !== checksToken || checksCancelled || getState().project !== project) {
+        if (token === checksToken) { checksPending = false; checksCancelled = false; checksProject = null; }
+        return;
+      }
+      checksIssues = issues; checksPending = false; render();
+    }, 0);
+    return null;
+  }
+  function cancelChecks() {
+    // Отмена оставляет редакцию без результата: автоматически заново не
+    // запускаем, пока инженер явно не нажмёт «Проверить».
+    checksCancelled = true; checksToken += 1; checksPending = false;
+    checksProject = getState().project; checksIssues = null;
+    render();
+  }
   function refreshView(source = getState().project) {
-    return buildRoutingView(source,getState().routingSelection,{reports:routingReportsNow(),readonly:!appAllows("checkRouting",getState()),filters:{query,system,group,reserve:status,status:checkStatus,schemeId:floorFilter}});
+    const canCheck = appAllows("checkRouting", getState());
+    const issues = canCheck ? ensureChecks(source) : null;
+    const ready = canCheck && checksProject === source && checksIssues;
+    return buildRoutingView(source,getState().routingSelection,{reports:routingReportsNow(),readonly:!canCheck,...(ready?{validateResults:checksIssues}:{}),...(canCheck&&!ready?{deferChecks:true}:{}),filters:{query,system,group,reserve:status,status:checkStatus,schemeId:floorFilter}});
   }
   function togglePane(name) { root.classList.remove("is-plan-only");root.dataset.pane = root.dataset.pane === name ? "" : name; }
   function runChecks() {
     const state = getState();
     if (!appAllows("checkRouting",state)) return;
-    routingWorkspaceChecks.run(state.project);
+    const project = state.project;
+    checksProject = project; checksIssues = null; checksPending = true; checksCancelled = false;
+    const token = ++checksToken;
+    notice = words.issueCheckPending;
     render();
+    // Тяжёлая проверка запускается следующим кадром: сначала видно состояние
+    // «выполняется», отмена до запуска не считается.
+    setTimeout(() => {
+      if (token !== checksToken || checksCancelled || getState().project !== project) return;
+      routingWorkspaceChecks.run(project);
+      checksPending = false; checksProject = null;
+      render();
+    }, 0);
   }
 
   function volumeGround() { return volumeSceneData?.stackMm?.bottomMm ?? volumeSceneData?.groundMm ?? 0; }

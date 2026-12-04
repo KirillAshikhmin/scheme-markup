@@ -7731,7 +7731,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5003872;
+    var PAGE_BYTES = 5015585;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -11473,6 +11473,7 @@ electricalProject: {
 "designPowerW": "Проектная оценка собственной мощности, W",
 "ownLoadHint": "Здесь задаётся собственное потребление устройства. Паспортный предел управляемой нагрузки вводится отдельно и к мощности устройства не прибавляется.",
 "effectivePower": "Входная мощность, используемая в сводке: {value} W",
+"sourcesConflict": "Проектное значение {design} W и паспорт {passport} W расходятся. Показаны оба источника; решение принимает инженер.",
 "passportPriority": "Узел имеет назначенный паспорт нагрузки. Он определяет собственное потребление в расчёте и имеет приоритет над значениями карточки.",
 "findConsumer": "Найти потребителя",
 "controlledLoad": "Управляемая нагрузка",
@@ -13173,7 +13174,7 @@ passageHeaders: ["Проход и этаж входа", "Этаж выхода",
 connectionHeaders: ["Линия", "Откуда", "Кабель", "Куда", "Жилы и контакты"],
 scheduleHeaders: ["Обозначение", "Система", "Откуда", "Куда", "Состояние", "Длина пути, м"],
 problemHeaders: ["Статус", "Где", "Что уточнить"],
-states: { actual:"Актуально", partial:"Частично", stale:"Устарело", notRun:"Не запускалось", draft:"Черновик", notApplicable:"Неприменимо" },
+states: { actual:"Актуально", partial:"Частично", stale:"Устарело", notRun:"Не запускалось", draft:"Черновик", notApplicable:"Неприменимо", pending:"Выполняется" },
 summary: "Состояние проверок", sources: "Источники расчётов", sourceHeaders: ["Документ и редакция", "Ссылка"], calculations: "Проверки расчёта", values: "Результаты расчётов",
 snapshot: "Снимок выдачи", moscowTime: "МСК", downloadCsv: "Скачать CSV", csvKind: "Таблица Excel (CSV)",
 handedOff: "Файл передан браузеру для скачивания.", staleExcluded: "Подробности устаревшего расчёта доступны в окне расчёта. Для выдачи пересчитайте его.",
@@ -13370,6 +13371,9 @@ issueCheckActual: "Проверки выполнены на этой редак�
 issueCheckStale: "Часть результатов устарела: объект изменился после проверки. Пересчитайте перед выдачей.",
 issueCheckIncomplete: "Есть незавершённые проверки. Неполный результат не считается успешным.",
 issueCheckNotRun: "Проверки ещё не запускались: старых результатов нет.",
+issueCheckPending: "Проверка выполняется: план доступен, замечания появятся следом.",
+issueCheckCancel: "Отменить проверку",
+issueCheckCancelled: "Проверка отменена. Её результат не применён.",
 issueReason: "Причина", issuePlace: "Место", issueActual: "Фактически", issueLimit: "Предел",
 issueRule: "Правило", issueSource: "Источник", issueRuleStatus: "Статус правила", issueMissing: "Чего не хватает",
 issueNothingMissing: "Данных достаточно", issueCables: "Кабели", issueSegments: "Участки",
@@ -15290,6 +15294,30 @@ equipmentBoards: {
 "virtualLocation": "Корпус щита не может находиться на виртуальной точке."
 }
 },
+equipmentParameters: {
+title: "Параметры и источники",
+parameter: "Параметр",
+designValue: "Проектное",
+selectedModel: "Модель",
+passportValue: "Паспорт",
+effectiveValue: "Действует",
+status: "Статус",
+source: "Источник",
+subject: "Объект",
+statuses: { design: "Задано проектом", selected: "Выбрана модель", passport: "Проверенный паспорт", draft: "Черновик паспорта", missing: "Не задано", conflict: "Источники противоречат" },
+parameters: { powerW: "Мощность, Вт", voltageV: "Напряжение, В", currentA: "Ток, А", inputPowerW: "Входная мощность, Вт", ratedPowerW: "Номинальная мощность, Вт" },
+conflictHint: "Проектное значение и паспорт расходятся. Показаны оба источника; решение принимает инженер.",
+openTitle: "Незавершённые исходные данные",
+openHeaders: ["Что не задано", "Где", "Что это значит для проверки"],
+openCodes: { unitModelMissing: "Модель прибора", unitElectricalMissing: "Электрические данные прибора", unitInputMissing: "Вход прибора", unitPowerMissing: "Входная мощность", groupProtectionMissing: "Аппаратная защита", sensorDataMissing: "Паспорт датчика", switchingLinksMissing: "Вход и выход контакта" },
+openUnitModel: "Не выбрана реальная модель прибора.",
+openUnitElectrical: "Нет данных о входе, выходе или паспорте прибора.",
+openUnitInput: "Есть паспорт выхода, но не задан вход прибора.",
+openUnitPower: "Не хватает входной мощности прибора.",
+openProtection: "Не назначена аппаратная защита группы.",
+openSensor: "Не заданы паспортные параметры датчика.",
+openSwitching: "У переключающего контакта не заданы вход и выход.",
+},
 equipmentProject: {
 "includeEquipment": "Включить ведомость оборудования",
 "equipmentIncluded": "В ссылку включена ведомость с количествами. Паспортные источники, закупочные данные и внутренние связи не передаются.",
@@ -15512,6 +15540,7 @@ placementsTotal: "Всего размещений",
 "lengthSourcePending": "Для длины требуется подтверждённая геометрия.",
 "procurementUnknown": "Способ поставки не определён.",
 "reserveUnknown": "Запас не задан. Нулевой запас укажите явно.",
+"parameterConflict": "Проектное значение {design} и паспорт {passport} расходятся. Показаны оба источника; решение принимает инженер.",
 "procurementConflict": "Способ поставки, запас или упаковка противоречат друг другу.",
 "kitOwnershipConflict": "Одна единица включена в поставку нескольких комплектов.",
 "kitModeUnknown": "Не определено, заказывать комплект или его компоненты.",
@@ -54448,12 +54477,87 @@ const context=equipmentBoardReadContext(project,options);
 return (project.equipmentBoards||[]).map(board=>equipmentBoardCheck(project,board.id,context));
 }
 
+// src/equipmentParameters.js
+function equipmentParameterRows(project) {
+const w = strings.equipmentParameters;
+const rows = [];
+const modelName = id => (project.equipment || []).find(item => item.id === id)?.name || null;
+const sourceOf = snapshot => {
+const source = snapshot?.source;
+if (!source) return { status: "missing", text: null };
+const text = source.document || source.url || null;
+return { status: source.status === "verified" && text ? "passport" : text ? "draft" : "missing", text };
+};
+const conflict = (design, passport) => Number.isFinite(design) && Number.isFinite(passport) && Math.abs(design - passport) > Math.max(1, Math.abs(passport) * .01);
+for (const mark of project.marks || []) {
+const data = mark.electrical;
+if (!data) continue;
+const load = equipmentMarkLoad(project, mark.id, null);
+const passport = Number.isFinite(data.powerW) ? data.powerW : load.snapshot?.data?.powerW ?? null;
+const design = Number.isFinite(data.designPowerW) ? data.designPowerW : null;
+const effective = Number.isFinite(load.powerW) ? load.powerW : (passport ?? null);
+const source = sourceOf(load.snapshot);
+const status = conflict(design, passport) ? "conflict" : source.status !== "missing" ? source.status : design != null ? "design" : "missing";
+rows.push({ subject: "mark", subjectId: mark.id, subjectLabel: null, parameter: "powerW",
+designValue: design, selectedModel: modelName(data.modelEquipmentId), passportValue: passport ?? null,
+effectiveValue: effective, status, source: source.text, loadOrigin: load.origin ?? null, ambiguous: load.ambiguous === true });
+for (const [key, value] of [["voltageV", load.snapshot?.data?.voltageV], ["currentA", load.snapshot?.data?.currentA]]) {
+if (value == null && data[key] == null) continue;
+rows.push({ subject: "mark", subjectId: mark.id, subjectLabel: null, parameter: key,
+designValue: Number.isFinite(data[key]) ? data[key] : null, selectedModel: modelName(data.modelEquipmentId),
+passportValue: Number.isFinite(value) ? value : null, effectiveValue: Number.isFinite(value) ? value : data[key] ?? null,
+status: source.status !== "missing" ? source.status : "design", source: source.text, loadOrigin: load.origin ?? null, ambiguous: false });
+}
+}
+for (const unit of project.equipmentUnits || []) {
+const snapshots = [
+["inputPowerW", unit.electrical?.inputSnapshot],
+["ratedPowerW", unit.electrical?.driverSnapshot],
+...(project.equipmentFunctions || []).filter(fn => fn.unitId === unit.id && fn.electrical?.snapshot).map(fn => ["channel" + fn.id, fn.electrical.snapshot]),
+];
+for (const [parameter, snapshot] of snapshots) {
+if (!snapshot?.data) continue;
+const source = sourceOf(snapshot);
+const value = parameter === "ratedPowerW" ? snapshot.data.ratedPowerW : parameter === "inputPowerW" ? snapshot.data.powerW : snapshot.data.ratedPowerW ?? snapshot.data.powerW;
+rows.push({ subject: "unit", subjectId: unit.id, subjectLabel: unit.label || null, parameter,
+designValue: null, selectedModel: modelName(unit.equipmentId), passportValue: Number.isFinite(value) ? value : null,
+effectiveValue: Number.isFinite(value) ? value : null, status: source.status, source: source.text, loadOrigin: null, ambiguous: false });
+}
+}
+return rows;
+}
+function equipmentOpenData(project) {
+const w = strings.equipmentParameters;
+const open = [];
+const push = (code, subject, id, hint) => open.push({ code, subject, id, hint });
+for (const unit of project.equipmentUnits || []) {
+if (unit.kind !== "device") continue;
+if (!unit.equipmentId) push("unitModelMissing", "equipmentUnits", unit.id, w.openUnitModel);
+const hasInput = unit.electrical?.inputSnapshot || unit.electrical?.inputBasis === "outputs";
+if (unit.electrical?.inputBasis == null && !unit.electrical?.inputSnapshot && !unit.electrical?.driverSnapshot) push("unitElectricalMissing", "equipmentUnits", unit.id, w.openUnitElectrical);
+if (unit.electrical?.driverSnapshot && !unit.electrical?.inputSnapshot && unit.electrical?.inputBasis !== "outputs") push("unitInputMissing", "equipmentUnits", unit.id, w.openUnitInput);
+if (hasInput && unit.electrical?.inputSnapshot?.data?.powerW == null) push("unitPowerMissing", "equipmentUnits", unit.id, w.openUnitPower);
+}
+for (const line of project.routingLines || []) {
+if (line.system === "power" && line.settings?.powerGroup && !line.settings?.protectionSnapshot) push("groupProtectionMissing", "routingLines", line.id, w.openProtection);
+}
+for (const fn of project.equipmentFunctions || []) {
+if (fn.kind === "sense" && !fn.electrical?.snapshot) push("sensorDataMissing", "equipmentFunctions", fn.id, w.openSensor);
+if (fn.electrical?.switching && (fn.electrical.switching.inputFunctionId == null && fn.electrical.switching.outputFunctionId == null)) push("switchingLinksMissing", "equipmentFunctions", fn.id, w.openSwitching);
+}
+return open;
+}
+
 // src/equipmentChecks.js
 function equipmentProjectChecks(project) {
 if(!equipmentHasProjectData(project))return [];
 const context=equipmentLoadContext(project);
 const drivers=(project.equipmentUnits||[]).filter(unit=>unit.electrical?.driverSnapshot||(project.equipmentFunctions||[]).some(fn=>fn.kind==='output'&&fn.unitId===unit.id));
 const all=[...equipmentSchedule(project).problems,...equipmentConnectionProblems(project,context),...drivers.flatMap(unit=>equipmentDriverReport(project,unit.id,context).problems),...equipmentBoardProblems(project,equipmentBoardReadContext(project))];
+all.push(...equipmentParameterRows(project).filter(row=>row.status==="conflict").map(row=>({
+key:"equipment:parameterConflict:"+row.subject+":"+row.subjectId+":"+row.parameter,code:"parameterConflict",severity:"incomplete",scope:"equipment",
+refs:[{collection:row.subject==="unit"?"equipmentUnits":"marks",id:row.subjectId}],field:"electrical."+row.parameter,
+messageKey:"equipmentProject.problems.parameterConflict",args:{design:row.designValue,passport:row.passportValue}})));
 const byKey=new Map();
 for(const issue of all){const prior=byKey.get(issue.key);byKey.set(issue.key,prior?{...issue,refs:[...new Map([...prior.refs,...issue.refs].map(ref=>[ref.collection+':'+ref.id,ref])).values()]}:issue);}
 return [...byKey.values()];
@@ -54626,7 +54730,7 @@ return {markId,powerW,origin:load.origin,verified,snapshot:load.snapshot,ambiguo
 function electricalPointRow(project,markId) {
 const mark=project.marks?.find(m=>m.id===markId);if(!mark)return null;
 const data=mark.electrical||{},load=electricalConsumerLoad(project,markId,null);
-return {...data,markId,nature:electricalMarkIsPhysical(project,mark)?"physical":"virtual",inputPowerW:load.powerW,loadVoltageV:load.snapshot?.data?.voltageV??null,loadNetwork:load.snapshot?.data?.network??null,loadStatus:load.snapshot?.source?.status||(load.verified?"verified":null),loadOrigin:load.origin,dataVerified:load.verified,loadMissing:load.missing||[],modelName:data.modelName||project.equipment?.find(item=>item.id===data.modelEquipmentId)?.name||null};
+return {...data,markId,nature:electricalMarkIsPhysical(project,mark)?"physical":"virtual",inputPowerW:load.powerW,passportPowerW:load.snapshot?.data?.powerW??data.powerW??null,loadVoltageV:load.snapshot?.data?.voltageV??null,loadNetwork:load.snapshot?.data?.network??null,loadStatus:load.snapshot?.source?.status||(load.verified?"verified":null),loadOrigin:load.origin,dataVerified:load.verified,loadMissing:load.missing||[],modelName:data.modelName||project.equipment?.find(item=>item.id===data.modelEquipmentId)?.name||null};
 }
 const electricalGroupRowsCache = new WeakMap();
 function electricalGroupRows(project) {
@@ -55724,6 +55828,14 @@ output.push(table("equipmentBoards",b.title,[e.label,b.capacity,b.occupied,b.fre
 table("equipmentBoardHeat",b.thermal,[e.label,b.knownLossW,b.unknownLosses,b.limitW,b.ambientC,b.ventilation,b.loadCase,e.dataStatus],boards.map(report=>[boardLabel(report.boardId),report.heat.knownLossW,report.heat.unknownUnitIds.length,report.heat.limitW,report.heat.conditions?.ambientC??null,b.ventilations[report.heat.conditions?.ventilation]||e.unknown,report.heat.conditions?.loadCase||null,w.statuses[report.heat.status]]),b.heatHint),
 table("equipmentBoardAllocations",b.allocations,[b.title,e.unit,b.rail,b.start,b.span,b.positionUnit],boards.flatMap(report=>report.allocations.map(row=>[boardLabel(report.boardId),project.equipmentUnits?.find(unit=>unit.id===row.unitId)?.label||e.missing,project.equipmentBoardRails?.find(rail=>rail.id===row.railId)?.label||b.noRail,row.start,row.span,b.units[row.unit]||e.unknown]))),
 table("equipmentBoardChecks",b.title+" · "+strings.electricalProject.checks,[e.label,e.dataStatus,strings.electricalProject.checks],boards.flatMap(report=>report.problems.map(issue=>[boardLabel(report.boardId),issue.severity==="error"?w.statuses.fail:w.statuses.incomplete,text(issue.messageKey,issue.args)]))));
+const parameters=strings.equipmentParameters;
+const subjectLabel=(collection,id)=>collection==="equipmentUnits"?(project.equipmentUnits?.find(unit=>unit.id===id)?.label||id):collection==="marks"?(labelOf(project,id)||id):collection==="routingLines"?(project.routingLines?.find(line=>line.id===id)?.label||id):(project.equipmentFunctions?.find(fn=>fn.id===id)?.label||id);
+const visibleScheme=schemeId=>!selected||selected.has(schemeId);
+const parameterRows=equipmentParameterRows(project).filter(row=>row.subject==="unit"?!visible||visible.has(row.subjectId):visibleScheme(project.marks?.find(mark=>mark.id===row.subjectId)?.schemeId));
+output.push(table("equipmentParameters",parameters.title,[parameters.subject,parameters.parameter,parameters.designValue,parameters.selectedModel,parameters.passportValue,parameters.effectiveValue,parameters.status,parameters.source],
+parameterRows.map(row=>[subjectLabel(row.subject==="unit"?"equipmentUnits":"marks",row.subjectId)+(row.subjectLabel&&row.subject==="unit"?" · "+row.subjectLabel:""),parameters.parameters[row.parameter]||row.parameter,row.designValue,row.selectedModel,row.passportValue,row.effectiveValue,parameters.statuses[row.status]||row.status,row.source]),parameters.conflictHint));
+const openRows=equipmentOpenData(project).filter(row=>row.subject==="equipmentUnits"?!visible||visible.has(row.id):true);
+output.push(table("equipmentOpenData",parameters.openTitle,parameters.openHeaders,openRows.map(row=>[parameters.openCodes[row.code]||row.code,subjectLabel(row.subject,row.id),row.hint])));
 return output.filter(row=>row.rows.length);
 }
 
@@ -58151,8 +58263,11 @@ function reportState(report) {
 if (!states.has(report)) states.set(report,routingReportOutputState(project,report));
 return states.get(report);
 }
-const checks = {geometry:check("geometry"),topology:check("topology"),electrical:routingElectricalOverview(project,reports,null,reportState)};
-const findings = issued.length ? issued.flatMap(report=>report.results?.issues || []) : context.readonly ? reports.flatMap(report=>report.results?.issues || []) : [...validateRouting(project,{geometry}),...reports.filter(report=>["electrical","ledSupply"].includes(report.kind)&&reportState(report)!=="stale").flatMap(report=>report.results?.issues || [])];
+const deferred = context.deferChecks === true && !issued.length && !context.readonly;
+const pendingCheck = {state:"pending",outputState:"pending",ready:false,issues:[],applicable:true};
+const checks = deferred ? {geometry:pendingCheck,topology:pendingCheck,electrical:pendingCheck}
+: {geometry:check("geometry"),topology:check("topology"),electrical:routingElectricalOverview(project,reports,null,reportState)};
+const findings = issued.length ? issued.flatMap(report=>report.results?.issues || []) : context.readonly ? reports.flatMap(report=>report.results?.issues || []) : deferred ? [] : [...(context.validateResults || validateRouting(project,{geometry})),...reports.filter(report=>["electrical","ledSupply"].includes(report.kind)&&reportState(report)!=="stale").flatMap(report=>report.results?.issues || [])];
 const issueIndex = routingIssueIndex(project);
 const problems = [...new Map(findings.map(issue => [JSON.stringify([issue.code || issue.messageKey,issue.ruleId,issue.scope,issue.field,(issue.refs || []).map(ref=>[ref.collection,ref.id]).sort()]),issue])).values()].map(issue => {
 const knownReason = Object.hasOwn(strings.routingCalculation.electricalReasons,issue.code);
@@ -58165,7 +58280,7 @@ const from = state.routingNodes.find(item => item.id === cable.from.nodeId), to 
 const routingEndpointLabel = (end,node) => !node || end.portId && !node.ports?.some(port=>port.id===end.portId)
 || cable.status!=="reserve" && !end.portId ? null : routingNodeLabel(project,node);
 const path = routingCablePath(project,cable.id,geometry);
-const cableChecks = {geometry:check("geometry",cable),topology:check("topology",cable),electrical:routingElectricalOverview(project,reports,cable,reportState)};
+const cableChecks = deferred ? {geometry:pendingCheck,topology:pendingCheck,electrical:pendingCheck} : {geometry:check("geometry",cable),topology:check("topology",cable),electrical:routingElectricalOverview(project,reports,cable,reportState)};
 return {...cable,system:lines[0]?.system || null,systems:lines.map(l=>l.system),groups:lines.map(l=>l.settings.group).filter(Boolean),
 fromLabel:routingEndpointLabel(cable.from,from),toLabel:routingEndpointLabel(cable.to,to),fromMarkId:from?.host?.markId,toMarkId:to?.host?.markId,schemeId:from?.schemeId,
 schemeIds:[...new Set([from?.schemeId,to?.schemeId,...path.spans.flatMap(s=>[s.schemeId,s.toSchemeId])].filter(Boolean))],
@@ -58379,9 +58494,7 @@ const status=strings.routing.checkStates[view.checks[kind]?.state || "idle"];
 problemRows.unshift([words.severity.incomplete,label,status]);
 }
 }
-const first = pages.length;
 tabulate("problems",words.problems,words.problemHeaders,problemRows);
-pages.unshift(...pages.splice(first));
 return pages;
 }
 function buildCableSchedule(project, results, options = {}) {
@@ -68537,6 +68650,7 @@ const ROUTING_TABLE_TOP = 181;
 const routingPrintFont = (size,weight) => drawFont(size,weight,fontFamilyOf(FONT_SYSTEM));
 const ROUTING_TABLE_WIDTHS = {
 routeLegend:[.08,.32,.46,.14],
+routeSegments:[.14,.30,.26,.12,.18],
 journal:[.12,.094,.057,.065,.056,.062,.066,.07,.069,.07,.19,.081],
 procurement:[.27,.09,.075,.075,.075,.104,.098,.10,.113],
 powerGroups:[.10,.10,.25,.12,.09,.14,.20],
@@ -68550,6 +68664,8 @@ equipmentBoards:[.15,.10,.10,.10,.12,.10,.15,.18],
 equipmentBoardHeat:[.15,.11,.11,.11,.11,.13,.16,.12],
 equipmentBoardAllocations:[.18,.24,.22,.12,.12,.12],
 equipmentBoardChecks:[.20,.16,.64],
+equipmentParameters:[.16,.15,.09,.14,.09,.09,.14,.14],
+equipmentOpenData:[.22,.20,.58],
 sources:[.4,.6],
 results:[.15,.16,.10,.13,.17,.29],
 values:[.27,.28,.10,.09,.10,.16],
@@ -83552,6 +83668,10 @@ const data=mark.electrical||{},form=uiEl("form",{class:"electrical-project-form"
 const effective=electricalPointRow(p,markId);
 if(effective.loadOrigin==="passport")hint(w.passportPriority,form);
 hint(text("electricalProject.effectivePower",{value:projectElectricalNumber(effective.inputPowerW)}),form);
+const designPower=Number.isFinite(data.designPowerW)?data.designPowerW:null;
+const passportPower=Number.isFinite(effective.passportPowerW)?effective.passportPowerW:null;
+if(designPower!=null&&passportPower!=null&&Math.abs(designPower-passportPower)>Math.max(1,Math.abs(passportPower)*.01))
+hint(text("electricalProject.sourcesConflict",{design:projectElectricalNumber(designPower),passport:projectElectricalNumber(passportPower)}),form);
 fields.nature=field(w.nature,projectElectricalSelect([["",text("electricalProject.legacyNature",{value:w.natures[effective.nature]})],...Object.entries(w.natures)],data.nature,"nature"),grid);
 fields.role=field(w.pointRole,projectElectricalSelect([["",w.unknown],...Object.entries(w.roles)],data.role,"role"),grid);
 fields.purpose=field(w.purpose,input(data.purpose,"purpose"),grid);
@@ -98932,11 +99052,14 @@ function showEnvironment(target) {
 const state = getState(); const project = state.project;
 const issuesBox = detailBox(words.issues + " (" + data.problems.length + ")", true);
 const checkStates = Object.values(data.checks || {}).map(check => routingOutputCheckState(check));
+const checksArePending = checkStates.includes("pending");
 const checkSummary = uiEl("p", { class: "routing-note routing-issue-check", attrs: { "data-routing-check-summary": "" },
-text: checkStates.some(state => state === "stale") ? words.issueCheckStale
+text: checksArePending ? words.issueCheckPending
+: checkStates.some(state => state === "stale") ? words.issueCheckStale
 : checkStates.some(state => ["draft", "partial"].includes(state)) ? words.issueCheckIncomplete
 : checkStates.every(state => state === "notRun") || !checkStates.length ? words.issueCheckNotRun
 : words.issueCheckActual });
+const cancelChecksButton = checksArePending ? uiButton(words.issueCheckCancel, { class: "ui-btn", attrs: { "data-routing-check-cancel": "" }, on: { click: () => { notice = words.issueCheckCancelled; cancelChecks(); } } }) : null;
 const counts = uiEl("p", { class: "routing-issue-counts" });
 const severityChoice = routingSelectControl([["", words.issueAll], ...Object.entries(words.issueSeverities)], issueSeverity, event => { issueSeverity = event.target.value; drawIssues(); });
 severityChoice.name = "issueSeverity";
@@ -99018,7 +99141,7 @@ if (groups.length > shown.length) groupList.append(uiEl("p", { class: "routing-n
 if (!visible.length) groupList.append(uiEl("p", { text: words.noIssues }));
 };
 drawIssues();
-issuesBox.append(checkSummary, counts, severityChoice, roomChoice, groupList);
+issuesBox.append(checkSummary, ...(cancelChecksButton ? [cancelChecksButton] : []), counts, severityChoice, roomChoice, groupList);
 target.append(issuesBox);
 const editable = appAllows("editRouting", state);
 const constraints = detailBox(words.constraints);
@@ -99203,15 +99326,52 @@ function routingReportsNow() {
 const state = getState();
 return appAllows("checkRouting",state) ? routingWorkspaceChecks.reports(state.project) : state.project.routingReports || [];
 }
+let checksProject = null;
+let checksIssues = null;
+let checksPending = false;
+let checksCancelled = false;
+let checksToken = 0;
+function ensureChecks(project) {
+if (checksProject === project) return checksIssues;
+if (checksPending) return null;
+checksProject = project; checksIssues = null; checksPending = true; checksCancelled = false;
+const token = ++checksToken;
+setTimeout(() => {
+const issues = validateRouting(project, { geometry: buildRoutingGeometry(project) });
+if (token !== checksToken || checksCancelled || getState().project !== project) {
+if (token === checksToken) { checksPending = false; checksCancelled = false; checksProject = null; }
+return;
+}
+checksIssues = issues; checksPending = false; render();
+}, 0);
+return null;
+}
+function cancelChecks() {
+checksCancelled = true; checksToken += 1; checksPending = false;
+checksProject = getState().project; checksIssues = null;
+render();
+}
 function refreshView(source = getState().project) {
-return buildRoutingView(source,getState().routingSelection,{reports:routingReportsNow(),readonly:!appAllows("checkRouting",getState()),filters:{query,system,group,reserve:status,status:checkStatus,schemeId:floorFilter}});
+const canCheck = appAllows("checkRouting", getState());
+const issues = canCheck ? ensureChecks(source) : null;
+const ready = canCheck && checksProject === source && checksIssues;
+return buildRoutingView(source,getState().routingSelection,{reports:routingReportsNow(),readonly:!canCheck,...(ready?{validateResults:checksIssues}:{}),...(canCheck&&!ready?{deferChecks:true}:{}),filters:{query,system,group,reserve:status,status:checkStatus,schemeId:floorFilter}});
 }
 function togglePane(name) { root.classList.remove("is-plan-only");root.dataset.pane = root.dataset.pane === name ? "" : name; }
 function runChecks() {
 const state = getState();
 if (!appAllows("checkRouting",state)) return;
-routingWorkspaceChecks.run(state.project);
+const project = state.project;
+checksProject = project; checksIssues = null; checksPending = true; checksCancelled = false;
+const token = ++checksToken;
+notice = words.issueCheckPending;
 render();
+setTimeout(() => {
+if (token !== checksToken || checksCancelled || getState().project !== project) return;
+routingWorkspaceChecks.run(project);
+checksPending = false; checksProject = null;
+render();
+}, 0);
 }
 function volumeGround() { return volumeSceneData?.stackMm?.bottomMm ?? volumeSceneData?.groundMm ?? 0; }
 function volumeZoomBy(factor) { freeCamera = volumeNavigationZoom(freeCamera, factor, volumeGround()); }

@@ -227,8 +227,14 @@ export function buildRoutingView(project, selection = null, context = {}) {
     if (!states.has(report)) states.set(report,routingReportOutputState(project,report));
     return states.get(report);
   }
-  const checks = {geometry:check("geometry"),topology:check("topology"),electrical:routingElectricalOverview(project,reports,null,reportState)};
-  const findings = issued.length ? issued.flatMap(report=>report.results?.issues || []) : context.readonly ? reports.flatMap(report=>report.results?.issues || []) : [...validateRouting(project,{geometry}),...reports.filter(report=>["electrical","ledSupply"].includes(report.kind)&&reportState(report)!=="stale").flatMap(report=>report.results?.issues || [])];
+  // Отложенная проверка: панель сначала рисует план и состояние «выполняется»,
+  // затем считает замечания и перерисовывает. Экспорт и отчёты по-прежнему
+  // получают полный синхронный результат.
+  const deferred = context.deferChecks === true && !issued.length && !context.readonly;
+  const pendingCheck = {state:"pending",outputState:"pending",ready:false,issues:[],applicable:true};
+  const checks = deferred ? {geometry:pendingCheck,topology:pendingCheck,electrical:pendingCheck}
+    : {geometry:check("geometry"),topology:check("topology"),electrical:routingElectricalOverview(project,reports,null,reportState)};
+  const findings = issued.length ? issued.flatMap(report=>report.results?.issues || []) : context.readonly ? reports.flatMap(report=>report.results?.issues || []) : deferred ? [] : [...(context.validateResults || validateRouting(project,{geometry})),...reports.filter(report=>["electrical","ledSupply"].includes(report.kind)&&reportState(report)!=="stale").flatMap(report=>report.results?.issues || [])];
   const issueIndex = routingIssueIndex(project);
   const problems = [...new Map(findings.map(issue => [JSON.stringify([issue.code || issue.messageKey,issue.ruleId,issue.scope,issue.field,(issue.refs || []).map(ref=>[ref.collection,ref.id]).sort()]),issue])).values()].map(issue => {
     const knownReason = Object.hasOwn(strings.routingCalculation.electricalReasons,issue.code);
@@ -241,7 +247,7 @@ export function buildRoutingView(project, selection = null, context = {}) {
     const routingEndpointLabel = (end,node) => !node || end.portId && !node.ports?.some(port=>port.id===end.portId)
       || cable.status!=="reserve" && !end.portId ? null : routingNodeLabel(project,node);
     const path = routingCablePath(project,cable.id,geometry);
-    const cableChecks = {geometry:check("geometry",cable),topology:check("topology",cable),electrical:routingElectricalOverview(project,reports,cable,reportState)};
+    const cableChecks = deferred ? {geometry:pendingCheck,topology:pendingCheck,electrical:pendingCheck} : {geometry:check("geometry",cable),topology:check("topology",cable),electrical:routingElectricalOverview(project,reports,cable,reportState)};
     return {...cable,system:lines[0]?.system || null,systems:lines.map(l=>l.system),groups:lines.map(l=>l.settings.group).filter(Boolean),
       fromLabel:routingEndpointLabel(cable.from,from),toLabel:routingEndpointLabel(cable.to,to),fromMarkId:from?.host?.markId,toMarkId:to?.host?.markId,schemeId:from?.schemeId,
       schemeIds:[...new Set([from?.schemeId,to?.schemeId,...path.spans.flatMap(s=>[s.schemeId,s.toSchemeId])].filter(Boolean))],
@@ -466,9 +472,9 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
       problemRows.unshift([words.severity.incomplete,label,status]);
     }
   }
-  const first = pages.length;
+  // Замечания — отдельная ведомость в конце комплекта. Плановые листы идут
+  // первыми: при 4000 замечаний список не должен отодвигать чертёж.
   tabulate("problems",words.problems,words.problemHeaders,problemRows);
-  pages.unshift(...pages.splice(first));
   return pages;
 }
 
