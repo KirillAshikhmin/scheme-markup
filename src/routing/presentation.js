@@ -251,33 +251,32 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
     const floor = {schemeId,originMm,baseMm:datum ? datum.baseMm : view.geometry.floors.length===1 ? 0 : null};
     const subtitle = schemeTitle(schemeId);
     const routes = view.cables.flatMap(cable=>cable.path.spans.filter(span=>span.schemeId===schemeId || span.toSchemeId===schemeId)
-      .map(span=>({...span,locked:view.geometry.segments?.find(item=>item.id===span.segmentId)?.locked,label:cableLabel(cable),status:cable.status,system:lines.get(cable.roles[0]?.lineId)?.system})));
+      .map(span=>({...span,locked:view.geometry.segments?.find(item=>item.id===span.segmentId)?.locked,label:cableLabel(cable),status:cable.status,
+        systems:[...new Set(cable.roles.map(role=>lines.get(role.lineId)?.system).filter(Boolean))],
+        system:lines.get(cable.roles[0]?.lineId)?.system})));
     for (const section of view.ledSections || []) {
       if (section.schemeId !== schemeId || !section.geometry.points.length) continue;
-      routes.push({schemeId,toSchemeId:schemeId,points:section.geometry.points,label:section.label,system:"ledDc",status:"connected"});
+      routes.push({schemeId,toSchemeId:schemeId,points:section.geometry.points,label:section.label,system:"ledDc",systems:["ledDc"],status:"connected"});
     }
     const routePoints = routes.map(route=>route.points);
-    const annotations=[], routeRows=[], shared=new Map();
+    const routeRows=[], shared=new Map();
     for(const route of routes) {
       if(!route.points.length)continue;
       const key=route.segmentId || JSON.stringify(route.points);
       let entry=shared.get(key);
       if(!entry) {
         const number=route.segmentId && view.geometry.segments?.findIndex(segment=>segment.id===route.segmentId);
-        const a=route.points[0],b=route.points.at(-1);
         entry={kind:"segment",mark:text("routingOutput.routeMark",{number:Number.isInteger(number)&&number>=0?number+1:(view.geometry.segments?.length||0)+shared.size+1}),
-          point:{x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2},labels:[],points:route.points,locked:route.locked};
+          labels:[],points:route.points,locked:route.locked};
         shared.set(key,entry);
       }
       if(!entry.labels.includes(route.label))entry.labels.push(route.label);
     }
-    for(const entry of shared.values()) {
-      annotations.push({kind:entry.kind,mark:entry.mark,point:entry.point});
-      routeRows.push([entry.mark,entry.labels.join("\n"),entry.points.map(routingSheetXYZ).join(" → "),entry.locked?strings.routing.locked:"—"]);
-    }
+    // Подпись участка «У…» остаётся только в диагностической ведомости; на
+    // плане её нет, и выносок она не строит.
+    for(const entry of shared.values()) routeRows.push([entry.labels.join("\n"),entry.points.map(routingSheetXYZ).join(" → "),entry.locked?strings.routing.locked:"—"]);
     const passages = (view.passages || []).filter(p=>p.schemeId===schemeId || p.toSchemeId===schemeId)
       .map(p=>({...p,mark:text("routingOutput.passageCode",{number:(view.passages||[]).indexOf(p)+1}),point:p.schemeId===schemeId ? p.entry : p.exit}));
-    annotations.push(...passages.filter(p=>p.point).map(p=>({kind:"passage",mark:p.mark,point:p.point})));
     const floorNodes=view.nodes.filter(node=>node.schemeId===schemeId && node.position);
     const markIds=[...new Set([...floorNodes.map(node=>node.host?.markId),...(view.ledSections || []).filter(section=>section.schemeId===schemeId).map(section=>section.markId)].filter(Boolean))];
     const heightRows = floorNodes.map(node=>[
@@ -287,8 +286,19 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
       strings.routing.zRefs[node.position.zRef] || "—",
       routingSheetNumber(node.position.offsetMm),
     ]);
-    pages.push({...metadata,kind:"plan",title:words.plan,subtitle,floor,routes,routePoints,passages,markIds,annotations});
+    // Технические ссылки участков — отдельная диагностическая ведомость:
+    // на плане номера «У…» больше не печатаются.
+    const segmentRows = (view.geometry.segments || []).filter(segment=>segment.schemeId===schemeId || segment.toSchemeId===schemeId).map((segment,index)=>{
+      const owners=view.cables.filter(cable=>cable.walk.some(step=>step.segmentId===segment.id)).map(cable=>cableLabel(cable));
+      return [text("routingOutput.routeMark",{number:index+1}),
+        [...new Set(owners)].join(", ") || "—",
+        segment.points.map(routingSheetXYZ).join(" → "),
+        Number.isFinite(segment.lengthMm) ? routingSheetNumber(segment.lengthMm/1000) : "—",
+        segment.locked ? strings.routing.locked : "—"];
+    });
+    pages.push({...metadata,kind:"plan",title:words.plan,subtitle,floor,routes,routePoints,passages,markIds});
     tabulate("routeLegend",words.routeLegend,words.routeHeaders,routeRows,subtitle);
+    tabulate("routeSegments",words.routeSegments,words.routeSegmentHeaders,segmentRows,subtitle);
     tabulate("heights",words.heights,words.heightHeaders,heightRows,subtitle);
     const passageRows = passages.map(p=>[[p.mark+" · "+p.label,schemeTitle(p.schemeId)].filter(Boolean).join("\n"),schemeTitle(p.toSchemeId),routingSheetXYZ(p.entry),
       routingSheetXYZ(p.exit),[p.widthMm,p.heightMm].map(routingSheetNumber).join(" × "),p.confirmed ? words.confirmed : words.unconfirmed]);

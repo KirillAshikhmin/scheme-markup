@@ -7288,6 +7288,10 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
 .routing-filters .ui-field { min-width:0; }
 .routing-filters .ui-select { min-height:34px; }
 #app.is-mobile .routing-filters .ui-select { min-height:44px; }
+.routing-system-chips { display:flex; flex-wrap:wrap; gap:4px; margin:4px 0 8px; }
+.routing-system-chip { position:relative; padding-left:18px; }
+.routing-system-chip::before { content:""; position:absolute; left:6px; top:50%; width:8px; height:8px; margin-top:-4px; border-radius:2px; background:var(--routing-system-color,#334155); }
+.routing-system-chip.is-on { border-color:var(--routing-system-color,#334155); box-shadow:inset 0 0 0 1px var(--routing-system-color,#334155); font-weight:650; }
 .routing-led-output { min-width:0; margin-top:12px; }
 .routing-led-status { margin:8px 0 12px; padding:8px 12px; border:1px solid var(--panel-line); border-radius:6px; font-weight:600; }
 .routing-led-status[data-led-status="complete"] { border-left:3px solid var(--ok); }
@@ -7717,7 +7721,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 4926176;
+    var PAGE_BYTES = 4939580;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -13217,7 +13221,8 @@ base: "Отметка пола от базы проекта: {height} мм", anc
 legend: "Пунктир — резерв или переход между этажами. Квадрат — проход.",
 note: "Электрическая проверка не выполнялась.", scale: "Масштаб подобран для листа. Координаты и высоты приведены в мм.",
 sheet: "Лист {page} из {count}", revision: "Редакция: {revision}", date: "Дата: {date}",
-routeMark: "У{number}", passageCode: "П{number}", constraintCode: "З{number}", routeLegend: "Обозначения плана", routeHeaders: ["Выноска", "Кабели / участок ленты", "Общие X / Y / Z, мм", "Фиксация"],
+routeMark: "У{number}", passageCode: "П{number}", constraintCode: "З{number}", routeLegend: "Обозначения плана", routeHeaders: ["Кабели / участок ленты", "Общие X / Y / Z, мм", "Фиксация"],
+routeSegments: "Участки трасс — диагностическая ведомость", routeSegmentHeaders: ["Участок", "Кабели", "X / Y / Z, мм", "Длина, м", "Фиксация"],
 passageMark: "Проход {number}", confirmed: "Подтверждён", unconfirmed: "Требует подтверждения",
 publicIssue: "Есть замечание в выданной копии.",
 contact: "Контакт",
@@ -13380,6 +13385,13 @@ floorSettings: "Высоты и совмещение этажей", floorBase: "
 constraints: "Ограничения и проходы", newConstraint: "Добавить ограничение", constraintKinds: { forbiddenZone: "Запретная зона", requiredPoint: "Обязательная точка", passage: "Проход", equipmentZone: "Зона оборудования" }, constraintKind: "Вид ограничения", constraintSaved: "Изменить ограничение", deleteConstraint: "Удалить ограничение", points: "Вершины зоны", addVertex: "Добавить вершину на плане", removeVertex: "Убрать вершину", fullHeight: "Запрет на всю высоту", minZ: "Низ от пола, мм", maxZ: "Верх от пола, мм", tolerance: "Допуск точки, мм", passageEntry: "Вход прохода", passageExit: "Выход прохода", wall: "Стена", slabPassage: "Между этажами", nextFloor: "Этаж выхода", passageWidth: "Ширина прохода, мм", passageHeight: "Высота прохода, мм", confirmPassage: "Подтверждаю место и размеры прохода в этой редакции хозяина", passageNote: "Дверь не разрешает проход. Изменение хозяина или размеров требует повторного подтверждения.", confirmed: "подтверждён", unconfirmed: "нужна проверка", assignPassage: "Проход участка", noPassage: "Проход не назначен", wallAt: "Стена ({x1}; {y1}) — ({x2}; {y2})",
 systemDistance: "Расстояние разных систем, мм", distanceHint: "Значение задаёт инженер. Пусто — требование не задано; 0 — явно без разнесения.", distanceSaved: "Расстояние между системами", distanceConflict: "Фактически {value} мм, задано {limit} мм", pickZone: "Указывайте вершины зоны по порядку. Завершите ввод кнопкой «Применить».", pickCancel: "Прекратить указание", errorAddress: "{label}: {message}",
 systems: { power: "Силовая", signal: "Слаботочная", dali: "DALI", modbusRtu: "Modbus RTU", ledDc: "LED DC", ethernet: "Ethernet" },
+legendSystem: "{system}: цвет линии на плане, совпадает с объёмом и выгрузкой.",
+legendPassage: "Ромб с крестом — проход через стену или перекрытие. Имя и размеры — в ведомости проходов.",
+legendForbidden: "Красный контур — запретная зона прокладки.",
+legendEquipment: "Синий контур — допустимое место оборудования.",
+legendRequired: "Синяя точка — обязательная точка трассы.",
+systemLine: "Системы: {systems}",
+sharedPath: "Общий путь с другими физическими кабелями ({count}). Выберите нужный:",
 problems: {
 "contactPathMissing": "Не подтверждён непрерывный путь каждой необходимой жилы. Проверьте контакты обоих концов и клеммы коробок.",
 "contactSignalsMissing": "Не заданы все необходимые сигнальные проводники интерфейса.",
@@ -57872,33 +57884,30 @@ if (selected && !selected.has(schemeId)) continue;
 const floor = {schemeId,originMm,baseMm:datum ? datum.baseMm : view.geometry.floors.length===1 ? 0 : null};
 const subtitle = schemeTitle(schemeId);
 const routes = view.cables.flatMap(cable=>cable.path.spans.filter(span=>span.schemeId===schemeId || span.toSchemeId===schemeId)
-.map(span=>({...span,locked:view.geometry.segments?.find(item=>item.id===span.segmentId)?.locked,label:cableLabel(cable),status:cable.status,system:lines.get(cable.roles[0]?.lineId)?.system})));
+.map(span=>({...span,locked:view.geometry.segments?.find(item=>item.id===span.segmentId)?.locked,label:cableLabel(cable),status:cable.status,
+systems:[...new Set(cable.roles.map(role=>lines.get(role.lineId)?.system).filter(Boolean))],
+system:lines.get(cable.roles[0]?.lineId)?.system})));
 for (const section of view.ledSections || []) {
 if (section.schemeId !== schemeId || !section.geometry.points.length) continue;
-routes.push({schemeId,toSchemeId:schemeId,points:section.geometry.points,label:section.label,system:"ledDc",status:"connected"});
+routes.push({schemeId,toSchemeId:schemeId,points:section.geometry.points,label:section.label,system:"ledDc",systems:["ledDc"],status:"connected"});
 }
 const routePoints = routes.map(route=>route.points);
-const annotations=[], routeRows=[], shared=new Map();
+const routeRows=[], shared=new Map();
 for(const route of routes) {
 if(!route.points.length)continue;
 const key=route.segmentId || JSON.stringify(route.points);
 let entry=shared.get(key);
 if(!entry) {
 const number=route.segmentId && view.geometry.segments?.findIndex(segment=>segment.id===route.segmentId);
-const a=route.points[0],b=route.points.at(-1);
 entry={kind:"segment",mark:text("routingOutput.routeMark",{number:Number.isInteger(number)&&number>=0?number+1:(view.geometry.segments?.length||0)+shared.size+1}),
-point:{x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2},labels:[],points:route.points,locked:route.locked};
+labels:[],points:route.points,locked:route.locked};
 shared.set(key,entry);
 }
 if(!entry.labels.includes(route.label))entry.labels.push(route.label);
 }
-for(const entry of shared.values()) {
-annotations.push({kind:entry.kind,mark:entry.mark,point:entry.point});
-routeRows.push([entry.mark,entry.labels.join("\n"),entry.points.map(routingSheetXYZ).join(" → "),entry.locked?strings.routing.locked:"—"]);
-}
+for(const entry of shared.values()) routeRows.push([entry.labels.join("\n"),entry.points.map(routingSheetXYZ).join(" → "),entry.locked?strings.routing.locked:"—"]);
 const passages = (view.passages || []).filter(p=>p.schemeId===schemeId || p.toSchemeId===schemeId)
 .map(p=>({...p,mark:text("routingOutput.passageCode",{number:(view.passages||[]).indexOf(p)+1}),point:p.schemeId===schemeId ? p.entry : p.exit}));
-annotations.push(...passages.filter(p=>p.point).map(p=>({kind:"passage",mark:p.mark,point:p.point})));
 const floorNodes=view.nodes.filter(node=>node.schemeId===schemeId && node.position);
 const markIds=[...new Set([...floorNodes.map(node=>node.host?.markId),...(view.ledSections || []).filter(section=>section.schemeId===schemeId).map(section=>section.markId)].filter(Boolean))];
 const heightRows = floorNodes.map(node=>[
@@ -57908,8 +57917,17 @@ routingSheetXYZ(physical.get(node.id)?.xyzMm),
 strings.routing.zRefs[node.position.zRef] || "—",
 routingSheetNumber(node.position.offsetMm),
 ]);
-pages.push({...metadata,kind:"plan",title:words.plan,subtitle,floor,routes,routePoints,passages,markIds,annotations});
+const segmentRows = (view.geometry.segments || []).filter(segment=>segment.schemeId===schemeId || segment.toSchemeId===schemeId).map((segment,index)=>{
+const owners=view.cables.filter(cable=>cable.walk.some(step=>step.segmentId===segment.id)).map(cable=>cableLabel(cable));
+return [text("routingOutput.routeMark",{number:index+1}),
+[...new Set(owners)].join(", ") || "—",
+segment.points.map(routingSheetXYZ).join(" → "),
+Number.isFinite(segment.lengthMm) ? routingSheetNumber(segment.lengthMm/1000) : "—",
+segment.locked ? strings.routing.locked : "—"];
+});
+pages.push({...metadata,kind:"plan",title:words.plan,subtitle,floor,routes,routePoints,passages,markIds});
 tabulate("routeLegend",words.routeLegend,words.routeHeaders,routeRows,subtitle);
+tabulate("routeSegments",words.routeSegments,words.routeSegmentHeaders,segmentRows,subtitle);
 tabulate("heights",words.heights,words.heightHeaders,heightRows,subtitle);
 const passageRows = passages.map(p=>[[p.mark+" · "+p.label,schemeTitle(p.schemeId)].filter(Boolean).join("\n"),schemeTitle(p.toSchemeId),routingSheetXYZ(p.entry),
 routingSheetXYZ(p.exit),[p.widthMm,p.heightMm].map(routingSheetNumber).join(" × "),p.confirmed ? words.confirmed : words.unconfirmed]);
@@ -58197,6 +58215,34 @@ routingOutputTable("electricalChecks",w.checks,w.checkHeaders,issueRows,w.checkH
 return [...rows,...equipmentEngineeringTables(project,options)].filter(table=>table.rows.length);
 }
 
+// src/routing/systemStyle.js
+const ROUTING_SYSTEM_ORDER = Object.freeze(["power", "dali", "ledDc", "ethernet", "modbusRtu", "signal"]);
+const ROUTING_SYSTEM_PAINT = Object.freeze({
+power: Object.freeze({ ink: "#d9480f", glow: "#ff9a4d", sign: "circle" }),
+dali: Object.freeze({ ink: "#1d5fd1", glow: "#6aa5ff", sign: "square" }),
+ledDc: Object.freeze({ ink: "#8b3fd9", glow: "#c08bff", sign: "diamond" }),
+ethernet: Object.freeze({ ink: "#0b8f9b", glow: "#3fd8e6", sign: "chevron" }),
+modbusRtu: Object.freeze({ ink: "#2f8f3f", glow: "#62d174", sign: "triangle" }),
+signal: Object.freeze({ ink: "#c2185b", glow: "#ff6f9c", sign: "cross" }),
+});
+const ROUTING_SYSTEM_PAINT_OTHER = Object.freeze({ ink: "#334155", glow: "#9fb0c4", sign: "dot" });
+function routingSystemPaint(system) {
+return ROUTING_SYSTEM_PAINT[system] || ROUTING_SYSTEM_PAINT_OTHER;
+}
+function routingSystemList(list) {
+const unique = new Set((list || []).filter(Boolean));
+const known = ROUTING_SYSTEM_ORDER.filter(system => unique.delete(system));
+return [...known, ...unique];
+}
+function routingSystemRgb(style, mode = "ink") {
+const hex = String(style?.[mode] || "").replace("#", "");
+if (!/^[0-9a-f]{6}$/i.test(hex)) return [0.2, 0.25, 0.33];
+return [0, 2, 4].map(index => parseInt(hex.slice(index, index + 2), 16) / 255);
+}
+function routingSystemText(systems, dictionary) {
+return routingSystemList(systems).map(system => dictionary[system] || system).join(" + ");
+}
+
 // src/volume/routing.js
 function volumeRoutingOverlay(project, schemeId, options = {}) {
 const view = options.view || buildRoutingView(project, options.selection, options);
@@ -58209,9 +58255,13 @@ const stack = volumeRoutingFloorPlan(project,schemeId,view.geometry);
 const floors = new Set(stack ? stack.floors.map(f=>f.schemeId) : [schemeId]);
 const segments = !origin || !Number.isFinite(baseMm) ? [] : view.geometry.segments.filter(s=>s.points.length && floors.has(s.schemeId) && floors.has(s.toSchemeId) && visible.some(c=>c.walk.some(step=>step.segmentId === s.id))).map(s=>{
 const cables = visible.filter(c=>c.walk.some(step=>step.segmentId === s.id));
-return {id:s.id,points:s.points.map(local),selected:cables.some(c=>c.selected),reserve:cables.every(c=>c.status === "reserve"),cableIds:cables.map(c=>c.id)};
+const issues = (view.geometry.problems || []).filter(issue=>issue.refs.some(ref=>ref.collection==="routingSegments" && ref.id===s.id));
+return {id:s.id,points:s.points.map(local),systems:routingSystemList(cables.flatMap(c=>c.systems?.length?c.systems:c.system?[c.system]:[])),
+selected:cables.some(c=>c.selected),reserve:cables.every(c=>c.status === "reserve"),cableIds:cables.map(c=>c.id),
+issues:issues.map(issue=>issue.severity)};
 });
-const nodes = !origin || !Number.isFinite(baseMm) ? [] : view.geometry.nodes.filter(n=>n.xyzMm && floors.has(n.schemeId) && view.nodes.some(raw=>raw.id===n.id && ["powerSupply","controller","ledFeed"].includes(raw.kind))).map(n=>({id:n.id,point:local(n.xyzMm),kind:view.nodes.find(raw=>raw.id===n.id).kind}));
+const nodeKinds=["junction","powerSupply","controller","ledFeed"];
+const nodes = !origin || !Number.isFinite(baseMm) ? [] : view.geometry.nodes.filter(n=>n.xyzMm && floors.has(n.schemeId) && view.nodes.some(raw=>raw.id===n.id && nodeKinds.includes(raw.kind))).map(n=>({id:n.id,point:local(n.xyzMm),kind:view.nodes.find(raw=>raw.id===n.id).kind}));
 return {readonly:true,segmentPoints:view.segmentPointsWorld,segments,nodes,baseMm,originMm:origin,problems:view.problems};
 }
 function volumeRoutingFloorPlan(project, schemeId, geometry) {
@@ -67302,6 +67352,10 @@ return out;
 }
 
 // src/routing/render.js
+const ROUTING_PASSAGE_KINDS = new Set(["passage"]);
+function routingSegmentSystems(cables) {
+return routingSystemList(cables.flatMap(cable => cable?.systems?.length ? cable.systems : cable?.system ? [cable.system] : []));
+}
 function routingPlanItems(geometry, cables, schemeId, selectedCableId = null) {
 const floor = geometry.floors.find(item => item.schemeId === schemeId);
 const origin = floor?.originMm || { x: 0, y: 0 };
@@ -67310,13 +67364,13 @@ const onFloor = node => node?.schemeId === schemeId;
 const local = point => ({ x: point.x - origin.x, y: point.y - origin.y, z: point.z });
 const selected = cables.find(cable => cable.id === selectedCableId);
 const activeIds = new Set(selected?.walk.map(step => step.segmentId) || []);
-const segments = geometry.segments.flatMap((segment,index) => {
+const segments = geometry.segments.flatMap(segment => {
 const owners = cables.filter(cable => cable.walk.some(step => step.segmentId === segment.id));
 const a = nodes.get(segment.fromNodeId); const b = nodes.get(segment.toNodeId);
 if (!owners.length || !onFloor(a) && !onFloor(b)) return [];
 const points = segment.points.length ? segment.points.map(local) : [a, b].filter(Boolean).map(node => ({ x: node.position.xMm, y: node.position.yMm, z: node.xyzMm?.z ?? null }));
 const issues = geometry.problems.filter(issue => issue.refs.some(ref => ref.collection === "routingSegments" && ref.id === segment.id));
-return [{ ...segment, mark:text("routingOutput.routeMark",{number:index+1}), points, cableIds: owners.map(c => c.id), cableLabels: owners.map(c => c.label), selected: activeIds.has(segment.id), reserve: owners.every(c => c.status === "reserve"), issues }];
+return [{ ...segment, points, systems: routingSegmentSystems(owners), cableIds: owners.map(c => c.id), cableLabels: owners.map(c => c.label), selected: activeIds.has(segment.id), reserve: owners.every(c => c.status === "reserve"), issues }];
 });
 const activeNodes = new Set(segments.filter(s => s.selected).flatMap(s => [s.fromNodeId, s.toNodeId]));
 const handles = geometry.nodes.filter(node => activeNodes.has(node.id) && onFloor(node)).map(node => ({ kind: "node", id: node.id, point: { x: node.position.xMm, y: node.position.yMm }, xyzMm: node.xyzMm }));
@@ -67325,9 +67379,7 @@ const a = nodes.get(segment.fromNodeId); const b = nodes.get(segment.toNodeId);
 if (Math.hypot(b.position.xMm - a.position.xMm, b.position.yMm - a.position.yMm) < 1) continue;
 handles.push({ kind: "insert", id: segment.id, point: { x: (segment.points[0].x + segment.points.at(-1).x) / 2, y: (segment.points[0].y + segment.points.at(-1).y) / 2 } });
 }
-const passages = geometry.obstacles.filter(item=>item.kind==="passage");
-return { segments, handles, obstacles: geometry.obstacles.filter(item => item.schemeId === schemeId && item.kind !== "wall").map((item,index)=>({...item,
-mark:text(item.kind==="passage"?"routingOutput.passageCode":"routingOutput.constraintCode",{number:item.kind==="passage"?passages.indexOf(item)+1:index+1})})) };
+return { segments, handles, obstacles: geometry.obstacles.filter(item => item.schemeId === schemeId && item.kind !== "wall") };
 }
 function hitRoutingPlan(items, point, view, { handles = true } = {}) {
 const screen = p => ({ x: view.offsetX + p.x * view.zoom, y: view.offsetY + p.y * view.zoom });
@@ -67335,97 +67387,195 @@ if (handles) for (const handle of items.handles) {
 const at = screen(handle.point);
 if (Math.hypot(point.x - at.x, point.y - at.y) <= 11) return { ...handle };
 }
+for (const obstacle of items.obstacles || []) {
+const at = obstacle.geometry?.position || obstacle.geometry?.entry;
+if (!at) continue;
+const p = screen({ x: at.xMm, y: at.yMm });
+if (Math.hypot(point.x - p.x, point.y - p.y) <= 12) return { kind: "constraint", id: obstacle.id, obstacleKind: obstacle.kind };
+}
 let best = null;
 for (const segment of items.segments) for (let i = 1; i < segment.points.length; i++) {
 const a = screen(segment.points[i - 1]); const b = screen(segment.points[i]);
 const dx = b.x - a.x; const dy = b.y - a.y; const den = dx * dx + dy * dy;
 const t = den ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / den)) : 0;
 const distance = Math.hypot(point.x - a.x - dx * t, point.y - a.y - dy * t);
-if (distance <= 9 && (!best || distance < best.distance)) best = { kind: "segment", id: segment.id, cableIds: segment.cableIds, selected: segment.selected, distance };
+if (distance <= 9 && (!best || distance < best.distance)) best = { kind: "segment", id: segment.id, cableIds: segment.cableIds, selected: segment.selected, systems: segment.systems || [], distance };
 }
 return best;
 }
 function routingPlanLegend(items) {
-const height = points => [...new Set(points.map(p=>Number.isFinite(p.z)?Math.round(p.z):strings.routing.unknown))].join(" → ");
-return [...items.segments.flatMap((segment,index)=>{
-const a=segment.points[0],b=segment.points.at(-1);
-if(!a||!b)return [];
-return [{key:"segment:"+segment.id,mark:segment.mark||text("routingOutput.routeMark",{number:index+1}),
-description:[...new Set(segment.cableLabels || [])].join(" / ")+" · "+text("routing.worldHeight",{value:height(segment.points)})+(segment.locked?" · "+strings.routing.locked:""),
-point:{x:(a.x+b.x)/2,y:(a.y+b.y)/2},kind:"segment"}];
-}),...items.obstacles.flatMap((obstacle,index)=>{
-const g=obstacle.geometry,at=g.position||g.entry;
-const point=at?{x:at.xMm,y:at.yMm}:g.pointsMm?.[0];
-if(!point)return [];
-return [{key:"constraint:"+obstacle.id,mark:obstacle.mark||text("routingOutput.passageCode",{number:index+1}),
-description:[obstacle.label,strings.routing.constraintKinds[obstacle.kind],Number.isFinite(g.widthMm)&&Number.isFinite(g.heightMm)?g.widthMm+" × "+g.heightMm+" "+strings.routing.mm:null].filter(Boolean).join(" · "),point,kind:obstacle.kind}];
-})];
+const systems = routingSystemList(items.segments.flatMap(segment => segment.systems || []));
+const rows = systems.map(system => ({ key: "system:" + system, kind: "system", system,
+mark: strings.routing.systems[system] || system, description: text("routing.legendSystem", { system: strings.routing.systems[system] || system }) }));
+const kinds = new Set(items.obstacles.map(item => item.kind));
+if (kinds.has("passage")) rows.push({ key: "sign:passage", kind: "passage", mark: strings.routing.constraintKinds.passage, description: text("routing.legendPassage", {}) });
+if (kinds.has("forbiddenZone")) rows.push({ key: "sign:forbiddenZone", kind: "forbiddenZone", mark: strings.routing.constraintKinds.forbiddenZone, description: text("routing.legendForbidden", {}) });
+if (kinds.has("equipmentZone")) rows.push({ key: "sign:equipmentZone", kind: "equipmentZone", mark: strings.routing.constraintKinds.equipmentZone, description: text("routing.legendEquipment", {}) });
+if (kinds.has("requiredPoint")) rows.push({ key: "sign:requiredPoint", kind: "requiredPoint", mark: strings.routing.constraintKinds.requiredPoint, description: text("routing.legendRequired", {}) });
+return rows;
 }
-function layoutRoutingLabels(entries,{bounds,occupied=[],measure,lineHeight=20}) {
-const boxes=occupied.slice(),result=[];
-const overlaps=(a,b)=>a.x<b.x+b.width+3&&b.x<a.x+a.width+3&&a.y<b.y+b.height+3&&b.y<a.y+a.height+3;
-const inside=b=>b.x>=bounds.x&&b.y>=bounds.y&&b.x+b.width<=bounds.x+bounds.width&&b.y+b.height<=bounds.y+bounds.height;
-for(const entry of entries) {
-const width=measure(entry.mark)+10,height=lineHeight;
-let box=null;
-const offsets=[[1,-1],[1,1],[-1,-1],[-1,1],[0,-1],[0,1],[1,0],[-1,0]];
-for(let radius=14;radius<Math.max(bounds.width,bounds.height)*2&&!box;radius+=lineHeight+4) {
-for(const [dx,dy] of offsets) {
-const candidate={x:Math.max(bounds.x,Math.min(bounds.x+bounds.width-width,entry.point.x+dx*radius-(dx<0?width:dx===0?width/2:0))),
-y:Math.max(bounds.y,Math.min(bounds.y+bounds.height-height,entry.point.y+dy*radius-(dy<=0?height:0))),width,height};
-if(inside(candidate)&&!boxes.some(other=>overlaps(candidate,other))){box=candidate;break;}
+function routingPlanLabels(project, schemeId, nodes = []) {
+const entries = [];
+const blocks = new Map();
+for (const mark of project.marks || []) {
+if (mark.schemeId !== schemeId) continue;
+const mm = markPlace(project, mark)?.atMm;
+if (!mm) continue;
+if (mark.groupId && project.groups?.some(group => group.id === mark.groupId)) {
+let entry = blocks.get(mark.groupId);
+if (!entry) { entry = { key: "block:" + mark.groupId, kind: "block", point: { x: 0, y: 0 }, points: [], count: 0 }; blocks.set(mark.groupId, entry); }
+entry.point.x += mm.x; entry.point.y += mm.y; entry.count += 1; entry.points.push(mm);
+continue;
+}
+entries.push({ key: "mark:" + mark.id, kind: "mark", text: labelOf(project, mark.id), point: { x: mm.x, y: mm.y }, points: [mm], markIds: [mark.id] });
+}
+for (const [groupId, entry] of blocks) entries.push({ key: entry.key, kind: "block", text: blockLabelOf(project, groupId), point: { x: entry.point.x / entry.count, y: entry.point.y / entry.count }, points: entry.points });
+for (const node of nodes) {
+if (node.schemeId !== schemeId || !node.position) continue;
+if (!["junction", "powerSupply", "controller", "ledFeed"].includes(node.kind)) continue;
+entries.push({ key: "node:" + node.id, kind: "node", nodeKind: node.kind, text: node.label || strings.routing.nodeKinds[node.kind] || strings.routing.node, point: { x: node.position.xMm, y: node.position.yMm }, points: [{ x: node.position.xMm, y: node.position.yMm }] });
+}
+return entries;
+}
+function layoutRoutingLabels(entries, { bounds, occupied = [], measure, lineHeight = 20, reach = 90 }) {
+const boxes = occupied.slice(), result = [];
+const overlaps = (a, b) => a.x < b.x + b.width + 3 && b.x < a.x + a.width + 3 && a.y < b.y + b.height + 3 && b.y < a.y + a.height + 3;
+const inside = b => b.x >= bounds.x && b.y >= bounds.y && b.x + b.width <= bounds.x + bounds.width && b.y + b.height <= bounds.y + bounds.height;
+for (const entry of entries) {
+const width = measure(entry.text ?? entry.mark) + 10, height = lineHeight;
+let box = null;
+const offsets = [[1, -1], [1, 1], [-1, -1], [-1, 1], [0, -1], [0, 1], [1, 0], [-1, 0]];
+const limit = Math.min(reach, Math.max(bounds.width, bounds.height));
+for (let radius = 14; radius <= limit && !box; radius += lineHeight + 4) {
+for (const [dx, dy] of offsets) {
+const candidate = { x: Math.max(bounds.x, Math.min(bounds.x + bounds.width - width, entry.point.x + dx * radius - (dx < 0 ? width : dx === 0 ? width / 2 : 0))),
+y: Math.max(bounds.y, Math.min(bounds.y + bounds.height - height, entry.point.y + dy * radius - (dy <= 0 ? height : 0))), width, height };
+if (inside(candidate) && !boxes.some(other => overlaps(candidate, other))) { box = candidate; break; }
 }
 }
-if(box)boxes.push(box);
-result.push({...entry,box});
+if (box) boxes.push(box);
+result.push({ ...entry, box });
 }
 return result;
 }
-function drawRoutingLabels(ctx,labels) {
-ctx.save();ctx.setLineDash([]);ctx.lineWidth=1;
-for(const entry of labels) {
-if(!entry.box)continue;
-const b=entry.box;
-ctx.strokeStyle="#64748b";ctx.beginPath();ctx.moveTo(entry.point.x,entry.point.y);
-ctx.lineTo(Math.max(b.x,Math.min(b.x+b.width,entry.point.x)),Math.max(b.y,Math.min(b.y+b.height,entry.point.y)));ctx.stroke();
-ctx.fillStyle="#ffffffef";ctx.fillRect(b.x,b.y,b.width,b.height);ctx.strokeRect(b.x,b.y,b.width,b.height);
-ctx.fillStyle="#173952";ctx.fillText(entry.mark,b.x+5,b.y+b.height-5);
+function drawRoutingLabels(ctx, labels, { color = "#173952", border = "#64748b" } = {}) {
+ctx.save(); ctx.setLineDash([]); ctx.lineWidth = 1;
+for (const entry of labels) {
+if (!entry.box) continue;
+const b = entry.box;
+ctx.strokeStyle = border; ctx.beginPath(); ctx.moveTo(entry.point.x, entry.point.y);
+ctx.lineTo(Math.max(b.x, Math.min(b.x + b.width, entry.point.x)), Math.max(b.y, Math.min(b.y + b.height, entry.point.y))); ctx.stroke();
+ctx.fillStyle = "#ffffffef"; ctx.fillRect(b.x, b.y, b.width, b.height); ctx.strokeRect(b.x, b.y, b.width, b.height);
+ctx.fillStyle = color; ctx.fillText(entry.text ?? entry.mark, b.x + 5, b.y + b.height - 5);
 }
+ctx.restore();
+}
+function drawRoutingPassageSign(ctx, point, { confirmed = false, selected = false, scale = 1 } = {}) {
+const radius = 7 * scale;
+ctx.save();
+ctx.lineWidth = selected ? 2.5 : 1.6;
+ctx.strokeStyle = selected ? "#0f172a" : confirmed ? "#0f766e" : "#b45309";
+ctx.fillStyle = selected ? "#fde68a" : "#ffffff";
+ctx.beginPath();
+ctx.moveTo(point.x, point.y - radius); ctx.lineTo(point.x + radius, point.y);
+ctx.lineTo(point.x, point.y + radius); ctx.lineTo(point.x - radius, point.y);
+ctx.closePath(); ctx.fill(); ctx.stroke();
+ctx.beginPath();
+ctx.moveTo(point.x - radius * .45, point.y); ctx.lineTo(point.x + radius * .45, point.y);
+ctx.moveTo(point.x, point.y - radius * .45); ctx.lineTo(point.x, point.y + radius * .45);
+ctx.stroke();
+ctx.restore();
+}
+function routingStrokePath(ctx, points, { color, width, dash = [], alpha = 1 }) {
+if (!points || points.length < 2) return;
+ctx.save();
+ctx.globalAlpha = alpha;
+ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash);
+ctx.beginPath(); points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke();
+ctx.restore();
+}
+function routingStrokeRuns(ctx, points, color, width, { dash = [], alpha = 1, offset = 0 } = {}) {
+if (!points || points.length < 2) return;
+ctx.save();
+ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash);
+ctx.beginPath();
+for (let i = 1; i < points.length; i++) {
+const a = points[i - 1], b = points[i];
+const length = Math.hypot(b.x - a.x, b.y - a.y);
+if (!length) continue;
+const nx = -(b.y - a.y) / length * offset, ny = (b.x - a.x) / length * offset;
+ctx.moveTo(a.x + nx, a.y + ny); ctx.lineTo(b.x + nx, b.y + ny);
+}
+ctx.stroke();
 ctx.restore();
 }
 function drawRoutingPlan(ctx, items, view, { editSelection = null, editing = true, bounds = null, occupied = [] } = {}) {
 const screen = p => ({ x: view.offsetX + p.x * view.zoom, y: view.offsetY + p.y * view.zoom });
-const stroke = points => { ctx.beginPath(); points.forEach((p, i) => { const at = screen(p); if (i) ctx.lineTo(at.x, at.y); else ctx.moveTo(at.x, at.y); }); };
+let selectedPassage = null;
 ctx.save(); ctx.font = drawFont(12);
 for (const obstacle of items.obstacles) {
 const g = obstacle.geometry;
-ctx.strokeStyle = obstacle.kind === "forbiddenZone" ? "#b42330" : "#0e7490"; ctx.fillStyle = obstacle.kind === "forbiddenZone" ? "#dc262620" : "#0e749020"; ctx.lineWidth = 2;
-if (g.pointsMm?.length) { stroke(g.pointsMm); ctx.closePath(); ctx.fill(); ctx.stroke(); }
 const p = g.position || g.entry;
+if (ROUTING_PASSAGE_KINDS.has(obstacle.kind)) {
+if (!p) continue;
+const at = screen({ x: p.xMm, y: p.yMm });
+const confirmed = obstacle.passageConfirmed ?? obstacle.confirmation?.confirmed === true;
+const selected = editSelection?.kind === "constraint" && editSelection.id === obstacle.id;
+drawRoutingPassageSign(ctx, at, { confirmed, selected });
+if (selected) selectedPassage = { at, text: obstacle.label || strings.routing.constraintKinds.passage };
+if (g.exit) {
+ctx.save(); ctx.strokeStyle = confirmed ? "#0f766e" : "#b45309"; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+const exit = screen({ x: g.exit.xMm, y: g.exit.yMm });
+ctx.beginPath(); ctx.moveTo(at.x, at.y); ctx.lineTo(exit.x, exit.y); ctx.stroke(); ctx.restore();
+}
+continue;
+}
+ctx.strokeStyle = obstacle.kind === "forbiddenZone" ? "#b42330" : "#0e7490"; ctx.fillStyle = obstacle.kind === "forbiddenZone" ? "#dc262620" : "#0e749020"; ctx.lineWidth = 2;
+if (g.pointsMm?.length) {
+ctx.beginPath(); g.pointsMm.forEach((point, i) => { const at = screen(point); if (i) ctx.lineTo(at.x, at.y); else ctx.moveTo(at.x, at.y); }); ctx.closePath(); ctx.fill(); ctx.stroke();
+}
 if (p) {
 const at = screen({ x: p.xMm, y: p.yMm });
 ctx.beginPath(); ctx.arc(at.x, at.y, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-if (g.exit) { stroke([{ x: p.xMm, y: p.yMm }, { x: g.exit.xMm, y: g.exit.yMm }]); ctx.stroke(); }
+if (g.exit) { ctx.beginPath(); ctx.moveTo(at.x, at.y); const exit = screen({ x: g.exit.xMm, y: g.exit.yMm }); ctx.lineTo(exit.x, exit.y); ctx.stroke(); }
 }
 }
 for (const segment of items.segments) {
 const focused = editSelection?.kind === "segment" && editSelection.id === segment.id;
-ctx.strokeStyle = segment.issues.some(p => p.severity === "error") ? "#b42330" : focused ? "#ea580c" : segment.selected ? "#b66b00" : segment.reserve ? "#64748b" : "#1565c0";
-ctx.lineWidth = focused ? 5 : segment.selected ? 4 : 2;
-ctx.setLineDash(segment.reserve || segment.schemeId !== segment.toSchemeId ? [7, 5] : []);
-stroke(segment.points); ctx.stroke(); ctx.setLineDash([]);
-if(segment.selected)for(const point of segment.points.slice(1,-1)){const p=screen(point);ctx.fillStyle=ctx.strokeStyle;ctx.fillRect(p.x-3,p.y-3,6,6);}
+if (segment.points.length < 2) continue;
+const points = segment.points.map(screen);
+const systems = segment.systems || [];
+const reserve = segment.reserve === true;
+const failed = segment.issues.some(issue => issue.severity === "error");
+const width = focused ? 5 : segment.selected ? 4 : 2.4;
+if (failed) routingStrokePath(ctx, points, { color: "#b42330", width: width + 6, alpha: .38 });
+if (focused || segment.selected) routingStrokePath(ctx, points, { color: "#f59e0b", width: width + 7, alpha: .35 });
+const dash = reserve ? [7, 5] : [];
+const alpha = reserve ? .55 : 1;
+if (systems.length <= 1) {
+routingStrokePath(ctx, points, { color: routingSystemPaint(systems[0]).ink, width, dash, alpha });
+} else {
+const spread = Math.min(2.2, 1.1 * (systems.length - 1));
+systems.forEach((system, index) => {
+const offset = systems.length === 1 ? 0 : -spread + (2 * spread) * (index / (systems.length - 1));
+routingStrokeRuns(ctx, points, routingSystemPaint(system).ink, Math.max(2, width * .8), { dash, alpha, offset });
+});
 }
-const entries=routingPlanLegend(items).map(entry=>({...entry,point:screen(entry.point)}));
-const markers=items.segments.flatMap(segment=>segment.points.map(p=>{const at=screen(p);return {x:at.x-8,y:at.y-8,width:16,height:16};}));
-const area=bounds||{x:8,y:8,width:Math.max(0,(ctx.canvas?.clientWidth||ctx.canvas?.width||1000)-16),height:Math.max(0,(ctx.canvas?.clientHeight||ctx.canvas?.height||800)-16)};
-drawRoutingLabels(ctx,layoutRoutingLabels(entries,{bounds:area,occupied:[...occupied,...markers],measure:label=>ctx.measureText(label).width}));
+if (segment.selected) for (const point of points.slice(1, -1)) { ctx.fillStyle = "#b66b00"; ctx.fillRect(point.x - 3, point.y - 3, 6, 6); }
+}
 for (const handle of items.handles) {
 if (handle.kind === "insert" && !editing) continue;
 const p = screen(handle.point); const active = editSelection?.kind === handle.kind && editSelection.id === handle.id;
 ctx.fillStyle = active ? "#ea580c" : "#fff"; ctx.strokeStyle = "#b66b00"; ctx.lineWidth = 2;
 if (handle.kind === "node") { ctx.fillRect(p.x - 6, p.y - 6, 12, 12); ctx.strokeRect(p.x - 6, p.y - 6, 12, 12); }
 else { ctx.beginPath(); ctx.arc(p.x, p.y, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(p.x - 4, p.y); ctx.lineTo(p.x + 4, p.y); ctx.moveTo(p.x, p.y - 4); ctx.lineTo(p.x, p.y + 4); ctx.stroke(); }
+}
+if (selectedPassage) {
+const width = ctx.measureText(selectedPassage.text).width + 10;
+const box = { x: selectedPassage.at.x + 11, y: selectedPassage.at.y - 22, width, height: 17 };
+ctx.fillStyle = "#ffffffef"; ctx.fillRect(box.x, box.y, box.width, box.height);
+ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1; ctx.strokeRect(box.x, box.y, box.width, box.height);
+ctx.fillStyle = "#173952"; ctx.fillText(selectedPassage.text, box.x + 5, box.y + box.height - 4);
 }
 ctx.restore();
 }
@@ -67933,7 +68083,6 @@ const ROUTING_PAGE_MARGIN = 58;
 const ROUTING_PAGE_DETAILS_RULE = 83;
 const ROUTING_TABLE_TOP = 181;
 const routingPrintFont = (size,weight) => drawFont(size,weight,fontFamilyOf(FONT_SYSTEM));
-const ROUTING_ROUTE_COLOR = {power:"#1d4f97",signal:"#655018",dali:"#06756a",modbusRtu:"#862e8f",ledDc:"#ad365f"};
 const ROUTING_TABLE_WIDTHS = {
 routeLegend:[.08,.32,.46,.14],
 journal:[.12,.094,.057,.065,.056,.062,.066,.07,.069,.07,.19,.081],
@@ -68009,43 +68158,47 @@ ctx.restore();
 drawDrawing(ctx,{project,schemeId:sheet.floor.schemeId,bridge,letters:false});
 ctx.font=routingPrintFont(15);
 const occupied=[];
-ctx.fillStyle="#4e586a";
-for (const mark of project.marks || []) {
-if (!sheet.markIds.includes(mark.id)) continue;
-const mm=effectiveMarkPlace(project,mark)?.atMm;
-if (!mm) continue;
-const p=bridge.toScreen(mm);
-ctx.fillRect(p.x-2,p.y-2,4,4);
-const label=labelOf(project,mark.id);
-ctx.fillText(label,p.x+5,p.y-5,130);
-occupied.push({x:p.x+3,y:p.y-21,width:Math.min(130,ctx.measureText(label).width)+4,height:19});
-}
+const planNodes=(project.routingNodes||[]).filter(node=>node.schemeId===sheet.floor.schemeId);
+const annotations=routingPlanLabels(project,sheet.floor.schemeId,planNodes).map(entry=>({...entry,point:bridge.toScreen(entry.point)}));
 const systems = new Set();
 for (const route of sheet.routes) {
 if (route.points.length<2) continue;
 const points=route.points.map(screen);
-const color=ROUTING_ROUTE_COLOR[route.system] || "#334155";
-if (route.system) systems.add(route.system);
+const keys=routingSystemList(route.systems?.length?route.systems:[route.system]);
+for (const key of keys) if (key) systems.add(key);
+const dash=route.status==="reserve" || route.schemeId!==route.toSchemeId ? [9,6] : [];
+ctx.setLineDash(dash);
+if(keys.length<=1){
 ctx.beginPath();
 points.forEach((p,i)=>i ? ctx.lineTo(p.x,p.y) : ctx.moveTo(p.x,p.y));
 ctx.lineWidth=3;
-ctx.strokeStyle=color;
-ctx.setLineDash(route.status==="reserve" || route.schemeId!==route.toSchemeId ? [9,6] : []);
+ctx.strokeStyle=routingSystemPaint(keys[0]).ink;
 ctx.stroke();
+}else{
+const spread=1.2*(keys.length-1);
+keys.forEach((key,index)=>{
+const offset=-spread+2*spread*(index/(keys.length-1));
+ctx.strokeStyle=routingSystemPaint(key).ink;ctx.lineWidth=2.4;
+ctx.beginPath();
+for(let i=1;i<points.length;i++){
+const a=points[i-1],b=points[i],length=Math.hypot(b.x-a.x,b.y-a.y);
+if(!length)continue;
+const nx=-(b.y-a.y)/length*offset,ny=(b.x-a.x)/length*offset;
+ctx.moveTo(a.x+nx,a.y+ny);ctx.lineTo(b.x+nx,b.y+ny);
+}
+ctx.stroke();
+});
+}
 ctx.setLineDash([]);
 occupied.push(...points.map(p=>({x:p.x-10,y:p.y-10,width:20,height:20})));
 }
 ctx.font=routingPrintFont(16,650);
-const annotations=(sheet.annotations||[]).map(item=>({...item,point:screen(item.point)}));
-drawRoutingLabels(ctx,layoutRoutingLabels(annotations,{bounds:{x:margin,y:173,width:width-2*margin,height:height-350},occupied,measure:label=>ctx.measureText(label).width,lineHeight:24}));
-sheet.passages.forEach(passage=>{
-if (!passage.point) return;
-const p=screen(passage.point);
-ctx.strokeStyle=passage.confirmed ? "#007265" : "#bb4822";
-ctx.lineWidth=3;
-ctx.strokeRect(p.x-8,p.y-8,16,16);
-ctx.fillStyle=ctx.strokeStyle;
-});
+drawRoutingLabels(ctx,layoutRoutingLabels(annotations,{bounds:{x:margin,y:173,width:width-2*margin,height:height-350},occupied,measure:label=>ctx.measureText(label.text??label.mark).width,lineHeight:24,reach:150}));
+for(const passage of sheet.passages){
+if (!passage.point) continue;
+const at=screen(passage.point);
+drawRoutingPassageSign(ctx,at,{confirmed:passage.confirmed === true,scale:1.4});
+}
 const metric = value=>Number.isFinite(value) ? value : "—";
 const notes = [
 text("routingOutput.base",{height:metric(sheet.floor.baseMm)}),
@@ -68056,9 +68209,9 @@ ctx.fillStyle="#172e46";
 ctx.font=routingPrintFont(18);
 ctx.fillText(notes.join("    •    "),margin,height-145,width-margin*2);
 let legendX=margin;
-for (const system of systems) {
-const label=strings.routing.systems[system];
-ctx.fillStyle=ROUTING_ROUTE_COLOR[system];
+for (const system of routingSystemList([...systems])) {
+const label=strings.routing.systems[system] || system;
+ctx.fillStyle=routingSystemPaint(system).ink;
 ctx.fillRect(legendX,height-127,20,4);
 ctx.fillText(label,legendX+27,height-121);
 legendX+=ctx.measureText(label).width+48;
@@ -68070,7 +68223,7 @@ ctx.fillText(strings.routingOutput.scale,margin,height-97,width-margin*2);
 function exportRoutingDiagram(ctx, sheet, width, height) {
 const words=strings.routingOutput;
 const margin=ROUTING_PAGE_MARGIN;
-const color=ROUTING_ROUTE_COLOR[sheet.system] || "#334155";
+const color=routingSystemPaint(sheet.system).ink;
 const columns=new Map();
 for (const node of sheet.nodes) {
 if (!columns.has(node.depth)) columns.set(node.depth,[]);
@@ -93632,24 +93785,51 @@ overLines.renderOrder = 5;
 const routingMaterial = new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false, depthTest: false, transparent: true, opacity: .9 });
 const routingLines = new THREE.LineSegments(empty(), routingMaterial);
 routingLines.renderOrder = 6;
-world.add(solid, fixtures, land, glass, lines, led, glow, overSolid, overClear, overLines, routingLines);
+const routingHaloMaterial = new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false, depthTest: false, transparent: true, opacity: .5 });
+const routingHaloLines = new THREE.LineSegments(empty(), routingHaloMaterial);
+routingHaloLines.renderOrder = 7;
+world.add(solid, fixtures, land, glass, lines, led, glow, overSolid, overClear, overLines, routingLines, routingHaloLines);
 let routingWas = null;
 function routingMesh(overlay) {
 if (routingWas === overlay) return;
 routingWas = overlay;
-const pos = [], col = [];
-const edge = (a,b,color) => { for (const p of [a,b]) { pos.push(p.x*S,p.z*S,p.y*S); col.push(...color); } };
+const pos = [];
+const col = [];
+const haloPos = [];
+const haloCol = [];
+const edge = (a,b,color,list = {pos,col}) => { for (const p of [a,b]) { list.pos.push(p.x*S,p.z*S,p.y*S); list.col.push(...color); } };
+const along = (a,b,t) => ({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t});
+const striped = (a,b,colors) => {
+const parts=Math.max(2,Math.min(24,Math.round(Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)/250)));
+for(let i=0;i<parts;i++)edge(along(a,b,i/parts),along(a,b,(i+1)/parts),colors[i%colors.length]);
+};
+const dashed = (a,b,color) => {
+const parts=Math.max(4,Math.min(24,Math.round(Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)/250)));
+for(let i=0;i<parts;i++)if(i%3!==2)edge(along(a,b,i/parts),along(a,b,(i+1)/parts),color);
+};
 for (const segment of overlay?.segments || []) {
-const color = segment.selected ? [1,.38,.04] : segment.reserve ? [.45,.5,.6] : [.04,.35,.85];
-for (let i=1;i<segment.points.length;i++) edge(segment.points[i-1],segment.points[i],color);
+const systems=routingSystemList(segment.systems || []);
+const colors=(systems.length?systems:[null]).map(system=>routingSystemRgb(routingSystemPaint(system),"glow"));
+const reserve=segment.reserve===true;
+const errors=(segment.issues || []).includes("error");
+for (let i=1;i<segment.points.length;i++) {
+const a=segment.points[i-1],b=segment.points[i];
+if(reserve){for(const color of colors)dashed(a,b,color.map(value=>value*.6));}
+else if(colors.length>1)striped(a,b,colors);
+else edge(a,b,colors[0]);
+if(segment.selected)edge({...a,y:a.y+18},{...b,y:b.y+18},[1,.72,.1],{pos:haloPos,col:haloCol});
+else if(errors)edge({...a,y:a.y+18},{...b,y:b.y+18},[.85,.1,.12],{pos:haloPos,col:haloCol});
+}
 }
 for (const node of overlay?.nodes || []) {
-const p=node.point, r=node.kind === "ledFeed" ? 45 : 100;
-edge({...p,x:p.x-r},{...p,x:p.x+r},[.8,.15,.6]);
-edge({...p,y:p.y-r},{...p,y:p.y+r},[.8,.15,.6]);
-edge({...p,z:p.z-r},{...p,z:p.z+r},[.8,.15,.6]);
+const p=node.point, r=node.kind === "ledFeed" ? 45 : node.kind === "junction" ? 70 : 100;
+const color=node.kind === "junction" ? [.62,.14,.48] : node.kind === "ledFeed" ? [.9,.35,.1] : [.55,.2,.9];
+edge({...p,x:p.x-r},{...p,x:p.x+r},color);
+edge({...p,y:p.y-r},{...p,y:p.y+r},color);
+edge({...p,z:p.z-r},{...p,z:p.z+r},color);
 }
 swap(routingLines,geometry({pos:new Float32Array(pos),col:new Float32Array(col)},3));
+swap(routingHaloLines,geometry({pos:new Float32Array(haloPos),col:new Float32Array(haloCol)},3));
 }
 const hemi = new THREE.HemisphereLight(0xdfe9f5, 0x8b8577, 1);
 const sun = new THREE.DirectionalLight(0xfff4d6, 0);
@@ -93906,6 +94086,8 @@ for (const node of [solid, fixtures, land, glass, lines, led, glow, overSolid, o
 for (const name of Object.keys(mats)) mats[name].dispose();
 routingLines.geometry.dispose();
 routingMaterial.dispose();
+routingHaloLines.geometry.dispose();
+routingHaloMaterial.dispose();
 roomLighting.drop();
 renderer.dispose();
 sceneWas = null;
@@ -97700,23 +97882,23 @@ ctx.restore();
 }
 drawDrawing(ctx, { project: state.project, schemeId: state.schemeId, bridge, letters: false });
 ctx.font = drawFont(12);
-const labelObstacles=[];
-for (const mark of state.project.marks || []) {
-if (mark.schemeId !== state.schemeId) continue;
-const place = markPlace(state.project, mark);
-const mm = place.atMm;
-if (!mm) continue;
-const point = bridge.toScreen(mm);
+const markerBoxes = [];
+const labelEntries = [];
+for (const entry of routingPlanLabels(state.project, state.schemeId, data.nodes)) {
+for (const worldPoint of entry.points || [entry.point]) {
+const point = bridge.toScreen(worldPoint);
+if (entry.kind === "node") {
+const selected = state.routingSelection?.kind === "node" && state.routingSelection.id === entry.key.slice(5);
+ctx.fillStyle = selected ? "#ea580c" : "#9d247a";
+ctx.fillRect(point.x - 7, point.y - 7, 14, 14);
+markerBoxes.push({ x: point.x - 8, y: point.y - 8, width: 16, height: 16 });
+} else {
 ctx.fillStyle = "#64748b";
-ctx.beginPath(); ctx.arc(point.x, point.y, 3, 0, Math.PI * 2); ctx.fill();
-const label=labelOf(state.project, mark.id);
-ctx.fillText(label, point.x + 6, point.y - 6);
-labelObstacles.push({x:point.x+4,y:point.y-19,width:ctx.measureText(label).width+4,height:15});
+ctx.beginPath(); ctx.arc(point.x, point.y, entry.kind === "block" ? 2 : 3, 0, Math.PI * 2); ctx.fill();
+markerBoxes.push({ x: point.x - 4, y: point.y - 4, width: 8, height: 8 });
 }
-for (const node of data.nodes.filter(n=>n.schemeId===state.schemeId && ["junction","powerSupply","controller","ledFeed"].includes(n.kind))) {
-const p=bridge.toScreen({x:node.position.xMm,y:node.position.yMm});
-ctx.fillStyle=state.routingSelection?.kind==="node" && state.routingSelection.id===node.id?"#ea580c":"#9d247a";
-ctx.fillRect(p.x-7,p.y-7,14,14);ctx.fillText(node.label || words.nodeKinds[node.kind],p.x+10,p.y-10);
+}
+labelEntries.push({ ...entry, point: bridge.toScreen(entry.point) });
 }
 for(const section of data.ledSections) if(state.project.marks.find(m=>m.id===section.markId)?.schemeId===state.schemeId && section.geometry.points.length){
 const origin=schemeAnchorOriginMm(state.project,state.schemeId);ctx.strokeStyle="#9333ea";ctx.lineWidth=4;ctx.beginPath();
@@ -97726,11 +97908,19 @@ const measured=measuring() && measureEnds("drawing",measureKeyOf(state));
 if(measured?.from && measured.to)drawMeasure(ctx,bridge.toScreen(measured.from),bridge.toScreen(measured.to),measureDrawingLines(measured.from,measured.to));
 const shown = gesture?.previewData || data;
 planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, state.routingSelection?.id);
-const legendItems=routingPlanLegend(planItems),nextLegend=JSON.stringify(legendItems);
-if(nextLegend!==legendStamp){legendStamp=nextLegend;legendRows.replaceChildren(...legendItems.flatMap(row=>[uiEl("dt",{text:row.mark}),uiEl("dd",{text:row.description})]));}
+const passageById = new Map((data.passages || []).map(passage => [passage.id, passage]));
+for (const obstacle of planItems.obstacles) if (obstacle.kind === "passage") obstacle.passageConfirmed = passageById.get(obstacle.id)?.confirmed === true;
+const legendItems=routingPlanLegend(planItems),nextLegend=JSON.stringify(legendItems.map(row=>[row.key,row.mark]));
+if(nextLegend!==legendStamp){legendStamp=nextLegend;legendRows.replaceChildren(...legendItems.flatMap(row=>{
+const term=uiEl("dt",{text:row.mark});
+if(row.kind==="system")term.style.color=routingSystemPaint(row.system).ink;
+return [term,uiEl("dd",{text:row.description})];
+}));}
 legend.hidden=!legendItems.length;
-drawRoutingPlan(ctx, planItems, view, { editSelection, editing: appAllows("editRouting", state) && !proposed,
-bounds:{x:8,y:48,width:Math.max(0,width-16),height:Math.max(0,height-dock.getBoundingClientRect().height-74)},occupied:labelObstacles });
+const area={x:8,y:48,width:Math.max(0,width-16),height:Math.max(0,height-dock.getBoundingClientRect().height-74)};
+drawRoutingPlan(ctx, planItems, view, { editSelection, editing: appAllows("editRouting", state) && !proposed, bounds:area, occupied:markerBoxes });
+const laidLabels = layoutRoutingLabels(labelEntries, { bounds: area, occupied: markerBoxes, measure: label => ctx.measureText(label.text || "").width, lineHeight: 16, reach: 56 });
+drawRoutingLabels(ctx, laidLabels);
 if (proposed) {
 const origin = schemeAnchorOriginMm(state.project, state.schemeId);
 ctx.save(); ctx.strokeStyle = "#0e7490"; ctx.lineWidth = 3; ctx.setLineDash([6, 5]);
@@ -97753,7 +97943,17 @@ if(data?.selection?.kind==="node" && data.selected){showNodeForm(data.selected.k
 if(data?.selection?.kind==="ledSection" && data.selected){showLedForm(data.selected);return;}
 const cable = data?.selection?.kind==="cable" ? data.selected : null;
 if (!cable) { right.append(uiEl("p", { text: words.select })); return; }
+const systemsLabel = routingSystemText(cable.systems?.length ? cable.systems : cable.system ? [cable.system] : [], words.systems);
 right.append(uiEl("h3", { text: cable.label }), uiEl("p", { text: (cable.fromLabel || words.missing) + " → " + (cable.toLabel || words.missing) }), uiEl("p", { text: cable.path.lengthMm === null ? words.missing : text("routing.length", { value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(cable.path.lengthMm / 1000) }) }), uiEl("p", { text: words[cable.status] }));
+if (systemsLabel) right.append(uiEl("p", { attrs: { "data-routing-cable-systems": cable.id }, text: text("routing.systemLine", { systems: systemsLabel }) }));
+const ownSegments = new Set((cable.walk || []).map(step => step.segmentId));
+const owners = (data?.cables || []).filter(item => item.id !== cable.id && item.walk?.some(step => ownSegments.has(step.segmentId)));
+if (owners.length) {
+const box = uiEl("div", { class: "routing-shared-path", attrs: { "data-routing-shared-path": cable.id } });
+box.append(uiEl("p", { text: text("routing.sharedPath", { count: owners.length + 1 }) }));
+for (const item of owners) box.append(uiButton(item.label + " · " + words[item.status], { class: "ui-btn routing-cable", attrs: { "data-routing-shared-cable": item.id }, on: { click: () => { cancelForm(false); editSelection = null; revealProperties(); setState({ routingSelection: { kind: "cable", id: item.id }, ...(item.schemeId && item.schemeId !== "0" ? { schemeId: item.schemeId } : {}) }); } } }));
+right.append(box);
+}
 const contacts = routingCableContacts(api, cable);
 if (contacts) right.append(contacts);
 const actions=uiEl("div",{class:"routing-panel-actions",attrs:{role:"group","aria-label":words.panelActions}});right.append(actions);
@@ -97809,6 +98009,13 @@ const groups=routingSelectControl([["",words.allGroups],...data.groups.map(g=>[g
 const checked=routingSelectControl([["",words.allChecks],...Object.entries(words.checkStatuses)],checkStatus,event=>{checkStatus=event.target.value;showRows();paint();});checked.name="checkFilter";
 systems.name="systemFilter";statuses.name="reserveFilter";
 left.append(uiField(words.floor,schemes),search,uiEl("div",{class:"routing-filters"},[uiField(words.filterFloor,floorChoice),uiField(words.system,systems),uiField(words.group,groups),uiField(words.reserveFilter,statuses),uiField(words.checkStatus,checked)]));
+const systemChips=uiEl("div",{class:"routing-system-chips",attrs:{role:"group","aria-label":words.system}});
+for(const key of routingSystemList(ROUTING_SYSTEM_ORDER)){
+const chip=uiButton(words.systems[key],{class:"ui-btn routing-system-chip"+(system===key?" is-on":""),attrs:{"data-routing-system":key,"aria-pressed":String(system===key)},on:{click:()=>{system=system===key?"":key;showList();paint();}}});
+chip.style.setProperty("--routing-system-color",routingSystemPaint(key).ink);
+systemChips.append(chip);
+}
+left.append(systemChips);
 const checkBox=detailBox(words.checkTitle,true);
 for(const kind of ["geometry","topology","electrical"]){const check=data.checks[kind];checkBox.append(uiEl("p",{attrs:{"data-routing-check-state":kind},text:words.checkKinds[kind]+" · "+strings.routingOutput.states[routingOutputCheckState(check)]}));}
 const rows = uiEl("div", { class: "routing-rows" });
@@ -98246,9 +98453,10 @@ function paintVolume(ctx,width,height,dpr) {
 const state=getState();
 if (!volumeRenderer) {ctx.fillStyle="#475569";ctx.font=drawFont(14);ctx.fillText(volumeAsked ? words.volumeUnavailable : words.volumeLoading,20,80);return;}
 if(volumeProject!==state.project || volumeScheme!==state.schemeId) {
-const options={order:false,objectsClear:false,roofOff:volumeParamsRead().roofOff,routing:{view:data}};
+const params=volumeParamsRead();
+const options={order:false,objectsClear:params.objectsClear===true,roofOff:params.roofOff===true,routing:{view:data}};
 const stack=volumeRoutingFloorPlan(state.project,state.schemeId,data.geometry);
-volumeSceneData=stack ? volumeStackScene(state.project,stack,()=>({order:false,objectsClear:false,roofOff:volumeParamsRead().roofOff})) : volumeScene(state.project,state.schemeId,options);
+volumeSceneData=stack ? volumeStackScene(state.project,stack,()=>({order:false,objectsClear:params.objectsClear===true,roofOff:params.roofOff===true})) : volumeScene(state.project,state.schemeId,options);
 volumeProject=state.project;volumeScheme=state.schemeId;
 }
 if(!volumeSceneData) return;
@@ -98569,6 +98777,12 @@ dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("
 if (appAllows("editRouting", state)) dock.append(uiButton(words.create, { class: "ui-btn ui-btn--primary", on: { click: showForm } }), uiButton(words.plannerTitle, { attrs: { "data-routing-plan": "" }, on: { click: () => showPlanner() } }));
 dock.prepend(uiButton(words.plan,{attrs:{"data-routing-display":"plan","aria-pressed":String(display==="plan")},on:{click:()=>{if(compact())root.dataset.pane="";switchDisplay("plan");}}}),uiButton("3D",{attrs:{"data-routing-display":"volume","aria-pressed":String(display==="volume")},on:{click:()=>{switchDisplay("volume");fitVolume();}}}));
 if (appAllows("checkRouting",state)) dock.append(uiButton(words.check,{attrs:{"data-routing-check":""},on:{click:runChecks}}));
+if(display==="volume"){
+const params=volumeParamsRead();
+for(const [flag,label,hint] of [["roofOff",strings.volume.roofOff,strings.volume.roofOffHint],["objectsClear",strings.volume.objectsClear,strings.volume.objectsClearHint]]){
+dock.append(uiButton(label,{class:"ui-btn"+(params[flag]?" is-on":""),title:hint,attrs:{"aria-pressed":String(params[flag]===true),"data-routing-volume-flag":flag},on:{click:()=>{volumeParamsFlag(flag,!volumeParamsRead()[flag]);volumeProject=null;render();paint();}}}));
+}
+}
 if(compact())dock.append(uiButton(words.linesAndSearch,{attrs:{"data-routing-search-open":""},on:{click:()=>{root.classList.remove("is-plan-only");root.dataset.pane="lines";left.querySelector("input[type=search]")?.focus();}}}),uiButton(words.properties,{attrs:{"data-routing-properties-open":""},on:{click:()=>togglePane("properties")}}));
 if(display==="volume")for(const button of dock.querySelectorAll("[data-routing-plan],.ui-btn--primary"))button.disabled=true;
 note.textContent = display==="volume" ? words.volumeHint : notice || (appAllows("editRouting", state) ? words.draft + " " + words.editHint : words.readonly);
@@ -98635,6 +98849,11 @@ fingers.set(event.pointerId, point);
 if (fingers.size === 2) { gesture = null; nav.dragEnd(); nav.pinchStart([...fingers.values()]); paint(); return; }
 const state = getState();
 const hit = planItems && hitRoutingPlan(planItems, point, view, { handles: appAllows("editRouting", state) });
+if (hit?.kind === "constraint" && !form && !pointPicker && !event.shiftKey && event.button === 0) {
+const constraint = state.project.routingConstraints?.find(item => item.id === hit.id);
+if (constraint && appAllows("editRouting", state)) showConstraintForm(constraint.kind, constraint);
+return;
+}
 if (!measuring() && !form && !pointPicker && !pickEndpoint && !event.shiftKey && !panHeld && event.button === 0 && appAllows("editRouting", state) && hit && (hit.kind !== "segment" || hit.selected)) {
 editSelection = hit.kind === "insert" ? { kind: "segment", id: hit.id } : { kind: hit.kind, id: hit.id };
 gesture = { project: state.project, hit, start: { x: (point.x - view.offsetX) / view.zoom, y: (point.y - view.offsetY) / view.zoom }, screenStart: point, moved: false, result: null };

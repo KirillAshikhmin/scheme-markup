@@ -40,19 +40,34 @@ test('созданная ручная подача LED имеет имя на э
   assert.ok(sheets.some(s=>s.kind==='connections'&&s.rows.some(r=>r.includes('Л1 · Точка питания · 0 мм · DC'))));
 });
 
-test('план разводит короткие выноски соседних участков и проходов, полные обозначения остаются в легенде',()=>{
-  const segments=[0,1,2].map((n)=>({id:String(n+1),points:[{x:0,y:n*10,z:0},{x:2000,y:n*10,z:2700}],cableLabels:['Освещение — два длинных обозначения','Резерв освещения'],cableIds:['1','2'],selected:false,issues:[],schemeId:'1',toSchemeId:'1'}));
+test('план не подписывает участки и печатает только осмысленные обозначения плана',()=>{
+  const segments=[0,1,2].map((n)=>({id:String(n+1),points:[{x:0,y:n*10,z:0},{x:2000,y:n*10,z:2700}],systems:n===1?['power','dali']:['power'],cableLabels:['Освещение — два длинных обозначения','Резерв освещения'],cableIds:['1','2'],selected:false,issues:[],schemeId:'1',toSchemeId:'1'}));
   const items={segments,handles:[],obstacles:[{id:'9',kind:'passage',geometry:{entry:{xMm:1000,yMm:0},exit:{xMm:1100,yMm:0}}}]};
   const printed=[];
   const ctx=new Proxy({canvas:{width:390,height:420},measureText:t=>({width:t.length*7}),fillText:(text,x,y)=>printed.push({text,x,y,width:text.length*7,height:16})},{get:(o,k)=>k in o?o[k]:()=>{},set:(o,k,v)=>(o[k]=v,true)});
   render.drawRoutingPlan(ctx,items,{offsetX:50,offsetY:180,zoom:.1},{bounds:{x:8,y:8,width:374,height:404}});
-  const overlaps=(a,b)=>a.x<b.x+b.width&&b.x<a.x+a.width&&a.y-16<b.y&&b.y-16<a.y;
-  assert.ok(printed.every((a,i)=>printed.slice(i+1).every(b=>!overlaps(a,b))),'подписи отдельных участков/прохода не перекрываются');
-  assert.ok(printed.every(a=>a.x>=8&&a.x+a.width<=382),'выноски остаются в пределах плана');
+  assert.equal(printed.length,0,'на плане нет ни одной выноски участка или прохода');
   const legend=render.routingPlanLegend(items);
-  assert.equal(legend.length,4);
-  assert.ok(legend.slice(0,3).every(row=>row.description.includes('Освещение — два длинных обозначения')&&row.description.includes('Резерв освещения')&&row.description.includes('2700')));
+  assert.equal(legend.filter(row=>row.kind==='system').length,2);
+  assert.equal(legend.filter(row=>row.kind==='passage').length,1);
+  assert.ok(!legend.some(row=>String(row.mark).startsWith('У')),'обозначений «У…» в легенде нет');
   assert.deepEqual(segments.map(s=>s.points),[0,1,2].map(n=>[{x:0,y:n*10,z:0},{x:2000,y:n*10,z:2700}]),'разведение не меняет пути');
+});
+
+test('подписи блока и узлов раскладываются рядом, а не тянутся через весь лист',()=>{
+  const project={marks:[
+    {id:'1',schemeId:'1',typeId:'t',number:1,kind:'point',points:[{x:.1,y:.1}],groupId:'g'},
+    {id:'2',schemeId:'1',typeId:'t',number:2,kind:'point',points:[{x:.11,y:.1}],groupId:'g'},
+    {id:'3',schemeId:'1',typeId:'t',number:3,kind:'point',points:[{x:.5,y:.5}]},
+  ],groups:[{id:'g',schemeId:'1',markIds:['1','2']}],categories:[{id:'c',order:0}],markTypes:[{id:'t',code:'Р',categoryId:'c'}],schemes:[{id:'1',width:1000,height:1000,scale:{a:{x:0,y:0},b:{x:1000,y:0},meters:10},origin:{at:{x:0,y:0},turn:0}}]};
+  const entries=render.routingPlanLabels(project,'1',[{id:'9',schemeId:'1',kind:'junction',position:{xMm:500,yMm:500},label:'Коробка'}]);
+  assert.equal(entries.filter(row=>row.kind==='block').length,1,'блок подписан одной подписью');
+  assert.equal(entries.filter(row=>row.kind==='mark').length,1);
+  assert.equal(entries.filter(row=>row.kind==='node').length,1);
+  const laid=render.layoutRoutingLabels(entries.map(row=>({...row,point:{x:50,y:50}})),{bounds:{x:0,y:0,width:200,height:200},measure:text=>text.length*7,reach:40});
+  assert.ok(laid.every(row=>Number.isFinite(row.box?.x)),'короткие подписи разложены');
+  const far=render.layoutRoutingLabels([{key:'x',text:'Очень длинная подпись',point:{x:50,y:50}}],{bounds:{x:0,y:0,width:200,height:200},occupied:[{x:0,y:0,width:200,height:200}],measure:text=>text.length*7,reach:40});
+  assert.equal(far[0].box,null,'не влезла рядом — остаётся перечню, а не выноске через лист');
 });
 
 test('PDF объединяет выноску общего участка, сохраняет оба кабеля и все XYZ в отдельной легенде',()=>{
@@ -60,13 +75,14 @@ test('PDF объединяет выноску общего участка, со�
   const original=p.routingCables[0];
   p=model.applyRoutingPatch(p,{put:{routingCables:[{...original,id:undefined,label:'Второй кабель'}]}}).project;
   const view={...presentation.buildRoutingView(p),ledSections:[]},pages=presentation.buildRoutingSheets(view);
-  const plan=pages.find(page=>page.kind==='plan'), legend=pages.find(page=>page.kind==='routeLegend');
+  const plan=pages.find(page=>page.kind==='plan'), legend=pages.find(page=>page.kind==='routeLegend'), segments=pages.find(page=>page.kind==='routeSegments');
   assert.ok(legend,'в PDF есть полная легенда вместо повторных длинных подписей');
   assert.equal(plan.routes.length,2,'физические кабели не удаляются');
-  assert.equal(plan.annotations.filter(a=>a.kind==='segment').length,1,'общий участок имеет одну выноску');
+  assert.equal(plan.annotations,undefined,'на плане нет выносок участков');
   assert.equal(legend.rows.length,1);
-  assert.match(legend.rows[0][1],/LED питание/);assert.match(legend.rows[0][1],/Второй кабель/);
-  assert.match(legend.rows[0][2],/1 000 \/ 1 000 \/ 1 000/);
+  assert.match(legend.rows[0][0],/LED питание/);assert.match(legend.rows[0][0],/Второй кабель/);
+  assert.ok(segments,'технические номера участков живут в диагностической ведомости');
+  assert.match(segments.rows[0][0],/^У\d+$/);
   assert.deepEqual(plan.routePoints,view.cables.map(c=>c.path.points));
 });
 

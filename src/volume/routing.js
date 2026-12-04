@@ -1,5 +1,6 @@
 import { buildRoutingView } from "../routing/presentation.js";
 import { routingFloorStamp } from "../routing/geometry.js";
+import { routingSystemList } from "../routing/systemStyle.js";
 import { schemeAnchorOf } from "../model.js";
 
 /** Projection only. World points stay available for parity with plan/PDF;
@@ -15,9 +16,13 @@ export function volumeRoutingOverlay(project, schemeId, options = {}) {
   const floors = new Set(stack ? stack.floors.map(f=>f.schemeId) : [schemeId]);
   const segments = !origin || !Number.isFinite(baseMm) ? [] : view.geometry.segments.filter(s=>s.points.length && floors.has(s.schemeId) && floors.has(s.toSchemeId) && visible.some(c=>c.walk.some(step=>step.segmentId === s.id))).map(s=>{
     const cables = visible.filter(c=>c.walk.some(step=>step.segmentId === s.id));
-    return {id:s.id,points:s.points.map(local),selected:cables.some(c=>c.selected),reserve:cables.every(c=>c.status === "reserve"),cableIds:cables.map(c=>c.id)};
+    const issues = (view.geometry.problems || []).filter(issue=>issue.refs.some(ref=>ref.collection==="routingSegments" && ref.id===s.id));
+    return {id:s.id,points:s.points.map(local),systems:routingSystemList(cables.flatMap(c=>c.systems?.length?c.systems:c.system?[c.system]:[])),
+      selected:cables.some(c=>c.selected),reserve:cables.every(c=>c.status === "reserve"),cableIds:cables.map(c=>c.id),
+      issues:issues.map(issue=>issue.severity)};
   });
-  const nodes = !origin || !Number.isFinite(baseMm) ? [] : view.geometry.nodes.filter(n=>n.xyzMm && floors.has(n.schemeId) && view.nodes.some(raw=>raw.id===n.id && ["powerSupply","controller","ledFeed"].includes(raw.kind))).map(n=>({id:n.id,point:local(n.xyzMm),kind:view.nodes.find(raw=>raw.id===n.id).kind}));
+  const nodeKinds=["junction","powerSupply","controller","ledFeed"];
+  const nodes = !origin || !Number.isFinite(baseMm) ? [] : view.geometry.nodes.filter(n=>n.xyzMm && floors.has(n.schemeId) && view.nodes.some(raw=>raw.id===n.id && nodeKinds.includes(raw.kind))).map(n=>({id:n.id,point:local(n.xyzMm),kind:view.nodes.find(raw=>raw.id===n.id).kind}));
   return {readonly:true,segmentPoints:view.segmentPointsWorld,segments,nodes,baseMm,originMm:origin,problems:view.problems};
 }
 

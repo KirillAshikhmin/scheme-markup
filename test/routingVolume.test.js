@@ -15,6 +15,7 @@ test('3D overlay читает те же XYZ, возвращает локальн
   assert.ok(scene.routing,'существующая сцена предоставляет монтажный overlay');
   assert.deepEqual(scene.routing.segmentPoints,plan.segmentPointsWorld);
   assert.deepEqual(scene.routing.segments[0].points,[{x:1000,y:1000,z:500},{x:4000,y:5000,z:500}]);
+  assert.deepEqual(scene.routing.segments[0].systems,['power'],'тип системы приходит из роли линии, а не из имени');
   assert.deepEqual(scene.faces,plain.faces);
   assert.deepEqual(scene.marks,plain.marks);
   assert.equal(scene.routing.readonly,true);
