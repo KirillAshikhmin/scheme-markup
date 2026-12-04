@@ -174,19 +174,23 @@ export function objectInfo(project, { images = null, file = null, bytesInFile = 
  * подписи нет (таск 158) — `width` это «Высота», `depth` это «Ширина», а у
  * вещи лицом вниз эти двое меняются именами. Поэтому рядом с `sizesMm` стоит
  * `sizesLabelled`, где имя оси взято у страницы (`markSizesLabel` по посадке
- * `markAxisSeat`), и в документацию надо брать его, а не ключ файла.
+ * `axisSeatOf` по эффективной высоте), и в документацию надо брать его,
+ * а не ключ файла.
  *
- * Числа — **действующие**: своё число метки, унаследованное от группы или
- * умолчание типа; откуда взято каждое, говорит `sizesFrom` (`own`, `group`,
- * `type`, `null`). Своего вывода здесь нет — это `model.markSizes`.
+ * Числа — **действующие**: у связанной вещи они приходят из неё, иначе из
+ * своей метки, группы или типа. Источник каждого поля — `sizesFrom`
+ * (`object`, `own`, `group`, `type`, `null`). `place` передаёт положение,
+ * угол и источник из `markPlace`; `bridged` сообщает, удалось ли перенести
+ * точечный знак вещи на подложку. Своего пересчёта геометрии здесь нет.
  */
 function markRecord(project, mark) {
   const type = model.findType(project, mark.typeId);
   const category = type ? model.findCategory(project, type.categoryId) : null;
   const room = mark.roomId ? model.findRoom(project, mark.roomId) : null;
   const scheme = model.findScheme(project, mark.schemeId);
-  const sizes = model.markSizes(project, mark);
-  const seat = model.markAxisSeat(project, mark);
+  const place = model.markPlace(project, mark);
+  const sizes = place.sizes;
+  const seat = model.axisSeatOf(place.heightAboveFloor, model.markOnWall(project, mark));
   const binding = model.markWall(mark);
   const style = model.styleOf(project, mark.typeId);
   const channels = model.markControlsByChannel(project, mark.id);
@@ -204,6 +208,7 @@ function markRecord(project, mark) {
     original: mark.original || "",
     comment: model.markIsComment(mark) ? model.markCommentText(mark) : "",
     points: mark.points.length,
+    place: { atMm: place.atMm, turnDeg: place.turnDeg, from: place.from, bridged: place.bridged },
     // Длина линейной метки — метры по калибровке плана; у точечной её нет.
     lengthM: round(model.markLengthMeters(project, mark.id)),
     sizesMm: {

@@ -15,8 +15,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -25,14 +26,18 @@ import {
   addOutline,
   addRoom,
   addScheme,
+  addSchemeObject,
   addWall,
   createProject,
+  findMark,
   markLengthMeters,
   setMarkDimensions,
+  setMarkObject,
   setPlanOrigin,
   setPlanScale,
   setSchemeWallHeight,
   updateMark,
+  updateSchemeObject,
 } from "../src/model.js";
 import { marksTable } from "../src/tables.js";
 import { packProject } from "../src/projectFile.js";
@@ -210,6 +215,78 @@ test("метка отдаётся с честными подписями раз�
   assert.equal(spot.sizesLabelled["Длина, мм"], 120);
   assert.equal(spot.sizesLabelled["Высота над полом, мм"], 2500);
   assert.equal(spot.sizesFrom.length, "own");
+});
+
+function linkedFixture() {
+  const scene = fixture();
+  // Собственная legacy-посадка потолочная; связанная вещь задаёт другой
+  // габарит и середину над полом. Подписи осей должны следовать вещи.
+  let project = setMarkDimensions(scene.project, scene.spotId, { heightAboveFloor: null }).project;
+  const object = addSchemeObject(project, { schemeId: scene.schemeId, catalogKey: "table", atMm: { x: 3000, y: 4000 }, widthMm: 1000, depthMm: 500, heightMm: 600, heightAboveFloorMm: 200, turnDeg: 15 });
+  project = setMarkObject(object.project, scene.spotId, object.schemeObject.id).project;
+  return { ...scene, project, objectId: object.schemeObject.id };
+}
+
+test("CLI-данные связанной метки следуют габариту и положению вещи без правки точек", () => {
+  const scene = linkedFixture();
+  const originalPoints = structuredClone(findMark(scene.project, scene.spotId).points);
+  const initial = objectMarks(scene.project).find(mark => mark.id === scene.spotId);
+  assert.deepEqual(initial.sizesMm, { length: 1000, depth: 500, width: 600, heightAboveFloor: 500 });
+  assert.deepEqual(initial.place, { atMm: { x: 3000, y: 4000 }, turnDeg: 15, from: "object", bridged: true });
+  const project = updateSchemeObject(scene.project, scene.objectId, { atMm: { x: 4200, y: 3600 }, widthMm: 1500, depthMm: 700, heightMm: 800, heightAboveFloorMm: 100, turnDeg: 45 }).project;
+  const before = structuredClone(project);
+  const mark = objectMarks(project).find(item => item.id === scene.spotId);
+  assert.deepEqual(mark.sizesMm, { length: 1500, depth: 700, width: 800, heightAboveFloor: 500 });
+  assert.deepEqual(mark.sizesFrom, { length: "object", depth: "object", width: "object", heightAboveFloor: "object" });
+  assert.deepEqual(mark.place, { atMm: { x: 4200, y: 3600 }, turnDeg: 45, from: "object", bridged: true });
+  assert.equal(mark.seat, "upright");
+  assert.equal(mark.sizesLabelled["Высота, мм"], 800);
+  assert.equal(mark.sizesLabelled["Ширина, мм"], 700);
+  assert.equal(mark.points, 1);
+  assert.deepEqual(findMark(project, scene.spotId).points, originalPoints);
+  assert.deepEqual(project, before);
+});
+
+test("CLI честно сообщает отсутствие моста и сохраняет геометрию несвязанной метки и линии", () => {
+  const scene = linkedFixture();
+  const noBridge = { ...scene.project, schemes: scene.project.schemes.map(({ scale, ...scheme }) => scheme) };
+  const before = structuredClone(noBridge);
+  const linked = objectMarks(noBridge).find(mark => mark.id === scene.spotId);
+  assert.deepEqual(linked.place, { atMm: { x: 3000, y: 4000 }, turnDeg: 15, from: "object", bridged: false });
+  assert.equal(linked.sizesMm.length, 1000);
+  assert.deepEqual(noBridge, before);
+  const unlinked = setMarkObject(scene.project, scene.spotId, null).project;
+  const own = objectMarks(unlinked).find(mark => mark.id === scene.spotId);
+  assert.deepEqual(own.place, { atMm: { x: 2000, y: 1600 }, turnDeg: null, from: "mark", bridged: false });
+  assert.deepEqual(own.sizesMm, { length: 120, depth: 60, width: 90, heightAboveFloor: null });
+  assert.equal(own.seat, "flat");
+  const lineProject = setMarkObject(unlinked, scene.tapeId, scene.objectId).project;
+  const lineBefore = structuredClone(lineProject);
+  const line = objectMarks(lineProject).find(mark => mark.id === scene.tapeId);
+  assert.equal(line.points, 2);
+  assert.equal(line.lengthM, 2);
+  assert.equal(line.place.bridged, false);
+  assert.deepEqual(findMark(lineProject, scene.tapeId).points, findMark(scene.project, scene.tapeId).points);
+  assert.deepEqual(lineProject, lineBefore);
+});
+
+test("команда marks выводит эффективную геометрию и не меняет входной ZIP", async (t) => {
+  const scene = linkedFixture();
+  const project = updateSchemeObject(scene.project, scene.objectId, { atMm: { x: 4200, y: 3600 }, widthMm: 1500, depthMm: 700, heightMm: 800, heightAboveFloorMm: 100, turnDeg: 45 }).project;
+  const directory = mkdtempSync(join(tmpdir(), "scheme-tools-effective-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const file = join(directory, "synthetic.zip");
+  const blob = await packProject(project, new Map());
+  writeFileSync(file, Buffer.from(await blob.arrayBuffer()));
+  const before = readFileSync(file);
+  const cli = fileURLToPath(new URL("../tools/scheme.mjs", import.meta.url));
+  const output = JSON.parse(execFileSync(process.execPath, [cli, "marks", file, "--format", "json"], { encoding: "utf8" }));
+  const mark = output.find(item => item.id === scene.spotId);
+  assert.deepEqual(mark.sizesMm, { length: 1500, depth: 700, width: 800, heightAboveFloor: 500 });
+  assert.deepEqual(mark.place, { atMm: { x: 4200, y: 3600 }, turnDeg: 45, from: "object", bridged: true });
+  assert.deepEqual(readFileSync(file), before);
+  const opened = await openObject(file);
+  assert.deepEqual(findMark(opened.project, scene.spotId).points, findMark(project, scene.spotId).points);
 });
 
 test("длина линейной метки — та же, что у модели", () => {

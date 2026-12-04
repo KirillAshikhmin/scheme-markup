@@ -20,6 +20,7 @@ import {
   schemeObjectNameOf,
   schemeObjectTopMm,
   schemeObjectsOnScheme,
+  sizesSaidNothing,
 } from "./model.js";
 import { objectCatalogEntry } from "./objectCatalog.js";
 import { text } from "./strings.js";
@@ -62,7 +63,11 @@ export function projectChecks(project) {
     if (!device || device.kind === "virtualSwitch") continue;
     const place = markPlace(project, mark);
     const height = place.heightAboveFloor;
-    if (!Number.isFinite(height)) result.push(projectCheckIssue("checkMissingHeight", project, mark));
+    // В legacy-модели размеры без высоты задают потолочную посадку.
+    // Полностью неизвестные размеры и неизвестная высота связанной вещи
+    // остаются вопросом; числовую высоту потолка здесь не подставляем.
+    const legacyCeiling = place.from === "mark" && height === null && !sizesSaidNothing(place.sizes);
+    if (!Number.isFinite(height) && !legacyCeiling) result.push(projectCheckIssue("checkMissingHeight", project, mark));
     const placements = [...placementsAt(project, mark.id), ...placementsLinkedTo(project, mark.id)];
     if (!placements.some((placement) => findEquipment(project, placement.equipmentId))) {
       result.push(projectCheckIssue("checkMissingEquipment", project, mark));
