@@ -8022,7 +8022,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5207983;
+    var PAGE_BYTES = 5208134;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -62687,6 +62687,7 @@ return sum(two) > sum(one) ? two : one;
 }
 const VOLUME_LAMP_RINGS = Object.freeze([0.05, 0.13, 0.25, 0.41, 0.6, 0.82]);
 const VOLUME_LAMP_PEAK = 0.9;
+const VOLUME_WINDOW_PEAK = 0.2;
 const VOLUME_LAMP_GAIN = 9e6;
 const VOLUME_LAMP_SOFT_MM = 300;
 const VOLUME_LAMP_REACH_MM = 6000;
@@ -62886,6 +62887,7 @@ if (source.sky) return ((k + 1) / 2) ** 2;
 return 0.15 + (0.85 * (k + 1)) / 2;
 }
 function volumeLampPool(decals, host, markId, source, way, share = 1, shade = null) {
+if (source.sky && !way && !volumeIsFloor(host)) return;
 let n = host.n;
 const o = host.p[0];
 const L = source.at;
@@ -62897,7 +62899,8 @@ d = -d;
 }
 if (!(d > 1)) return;
 const soft2 = d * d + VOLUME_LAMP_SOFT_MM * VOLUME_LAMP_SOFT_MM;
-const whole = Math.min(VOLUME_LAMP_PEAK, (VOLUME_LAMP_GAIN * source.power) / soft2) * volumeLampFacing(n, source, d);
+const peakLimit = source.sky ? VOLUME_WINDOW_PEAK : VOLUME_LAMP_PEAK;
+const whole = Math.min(peakLimit, (VOLUME_LAMP_GAIN * source.power) / soft2) * volumeLampFacing(n, source, d);
 if (whole < VOLUME_LAMP_FAINT) return;
 const peak = whole * share;
 const radii = VOLUME_LAMP_RINGS.map((q) => Math.min(VOLUME_LAMP_REACH_MM, source.beam * Math.sqrt(soft2 * (1 / q - 1))));
