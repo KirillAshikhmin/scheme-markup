@@ -679,9 +679,12 @@ function volumeLampSpill(scene, rooms, physical = true) {
 //     (`volumeWindowShare`), и на долю, что расходится ровно
 //     (`VOLUME_DAY_BOUNCE`). Комната без окон днём темна, как ночью; открытый
 //     проём отдаёт соседке долю её света (`volumeLampSpill`);
-//   — **пятно окна** — кольца у окна на полу, стенах и потолке, тем же приёмом,
-//     что пятно лампы (`volumeLampPool`): у окна светлее, в глубине темнее, а
-//     сквозь открытую дверь свет ложится клином в соседнюю комнату;
+//   — **пятно окна** — мягкое кольцо на полу перед окном, тем же приёмом, что
+//     пятно лампы (`volumeLampPool`): у окна светлее, в глубине темнее. На стены
+//     и потолок **своей** комнаты оно не ложится: то же кольцо на каждой
+//     поверхности читалось тремя отдельными овалами (жалоба заказчика), а стена
+//     у окна светлеет комнатным светом. Сквозь открытую дверь свет по-прежнему
+//     ложится клином в соседнюю комнату — там стена под лучом законна;
 //   — **солнце** по-прежнему кладёт свои пятна (`volumeSunSpotFaces`), а
 //     **луна** с правки — свои (`volumeMoonSpotFaces`).
 //
@@ -849,6 +852,12 @@ function volumeBrighterTint(one, two) {
 export const VOLUME_LAMP_RINGS = Object.freeze([0.05, 0.13, 0.25, 0.41, 0.6, 0.82]);
 /** Самое яркое место пятна: даже под лампой стена остаётся стеной. */
 const VOLUME_LAMP_PEAK = 0.9;
+/**
+ * Потолок пятна окна ниже лампы: небо — не прожектор, и пятно у окна должно
+ * читаться мягким светом на полу, а не белым овалом. Вся остальная доля света
+ * окна и так расходится по комнате (`VOLUME_DAY_BOUNCE`).
+ */
+export const VOLUME_WINDOW_PEAK = 0.2;
 /** Сила пятна: доля на мм² — пол под плафоном светится в полную силу пятна. */
 const VOLUME_LAMP_GAIN = 9e6;
 /** Размытие точки света: лампа не точка, и пятно у самой стены не сходится в иглу. */
@@ -1237,6 +1246,12 @@ function volumeLampFacing(n, source, distanceMm) {
  * только в своей комнате, клину сквозь проём теней нет.
  */
 function volumeLampPool(decals, host, markId, source, way, share = 1, shade = null) {
+  // Окно светит мягко и вниз: своё пятно оно кладёт на пол перед проёмом. На
+  // стенах той же комнаты кольцо читается тремя отдельными кругами (заказчик:
+  // «почему три круга по стенам и полу?»), и стена у окна светлеет комнатным
+  // светом, а не нарисованным овалом. Клином сквозь открытую дверь стена
+  // соседки — законное место: там свет и правда падает на неё (`way`).
+  if (source.sky && !way && !volumeIsFloor(host)) return;
   let n = host.n;
   const o = host.p[0];
   const L = source.at;
@@ -1250,7 +1265,8 @@ function volumeLampPool(decals, host, markId, source, way, share = 1, shade = nu
   }
   if (!(d > 1)) return;
   const soft2 = d * d + VOLUME_LAMP_SOFT_MM * VOLUME_LAMP_SOFT_MM;
-  const whole = Math.min(VOLUME_LAMP_PEAK, (VOLUME_LAMP_GAIN * source.power) / soft2) * volumeLampFacing(n, source, d);
+  const peakLimit = source.sky ? VOLUME_WINDOW_PEAK : VOLUME_LAMP_PEAK;
+  const whole = Math.min(peakLimit, (VOLUME_LAMP_GAIN * source.power) / soft2) * volumeLampFacing(n, source, d);
   // Тусклое отбрасывается по силе всей лампы, а не своей доли: доля клина
   // (`volumeSourcePools`) слабее, но светит вместе с соседками.
   if (whole < VOLUME_LAMP_FAINT) return;

@@ -170,6 +170,11 @@ test("солнце: у окна светлее, в глубине комнаты
   const light = volumeLiveLight(scene, null, { physical: true, tint: NOON });
   const floors = [...light.skyDecals.entries()].filter(([host]) => host.rgb === VOLUME_FLOOR_RGB && host.room === box.rooms.living);
   assert.ok(floors.length > 0, "у окна на полу нет пятна");
+  // Кольцо окна — только на полу. На стенах оно читалось тремя отдельными
+  // овалами (жалоба заказчика «почему три круга по стенам и полу?»); стена у
+  // окна светлеет общим светом комнаты, а не нарисованным пятном.
+  const walls = [...light.skyDecals.entries()].filter(([host]) => host.room === box.rooms.living && Math.abs(host.n.z) < 0.5);
+  assert.equal(walls.length, 0, "пятно окна снова легло на стену");
   const rings = floors.flatMap(([, list]) => list);
   assert.ok(rings.length >= 4, "у пятна окна нет перехода: " + rings.length);
   assert.ok([...light.windows.values()].every((strength) => strength === 1), "днём окно светит не в полную силу");
