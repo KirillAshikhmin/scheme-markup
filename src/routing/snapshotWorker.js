@@ -11,8 +11,9 @@ export function routingSnapshotWorkerMain(scope) {
     if (!data || typeof data !== "object" || typeof data.token !== "number" || !data.project) return;
     if (data.kind === "reports") {
       try {
-        const reports = createRoutingCheckSession().run(data.project);
-        scope.postMessage({ token: data.token, kind: "reports", reports });
+        const session = createRoutingCheckSession();
+        const reports = session.run(data.project);
+        scope.postMessage({ token: data.token, kind: "reports", reports, states: session.reportStates(data.project) });
       } catch (error) {
         scope.postMessage({ token: data.token, kind: "reports", error: String(error && error.message ? error.message : error) });
       }

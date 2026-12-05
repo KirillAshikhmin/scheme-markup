@@ -8072,7 +8072,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5231720;
+    var PAGE_BYTES = 5234991;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -14802,7 +14802,7 @@ plan: "План", properties: "Свойства", close: "Закрыть", mm: "
 allFloors: "Все этажи", filterFloor: "Фильтр этажа", roomFilter: "Помещение", allRooms: "Все помещения", group: "Группа", allGroups: "Все группы", groupSaved: "Изменить группу линии",
 reserveFilter: "Подключение", checkStatus: "Статус проверки", allChecks: "Все статусы", noResults: "По этим условиям линий нет.",
 check: "Проверить трассы", checkTitle: "Проверки кабелей", checkKinds: { geometry: "Геометрия", topology: "Соединения и шины", electrical: "Электрический расчёт" },
-checkStates: { idle: "Не запускалась", current: "Актуальна", stale: "Устарела" }, checkStatuses: { checked: "Проверено", draft: "Черновик", stale: "Устарело" },
+checkStates: { idle: "Не запускалась", current: "Актуальна", stale: "Устарела" }, checkStatuses: { checked: "Проверено", draft: "Черновик", stale: "Устарело" }, electricalNotRun: "Не запускался",
 volumeHint: "3D: управление как в обзоре «Объёма». Мышь с зажатой кнопкой — взгляд, W A S D — полёт, стрелки — вперёд/назад и поворот, Shift — быстрее, пробел / Ctrl — выше / ниже, F — вписать. Колесо и щипок — приближение, два пальца на трекпаде — сдвиг. На сенсоре слева — движение, справа — взгляд. Правка кабелей — на плане.",
 volumeLoading: "Загрузка 3D…", volumeUnavailable: "3D недоступно. План и проверки доступны.",
 ledTitle: "Узлы и питание CV-лент", ledSection: "Участок ленты", addLed: "+ Участок ленты", chooseLed: "Выберите линейную метку", ledManual: "Границы и точки задаются вручную в миллиметрах от начала ленты. Применение подтверждает их на текущей геометрии.",
@@ -83463,6 +83463,12 @@ status: (project) => checked === project && project ? "ready" : checked && proje
 }
 function createRoutingCheckSession() {
 const reports = new Map();
+const states = new Map();
+const keep = (project, rows, next) => {
+reports.set(project.id, rows);
+if (next) states.set(project.id, { project, reports: rows, states: next });
+else states.delete(project.id);
+};
 return {
 run(project) {
 return routingContactGraphWithin(project, () => routingInputStampScope(project, () => {
@@ -83470,13 +83476,31 @@ const result = [];
 const context = {issues:validateRouting(project)};
 for (const cable of project.routingCables || []) for (const kind of ["geometry","topology"]) result.push(buildRoutingReport(project,kind,{cableIds:[cable.id]},context));
 for (const section of project.routingLedSections || []) result.push(buildRoutingReport(project,"geometry",{sectionIds:[section.id]},context));
-reports.set(project.id,result);
+keep(project, result, routingReportStates(project, result));
 return result;
 }));
 },
 reports(project) { return project ? reports.get(project.id) || project.routingReports || [] : []; },
-adopt(project, rows) { if (project) reports.set(project.id, Array.isArray(rows) ? rows : []); },
+reportStates(project) {
+const row = project ? states.get(project.id) : null;
+return row && row.project === project ? row.states : null;
+},
+adopt(project, rows, next = null) {
+if (!project) return;
+const stored = Array.isArray(rows) ? rows : [];
+keep(project, stored, next || routingReportStates(project, stored));
+},
 };
+}
+function routingReportStates(project, reports) {
+const out = {};
+for (const kind of ["geometry", "topology"]) {
+const chosen = (reports || []).filter(report => report.kind === kind);
+const states = chosen.map(report => routingIssueState(project, report));
+out[kind] = !states.length ? "idle" : states.every(state => state === "current") ? "current" : "stale";
+}
+out.electrical = "idle";
+return out;
 }
 const routingWorkspaceChecks = createRoutingCheckSession();
 
@@ -84102,9 +84126,10 @@ if (!data || data.kind !== "reports" || !reportsCache || data.token !== reportsC
 if (data.error) { failReports(); return; }
 reportsCache.done = true;
 reportsCache.reports = data.reports || [];
+reportsCache.states = data.states || null;
 const callbacks = reportsCache.callbacks.slice();
 reportsCache.callbacks = [];
-for (const callback of callbacks) callback({ reports: reportsCache.reports });
+for (const callback of callbacks) callback({ reports: reportsCache.reports, states: reportsCache.states });
 };
 reportsWorker.onerror = failReports;
 return reportsWorker;
@@ -84117,7 +84142,7 @@ return null;
 function routingReportsRequest(project, callback) {
 if (!project) { callback({ error: "project" }); return null; }
 if (reportsCache && reportsCache.project === project) {
-if (reportsCache.done) { callback({ reports: reportsCache.reports }); return reportsCache.token; }
+if (reportsCache.done) { callback({ reports: reportsCache.reports, states: reportsCache.states }); return reportsCache.token; }
 reportsCache.callbacks.push(callback);
 return reportsCache.token;
 }
@@ -84125,7 +84150,7 @@ if (reportsWorker) { reportsWorker.terminate(); reportsWorker = null; }
 const instance = ensureReports();
 if (!instance) { callback({ error: "worker" }); return null; }
 const token = ++seq;
-reportsCache = { project, token, done: false, reports: null, callbacks: [callback] };
+reportsCache = { project, token, done: false, reports: null, states: null, callbacks: [callback] };
 instance.postMessage({ token, kind: "reports", project });
 return token;
 }
@@ -93568,6 +93593,7 @@ if (uniforms.roomLights.value) uniforms.roomLights.value.dispose();
 
 // src/volumeGl.js
 const VOLUME_GL_MODULE = "./vendor/three/three.module.min.js";
+const VOLUME_GL_NEAR = VOLUME_NEAR_MM * VOLUME_MESH_SCALE;
 const VOLUME_GL_SHADOW_LEVELS = Object.freeze({
 auto: { spots: 14, points: 6, total: 14, near: 2048, spot: 1024, point: 1024 },
 full: { spots: 14, points: 6, total: 14, near: 2048, spot: 1024, point: 1024 },
@@ -93628,9 +93654,9 @@ event.preventDefault();
 lost = true;
 });
 const world = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, 1, 0.08, 2500);
+const camera = new THREE.PerspectiveCamera(60, 1, VOLUME_GL_NEAR, 2500);
 const mats = {
-solid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, shadowSide: THREE.FrontSide }),
+solid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, side: THREE.DoubleSide, shadowSide: THREE.FrontSide }),
 clear: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, depthWrite: false }),
 line: new THREE.LineBasicMaterial({ vertexColors: true }),
 glow: new THREE.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false }),
@@ -94385,7 +94411,7 @@ const level = volumeGlShadowLevel(requested === "auto" ? autoShadowPick() : requ
 const plan = volumeGlShadowPlan(level, frame.lamps);
 shadowRig(level, plan);
 lampsPlace(frame.lamps, eye.at, frame.roomLight || null, plan);
-const near = frame.inside ? 0.08 : 0.5;
+const near = VOLUME_GL_NEAR;
 if (camera.near !== near) {
 camera.near = near;
 camera.updateProjectionMatrix();
@@ -100456,7 +100482,6 @@ shadows: volumeParamsRead().shadows,
 skyDecals: lights.skyDecals || null,
 skyWindows: lights.skyWindows || null,
 extra: shownExtra,
-inside: view === "person" && Boolean(volumeRoomAt(scene, person)),
 });
 }
 if (picture) {
@@ -103728,7 +103753,7 @@ finish();
 }, 0);
 return;
 }
-routingWorkspaceChecks.adopt(project, result.reports);
+routingWorkspaceChecks.adopt(project, result.reports, result.states);
 checksPending = false; checksProject = null;
 finish();
 });
@@ -103945,7 +103970,7 @@ const site=volumeSiteOf(state.project);
 const mood=volumeMood({minutes:clock.minutes,times:volumeDayTimes(site,volumeDayDateOf(clock.day)),topDeg:site.topDeg,kind:volumeParamsRead().kind});
 const live=volumeSimLive(state.project,simLive(state.project));
 const light=volumeLiveLight(scene,live,{physical:false});
-const image=volumeRenderer.draw({scene,eye:{at:freeCamera.eye,yaw:freeCamera.yaw,pitch:freeCamera.pitch},box:{width,height},ratio:dpr,inside:false,mood,lamps:light?volumeMeshLamps(scene,light,live):[],glow:light?.glow || null,extra:null});
+const image=volumeRenderer.draw({scene,eye:{at:freeCamera.eye,yaw:freeCamera.yaw,pitch:freeCamera.pitch},box:{width,height},ratio:dpr,mood,lamps:light?volumeMeshLamps(scene,light,live):[],glow:light?.glow || null,extra:null});
 if(image) ctx.drawImage(image,0,0,width,height);
 }
 function showNodeForm(kind,existing=null) {
@@ -111828,6 +111853,8 @@ const { getState, setState, subscribe } = api;
 let model = warningsModel(null);
 const checks = createProjectCheckSession();
 let open = false;
+let routingCheckPending = false;
+let reportStatesCache = { project: null, reports: null, states: null };
 const expanded = new Set();
 let pending = null;
 const count = uiEl("span", { class: "warnings__count" });
@@ -112137,6 +112164,72 @@ on: { click: () => applyViews(null) },
 }
 return uiEl("div", { class: "warnings__section" }, [head, body]);
 }
+function reportStatesOf(project) {
+const reports = routingWorkspaceChecks.reports(project);
+if (reportStatesCache.project === project && reportStatesCache.reports === reports) return reportStatesCache.states;
+const shared = routingWorkspaceChecks.reportStates(project);
+if (shared) {
+reportStatesCache = { project, reports, states: shared };
+return shared;
+}
+if (reportStatesCache.reports === reports) {
+const has = kind => reports.some(report => report.kind === kind);
+const states = { geometry: has("geometry") ? "stale" : "idle", topology: has("topology") ? "stale" : "idle", electrical: "idle" };
+reportStatesCache = { project, reports, states };
+return states;
+}
+const states = routingReportStates(project, reports);
+reportStatesCache = { project, reports, states };
+return states;
+}
+function reportStateLabel(kind, status) {
+if (kind === "electrical") return strings.routing.checkKinds.electrical + " · " + strings.routing.electricalNotRun;
+return strings.routing.checkKinds[kind] + " · " + strings.routing.checkStates[status];
+}
+function syncRoutingReportStates(project, states = reportStatesOf(project)) {
+if (!open) return;
+for (const kind of ["geometry", "topology", "electrical"]) {
+const line = drop.querySelector('[data-warnings-routing-state="' + kind + '"]');
+if (line) line.textContent = reportStateLabel(kind, states[kind]);
+}
+}
+function runRoutingCheck() {
+const state = getState();
+if (!appAllows("checkRouting", state) || routingCheckPending) return;
+const project = state.project;
+if (!project) return;
+routingCheckPending = true;
+busyShow();
+routingReportsRequest(project, result => {
+routingCheckPending = false;
+if (getState().project !== project) { busyHide(); return; }
+if (result.error) {
+setTimeout(() => {
+try {
+if (getState().project === project) {
+routingWorkspaceChecks.run(project);
+const reports = routingWorkspaceChecks.reports(project);
+const states = routingWorkspaceChecks.reportStates(project);
+reportStatesCache = { project, reports, states };
+syncRoutingReportStates(project, states);
+}
+} finally {
+busyHide();
+}
+}, 0);
+return;
+}
+try {
+const states = result.states || routingReportStates(project, result.reports);
+routingWorkspaceChecks.adopt(project, result.reports, states);
+const reports = routingWorkspaceChecks.reports(project);
+reportStatesCache = { project, reports, states };
+syncRoutingReportStates(project, states);
+} finally {
+busyHide();
+}
+});
+}
 function renderDrop() {
 if (!open) return;
 const scroll = drop.scrollTop;
@@ -112161,10 +112254,9 @@ uiEl("p", { class: "warnings__why", text: strings.projectChecks[status] }),
 ]);
 if(state.project.routingVersion && appAllows("viewRouting",state)) {
 const routing=uiEl("div",{class:"warnings__section"});
-routing.append(uiButton(strings.routing.check,{class:"ui-btn ui-btn--wide",on:{click:()=>{routingWorkspaceChecks.run(getState().project);refresh(getState());}}}));
-const reports=routingWorkspaceChecks.reports(state.project);
-for(const kind of ["geometry","topology"]){const chosen=reports.filter(r=>r.kind===kind),states=chosen.map(r=>routingIssueState(state.project,r));const status=!states.length?"idle":states.every(s=>s==="current")?"current":"stale";routing.append(uiEl("p",{class:"warnings__why",text:strings.routing.checkKinds[kind]+" · "+strings.routing.checkStates[status]}));}
-routing.append(uiEl("p",{class:"warnings__why",text:strings.routing.checkKinds.electrical+" · "+strings.routing.electricalNotRun}));
+routing.append(uiButton(strings.routing.check,{class:"ui-btn ui-btn--wide",attrs:{"data-warnings-routing-check":""},on:{click:runRoutingCheck}}));
+const reportStates=reportStatesOf(state.project);
+for(const kind of ["geometry","topology","electrical"])routing.append(uiEl("p",{class:"warnings__why",attrs:{"data-warnings-routing-state":kind},text:reportStateLabel(kind,reportStates[kind])}));
 for(const issue of model.routingIssues || [])routing.append(uiButton(text(issue.messageKey,issue.args),{class:"ui-btn ui-btn--wide routing-error",on:{click:()=>{
 const target=routingIssueTarget(getState().project,issue);setOpen(false);setScreen("routing");
 setState({routingSelection:target.selection,...(target.schemeId?{schemeId:target.schemeId}:{})});
@@ -112440,8 +112532,9 @@ const data = event && event.data;
 if (!data || typeof data !== "object" || typeof data.token !== "number" || !data.project) return;
 if (data.kind === "reports") {
 try {
-const reports = createRoutingCheckSession().run(data.project);
-scope.postMessage({ token: data.token, kind: "reports", reports });
+const session = createRoutingCheckSession();
+const reports = session.run(data.project);
+scope.postMessage({ token: data.token, kind: "reports", reports, states: session.reportStates(data.project) });
 } catch (error) {
 scope.postMessage({ token: data.token, kind: "reports", error: String(error && error.message ? error.message : error) });
 }
