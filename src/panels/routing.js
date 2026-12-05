@@ -1132,7 +1132,7 @@ function mountRouting(host, api) {
         }, 0);
         return;
       }
-      routingWorkspaceChecks.adopt(project, result.reports);
+      routingWorkspaceChecks.adopt(project, result.reports, result.states);
       checksPending = false; checksProject = null;
       finish();
     });

@@ -1,7 +1,7 @@
 import {objectAccessReport} from "./installationInspection.js";
 import {effectiveMarkGeometry,effectiveSchemeObject,objectClearanceGeometry} from "./model.js";
 import {clearanceObstacles,clearanceMaterialOverlap} from "./clearanceGeometry.js";
-import { buildRoutingReport, validateRouting } from "./routing/checks.js";
+import { buildRoutingReport, routingIssueState, validateRouting } from "./routing/checks.js";
 import { routingContactGraphWithin } from "./routing/terminals.js";
 import { routingInputStampScope } from "./routing/model.js";
 // Проверка полноты — рекомендации инженеру, без назначения значений.
@@ -173,22 +173,52 @@ export function createProjectCheckSession() {
 // existing lifecycle and never supply a ready flag for routing.
 export function createRoutingCheckSession() {
   const reports = new Map();
+  const states = new Map();
+  const keep = (project, rows, next) => {
+    reports.set(project.id, rows);
+    if (next) states.set(project.id, { project, reports: rows, states: next });
+    else states.delete(project.id);
+  };
   return {
     run(project) {
       // Отчёты перебирают все кабели: печать проекта и граф контактов
-      // считаются один раз на всю работу.
+      // считаются один раз на всю работу. Актуальность считается здесь же:
+      // на главной нити её пересчёт по каждому отчёту занимает секунды.
       return routingContactGraphWithin(project, () => routingInputStampScope(project, () => {
         const result = [];
         const context = {issues:validateRouting(project)};
         for (const cable of project.routingCables || []) for (const kind of ["geometry","topology"]) result.push(buildRoutingReport(project,kind,{cableIds:[cable.id]},context));
         for (const section of project.routingLedSections || []) result.push(buildRoutingReport(project,"geometry",{sectionIds:[section.id]},context));
-        reports.set(project.id,result);
+        keep(project, result, routingReportStates(project, result));
         return result;
       }));
     },
     reports(project) { return project ? reports.get(project.id) || project.routingReports || [] : []; },
+    /** Актуальность для той же редакции объекта, если её уже считали. */
+    reportStates(project) {
+      const row = project ? states.get(project.id) : null;
+      return row && row.project === project ? row.states : null;
+    },
     /** Готовые отчёты из потока: та же карта, что заполняет run. */
-    adopt(project, rows) { if (project) reports.set(project.id, Array.isArray(rows) ? rows : []); },
+    adopt(project, rows, next = null) {
+      if (!project) return;
+      const stored = Array.isArray(rows) ? rows : [];
+      keep(project, stored, next || routingReportStates(project, stored));
+    },
   };
+}
+
+/** Актуальность отчётов по видам проверки. Пересчёт входа отчёта тяжёлый:
+ * в главной нити его спрашивают на каждый отчёт, поэтому поток считает это
+ * вместе с самими отчётами и отдаёт готовые состояния. */
+export function routingReportStates(project, reports) {
+  const out = {};
+  for (const kind of ["geometry", "topology"]) {
+    const chosen = (reports || []).filter(report => report.kind === kind);
+    const states = chosen.map(report => routingIssueState(project, report));
+    out[kind] = !states.length ? "idle" : states.every(state => state === "current") ? "current" : "stale";
+  }
+  out.electrical = "idle";
+  return out;
 }
 export const routingWorkspaceChecks = createRoutingCheckSession();

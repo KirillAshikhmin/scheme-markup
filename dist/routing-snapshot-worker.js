@@ -35860,6 +35860,12 @@ status: (project) => checked === project && project ? "ready" : checked && proje
 }
 function createRoutingCheckSession() {
 const reports = new Map();
+const states = new Map();
+const keep = (project, rows, next) => {
+reports.set(project.id, rows);
+if (next) states.set(project.id, { project, reports: rows, states: next });
+else states.delete(project.id);
+};
 return {
 run(project) {
 return routingContactGraphWithin(project, () => routingInputStampScope(project, () => {
@@ -35867,13 +35873,31 @@ const result = [];
 const context = {issues:validateRouting(project)};
 for (const cable of project.routingCables || []) for (const kind of ["geometry","topology"]) result.push(buildRoutingReport(project,kind,{cableIds:[cable.id]},context));
 for (const section of project.routingLedSections || []) result.push(buildRoutingReport(project,"geometry",{sectionIds:[section.id]},context));
-reports.set(project.id,result);
+keep(project, result, routingReportStates(project, result));
 return result;
 }));
 },
 reports(project) { return project ? reports.get(project.id) || project.routingReports || [] : []; },
-adopt(project, rows) { if (project) reports.set(project.id, Array.isArray(rows) ? rows : []); },
+reportStates(project) {
+const row = project ? states.get(project.id) : null;
+return row && row.project === project ? row.states : null;
+},
+adopt(project, rows, next = null) {
+if (!project) return;
+const stored = Array.isArray(rows) ? rows : [];
+keep(project, stored, next || routingReportStates(project, stored));
+},
 };
+}
+function routingReportStates(project, reports) {
+const out = {};
+for (const kind of ["geometry", "topology"]) {
+const chosen = (reports || []).filter(report => report.kind === kind);
+const states = chosen.map(report => routingIssueState(project, report));
+out[kind] = !states.length ? "idle" : states.every(state => state === "current") ? "current" : "stale";
+}
+out.electrical = "idle";
+return out;
 }
 const routingWorkspaceChecks = createRoutingCheckSession();
 
@@ -35884,8 +35908,9 @@ const data = event && event.data;
 if (!data || typeof data !== "object" || typeof data.token !== "number" || !data.project) return;
 if (data.kind === "reports") {
 try {
-const reports = createRoutingCheckSession().run(data.project);
-scope.postMessage({ token: data.token, kind: "reports", reports });
+const session = createRoutingCheckSession();
+const reports = session.run(data.project);
+scope.postMessage({ token: data.token, kind: "reports", reports, states: session.reportStates(data.project) });
 } catch (error) {
 scope.postMessage({ token: data.token, kind: "reports", error: String(error && error.message ? error.message : error) });
 }

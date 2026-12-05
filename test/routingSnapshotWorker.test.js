@@ -31,6 +31,10 @@ test("поток отчётов отвечает отчётами и тем же
   assert.equal(replies[0].error, undefined);
   assert.ok(Array.isArray(replies[0].reports));
   assert.ok(replies[0].reports.length > 0, "проверка должна вернуть отчёты по кабелям");
+  // Актуальность отчётов считается там же: на главной нити этот пересчёт
+  // занимает секунды и снова замораживает окно ожидания.
+  assert.deepEqual(Object.keys(replies[0].states).sort(), ["electrical", "geometry", "topology"]);
+  assert.ok(["idle", "current", "stale"].includes(replies[0].states.geometry));
 });
 
 test("поток отчётов молчит на запрос без проекта или с чужим номером", () => {

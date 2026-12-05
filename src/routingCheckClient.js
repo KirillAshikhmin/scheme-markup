@@ -116,9 +116,10 @@ function ensureReports() {
       if (data.error) { failReports(); return; }
       reportsCache.done = true;
       reportsCache.reports = data.reports || [];
+      reportsCache.states = data.states || null;
       const callbacks = reportsCache.callbacks.slice();
       reportsCache.callbacks = [];
-      for (const callback of callbacks) callback({ reports: reportsCache.reports });
+      for (const callback of callbacks) callback({ reports: reportsCache.reports, states: reportsCache.states });
     };
     reportsWorker.onerror = failReports;
     return reportsWorker;
@@ -132,7 +133,7 @@ function ensureReports() {
 export function routingReportsRequest(project, callback) {
   if (!project) { callback({ error: "project" }); return null; }
   if (reportsCache && reportsCache.project === project) {
-    if (reportsCache.done) { callback({ reports: reportsCache.reports }); return reportsCache.token; }
+    if (reportsCache.done) { callback({ reports: reportsCache.reports, states: reportsCache.states }); return reportsCache.token; }
     reportsCache.callbacks.push(callback);
     return reportsCache.token;
   }
@@ -140,7 +141,7 @@ export function routingReportsRequest(project, callback) {
   const instance = ensureReports();
   if (!instance) { callback({ error: "worker" }); return null; }
   const token = ++seq;
-  reportsCache = { project, token, done: false, reports: null, callbacks: [callback] };
+  reportsCache = { project, token, done: false, reports: null, states: null, callbacks: [callback] };
   instance.postMessage({ token, kind: "reports", project });
   return token;
 }
