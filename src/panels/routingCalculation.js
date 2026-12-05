@@ -217,14 +217,13 @@ export function openRoutingCalculation(api,options={}) {
     body.append(uiEl("p",{class:"routing-note",text:w.summaryHint}));
     if(!schedule?.cables?.length){body.append(uiEl("p",{attrs:{"data-cable-summary-empty":""},text:w.emptySummary}));return;}
     const rows=routingCableTypeSummary(schedule.cables);
-    // В окне «Сколько кабеля» длина — в целых метрах: десятые доли метра
-    // здесь только мешают читать, а к закупке округляем вверх до целого.
-    const wholeM=value=>value==null?routingOutputCell(value):routingOutputCell(Math.round(value));
+    // Монтаж и запас — точные длины; к закупке округляем вверх до целого
+    // метра в самой колонке, отдельная «Округлено» больше не нужна.
     const purchaseWholeM=row=>row.purchaseM==null?null:Math.ceil(row.purchaseM);
     const head=uiEl("thead",{},[uiEl("tr",{},w.summaryHeaders.map(label=>uiEl("th",{text:label,attrs:{scope:"col"}})))]);
     const tbody=uiEl("tbody");
     for(const row of rows){
-      const cells=[row.label,row.cableIds.length,row.reserveCableIds.length,wholeM(row.installedM),wholeM(row.purchaseExtraM),wholeM(row.purchaseM),routingOutputCell(purchaseWholeM(row))];
+      const cells=[row.label,row.cableIds.length,row.reserveCableIds.length,routingOutputCell(row.installedM),routingOutputCell(row.purchaseExtraM),routingOutputCell(purchaseWholeM(row))];
       const tr=uiEl("tr",{attrs:{"data-cable-type":row.key}});
       cells.forEach((value,index)=>tr.append(uiEl(index?"td":"th",{text:String(value),attrs:index?{}:{scope:"row"}})));
       tbody.append(tr);
