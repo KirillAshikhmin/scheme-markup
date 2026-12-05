@@ -217,21 +217,25 @@ export function openRoutingCalculation(api,options={}) {
     body.append(uiEl("p",{class:"routing-note",text:w.summaryHint}));
     if(!schedule?.cables?.length){body.append(uiEl("p",{attrs:{"data-cable-summary-empty":""},text:w.emptySummary}));return;}
     const rows=routingCableTypeSummary(schedule.cables);
+    // В окне «Сколько кабеля» длина — в целых метрах: десятые доли метра
+    // здесь только мешают читать, а к закупке округляем вверх до целого.
+    const wholeM=value=>value==null?routingOutputCell(value):routingOutputCell(Math.round(value));
+    const purchaseWholeM=row=>row.purchaseM==null?null:Math.ceil(row.purchaseM);
     const head=uiEl("thead",{},[uiEl("tr",{},w.summaryHeaders.map(label=>uiEl("th",{text:label,attrs:{scope:"col"}})))]);
     const tbody=uiEl("tbody");
     for(const row of rows){
-      const cells=[row.label,row.cableIds.length,row.reserveCableIds.length,routingOutputCell(row.installedM),routingOutputCell(row.purchaseExtraM),routingOutputCell(row.purchaseM),routingOutputCell(row.purchaseRoundedM)];
+      const cells=[row.label,row.cableIds.length,row.reserveCableIds.length,wholeM(row.installedM),wholeM(row.purchaseExtraM),wholeM(row.purchaseM),routingOutputCell(purchaseWholeM(row))];
       const tr=uiEl("tr",{attrs:{"data-cable-type":row.key}});
       cells.forEach((value,index)=>tr.append(uiEl(index?"td":"th",{text:String(value),attrs:index?{}:{scope:"row"}})));
       tbody.append(tr);
     }
     const table=uiEl("table",{class:"routing-led-table routing-output-table routing-procurement-table"},[head,tbody]);
     body.append(uiEl("div",{class:"routing-led-table-wrap",attrs:{tabindex:"0",role:"region","aria-label":w.summary}},[table]));
-    const allPurchasesKnown=rows.every(row=>row.purchaseRoundedM!=null);
-    const purchase=allPurchasesKnown?rows.reduce((sum,row)=>sum+row.purchaseRoundedM,0):null;
+    const allPurchasesKnown=rows.every(row=>purchaseWholeM(row)!=null);
+    const purchase=allPurchasesKnown?rows.reduce((sum,row)=>sum+purchaseWholeM(row),0):null;
     const cables=rows.reduce((sum,row)=>sum+row.cableIds.length,0);
     body.append(uiEl("p",{class:"routing-note",attrs:{"data-cable-summary-total":""},text:text("routingCalculation.summaryStatus",{types:rows.length,cables,purchase:routingOutputCell(purchase)})}));
-    if(schedule.report)body.append(uiEl("p",{class:"routing-note",text:strings.routingOutput.quantityMethod+" · "+schedule.report.methodVersion}));
+    if(schedule.report)body.append(uiEl("p",{class:"routing-note",attrs:{"data-cable-summary-method":""},text:w.summaryMethodWhole+" · "+schedule.report.methodVersion}));
   }
   function journal(){
     const words=strings.routingOutput;
