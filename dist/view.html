@@ -7949,7 +7949,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5135800;
+    var PAGE_BYTES = 5142211;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -13734,6 +13734,13 @@ routeMark: "У{number}", passageCode: "П{number}", constraintCode: "З{number}"
 routeSegments: "Участки трасс — диагностическая ведомость", routeSegmentHeaders: ["Участок", "Кабели", "X / Y / Z, мм", "Длина, м", "Фиксация"],
 routeDecisions: "Локальные решения по общему пути", routeDecisionHeaders: ["Кабели", "Участки", "Границы общей прокладки", "Способ разделения", "Просвет, мм", "Автор", "Принято проектом", "Монтаж · оборудование", "Состояние"],
 segmentLayouts: "Раскладка участков — монтажная ведомость", segmentLayoutHeaders: ["Участок", "Кабели в порядке укладки (Ø, смещение)", "Занято / доступно, мм", "Просвет · высота · сторона, мм", "Крепёж", "Состояние"],
+layoutSectionTitle: "Поперечный разрез полосы",
+panelDetail: "Выход из щита — укрупнённый лист",
+sectionWidth: "Доступная ширина полосы: {value} мм",
+sectionUsed: "Занято: {value} мм",
+sectionGap: "Просвет: {value} мм",
+sectionHeight: "Высота полосы: {value} мм",
+sectionViewLine: "направление взгляда — по ходу трассы",
 decisionRuns: "Границы: {value}", decisionInstallation: "Монтаж: {installation} · оборудование: {equipment}",
 passageMark: "Проход {number}", confirmed: "Подтверждён", unconfirmed: "Требует подтверждения",
 publicIssue: "Есть замечание в выданной копии.",
@@ -59888,6 +59895,29 @@ const passageRows = passages.map(p=>[[p.mark+" · "+p.label,schemeTitle(p.scheme
 routingSheetXYZ(p.exit),[p.widthMm,p.heightMm].map(routingSheetNumber).join(" × "),
 (strings.routing.passageStates[p.state] || strings.routing.passageStates.projected)+(p.confirmed ? "" : " · "+words.unconfirmed)]);
 tabulate("passages",words.passages,words.passageHeaders,passageRows,subtitle);
+const sourceCables = new Map();
+for (const cable of view.cables) {
+const end = cable.from?.nodeId !== cable.to?.nodeId ? cable.from?.nodeId : null;
+if (end) sourceCables.set(end, (sourceCables.get(end) || 0) + 1);
+}
+for (const node of floorNodes.filter(node => ["junction","powerSupply","controller"].includes(node.kind) && (sourceCables.get(node.id) || 0) >= 6)) {
+const atLocal = { x: node.position.xMm, y: node.position.yMm };
+const near = [];
+for (const segment of view.geometry.segments || []) {
+if (segment.schemeId !== schemeId || !segment.points.length || !(segment.fromNodeId === node.id || segment.toNodeId === node.id)) continue;
+for (const point of segment.points) {
+const at = { x: point.x - originMm.x, y: point.y - originMm.y };
+if (Math.hypot(at.x - atLocal.x, at.y - atLocal.y) <= 1800) near.push(at);
+}
+}
+if (near.length < 4) continue;
+const pad = 250;
+pages.push({ ...metadata, kind: "plan", title: words.panelDetail,
+subtitle: (node.label || node.hostLabel || words.unnamed) + " · " + subtitle,
+floor, routes, routePoints, passages, markIds,
+viewBox: { minX: Math.min(...near.map(p => p.x)) - pad, minY: Math.min(...near.map(p => p.y)) - pad,
+maxX: Math.max(...near.map(p => p.x)) + pad, maxY: Math.max(...near.map(p => p.y)) + pad } });
+}
 }
 const decisionWords = strings.routing.decisions;
 const decisionRows = (view.decisions || []).filter(decision => !selected || decision.cableRows.some(cable => cable?.schemeIds?.some(id => selected.has(id)))).map(decision => [
@@ -59928,6 +59958,26 @@ layout.deficitMm > 0 ? text("routing.layoutUsed", { used: Math.round(layout.used
 }
 if (layoutRows.length) tabulate("segmentLayouts", words.segmentLayouts, words.segmentLayoutHeaders, layoutRows);
 else if ((view.cables || []).length) tabulate("segmentLayouts", words.segmentLayouts, words.segmentLayoutHeaders, [["—", strings.routing.layoutNotSet, "—", "—", "—", strings.routing.layoutNotSet]]);
+const cableById = new Map((view.cables || []).map(cable => [cable.id, cable]));
+for (const segment of layoutSegments) {
+if (!segment.layout) continue;
+if (selected && ![segment.schemeId, segment.toSchemeId].some(id => selected.has(id))) continue;
+const layout = routingSegmentLayout(layoutProject, segment.id);
+if (!layout || layout.offsets.size < 2) continue;
+const number = layoutSegments.indexOf(segment) + 1;
+const floorRow = view.geometry.floors?.find(f => f.schemeId === segment.schemeId);
+const rows = layout.rows.map(row => row.map(id => {
+const place = layout.offsets.get(id);
+const cable = cableById.get(id);
+return { id, label: cable ? cableLabel(cable) : id, system: cable?.systems?.[0] || cable?.system || null,
+diameterMm: place?.diameterMm ?? null, offsetMm: place?.offsetMm ?? null };
+}));
+pages.push({ ...metadata, kind: "layoutSection", title: words.layoutSectionTitle,
+subtitle: text("routingOutput.routeMark", { number }) + " · " + schemeTitle(segment.schemeId),
+floor: floorRow ? { schemeId: floorRow.schemeId, originMm: floorRow.originMm, baseMm: floorRow.datum?.baseMm ?? 0 } : null,
+section: { number, rows, gapMm: layout.gapMm, side: layout.side,
+availableWidth: layout.availableWidth, usedWidth: layout.usedWidth, deficitMm: layout.deficitMm, heightMm: layout.heightMm } });
+}
 const outputCables = view.cables.filter(cable=>!selected || cable.schemeIds.some(id=>selected.has(id)));
 const lineIds = new Set(outputCables.flatMap(cable=>cable.roles.map(role=>role.lineId)));
 const connectionRows = [];
@@ -70142,7 +70192,11 @@ const imageCorners = image ? [{x:0,y:0},{x:1,y:0},{x:0,y:1},{x:1,y:1}].map(p=>pl
 if (imageCorners.every(Boolean)) points.push(...imageCorners);
 if (!points.length) points.push({x:0,y:0},{x:1000,y:1000});
 let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+if (sheet.viewBox) {
+({minX,minY,maxX,maxY}=sheet.viewBox);
+} else {
 for (const {x,y} of points) { minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y); }
+}
 const box={x:ROUTING_PAGE_MARGIN+22,y:191,width:width-2*(ROUTING_PAGE_MARGIN+22),height:height-366};
 const zoom=Math.min(box.width/Math.max(1,maxX-minX),box.height/Math.max(1,maxY-minY));
 const view={zoom,offsetX:box.x+(box.width-(maxX-minX)*zoom)/2-minX*zoom,offsetY:box.y+(box.height-(maxY-minY)*zoom)/2-minY*zoom};
@@ -70164,7 +70218,16 @@ drawDrawing(ctx,{project,schemeId:sheet.floor.schemeId,bridge,letters:false});
 ctx.font=routingPrintFont(15);
 const occupied=[];
 const planNodes=(project.routingNodes||[]).filter(node=>node.schemeId===sheet.floor.schemeId);
-const annotations=routingPlanLabels(project,sheet.floor.schemeId,planNodes).map(entry=>({...entry,point:bridge.toScreen(entry.point)}));
+let annotations=routingPlanLabels(project,sheet.floor.schemeId,planNodes);
+if (sheet.viewBox) {
+const {minX,minY,maxX,maxY}=sheet.viewBox;
+annotations=annotations.filter(entry=>{
+const at=entry.point;
+if (!at || !Number.isFinite(at.x)) return true;
+return at.x>=minX-400&&at.x<=maxX+400&&at.y>=minY-400&&at.y<=maxY+400;
+});
+}
+annotations=annotations.map(entry=>({...entry,point:bridge.toScreen(entry.point)}));
 const systems = new Set();
 for (const route of sheet.routes) {
 if (route.points.length<2) continue;
@@ -70224,6 +70287,57 @@ legendX+=ctx.measureText(label).width+48;
 ctx.fillStyle="#172e46";
 ctx.fillText(strings.routingOutput.legend,legendX,height-121,width-margin-legendX);
 ctx.fillText(strings.routingOutput.scale,margin,height-97,width-margin*2);
+}
+function exportRoutingSection(ctx, sheet, width, height) {
+const margin=ROUTING_PAGE_MARGIN;
+const section=sheet.section||{};
+const printNumber = value => Number.isFinite(value) ? new Intl.NumberFormat("ru-RU",{maximumFractionDigits:1}).format(value) : "—";
+const totalWidth=section.availableWidth ?? section.usedWidth ?? 0;
+const scale=Math.min(5,Math.max(.5,(width-margin*2-80)/Math.max(1,totalWidth)));
+const rowHeight=52;
+const rows=Array.isArray(section.rows)?section.rows:[];
+const baseY=height/2+rowHeight*(rows.length-1)/2;
+const left=margin+40+(width-margin*2-80-totalWidth*scale)/2;
+ctx.fillStyle="#607086";ctx.font=routingPrintFont(15);
+const yTop=baseY-rows.length*rowHeight+8;
+const yBottom=baseY+rowHeight;
+ctx.strokeStyle="#94a3b8";ctx.lineWidth=1;ctx.setLineDash([4,4]);
+ctx.beginPath();ctx.moveTo(left-24,yTop-24);ctx.lineTo(left+totalWidth*scale+24,yTop-24);ctx.stroke();
+ctx.setLineDash([]);
+ctx.strokeStyle="#14263c";
+for(const edge of [[left-24,yTop-24],[left+totalWidth*scale+24,yTop-24]]){
+ctx.beginPath();ctx.moveTo(edge[0]-6,edge[1]-10);ctx.lineTo(edge[0],edge[1]);ctx.lineTo(edge[0]+6,edge[1]-10);ctx.stroke();
+}
+ctx.fillStyle="#14263c";
+ctx.fillText(text("routingOutput.sectionWidth",{value:Math.round(totalWidth)}),left,yTop-36,width-margin*2);
+const axisX=left+(section.availableWidth??section.usedWidth??0)*scale/2;
+ctx.strokeStyle="#94a3b8";ctx.setLineDash([2,3]);
+ctx.beginPath();ctx.moveTo(axisX,yTop+10);ctx.lineTo(axisX,yBottom+26);ctx.stroke();ctx.setLineDash([]);
+const cableById=new Map();
+rows.forEach((row,rowIndex)=>row.forEach(item=>cableById.set(item.id,{...item,row:rowIndex})));
+const sorted=[...cableById.values()].sort((a,b)=>a.offsetMm-b.offsetMm||a.row-b.row);
+for(const item of sorted){
+if(item.diameterMm==null)continue;
+const x=left+item.offsetMm*scale;
+const y=baseY-item.row*rowHeight;
+const r=item.diameterMm*scale/2;
+const ink=routingSystemPaint(item.system||"power").ink;
+ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);
+ctx.fillStyle=ink+"18";ctx.fill();
+ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.stroke();
+ctx.fillStyle="#14263c";ctx.font=routingPrintFont(13);
+const label=[item.label,"Ø"+printNumber(item.diameterMm)].join(" · ");
+const textWidth=ctx.measureText(label).width;
+ctx.fillText(label,x-textWidth/2,y+r+22,Math.max(textWidth+8,60));
+}
+const notes=[];
+if(section.usedWidth!=null)notes.push(text("routingOutput.sectionUsed",{value:printNumber(section.usedWidth)}));
+if(section.deficitMm>0)notes.push(text("routing.layoutUsed",{used:Math.round(section.usedWidth||0),available:Math.round(section.availableWidth||0),deficit:Math.round(section.deficitMm)}));
+if(section.gapMm!=null)notes.push(text("routingOutput.sectionGap",{value:printNumber(section.gapMm)}));
+if(section.heightMm!=null)notes.push(text("routingOutput.sectionHeight",{value:printNumber(section.heightMm)}));
+notes.push((strings.routing.layoutSides[section.side]||section.side||"")+ " · "+(strings.routingOutput.sectionViewLine||""));
+ctx.fillStyle="#172e46";ctx.font=routingPrintFont(15);
+ctx.fillText(notes.join("     •     "),margin,yBottom+58,width-margin*2);
 }
 function exportRoutingDiagram(ctx, sheet, width, height) {
 const words=strings.routingOutput;
@@ -70406,6 +70520,7 @@ const ctx=canvas.getContext("2d");
 exportRoutingHeader(ctx,px.width,px.height,sheet,project,index,physical.length);
 if (sheet.kind==="plan") exportRoutingPlan(ctx,project,sheet,options.images?.get(sheet.floor.schemeId)?.image,px.width,px.height);
 else if (sheet.kind==="diagram") exportRoutingDiagram(ctx,sheet,px.width,px.height);
+else if (sheet.kind==="layoutSection") exportRoutingSection(ctx,sheet,px.width,px.height);
 else exportRoutingTable(ctx,sheet);
 pages.push(await exportPage(canvas,ROUTING_PAGE_MM));
 }
