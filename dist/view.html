@@ -8016,7 +8016,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5088180;
+    var PAGE_BYTES = 5088182;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -91117,6 +91117,7 @@ if (uniforms.roomLights.value) uniforms.roomLights.value.dispose();
 
 // src/volumeGl.js
 const VOLUME_GL_MODULE = "./vendor/three/three.module.min.js";
+const VOLUME_GL_NEAR = VOLUME_NEAR_MM * VOLUME_MESH_SCALE;
 const VOLUME_GL_SHADOW_LEVELS = Object.freeze({
 auto: { spots: 14, points: 6, total: 14, near: 2048, spot: 1024, point: 1024 },
 full: { spots: 14, points: 6, total: 14, near: 2048, spot: 1024, point: 1024 },
@@ -91177,9 +91178,9 @@ event.preventDefault();
 lost = true;
 });
 const world = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, 1, 0.08, 2500);
+const camera = new THREE.PerspectiveCamera(60, 1, VOLUME_GL_NEAR, 2500);
 const mats = {
-solid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, shadowSide: THREE.FrontSide }),
+solid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, side: THREE.DoubleSide, shadowSide: THREE.FrontSide }),
 clear: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, depthWrite: false }),
 line: new THREE.LineBasicMaterial({ vertexColors: true }),
 glow: new THREE.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false }),
@@ -91788,7 +91789,7 @@ const level = volumeGlShadowLevel(requested === "auto" ? autoShadowPick() : requ
 const plan = volumeGlShadowPlan(level, frame.lamps);
 shadowRig(level, plan);
 lampsPlace(frame.lamps, eye.at, frame.roomLight || null, plan);
-const near = frame.inside ? 0.08 : 0.5;
+const near = VOLUME_GL_NEAR;
 if (camera.near !== near) {
 camera.near = near;
 camera.updateProjectionMatrix();
@@ -97765,7 +97766,6 @@ shadows: volumeParamsRead().shadows,
 skyDecals: lights.skyDecals || null,
 skyWindows: lights.skyWindows || null,
 extra: shownExtra,
-inside: view === "person" && Boolean(volumeRoomAt(scene, person)),
 });
 }
 if (picture) {
@@ -101128,7 +101128,7 @@ const site=volumeSiteOf(state.project);
 const mood=volumeMood({minutes:clock.minutes,times:volumeDayTimes(site,volumeDayDateOf(clock.day)),topDeg:site.topDeg,kind:volumeParamsRead().kind});
 const live=volumeSimLive(state.project,simLive(state.project));
 const light=volumeLiveLight(scene,live,{physical:false});
-const image=volumeRenderer.draw({scene,eye:{at:freeCamera.eye,yaw:freeCamera.yaw,pitch:freeCamera.pitch},box:{width,height},ratio:dpr,inside:false,mood,lamps:light?volumeMeshLamps(scene,light,live):[],glow:light?.glow || null,extra:null});
+const image=volumeRenderer.draw({scene,eye:{at:freeCamera.eye,yaw:freeCamera.yaw,pitch:freeCamera.pitch},box:{width,height},ratio:dpr,mood,lamps:light?volumeMeshLamps(scene,light,live):[],glow:light?.glow || null,extra:null});
 if(image) ctx.drawImage(image,0,0,width,height);
 }
 function showNodeForm(kind,existing=null) {

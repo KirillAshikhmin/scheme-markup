@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "../web/vendor/three/three.module.min.js";
-import { volumeGlMake, volumeGlShadowPlan, VOLUME_GL_SHADOW_LEVELS } from "../src/volumeGl.js";
+import { volumeGlMake, volumeGlShadowPlan, VOLUME_GL_NEAR, VOLUME_GL_SHADOW_LEVELS } from "../src/volumeGl.js";
 import { volumeGlLightTable } from "../src/volumeGlLighting.js";
 import { VOLUME_CEILING_RGB } from "../src/volume.js";
-import { VOLUME_FLOOR_RGB } from "../src/volume.js";
+import { VOLUME_FLOOR_RGB, VOLUME_MESH_SCALE, VOLUME_NEAR_MM } from "../src/volume.js";
 
 function volumeGlTestRenderer() {
   let world;
@@ -48,6 +48,24 @@ test("включение ленты освещает потолок без до�
     assert.ok(table[table[0] * 16 + 8] > 0, "линейный источник освещает поверхности");
   } finally {
     painter.drop();
+  }
+});
+
+test("ближняя плоскость та же, что у запасного рисовальщика: вплотную не режет", () => {
+  assert.equal(VOLUME_GL_NEAR, VOLUME_NEAR_MM * VOLUME_MESH_SCALE);
+  assert.equal(VOLUME_GL_NEAR, 0.08, "снаружи снова ближняя 500 мм");
+});
+
+test("сплошные грани двусторонние, как в запасном рисовальщике", () => {
+  const harness = volumeGlTestRenderer();
+  const scene = { faces: [{ p: [{ x: 0, y: 0, z: 0 }, { x: 4000, y: 0, z: 0 }, { x: 4000, y: 4000, z: 0 }, { x: 0, y: 4000, z: 0 }], n: { x: 0, y: 0, z: 1 }, rgb: VOLUME_FLOOR_RGB }], boundsMm: { minX: 0, maxX: 4000, minY: 0, maxY: 4000 } };
+  try {
+    harness.painter.draw({ scene, eye: { at: { x: 2000, y: 2000, z: 1600 }, yaw: 0, pitch: 0.6 }, box: { width: 800, height: 600 }, ratio: 1, lamps: [] });
+    const solids = harness.world().children.filter((node) => node.isMesh && node.material && node.material.isMeshStandardMaterial);
+    assert.ok(solids.length > 0, "сплошных граней нет");
+    assert.ok(solids.every((node) => node.material.side === THREE.DoubleSide), "грань пропадёт из-под камеры");
+  } finally {
+    harness.painter.drop();
   }
 });
 

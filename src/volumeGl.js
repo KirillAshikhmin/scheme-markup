@@ -34,6 +34,7 @@ import {
   VOLUME_LAYER_BASE,
   VOLUME_MESH_SCALE,
   VOLUME_MOON_LIGHT_RGB,
+  VOLUME_NEAR_MM,
   VOLUME_NIGHT_SHARE,
   volumeIsCeiling,
   volumeIsFloor,
@@ -50,6 +51,15 @@ import { routingSystemList, routingSystemPaint, routingSystemRgb } from "./routi
 
 /** Копия three.js рядом со страницей (`web/vendor/three/`, версия — в README там же). */
 export const VOLUME_GL_MODULE = "./vendor/three/three.module.min.js";
+
+/**
+ * Ближняя плоскость кадра — **та же, что у запасного рисовальщика**
+ * (`VOLUME_NEAR_MM`, 80 мм). Она была 500 мм снаружи, и в свободном полёте
+ * стена или потолок исчезали раньше, чем человек успевал подлететь: за ними
+ * открывалось небо или пустота. Одна мера на оба рисовальщика, чтобы кадр не
+ * расходился при переключении галки.
+ */
+export const VOLUME_GL_NEAR = VOLUME_NEAR_MM * VOLUME_MESH_SCALE;
 
 /**
  * Ступени подробности теней — отметка «Тени» в параметрах объёма (правка
@@ -165,7 +175,7 @@ export function volumeGlMake(THREE) {
   });
 
   const world = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(60, 1, 0.08, 2500);
+  const camera = new THREE.PerspectiveCamera(60, 1, VOLUME_GL_NEAR, 2500);
 
   const mats = {
     // Тень бросает **лицо** грани (`shadowSide`), а не изнанка, как библиотека
@@ -173,7 +183,11 @@ export function volumeGlMake(THREE) {
     // поверхность соседней комнаты, и свет сочился на неё по краям проёмов и
     // у подножия стен (дефект заказчика: «свет через стены проходит… ещё и на
     // соседние стены падает»).
-    solid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, shadowSide: THREE.FrontSide }),
+    // Обе стороны — как у запасного рисовальщика: в свободном полёте камера
+    // подлетает к стене снаружи и проходит сквозь неё, и односторонняя грань
+    // оставляла бы за собой небо или пустоту. Тень по-прежнему бросает лицо
+    // (`shadowSide`), иначе свет сочился бы через стену в соседнюю комнату.
+    solid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, side: THREE.DoubleSide, shadowSide: THREE.FrontSide }),
     clear: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, depthWrite: false }),
     line: new THREE.LineBasicMaterial({ vertexColors: true }),
     // Светящееся (тело горящей лампы, диод, экран) и накладки кадра — без света
@@ -906,7 +920,7 @@ export function volumeGlMake(THREE) {
    * Кадр. `frame`: `scene`, `eye` (`{at, yaw, pitch}`), `box`, `ratio`, `mood`
    * (снимок часа), `lamps` (`volumeMeshLamps`), `glow` (карта свечения
    * `volumeLiveLight().glow`), `extra` (грани поверх сцены: выделение,
-   * признаки работы), `inside` — глаз в помещении.
+   * признаки работы).
    * Возвращает холст с картинкой или `null`, если рисовать нечем.
    */
   function draw(frame) {
@@ -942,9 +956,12 @@ export function volumeGlMake(THREE) {
     const plan = volumeGlShadowPlan(level, frame.lamps);
     shadowRig(level, plan);
     lampsPlace(frame.lamps, eye.at, frame.roomLight || null, plan);
-    // Снаружи ближняя плоскость отодвигается: буферу глубины на десятках метров
-    // иначе не хватает точности развести близкие плоскости.
-    const near = frame.inside ? 0.08 : 0.5;
+    // Ближняя плоскость та же, что у запасного рисовальщика (`VOLUME_NEAR_MM`,
+    // 80 мм): отодвинутая до 500 мм, она съедала стену или потолок раньше, чем
+    // человек успевал подлететь, и в свободном полёте за ней открывалось небо
+    // или пустота. Глубины на объекте заказчика хватает: разнесённые плоскости
+    // и так поднимаются на доли миллиметра (`volumeMeshThingLift`).
+    const near = VOLUME_GL_NEAR;
     if (camera.near !== near) {
       camera.near = near;
       camera.updateProjectionMatrix();

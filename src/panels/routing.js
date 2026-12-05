@@ -1331,7 +1331,7 @@ function mountRouting(host, api) {
     const mood=volumeMood({minutes:clock.minutes,times:volumeDayTimes(site,volumeDayDateOf(clock.day)),topDeg:site.topDeg,kind:volumeParamsRead().kind});
     const live=volumeSimLive(state.project,simLive(state.project));
     const light=volumeLiveLight(scene,live,{physical:false});
-    const image=volumeRenderer.draw({scene,eye:{at:freeCamera.eye,yaw:freeCamera.yaw,pitch:freeCamera.pitch},box:{width,height},ratio:dpr,inside:false,mood,lamps:light?volumeMeshLamps(scene,light,live):[],glow:light?.glow || null,extra:null});
+    const image=volumeRenderer.draw({scene,eye:{at:freeCamera.eye,yaw:freeCamera.yaw,pitch:freeCamera.pitch},box:{width,height},ratio:dpr,mood,lamps:light?volumeMeshLamps(scene,light,live):[],glow:light?.glow || null,extra:null});
     if(image) ctx.drawImage(image,0,0,width,height);
   }
   function showNodeForm(kind,existing=null) {

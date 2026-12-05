@@ -3472,7 +3472,6 @@ function createVolume({ api, hosts }) {
         skyDecals: lights.skyDecals || null,
         skyWindows: lights.skyWindows || null,
         extra: shownExtra,
-        inside: view === "person" && Boolean(volumeRoomAt(scene, person)),
       });
     }
     if (picture) {
