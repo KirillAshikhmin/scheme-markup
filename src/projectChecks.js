@@ -2,6 +2,8 @@ import {objectAccessReport} from "./installationInspection.js";
 import {effectiveMarkGeometry,effectiveSchemeObject,objectClearanceGeometry} from "./model.js";
 import {clearanceObstacles,clearanceMaterialOverlap} from "./clearanceGeometry.js";
 import { buildRoutingReport, validateRouting } from "./routing/checks.js";
+import { routingContactGraphWithin } from "./routing/terminals.js";
+import { routingInputStampScope } from "./routing/model.js";
 // Проверка полноты — рекомендации инженеру, без назначения значений.
 // Дорогая геометрия запускается только по явному запросу панели.
 import {
@@ -173,14 +175,20 @@ export function createRoutingCheckSession() {
   const reports = new Map();
   return {
     run(project) {
-      const result = [];
-      const context = {issues:validateRouting(project)};
-      for (const cable of project.routingCables || []) for (const kind of ["geometry","topology"]) result.push(buildRoutingReport(project,kind,{cableIds:[cable.id]},context));
-      for (const section of project.routingLedSections || []) result.push(buildRoutingReport(project,"geometry",{sectionIds:[section.id]},context));
-      reports.set(project.id,result);
-      return result;
+      // Отчёты перебирают все кабели: печать проекта и граф контактов
+      // считаются один раз на всю работу.
+      return routingContactGraphWithin(project, () => routingInputStampScope(project, () => {
+        const result = [];
+        const context = {issues:validateRouting(project)};
+        for (const cable of project.routingCables || []) for (const kind of ["geometry","topology"]) result.push(buildRoutingReport(project,kind,{cableIds:[cable.id]},context));
+        for (const section of project.routingLedSections || []) result.push(buildRoutingReport(project,"geometry",{sectionIds:[section.id]},context));
+        reports.set(project.id,result);
+        return result;
+      }));
     },
     reports(project) { return project ? reports.get(project.id) || project.routingReports || [] : []; },
+    /** Готовые отчёты из потока: та же карта, что заполняет run. */
+    adopt(project, rows) { if (project) reports.set(project.id, Array.isArray(rows) ? rows : []); },
   };
 }
 export const routingWorkspaceChecks = createRoutingCheckSession();

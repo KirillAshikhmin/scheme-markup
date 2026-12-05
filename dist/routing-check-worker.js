@@ -402,7 +402,18 @@ out.routingSettings = project?.routingSettings || {};
 out.routingVersion = project?.routingVersion || null;
 return out;
 }
+let routingStampScope = null;
+function routingInputStampScope(input, run) {
+const previous = routingStampScope;
+routingStampScope = input && typeof input === "object" ? { input, stamp: routingInputStamp(input) } : null;
+try {
+return run();
+} finally {
+routingStampScope = previous;
+}
+}
 function routingInputStamp(input) {
+if (routingStampScope && input === routingStampScope.input) return routingStampScope.stamp;
 const stable = value => {
 if (Array.isArray(value)) return value.map(stable);
 if (value && typeof value === "object") return Object.fromEntries(Object.keys(value).sort().filter(key => value[key] !== undefined).map(key => [key, stable(value[key])]));
@@ -991,7 +1002,18 @@ else if ((target.port.signals || []).filter(row => row.signal === contact.signal
 }
 return issues;
 }
+let routingContactGraphScope = null;
+function routingContactGraphWithin(project, run) {
+const previous = routingContactGraphScope;
+routingContactGraphScope = { project, graph: routingContactGraph(project) };
+try {
+return run();
+} finally {
+routingContactGraphScope = previous;
+}
+}
 function routingContactGraph(project) {
+if (routingContactGraphScope && project === routingContactGraphScope.project) return routingContactGraphScope.graph;
 const contacts = new Map(); const parents = new Map(); const terminalLinks = new Map(); const problems = []; const wires = []; const adjacency = new Map();
 const lines = new Map((project.routingLines || []).map(line => [line.id, line]));
 const find = key => { let root = key; while (parents.get(root) !== root) root = parents.get(root); let current = key; while (current !== root) { const next = parents.get(current); parents.set(current, root); current = next; } return root; };
@@ -4487,6 +4509,20 @@ steps: [
 "Проверяем, что лампочка действительно горит…",
 "Напоминаем термостату, что зима кончилась…",
 "Вспоминаем, от чего этот автомат…",
+"Считаем метраж кабеля…",
+"Сверяем раскладку в двери…",
+"Ищем свободное место в щите…",
+"Раскладываем кабели по полкам…",
+"Сверяем коробки на потолке…",
+"Пересчитываем запас на поворотах…",
+"Уточняем у линии, куда она шла…",
+"Разнимаем спорящие пучки…",
+"Проверяем, что DALI не обиделся…",
+"Записываем каждого в ведомость…",
+"Считаем, сколько меди просят…",
+"Напоминаем кабелю, что он не змея…",
+"Округляем до десятых метра…",
+"Ищем конец, который только что был…",
 ],
 },
 app: {
@@ -5226,7 +5262,7 @@ plan: "План", properties: "Свойства", close: "Закрыть", mm: "
 allFloors: "Все этажи", filterFloor: "Фильтр этажа", group: "Группа", allGroups: "Все группы", groupSaved: "Изменить группу линии",
 reserveFilter: "Подключение", checkStatus: "Статус проверки", allChecks: "Все статусы", noResults: "По этим условиям линий нет.",
 check: "Проверить трассы", checkTitle: "Проверки кабелей", checkKinds: { geometry: "Геометрия", topology: "Соединения и шины", electrical: "Электрический расчёт" },
-checkStates: { idle: "Не запускалась", current: "Актуальна", stale: "Устарела" }, checkStatuses: { checked: "Проверено", draft: "Черновик", stale: "Устарело" },
+checkStates: { idle: "Не запускалась", current: "Актуальна", stale: "Устарела" }, checkStatuses: { checked: "Проверено", draft: "Черновик", stale: "Устарело" }, electricalNotRun: "Не запускался",
 volumeHint: "3D: управление как в обзоре «Объёма». Мышь с зажатой кнопкой — взгляд, W A S D — полёт, стрелки — вперёд/назад и поворот, Shift — быстрее, пробел / Ctrl — выше / ниже, F — вписать. Колесо и щипок — приближение, два пальца на трекпаде — сдвиг. На сенсоре слева — движение, справа — взгляд. Правка кабелей — на плане.",
 volumeLoading: "Загрузка 3D…", volumeUnavailable: "3D недоступно. План и проверки доступны.",
 ledTitle: "Узлы и питание CV-лент", ledSection: "Участок ленты", addLed: "+ Участок ленты", chooseLed: "Выберите линейную метку", ledManual: "Границы и точки задаются вручную в миллиметрах от начала ленты. Применение подтверждает их на текущей геометрии.",

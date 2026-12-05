@@ -7925,6 +7925,49 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
 .routing-network-modal .ui-btn, .routing-network-modal .ui-input, .routing-network-modal .ui-select { min-height:44px; }
 .routing-network-modal .modal__actions { flex-wrap:wrap; }
 }
+.busy-overlay {
+position: fixed;
+inset: 0;
+z-index: 90000;
+display: flex;
+align-items: center;
+justify-content: center;
+background: rgba(13, 17, 23, 0.86);
+color: #e6edf3;
+opacity: 0;
+transition: opacity 0.18s ease;
+cursor: progress;
+}
+.busy-overlay.is-open { opacity: 1; }
+.busy-overlay__card {
+width: min(480px, calc(100vw - 32px));
+box-sizing: border-box;
+display: flex;
+flex-direction: column;
+align-items: center;
+gap: 14px;
+padding: 22px 28px 26px;
+border: 1px solid #30363d;
+border-radius: 14px;
+background: #161b22;
+box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
+}
+.busy-overlay__model { width: 260px; height: 260px; display: block; }
+.busy-overlay__phrase {
+width: 100%;
+min-height: 2.8em;
+display: flex;
+align-items: center;
+justify-content: center;
+text-align: center;
+color: #8b949e;
+font: 14px/1.4 var(--font-ui);
+transition: opacity 0.18s ease;
+}
+@media (max-width: 640px) {
+.busy-overlay__card { padding: 16px 18px 18px; }
+.busy-overlay__model { width: 190px; height: 190px; }
+}
 
     </style>
 </head>
@@ -8015,8 +8058,8 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var percent = document.getElementById("splash-percent");
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
-    var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5088182;
+    var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на поворотах…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
+    var PAGE_BYTES = 5105892;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -9336,7 +9379,18 @@ out.routingSettings = project?.routingSettings || {};
 out.routingVersion = project?.routingVersion || null;
 return out;
 }
+let routingStampScope = null;
+function routingInputStampScope(input, run) {
+const previous = routingStampScope;
+routingStampScope = input && typeof input === "object" ? { input, stamp: routingInputStamp(input) } : null;
+try {
+return run();
+} finally {
+routingStampScope = previous;
+}
+}
 function routingInputStamp(input) {
+if (routingStampScope && input === routingStampScope.input) return routingStampScope.stamp;
 const stable = value => {
 if (Array.isArray(value)) return value.map(stable);
 if (value && typeof value === "object") return Object.fromEntries(Object.keys(value).sort().filter(key => value[key] !== undefined).map(key => [key, stable(value[key])]));
@@ -10216,7 +10270,18 @@ else if ((target.port.signals || []).filter(row => row.signal === contact.signal
 }
 return issues;
 }
+let routingContactGraphScope = null;
+function routingContactGraphWithin(project, run) {
+const previous = routingContactGraphScope;
+routingContactGraphScope = { project, graph: routingContactGraph(project) };
+try {
+return run();
+} finally {
+routingContactGraphScope = previous;
+}
+}
 function routingContactGraph(project) {
+if (routingContactGraphScope && project === routingContactGraphScope.project) return routingContactGraphScope.graph;
 const contacts = new Map(); const parents = new Map(); const terminalLinks = new Map(); const problems = []; const wires = []; const adjacency = new Map();
 const lines = new Map((project.routingLines || []).map(line => [line.id, line]));
 const find = key => { let root = key; while (parents.get(root) !== root) root = parents.get(root); let current = key; while (current !== root) { const next = parents.get(current); parents.set(current, root); current = next; } return root; };
@@ -12892,6 +12957,20 @@ steps: [
 "Проверяем, что лампочка действительно горит…",
 "Напоминаем термостату, что зима кончилась…",
 "Вспоминаем, от чего этот автомат…",
+"Считаем метраж кабеля…",
+"Сверяем раскладку в двери…",
+"Ищем свободное место в щите…",
+"Раскладываем кабели по полкам…",
+"Сверяем коробки на потолке…",
+"Пересчитываем запас на поворотах…",
+"Уточняем у линии, куда она шла…",
+"Разнимаем спорящие пучки…",
+"Проверяем, что DALI не обиделся…",
+"Записываем каждого в ведомость…",
+"Считаем, сколько меди просят…",
+"Напоминаем кабелю, что он не змея…",
+"Округляем до десятых метра…",
+"Ищем конец, который только что был…",
 ],
 },
 app: {
@@ -13631,7 +13710,7 @@ plan: "План", properties: "Свойства", close: "Закрыть", mm: "
 allFloors: "Все этажи", filterFloor: "Фильтр этажа", group: "Группа", allGroups: "Все группы", groupSaved: "Изменить группу линии",
 reserveFilter: "Подключение", checkStatus: "Статус проверки", allChecks: "Все статусы", noResults: "По этим условиям линий нет.",
 check: "Проверить трассы", checkTitle: "Проверки кабелей", checkKinds: { geometry: "Геометрия", topology: "Соединения и шины", electrical: "Электрический расчёт" },
-checkStates: { idle: "Не запускалась", current: "Актуальна", stale: "Устарела" }, checkStatuses: { checked: "Проверено", draft: "Черновик", stale: "Устарело" },
+checkStates: { idle: "Не запускалась", current: "Актуальна", stale: "Устарела" }, checkStatuses: { checked: "Проверено", draft: "Черновик", stale: "Устарело" }, electricalNotRun: "Не запускался",
 volumeHint: "3D: управление как в обзоре «Объёма». Мышь с зажатой кнопкой — взгляд, W A S D — полёт, стрелки — вперёд/назад и поворот, Shift — быстрее, пробел / Ctrl — выше / ниже, F — вписать. Колесо и щипок — приближение, два пальца на трекпаде — сдвиг. На сенсоре слева — движение, справа — взгляд. Правка кабелей — на плане.",
 volumeLoading: "Загрузка 3D…", volumeUnavailable: "3D недоступно. План и проверки доступны.",
 ledTitle: "Узлы и питание CV-лент", ledSection: "Участок ленты", addLed: "+ Участок ленты", chooseLed: "Выберите линейную метку", ledManual: "Границы и точки задаются вручную в миллиметрах от начала ленты. Применение подтверждает их на текущей геометрии.",
@@ -76787,6 +76866,242 @@ releasePlanImage(decoded);
 }
 }
 
+// src/panels/busy.js
+const BUSY_TURN_SECONDS = (Math.PI * 2) / 1.55;
+const BUSY_PHRASE_MS = 1500;
+const BUSY_LIGHT = [0.35, 0.8, -0.48];
+function busyPrism(sides, r1, r2, height, color, place) {
+const faces = [];
+const ring = (radius, y) => {
+const points = [];
+for (let n = 0; n < sides; n += 1) {
+const angle = ((n + 0.5) * Math.PI * 2) / sides;
+points.push([Math.cos(angle) * radius[0], y, Math.sin(angle) * radius[1]]);
+}
+return points;
+};
+const low = ring(r1, 0);
+const high = ring(r2, height);
+for (let n = 0; n < sides; n += 1) {
+const next = (n + 1) % sides;
+faces.push([low[next], low[n], high[n], high[next]]);
+}
+faces.push(high.slice().reverse());
+faces.push(low);
+return faces.map(points => ({
+color,
+glow: place.glow === true,
+points: points.map(point => {
+let x = point[0];
+let y = point[1];
+let z = point[2];
+if (place.lie) {
+const up = y;
+y = z;
+z = -up;
+}
+return [x + (place.x || 0), y + (place.y || 0), z + (place.z || 0)];
+}),
+}));
+}
+function busyBox(w, h, d, color, place) {
+const sq = Math.SQRT1_2 * 2;
+return busyPrism(4, [(w / 2) * sq, (d / 2) * sq], [(w / 2) * sq, (d / 2) * sq], h, color, place);
+}
+function busyCylinder(r, h, color, place, r2) {
+const top = r2 === undefined ? r : r2;
+return busyPrism(12, [r, r], [top, top], h, color, place);
+}
+function busyBuild(parts) {
+return [].concat(...parts);
+}
+const BUSY_PLATE = [222, 226, 230];
+const BUSY_DARK = [48, 54, 61];
+const BUSY_BLUE = [88, 166, 255];
+const BUSY_MODELS = [
+busyBuild([
+busyBox(1.5, 0.16, 1.5, BUSY_PLATE, { lie: true, z: 0.08 }),
+busyCylinder(0.5, 0.06, [196, 202, 208], { lie: true, z: -0.08 }),
+busyCylinder(0.07, 0.04, BUSY_DARK, { lie: true, x: -0.19, z: -0.14 }),
+busyCylinder(0.07, 0.04, BUSY_DARK, { lie: true, x: 0.19, z: -0.14 }),
+]),
+busyBuild([
+busyBox(1.5, 0.16, 1.5, BUSY_PLATE, { lie: true, z: 0.08 }),
+busyBox(0.6, 0.1, 1.24, [240, 243, 246], { lie: true, x: -0.32, z: -0.08 }),
+busyBox(0.6, 0.06, 1.24, [205, 211, 217], { lie: true, x: 0.32, z: -0.08 }),
+]),
+busyBuild([
+busyCylinder(0.22, 0.08, BUSY_DARK, { y: 0.92 }),
+busyBox(0.04, 0.6, 0.04, BUSY_DARK, { y: 0.32 }),
+busyCylinder(0.72, 0.5, [236, 196, 110], { y: -0.2 }, 0.26),
+busyCylinder(0.2, 0.22, [255, 236, 170], { y: -0.42, glow: true }),
+]),
+busyBuild(
+[busyBox(1.3, 1.9, 0.4, [150, 158, 166], { y: -0.95 }), busyBox(1.1, 1.7, 0.06, [200, 206, 212], { y: -0.85, z: -0.22 })].concat(
+[0, 1, 2, 3, 4].map(n => busyBox(0.15, 0.34, 0.1, n === 0 ? [248, 81, 73] : BUSY_BLUE, { x: -0.36 + n * 0.18, y: 0.1, z: -0.28 })),
+[0, 1, 2, 3, 4].map(n => busyBox(0.15, 0.34, 0.1, [63, 185, 80], { x: -0.36 + n * 0.18, y: -0.5, z: -0.28 })),
+),
+),
+busyBuild([
+busyBox(1.4, 0.2, 1.4, BUSY_PLATE, { lie: true, z: 0.1 }),
+busyBox(1.0, 0.05, 0.62, [22, 60, 44], { lie: true, y: 0.18, z: -0.1 }),
+busyBox(0.56, 0.03, 0.26, [86, 211, 100], { lie: true, y: 0.18, z: -0.15, glow: true }),
+busyCylinder(0.11, 0.05, BUSY_BLUE, { lie: true, x: -0.3, y: -0.4, z: -0.1 }),
+busyCylinder(0.11, 0.05, [248, 81, 73], { lie: true, x: 0.3, y: -0.4, z: -0.1 }),
+]),
+busyBuild([
+busyBox(0.5, 0.1, 0.5, BUSY_DARK, { y: 0.85 }),
+busyBox(0.1, 0.5, 0.1, BUSY_DARK, { y: 0.38 }),
+busyBox(0.62, 0.52, 1.3, BUSY_PLATE, { y: -0.14 }),
+busyCylinder(0.2, 0.12, BUSY_DARK, { lie: true, y: 0.12, z: -0.65 }),
+busyCylinder(0.11, 0.04, BUSY_BLUE, { lie: true, y: 0.12, z: -0.78, glow: true }),
+]),
+];
+function busyCalm() {
+try {
+return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+} catch {
+return false;
+}
+}
+function busyCreate() {
+const root = document.createElement("div");
+root.className = "busy-overlay";
+root.hidden = true;
+root.setAttribute("role", "status");
+root.setAttribute("aria-live", "polite");
+const card = document.createElement("div");
+card.className = "busy-overlay__card";
+const canvas = document.createElement("canvas");
+canvas.className = "busy-overlay__model";
+canvas.width = 260;
+canvas.height = 260;
+canvas.setAttribute("aria-hidden", "true");
+const phrase = document.createElement("div");
+phrase.className = "busy-overlay__phrase";
+card.append(canvas, phrase);
+root.append(card);
+document.body.append(root);
+const phrases = [...(strings.splash?.steps || [])];
+for (let i = phrases.length - 1; i > 0; i -= 1) {
+const j = Math.floor(Math.random() * (i + 1));
+[phrases[i], phrases[j]] = [phrases[j], phrases[i]];
+}
+return { root, canvas, phrase, phrases, at: 0, depth: 0, started: 0, frame: 0, timer: 0, calm: busyCalm() };
+}
+function busyPhrase(state) {
+if (!state.phrases.length) return;
+state.phrase.textContent = state.phrases[state.at % state.phrases.length];
+state.at += 1;
+state.phrase.style.opacity = "1";
+}
+function busyNextPhrase(state) {
+state.phrase.style.opacity = "0";
+window.setTimeout(() => { if (state.depth > 0) busyPhrase(state); }, 180);
+}
+function busyPaintModel(state, now) {
+const canvas = state.canvas;
+const ctx = canvas.getContext("2d");
+if (!ctx) return;
+const elapsed = (now - state.started) / 1000;
+const slot = Math.floor(elapsed / BUSY_TURN_SECONDS) % BUSY_MODELS.length;
+const inside = (elapsed % BUSY_TURN_SECONDS) / BUSY_TURN_SECONDS;
+const alpha = Math.min(1, inside / 0.12, (1 - inside) / 0.12);
+const turn = state.calm ? 0.6 : elapsed * 1.55;
+const cos = Math.cos(turn);
+const sin = Math.sin(turn);
+const tilt = 0.36;
+const tc = Math.cos(tilt);
+const ts = Math.sin(tilt);
+const size = canvas.width;
+const drawn = [];
+for (const face of BUSY_MODELS[slot]) {
+const points = [];
+let depth = 0;
+for (const p of face.points) {
+const x = p[0] * cos - p[2] * sin;
+let z = p[0] * sin + p[2] * cos;
+const y = p[1] * tc - z * ts;
+z = p[1] * ts + z * tc;
+points.push([x, y, z]);
+depth += z;
+}
+const a = points[0];
+const b = points[1];
+const c = points[2];
+const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+const nx = uy * vz - uz * vy;
+const ny = uz * vx - ux * vz;
+const nz = ux * vy - uy * vx;
+const length = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+if (nz / length > 0) continue;
+const lit = Math.max(0, (nx * BUSY_LIGHT[0] + ny * BUSY_LIGHT[1] + nz * BUSY_LIGHT[2]) / length);
+drawn.push({ points, depth: depth / points.length, color: face.color, shade: face.glow ? 1 : 0.5 + 0.5 * lit });
+}
+drawn.sort((first, second) => second.depth - first.depth);
+ctx.clearRect(0, 0, size, size);
+ctx.globalAlpha = Math.max(0, alpha);
+const scale = size / 3.4;
+for (const item of drawn) {
+ctx.beginPath();
+item.points.forEach((point, index) => {
+const px = size / 2 + point[0] * scale;
+const py = size / 2 - point[1] * scale;
+if (index === 0) ctx.moveTo(px, py);
+else ctx.lineTo(px, py);
+});
+ctx.closePath();
+const tone = "rgb(" + Math.round(item.color[0] * item.shade) + "," + Math.round(item.color[1] * item.shade) + "," + Math.round(item.color[2] * item.shade) + ")";
+ctx.fillStyle = tone;
+ctx.strokeStyle = tone;
+ctx.lineWidth = 1;
+ctx.fill();
+ctx.stroke();
+}
+ctx.globalAlpha = 1;
+}
+function busyTick(state, now) {
+if (state.depth <= 0) return;
+busyPaintModel(state, now);
+state.frame = window.requestAnimationFrame(next => busyTick(state, next));
+}
+let busyState = null;
+function busyShow() {
+if (typeof document === "undefined" || !document.body) return;
+if (!busyState) busyState = busyCreate();
+const state = busyState;
+state.depth += 1;
+if (state.depth > 1) return;
+state.started = performance.now();
+state.at = 0;
+state.root.hidden = false;
+state.phrase.style.opacity = "1";
+busyPhrase(state);
+state.timer = window.setInterval(() => busyNextPhrase(state), BUSY_PHRASE_MS);
+state.frame = window.requestAnimationFrame(now => busyTick(state, now));
+window.requestAnimationFrame(() => { if (state.depth > 0) state.root.classList.add("is-open"); });
+}
+function busyHide() {
+const state = busyState;
+if (!state) return;
+state.depth = Math.max(0, state.depth - 1);
+if (state.depth > 0) return;
+window.clearInterval(state.timer);
+window.cancelAnimationFrame(state.frame);
+state.root.classList.remove("is-open");
+window.setTimeout(() => { if (state.depth === 0) state.root.hidden = true; }, 180);
+}
+async function busyRun(work) {
+busyShow();
+await new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+try {
+return await work();
+} finally {
+busyHide();
+}
+}
+
 // src/panels/colorPicker.js
 const COLOR_FIELD_SIZE = { width: 232, height: 168 };
 const COLOR_HUE_HEIGHT = 18;
@@ -81265,14 +81580,17 @@ function createRoutingCheckSession() {
 const reports = new Map();
 return {
 run(project) {
+return routingContactGraphWithin(project, () => routingInputStampScope(project, () => {
 const result = [];
 const context = {issues:validateRouting(project)};
 for (const cable of project.routingCables || []) for (const kind of ["geometry","topology"]) result.push(buildRoutingReport(project,kind,{cableIds:[cable.id]},context));
 for (const section of project.routingLedSections || []) result.push(buildRoutingReport(project,"geometry",{sectionIds:[section.id]},context));
 reports.set(project.id,result);
 return result;
+}));
 },
 reports(project) { return project ? reports.get(project.id) || project.routingReports || [] : []; },
+adopt(project, rows) { if (project) reports.set(project.id, Array.isArray(rows) ? rows : []); },
 };
 }
 const routingWorkspaceChecks = createRoutingCheckSession();
@@ -99847,6 +100165,12 @@ let worker = null;
 let broken = false;
 let seq = 0;
 let cache = null;
+let snapshotWorker = null;
+let snapshotBroken = false;
+let snapshotCache = null;
+let reportsWorker = null;
+let reportsBroken = false;
+let reportsCache = null;
 function fail() {
 broken = true;
 worker = null;
@@ -99882,6 +100206,91 @@ worker = null;
 return null;
 }
 }
+function failSnapshot() {
+snapshotBroken = true;
+snapshotWorker = null;
+if (snapshotCache && !snapshotCache.done) {
+const callbacks = snapshotCache.callbacks.slice();
+snapshotCache.callbacks = [];
+for (const callback of callbacks) callback({ error: "worker" });
+}
+snapshotCache = null;
+}
+function ensureSnapshot() {
+if (snapshotBroken) return null;
+if (snapshotWorker) return snapshotWorker;
+try {
+const WorkerClass = globalThis.Worker;
+if (typeof WorkerClass !== "function") return null;
+snapshotWorker = new WorkerClass("routing-snapshot-worker.js");
+snapshotWorker.onmessage = event => {
+const data = event && event.data;
+if (!data || data.kind !== "snapshot" || !snapshotCache || data.token !== snapshotCache.token) return;
+if (data.error) { failSnapshot(); return; }
+snapshotCache.done = true;
+snapshotCache.snapshot = data.snapshot;
+const callbacks = snapshotCache.callbacks.slice();
+snapshotCache.callbacks = [];
+for (const callback of callbacks) callback({ snapshot: snapshotCache.snapshot });
+};
+snapshotWorker.onerror = failSnapshot;
+return snapshotWorker;
+} catch {
+snapshotBroken = true;
+snapshotWorker = null;
+return null;
+}
+}
+function failReports() {
+reportsBroken = true;
+reportsWorker = null;
+if (reportsCache && !reportsCache.done) {
+const callbacks = reportsCache.callbacks.slice();
+reportsCache.callbacks = [];
+for (const callback of callbacks) callback({ error: "worker" });
+}
+reportsCache = null;
+}
+function ensureReports() {
+if (reportsBroken) return null;
+if (reportsWorker) return reportsWorker;
+try {
+const WorkerClass = globalThis.Worker;
+if (typeof WorkerClass !== "function") return null;
+reportsWorker = new WorkerClass("routing-snapshot-worker.js");
+reportsWorker.onmessage = event => {
+const data = event && event.data;
+if (!data || data.kind !== "reports" || !reportsCache || data.token !== reportsCache.token) return;
+if (data.error) { failReports(); return; }
+reportsCache.done = true;
+reportsCache.reports = data.reports || [];
+const callbacks = reportsCache.callbacks.slice();
+reportsCache.callbacks = [];
+for (const callback of callbacks) callback({ reports: reportsCache.reports });
+};
+reportsWorker.onerror = failReports;
+return reportsWorker;
+} catch {
+reportsBroken = true;
+reportsWorker = null;
+return null;
+}
+}
+function routingReportsRequest(project, callback) {
+if (!project) { callback({ error: "project" }); return null; }
+if (reportsCache && reportsCache.project === project) {
+if (reportsCache.done) { callback({ reports: reportsCache.reports }); return reportsCache.token; }
+reportsCache.callbacks.push(callback);
+return reportsCache.token;
+}
+if (reportsWorker) { reportsWorker.terminate(); reportsWorker = null; }
+const instance = ensureReports();
+if (!instance) { callback({ error: "worker" }); return null; }
+const token = ++seq;
+reportsCache = { project, token, done: false, reports: null, callbacks: [callback] };
+instance.postMessage({ token, kind: "reports", project });
+return token;
+}
 function routingCheckBroken() {
 return broken;
 }
@@ -99902,6 +100311,28 @@ const token = ++seq;
 cache = { project, token, done: false, issues: null, callbacks: [callback] };
 instance.postMessage({ token, project, geometry: geometry || null });
 return token;
+}
+function routingSnapshotRequest(project, options, callback, key = "") {
+if (!project) { callback({ error: "project" }); return null; }
+if (snapshotCache && snapshotCache.project === project && snapshotCache.key === key) {
+if (snapshotCache.done) { callback({ snapshot: snapshotCache.snapshot }); return snapshotCache.token; }
+snapshotCache.callbacks.push(callback);
+return snapshotCache.token;
+}
+if (snapshotWorker) { snapshotWorker.terminate(); snapshotWorker = null; }
+const instance = ensureSnapshot();
+if (!instance) { callback({ error: "worker" }); return null; }
+const token = ++seq;
+snapshotCache = { project, key, token, done: false, snapshot: null, callbacks: [callback] };
+instance.postMessage({ token, kind: "snapshot", project, options: options || {} });
+return token;
+}
+function routingSnapshotCached(project, key = "") {
+return snapshotCache && snapshotCache.project === project && snapshotCache.key === key && snapshotCache.done ? snapshotCache.snapshot : null;
+}
+function routingSnapshotCancel() {
+if (snapshotWorker) { snapshotWorker.terminate(); snapshotWorker = null; }
+snapshotCache = null;
 }
 function routingCheckCancel() {
 if (worker) { worker.terminate(); worker = null; }
@@ -100916,13 +101347,38 @@ const project = state.project;
 checksProject = project; checksIssues = null; checksPending = true; checksCancelled = false;
 const token = ++checksToken;
 notice = words.issueCheckPending;
+busyShow();
 render();
-setTimeout(() => {
+let waiting = 2;
+const finish = () => {
+waiting -= 1;
+if (waiting > 0) return;
+busyHide();
 if (token !== checksToken || checksCancelled || getState().project !== project) return;
+render();
+};
+routingReportsRequest(project, result => {
+if (token !== checksToken || checksCancelled || getState().project !== project) { finish(); return; }
+if (result.error) {
+setTimeout(() => {
+if (token !== checksToken || checksCancelled || getState().project !== project) { finish(); return; }
 routingWorkspaceChecks.run(project);
 checksPending = false; checksProject = null;
-render();
-}, 100);
+finish();
+}, 0);
+return;
+}
+routingWorkspaceChecks.adopt(project, result.reports);
+checksPending = false; checksProject = null;
+finish();
+});
+routingCheckRequest(project, null, result => {
+if (token === checksToken && !checksCancelled && getState().project === project && !result.error) {
+checksIssues = result.issues;
+checksProject = project;
+}
+finish();
+});
 }
 function volumeGround() { return volumeSceneData?.stackMm?.bottomMm ?? volumeSceneData?.groundMm ?? 0; }
 function volumeZoomBy(factor) { freeCamera = volumeNavigationZoom(freeCamera, factor, volumeGround()); }
@@ -108998,6 +109454,7 @@ const { getState, setState, subscribe } = api;
 let model = warningsModel(null);
 const checks = createProjectCheckSession();
 let open = false;
+let routingCheckPending = false;
 const expanded = new Set();
 let pending = null;
 const count = uiEl("span", { class: "warnings__count" });
@@ -109307,6 +109764,55 @@ on: { click: () => applyViews(null) },
 }
 return uiEl("div", { class: "warnings__section" }, [head, body]);
 }
+function routingReportStates(project) {
+const reports = routingWorkspaceChecks.reports(project);
+const out = {};
+for (const kind of ["geometry", "topology"]) {
+const chosen = reports.filter(report => report.kind === kind);
+const states = chosen.map(report => routingIssueState(project, report));
+const status = !states.length ? "idle" : states.every(state => state === "current") ? "current" : "stale";
+out[kind] = strings.routing.checkKinds[kind] + " · " + strings.routing.checkStates[status];
+}
+out.electrical = strings.routing.checkKinds.electrical + " · " + strings.routing.electricalNotRun;
+return out;
+}
+function syncRoutingReportStates(project) {
+if (!open) return;
+const states = routingReportStates(project);
+for (const [kind, label] of Object.entries(states)) {
+const line = drop.querySelector('[data-warnings-routing-state="' + kind + '"]');
+if (line) line.textContent = label;
+}
+}
+function runRoutingCheck() {
+const state = getState();
+if (!appAllows("checkRouting", state) || routingCheckPending) return;
+const project = state.project;
+if (!project) return;
+routingCheckPending = true;
+busyShow();
+routingReportsRequest(project, result => {
+routingCheckPending = false;
+if (getState().project !== project) { busyHide(); return; }
+if (result.error) {
+setTimeout(() => {
+try {
+if (getState().project === project) routingWorkspaceChecks.run(project);
+} finally {
+if (getState().project === project) syncRoutingReportStates(project);
+busyHide();
+}
+}, 0);
+return;
+}
+try {
+routingWorkspaceChecks.adopt(project, result.reports);
+syncRoutingReportStates(project);
+} finally {
+busyHide();
+}
+});
+}
 function renderDrop() {
 if (!open) return;
 const scroll = drop.scrollTop;
@@ -109331,10 +109837,9 @@ uiEl("p", { class: "warnings__why", text: strings.projectChecks[status] }),
 ]);
 if(state.project.routingVersion && appAllows("viewRouting",state)) {
 const routing=uiEl("div",{class:"warnings__section"});
-routing.append(uiButton(strings.routing.check,{class:"ui-btn ui-btn--wide",on:{click:()=>{routingWorkspaceChecks.run(getState().project);refresh(getState());}}}));
-const reports=routingWorkspaceChecks.reports(state.project);
-for(const kind of ["geometry","topology"]){const chosen=reports.filter(r=>r.kind===kind),states=chosen.map(r=>routingIssueState(state.project,r));const status=!states.length?"idle":states.every(s=>s==="current")?"current":"stale";routing.append(uiEl("p",{class:"warnings__why",text:strings.routing.checkKinds[kind]+" · "+strings.routing.checkStates[status]}));}
-routing.append(uiEl("p",{class:"warnings__why",text:strings.routing.checkKinds.electrical+" · "+strings.routing.electricalNotRun}));
+routing.append(uiButton(strings.routing.check,{class:"ui-btn ui-btn--wide",attrs:{"data-warnings-routing-check":""},on:{click:runRoutingCheck}}));
+const reportStates=routingReportStates(state.project);
+for(const kind of ["geometry","topology","electrical"])routing.append(uiEl("p",{class:"warnings__why",attrs:{"data-warnings-routing-state":kind},text:reportStates[kind]}));
 for(const issue of model.routingIssues || [])routing.append(uiButton(text(issue.messageKey,issue.args),{class:"ui-btn ui-btn--wide routing-error",on:{click:()=>{
 const target=routingIssueTarget(getState().project,issue);setOpen(false);setScreen("routing");
 setState({routingSelection:target.selection,...(target.schemeId?{schemeId:target.schemeId}:{})});
@@ -109599,6 +110104,29 @@ const issues = validateRouting(data.project, { geometry });
 scope.postMessage({ token: data.token, issues });
 } catch (error) {
 scope.postMessage({ token: data.token, error: String(error && error.message ? error.message : error) });
+}
+};
+}
+
+// src/routing/snapshotWorker.js
+function routingSnapshotWorkerMain(scope) {
+scope.onmessage = (event) => {
+const data = event && event.data;
+if (!data || typeof data !== "object" || typeof data.token !== "number" || !data.project) return;
+if (data.kind === "reports") {
+try {
+const reports = createRoutingCheckSession().run(data.project);
+scope.postMessage({ token: data.token, kind: "reports", reports });
+} catch (error) {
+scope.postMessage({ token: data.token, kind: "reports", error: String(error && error.message ? error.message : error) });
+}
+return;
+}
+try {
+const snapshot = buildRoutingOutputSnapshot(data.project, data.options || {});
+scope.postMessage({ token: data.token, kind: "snapshot", snapshot });
+} catch (error) {
+scope.postMessage({ token: data.token, kind: "snapshot", error: String(error && error.message ? error.message : error) });
 }
 };
 }

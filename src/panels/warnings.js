@@ -46,7 +46,8 @@ import {
   validate,
 } from "../model.js";
 import { PROJECT_CHECK_CODES, createProjectCheckSession, routingWorkspaceChecks } from "../projectChecks.js";
-import { routingCheckRequest } from "../routingCheckClient.js";
+import { routingCheckRequest, routingReportsRequest } from "../routingCheckClient.js";
+import { busyHide, busyShow } from "./busy.js";
 import { strings, text } from "../strings.js";
 import { canvasCommit } from "../canvas.js";
 import { uiButton, uiDialogDepth, uiEl, uiIcon, uiIconButton } from "./ui.js";
@@ -379,6 +380,7 @@ function mountWarningsPanel(host, api) {
   let model = warningsModel(null);
   const checks = createProjectCheckSession();
   let open = false;
+  let routingCheckPending = false;
   // Раскрытые группы помнятся по ключу: правка объекта не должна схлопывать
   // список, который пользователь только что раскрыл.
   const expanded = new Set();
@@ -776,6 +778,67 @@ function mountWarningsPanel(host, api) {
     return uiEl("div", { class: "warnings__section" }, [head, body]);
   }
 
+  // Строки состояния отчётов — единственное, что меняет «Проверить трассы».
+  // Считать их одной функцией нужно и при отрисовке списка, и после ответа
+  // потока: список из тысячи предупреждений перерисовывать нельзя — это
+  // занимает секунды и снова замораживает окно.
+  function routingReportStates(project) {
+    const reports = routingWorkspaceChecks.reports(project);
+    const out = {};
+    for (const kind of ["geometry", "topology"]) {
+      const chosen = reports.filter(report => report.kind === kind);
+      const states = chosen.map(report => routingIssueState(project, report));
+      const status = !states.length ? "idle" : states.every(state => state === "current") ? "current" : "stale";
+      out[kind] = strings.routing.checkKinds[kind] + " · " + strings.routing.checkStates[status];
+    }
+    out.electrical = strings.routing.checkKinds.electrical + " · " + strings.routing.electricalNotRun;
+    return out;
+  }
+
+  function syncRoutingReportStates(project) {
+    if (!open) return;
+    const states = routingReportStates(project);
+    for (const [kind, label] of Object.entries(states)) {
+      const line = drop.querySelector('[data-warnings-routing-state="' + kind + '"]');
+      if (line) line.textContent = label;
+    }
+  }
+
+  // «Проверить трассы» — в фоне и с окном ожидания: отчёты перебирают все
+  // кабели секундами, и на главной нити окно ожидания замёрзло бы вместе с
+  // интерфейсом. После ответа обновляем только строки отчётов, а не весь
+  // список предупреждений.
+  function runRoutingCheck() {
+    const state = getState();
+    if (!appAllows("checkRouting", state) || routingCheckPending) return;
+    const project = state.project;
+    if (!project) return;
+    routingCheckPending = true;
+    busyShow();
+    routingReportsRequest(project, result => {
+      routingCheckPending = false;
+      if (getState().project !== project) { busyHide(); return; }
+      if (result.error) {
+        // Поток недоступен — считаем здесь, как прежде.
+        setTimeout(() => {
+          try {
+            if (getState().project === project) routingWorkspaceChecks.run(project);
+          } finally {
+            if (getState().project === project) syncRoutingReportStates(project);
+            busyHide();
+          }
+        }, 0);
+        return;
+      }
+      try {
+        routingWorkspaceChecks.adopt(project, result.reports);
+        syncRoutingReportStates(project);
+      } finally {
+        busyHide();
+      }
+    });
+  }
+
   function renderDrop() {
     if (!open) return;
     // Список переписывается целиком на каждую правку объекта; место, до
@@ -805,10 +868,9 @@ function mountWarningsPanel(host, api) {
     ]);
     if(state.project.routingVersion && appAllows("viewRouting",state)) {
       const routing=uiEl("div",{class:"warnings__section"});
-      routing.append(uiButton(strings.routing.check,{class:"ui-btn ui-btn--wide",on:{click:()=>{routingWorkspaceChecks.run(getState().project);refresh(getState());}}}));
-      const reports=routingWorkspaceChecks.reports(state.project);
-      for(const kind of ["geometry","topology"]){const chosen=reports.filter(r=>r.kind===kind),states=chosen.map(r=>routingIssueState(state.project,r));const status=!states.length?"idle":states.every(s=>s==="current")?"current":"stale";routing.append(uiEl("p",{class:"warnings__why",text:strings.routing.checkKinds[kind]+" · "+strings.routing.checkStates[status]}));}
-      routing.append(uiEl("p",{class:"warnings__why",text:strings.routing.checkKinds.electrical+" · "+strings.routing.electricalNotRun}));
+      routing.append(uiButton(strings.routing.check,{class:"ui-btn ui-btn--wide",attrs:{"data-warnings-routing-check":""},on:{click:runRoutingCheck}}));
+      const reportStates=routingReportStates(state.project);
+      for(const kind of ["geometry","topology","electrical"])routing.append(uiEl("p",{class:"warnings__why",attrs:{"data-warnings-routing-state":kind},text:reportStates[kind]}));
       for(const issue of model.routingIssues || [])routing.append(uiButton(text(issue.messageKey,issue.args),{class:"ui-btn ui-btn--wide routing-error",on:{click:()=>{
         const target=routingIssueTarget(getState().project,issue);setOpen(false);setScreen("routing");
         setState({routingSelection:target.selection,...(target.schemeId?{schemeId:target.schemeId}:{})});
