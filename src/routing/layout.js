@@ -62,8 +62,12 @@ export function routingTypicalDiameter(cable) {
 }
 
 /** Наружный диаметр: проектное значение важнее паспортного, паспорт —
- * типового. Типовой называется своим статусом и не выдаётся за паспорт. */
+ * типового. Типовой называется своим статусом и не выдаётся за паспорт.
+ * Ответ запоминается на объект кабеля: он неизменяем, а спрашивают его на
+ * каждое выделение и перерисовку десятки раз. */
+const routingCableInfoCache = new WeakMap();
 export function routingCableLayoutInfo(cable) {
+  if (cable && typeof cable === "object" && routingCableInfoCache.has(cable)) return routingCableInfoCache.get(cable);
   const project = Number.isFinite(cable?.layout?.diameterMm) ? { value: cable.layout.diameterMm, source: "project", document: cable.layout.source || null } : null;
   const passport = Number.isFinite(cable?.profileSnapshot?.data?.diameterMm) ? { value: cable.profileSnapshot.data.diameterMm, source: "passport", document: cable.profileSnapshot?.source?.document || null } : null;
   const typical = routingTypicalDiameter(cable);
@@ -71,7 +75,7 @@ export function routingCableLayoutInfo(cable) {
   const bend = Number.isFinite(cable?.layout?.bendRadiusMm)
     ? { value: cable.layout.bendRadiusMm, basis: ROUTING_BEND_BASES.includes(cable.layout.bendBasis) ? cable.layout.bendBasis : "axis", source: "project", document: cable.layout.bendSource || null }
     : null;
-  return {
+  const info = {
     diameterMm: diameter ? diameter.value : null,
     diameterSource: diameter ? diameter.source : null,
     diameterDocument: diameter ? diameter.document : null,
@@ -80,6 +84,8 @@ export function routingCableLayoutInfo(cable) {
     bendSource: bend ? bend.source : null,
     bendDocument: bend ? bend.document : null,
   };
+  if (cable && typeof cable === "object") routingCableInfoCache.set(cable, info);
+  return info;
 }
 
 /** Длина дуги по оси кабеля на повороте: πR·угол/180. Для внутренних и
@@ -321,7 +327,9 @@ export function routingLaidCablePath(project, cableId, geometry, options = {}) {
   let laid = false;
   let current = null;
   const bendRadiusMm = routingCableLayoutInfo(cable).bendRadiusMm ?? 0;
-  for (const step of cable.walk || []) {
+  const walk = cable.walk || [];
+  for (let walkIndex = 0; walkIndex < walk.length; walkIndex += 1) {
+    const step = walk[walkIndex];
     const segment = segmentById.get(step.segmentId);
     if (!segment?.points?.length) return null;
     const source = step.reverse ? [...segment.points].reverse() : segment.points;
@@ -335,13 +343,18 @@ export function routingLaidCablePath(project, cableId, geometry, options = {}) {
     // При движении по участку в обратную сторону нормаль тоже меняется,
     // поэтому знак смещения переворачивается: иначе кабель перескочил бы на
     // противоположную сторону полосы и на угле развернулся бы назад.
-    const offsetMm = place ? side * place.offsetMm * (step.reverse ? -1 : 1) : 0;
+    let offsetMm = place ? side * place.offsetMm * (step.reverse ? -1 : 1) : 0;
+    // Первый спуск по стене у щита начинается в самом узле: провода
+    // выходят из шкафа, а не сбоку от него; веер начинается у потолка.
+    const firstRiser = walkIndex === 0 && place
+      && !source.some(point => Math.hypot(point.x - source[0].x, point.y - source[0].y) > 1e-6);
+    if (firstRiser) offsetMm = 0;
     if (place) laid = true;
     if (!current) current = { schemeId: step.reverse ? segment.toSchemeId : segment.schemeId, toSchemeId: step.reverse ? segment.schemeId : segment.toSchemeId, edges: [], segmentIds: [] };
     current.segmentIds.push(segment.id);
     for (let i = 1; i < source.length; i += 1) current.edges.push([source[i - 1], source[i], offsetMm, bendRadiusMm]);
     const next = step.reverse ? segment.schemeId : segment.toSchemeId;
-    if (next !== current.schemeId || step === cable.walk.at(-1)) {
+    if (next !== current.schemeId || walkIndex === walk.length - 1) {
       pieces.push({ ...current, points: routingOffsetPolyline(current.edges) });
       current = null;
     }

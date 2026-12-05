@@ -359,7 +359,9 @@ key = cores.length + "x" + (parts[1] ? parts[0] + "." + parts[1] : parts[0]);
 const value = key != null && table[key] != null ? table[key] : table.default;
 return Number.isFinite(value) ? { value, family, key, document: "Типовая таблица наружных диаметров; уточните по паспорту" } : null;
 }
+const routingCableInfoCache = new WeakMap();
 function routingCableLayoutInfo(cable) {
+if (cable && typeof cable === "object" && routingCableInfoCache.has(cable)) return routingCableInfoCache.get(cable);
 const project = Number.isFinite(cable?.layout?.diameterMm) ? { value: cable.layout.diameterMm, source: "project", document: cable.layout.source || null } : null;
 const passport = Number.isFinite(cable?.profileSnapshot?.data?.diameterMm) ? { value: cable.profileSnapshot.data.diameterMm, source: "passport", document: cable.profileSnapshot?.source?.document || null } : null;
 const typical = routingTypicalDiameter(cable);
@@ -367,7 +369,7 @@ const diameter = project || passport || (typical ? { value: typical.value, sourc
 const bend = Number.isFinite(cable?.layout?.bendRadiusMm)
 ? { value: cable.layout.bendRadiusMm, basis: ROUTING_BEND_BASES.includes(cable.layout.bendBasis) ? cable.layout.bendBasis : "axis", source: "project", document: cable.layout.bendSource || null }
 : null;
-return {
+const info = {
 diameterMm: diameter ? diameter.value : null,
 diameterSource: diameter ? diameter.source : null,
 diameterDocument: diameter ? diameter.document : null,
@@ -376,6 +378,8 @@ bendBasis: bend ? bend.basis : null,
 bendSource: bend ? bend.source : null,
 bendDocument: bend ? bend.document : null,
 };
+if (cable && typeof cable === "object") routingCableInfoCache.set(cable, info);
+return info;
 }
 function routingBendArcLength(radiusMm, angleDeg) {
 return Number.isFinite(radiusMm) && radiusMm >= 0 && Number.isFinite(angleDeg) && angleDeg >= 0
@@ -576,7 +580,9 @@ let axisLengthMm = 0;
 let laid = false;
 let current = null;
 const bendRadiusMm = routingCableLayoutInfo(cable).bendRadiusMm ?? 0;
-for (const step of cable.walk || []) {
+const walk = cable.walk || [];
+for (let walkIndex = 0; walkIndex < walk.length; walkIndex += 1) {
+const step = walk[walkIndex];
 const segment = segmentById.get(step.segmentId);
 if (!segment?.points?.length) return null;
 const source = step.reverse ? [...segment.points].reverse() : segment.points;
@@ -584,13 +590,16 @@ axisLengthMm += Number.isFinite(segment.lengthMm) ? segment.lengthMm : source.sl
 const layout = layoutOf(segment.id);
 const place = layout?.configured || layout?.auto ? layout.offsets?.get(cable.id) : null;
 const side = layout?.side === "right" ? -1 : 1;
-const offsetMm = place ? side * place.offsetMm * (step.reverse ? -1 : 1) : 0;
+let offsetMm = place ? side * place.offsetMm * (step.reverse ? -1 : 1) : 0;
+const firstRiser = walkIndex === 0 && place
+&& !source.some(point => Math.hypot(point.x - source[0].x, point.y - source[0].y) > 1e-6);
+if (firstRiser) offsetMm = 0;
 if (place) laid = true;
 if (!current) current = { schemeId: step.reverse ? segment.toSchemeId : segment.schemeId, toSchemeId: step.reverse ? segment.schemeId : segment.toSchemeId, edges: [], segmentIds: [] };
 current.segmentIds.push(segment.id);
 for (let i = 1; i < source.length; i += 1) current.edges.push([source[i - 1], source[i], offsetMm, bendRadiusMm]);
 const next = step.reverse ? segment.schemeId : segment.toSchemeId;
-if (next !== current.schemeId || step === cable.walk.at(-1)) {
+if (next !== current.schemeId || walkIndex === walk.length - 1) {
 pieces.push({ ...current, points: routingOffsetPolyline(current.edges) });
 current = null;
 }
