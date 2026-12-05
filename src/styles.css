@@ -1785,3 +1785,44 @@ body {
   .routing-network-modal .ui-btn, .routing-network-modal .ui-input, .routing-network-modal .ui-select { min-height:44px; }
   .routing-network-modal .modal__actions { flex-wrap:wrap; }
 }
+
+/* Ожидание долгого окна: затемнённый фон и модель оборудования по центру. */
+.busy-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(13, 17, 23, 0.86);
+  color: #e6edf3;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  cursor: progress;
+}
+.busy-overlay.is-open { opacity: 1; }
+.busy-overlay__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 22px 28px 26px;
+  border: 1px solid #30363d;
+  border-radius: 14px;
+  background: #161b22;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
+}
+.busy-overlay__model { width: 260px; height: 260px; display: block; }
+.busy-overlay__phrase {
+  max-width: 340px;
+  min-height: 2.6em;
+  text-align: center;
+  color: #8b949e;
+  font: 14px/1.4 var(--font-ui);
+  transition: opacity 0.18s ease;
+}
+@media (max-width: 640px) {
+  .busy-overlay__card { padding: 16px 18px 18px; }
+  .busy-overlay__model { width: 190px; height: 190px; }
+  .busy-overlay__phrase { max-width: 280px; }
+}

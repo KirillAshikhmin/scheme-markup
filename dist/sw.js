@@ -12,13 +12,13 @@
 //
 // Версия кэша — отпечаток собранной страницы: новая сборка даёт новое имя,
 // старое имя сносится в `activate`. Отпечаток подставляет `build.js`.
-const CACHE = "scheme-markup-53d4524189cc";
+const CACHE = "scheme-markup-bde0c93001b7";
 // Сама страница: код и стили лежат внутри неё.
 const PAGE = "./";
 // Файлы, которые страница тянет сама, — шрифт и прочие ресурсы рядом (ADR 006).
 // Список подставляет `build.js`: что положено в `dist/`, знает только сборка.
 // Без этого на объекте без сети подписи рисовались бы запасным шрифтом.
-const ASSETS = ["./assets/gost-type-a.ttf","./routing-check-worker.js","./vendor/brotli-dec-wasm/brotli_dec_wasm.js","./vendor/brotli-dec-wasm/brotli_dec_wasm_bg.wasm"];
+const ASSETS = ["./assets/gost-type-a.ttf","./routing-check-worker.js","./routing-snapshot-worker.js","./vendor/brotli-dec-wasm/brotli_dec_wasm.js","./vendor/brotli-dec-wasm/brotli_dec_wasm_bg.wasm"];
 const ASSET_URLS = new Set(ASSETS.map((name) => new URL(name, self.location.href).href));
 // Адреса самой страницы: папка приложения и файл в ней. Имя файла подставляет
 // `build.js` — хозяин этого имени он, а не служебный скрипт.

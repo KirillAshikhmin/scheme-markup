@@ -64,7 +64,22 @@ export function routingState(project) {
   return out;
 }
 
+// Печать одного объекта на время одной длинной работы. Снимок выдачи
+// спрашивает печать проекта десятки раз, и каждый разбор четырёх мегабайт
+// стоил секунды; запомнить её навсегда нельзя — объект может быть изменён
+// на месте. Область действия называет вызывающий и сама снимает.
+let routingStampScope = null;
+export function routingInputStampScope(input, run) {
+  const previous = routingStampScope;
+  routingStampScope = input && typeof input === "object" ? { input, stamp: routingInputStamp(input) } : null;
+  try {
+    return run();
+  } finally {
+    routingStampScope = previous;
+  }
+}
 export function routingInputStamp(input) {
+  if (routingStampScope && input === routingStampScope.input) return routingStampScope.stamp;
   const stable = value => {
     if (Array.isArray(value)) return value.map(stable);
     if (value && typeof value === "object") return Object.fromEntries(Object.keys(value).sort().filter(key => value[key] !== undefined).map(key => [key, stable(value[key])]));

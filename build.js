@@ -87,6 +87,11 @@ const WORKER_BUNDLE_CALL = "simWorkerMain(self);";
 const routingWorkerEntryFile = path.join(srcDir, "routing", "checkWorker.js");
 const ROUTING_WORKER_BUNDLE_CALL = "routingCheckWorkerMain(self);";
 export const ROUTING_WORKER_FILE = "routing-check-worker.js";
+// Снимок выдачи — третьим потоком: он собирает ведомости и потому несёт
+// модули оборудования, которые для проверки трасс не нужны.
+const snapshotWorkerEntryFile = path.join(srcDir, "routing", "snapshotWorker.js");
+const SNAPSHOT_WORKER_BUNDLE_CALL = "routingSnapshotWorkerMain(self);";
+export const SNAPSHOT_WORKER_FILE = "routing-snapshot-worker.js";
 
 async function listFiles(dir, extension) {
   const entries = await readdir(dir, { withFileTypes: true });
@@ -680,6 +685,21 @@ async function readSources() {
   return sources;
 }
 
+// Снимок выдачи собирает ведомости оборудования: в его графе есть модули
+// рисования (`render.js`) ради чистых таблиц. В потоке они только загружаются
+// и не рисуют — проверка «без DOM» сюда не годится; зато сборка проверяет,
+// что бандл разбирается, а испытание в Node — что он загружается без document.
+function snapshotWorkerBundleFrom(sources) {
+  const files = walkModules(sources, [snapshotWorkerEntryFile]);
+  const modules = files.map((file) => ({ name: relativeName(file), source: sources.get(file).source }));
+  const body = files
+    .map((file) => "// " + relativeName(file) + "\n" + moduleCode(sources.get(file).source, file))
+    .join("\n\n");
+  const source = "(function () {\n" + body + "\n" + SNAPSHOT_WORKER_BUNDLE_CALL + "\n})();\n";
+  assertParses(source, "бандл потока расчёта");
+  return { source, modules: files.map(relativeName) };
+}
+
 /** Бандл потока имитации без записи на диск: `{source, modules}`. */
 export async function workerBundle() {
   return workerBundleFrom(await readSources());
@@ -1006,6 +1026,7 @@ export async function buildPage() {
 
   const worker = workerBundleFrom(sources);
   const routingWorker = routingWorkerBundleFrom(sources);
+  const snapshotWorker = snapshotWorkerBundleFrom(sources);
   const script = orderModules(sources)
     .map((file) => {
       const own = stripComments(sources.get(file).source);
@@ -1054,10 +1075,11 @@ export async function buildPage() {
     // Проверка трасс — отдельным файлом: страница получает поток по имени и не
     // несёт вторую копию словаря в себе.
     [ROUTING_WORKER_FILE, routingWorker.source],
+    [SNAPSHOT_WORKER_FILE, snapshotWorker.source],
     // В офлайн-кэш установки идут шрифт и распаковщик кодека: без первого
     // подписи на объекте без сети рисуются запасным шрифтом, без второго не
     // откроется ссылка.
-    [WORKER_FILE, await workerScript(html, [...assetNames, ROUTING_WORKER_FILE, ...VENDOR_CACHED], view)],
+    [WORKER_FILE, await workerScript(html, [...assetNames, ROUTING_WORKER_FILE, SNAPSHOT_WORKER_FILE, ...VENDOR_CACHED], view)],
     // Памятка едет в `dist/` как есть: ни склейки, ни подстановок в ней нет.
     [GUIDE_FILE, await readFile(path.join(webDir, GUIDE_FILE), "utf8")],
   ];

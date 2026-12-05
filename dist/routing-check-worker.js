@@ -1204,7 +1204,18 @@ out.routingSettings = project?.routingSettings || {};
 out.routingVersion = project?.routingVersion || null;
 return out;
 }
+let routingStampScope = null;
+function routingInputStampScope(input, run) {
+const previous = routingStampScope;
+routingStampScope = input && typeof input === "object" ? { input, stamp: routingInputStamp(input) } : null;
+try {
+return run();
+} finally {
+routingStampScope = previous;
+}
+}
 function routingInputStamp(input) {
+if (routingStampScope && input === routingStampScope.input) return routingStampScope.stamp;
 const stable = value => {
 if (Array.isArray(value)) return value.map(stable);
 if (value && typeof value === "object") return Object.fromEntries(Object.keys(value).sort().filter(key => value[key] !== undefined).map(key => [key, stable(value[key])]));
@@ -1828,7 +1839,18 @@ else if ((target.port.signals || []).filter(row => row.signal === contact.signal
 }
 return issues;
 }
+let routingContactGraphScope = null;
+function routingContactGraphWithin(project, run) {
+const previous = routingContactGraphScope;
+routingContactGraphScope = { project, graph: routingContactGraph(project) };
+try {
+return run();
+} finally {
+routingContactGraphScope = previous;
+}
+}
 function routingContactGraph(project) {
+if (routingContactGraphScope && project === routingContactGraphScope.project) return routingContactGraphScope.graph;
 const contacts = new Map(); const parents = new Map(); const terminalLinks = new Map(); const problems = []; const wires = []; const adjacency = new Map();
 const lines = new Map((project.routingLines || []).map(line => [line.id, line]));
 const find = key => { let root = key; while (parents.get(root) !== root) root = parents.get(root); let current = key; while (current !== root) { const next = parents.get(current); parents.set(current, root); current = next; } return root; };
@@ -4438,6 +4460,7 @@ run: "Предложить размещение", stop: "Отменить пои
 variantHeaders: ["Вариант", "Новых БП", "DC, м", "AC, м", "Действие"], supplyHeaders: ["БП / место", "Участки", "Нагрузка / доступно, W", "Выход, V"], routeHeaders: ["Кабель", "Система", "Длина, м"],
 },
 routingCalculation: {
+"loading": "Считаем пути и ведомости…",
 "placement": "Размещение БП",
 "ledSupply": "Питание лент",
 "ledHint": "Ручные участки и точки сохраняются. Номинальная модель CV отдельно проверяет кабели, контроллер, БП и внутренний предел ленты. Равномерность свечения не моделируется.",
@@ -5339,6 +5362,20 @@ steps: [
 "Проверяем, что лампочка действительно горит…",
 "Напоминаем термостату, что зима кончилась…",
 "Вспоминаем, от чего этот автомат…",
+"Считаем метраж кабеля…",
+"Сверяем раскладку в двери…",
+"Ищем свободное место в щите…",
+"Раскладываем кабели по полкам…",
+"Сверяем коробки на потолке…",
+"Пересчитываем запас на повороты…",
+"Уточняем у линии, куда она шла…",
+"Разнимаем спорящие пучки…",
+"Проверяем, что DALI не обиделся…",
+"Записываем каждого в ведомость…",
+"Считаем, сколько меди просят…",
+"Напоминаем кабелю, что он не змея…",
+"Округляем до десятых метра…",
+"Ищем конец, который только что был…",
 ],
 },
 app: {

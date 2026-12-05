@@ -8,6 +8,8 @@ import { buildRoutingOutputSnapshot, routingOutputCell, routingReportOutputState
 import { routingWorkspaceChecks } from "../projectChecks.js";
 import { exportRoutingDialog } from "./export.js";
 import { routingRuleSet } from "../routing/rules.js";
+import { routingSnapshotRequest, routingSnapshotCached } from "../routingCheckClient.js";
+import { busyShow, busyHide } from "./busy.js";
 import { strings, text } from "../strings.js";
 import { uiEl, uiButton, uiField, uiModal } from "./ui.js";
 
@@ -29,7 +31,8 @@ export function openRoutingCalculation(api,options={}) {
   const electricalDrafts=new Map();let electricalPreview=null;let electricalLineId=options.lineId||"";
   let mode=options.page||"library",family=options.family||"cable",targetValue=options.target?options.target.collection+":"+options.target.id:"",unsubscribe=()=>{},closed=false;
   const error=uiEl("p",{class:"routing-error",attrs:{role:"alert","data-passport-error":""}});
-  const close=()=>{stopPlacement();closed=true;unsubscribe();document.removeEventListener("keydown",trapCalculationFocus);modal.close();options.onClose?.();};
+  let quantityBusy=false;
+  const close=()=>{stopPlacement();closed=true;unsubscribe();if(quantityBusy){busyHide();quantityBusy=false;}document.removeEventListener("keydown",trapCalculationFocus);modal.close();options.onClose?.();};
   const modal=uiModal({title:w.title,body,actions:[uiButton(w.close,{attrs:{"data-routing-calculation-close":""},on:{click:close}})],onCancel:close});
   modal.card.classList.add("routing-calculation-modal");
   const modalHead=uiEl("div",{class:"routing-calculation-head"});
@@ -186,15 +189,31 @@ export function openRoutingCalculation(api,options={}) {
       const patch=cable?{put:{routingCables:[{...cable,allowance:next}]}}:{settings:next};if(commit({patch},w.allowances,p))render();
     });body.append(form);
   }
+  let quantityPending=null;
   function quantitySnapshot(){
     const p=project(),reports=routingWorkspaceChecks.reports(p);
-    if(quantityView?.project!==p || quantityView?.reports!==reports){
-      quantityView={project:p,reports,snapshot:buildRoutingOutputSnapshot(p,{reports,readonly:!appAllows("checkRouting",api.getState()),print:false})};
-    }
-    return quantityView.snapshot;
+    if(quantityView?.project===p && quantityView?.reports===reports)return quantityView.snapshot;
+    // Снимок считает пути и все ведомости секундами. Его считает отдельный
+    // поток, а окно показывает модель и подсказки; главная нить остаётся живой.
+    const cached=routingSnapshotCached(p);
+    if(cached){quantityView={project:p,reports,snapshot:cached};return cached;}
+    if(quantityPending?.project===p && quantityPending.reports===reports)return null;
+    const options={reports,readonly:!appAllows("checkRouting",api.getState()),print:false};
+    quantityPending={project:p,reports};
+    if(!quantityBusy){quantityBusy=true;busyShow();}
+    routingSnapshotRequest(p,options,result=>{
+      if(quantityBusy){busyHide();quantityBusy=false;}
+      if(quantityPending?.project===p)quantityPending=null;
+      const snapshot=result.error?buildRoutingOutputSnapshot(p,options):result.snapshot;
+      quantityView={project:p,reports,snapshot};
+      if(!closed)render();
+    });
+    return null;
   }
   function summary(){
-    const snapshot=quantitySnapshot(), schedule=snapshot.schedule;
+    const snapshot=quantitySnapshot();
+    if(!snapshot){body.append(uiEl("p",{class:"routing-note",attrs:{"data-cable-summary-loading":""},text:w.loading}));return;}
+    const schedule=snapshot.schedule;
     body.append(uiEl("p",{class:"routing-note",text:w.summaryHint}));
     if(!schedule?.cables?.length){body.append(uiEl("p",{attrs:{"data-cable-summary-empty":""},text:w.emptySummary}));return;}
     const rows=routingCableTypeSummary(schedule.cables);
@@ -216,7 +235,9 @@ export function openRoutingCalculation(api,options={}) {
   }
   function journal(){
     const words=strings.routingOutput;
-    const snapshot=quantitySnapshot(), schedule=snapshot.schedule;
+    const snapshot=quantitySnapshot();
+    if(!snapshot){body.append(uiEl("p",{class:"routing-note",attrs:{"data-cable-journal-loading":""},text:w.loading}));return;}
+    const schedule=snapshot.schedule;
     body.append(uiEl("div",{class:"routing-actions"},[uiButton(words.title,{attrs:{"data-routing-output-open":""},on:{click:()=>exportRoutingDialog(api,snapshot)}})]));
     if (schedule) body.append(uiEl("p",{attrs:{"data-quantity-status":schedule.report.status},text:w[schedule.report.status]}));
     if (!snapshot.tables.some(table=>table.kind==="journal" && table.rows.length)) body.append(uiEl("p",{text:w.emptyJournal}));

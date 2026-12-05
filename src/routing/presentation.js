@@ -5,11 +5,10 @@ import { electricalPointRow, electricalMarkIsPhysical, electricalGroupRows, elec
 import { buildCalculationInput, calculateCableQuantities, routingElectricalReportState, routingLedReportState } from "./calculations.js";
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry, routingPassageStamp, routingPointWorld } from "./geometry.js";
 import { routingLaidCablePath, routingSegmentLayout } from "./layout.js";
-import { routingState, routingDecisionValid, routingDecisionStamp } from "./model.js";
+import { routingState, routingDecisionValid, routingDecisionStamp, routingInputStampScope } from "./model.js";
 import { validateRouting, routingIssueState } from "./checks.js";
 
 import { labelOf, planMmToFraction } from "../model.js";
-import { toCsv } from "../tables.js";
 import { strings, text } from "../strings.js";
 
 /** Display-only fallback: an unnamed physical node is not a missing reference. */
@@ -1075,6 +1074,11 @@ function routingFreezeOutput(item) {
 /** Create once when a set of floors is selected. File retries retain this object. */
 export function buildRoutingOutputSnapshot(source, options = {}) {
   const project=structuredClone(source);
+  // Объект ниже не меняется до конца снимка: печать проекта считается один
+  // раз, а не в каждой ведомости.
+  return routingInputStampScope(project, () => buildRoutingOutputSnapshotOf(project, source, options));
+}
+function buildRoutingOutputSnapshotOf(project, source, options) {
   const reports=structuredClone(routingOutputReports(source,options.reports));
   const view=buildRoutingView(project,null,{reports,exactReports:true,readonly:options.readonly});
   const schemes=options.schemes || project.schemes;
@@ -1100,9 +1104,7 @@ export function buildRoutingOutputSnapshot(source, options = {}) {
   return routingFreezeOutput({project,createdAt,revision,reports,view:tableView,schedule,tables,sheets});
 }
 
-export function routingOutputCsv(table) {
-  return toCsv({columns:table.headers,rows:table.rows.map(cells=>({cells}))},{safeText:true});
-}
+
 
 // Все новые ведомости строятся из тех же назначений, что редактор.
 export function electricalProjectTables(project,options={}) {
