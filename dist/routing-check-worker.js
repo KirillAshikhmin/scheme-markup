@@ -433,40 +433,109 @@ gapMm: gap,
 heightMm: layoutNumber(layout?.heightMm) ? layout.heightMm : null,
 };
 }
-function routingLaidCablePath(project, cableId, geometry) {
+function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
+const out = [];
+const xy = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+const zOf = point => Number.isFinite(point.z) ? point.z : null;
+let prevEnd = null;
+let prevDir = null;
+let prevOffset = 0;
+let prevVertex = null;
+const arc = (vertex, from, to, radius, z) => {
+const a1 = Math.atan2(from.y - vertex.y, from.x - vertex.x);
+const a2 = Math.atan2(to.y - vertex.y, to.x - vertex.x);
+let delta = (a2 - a1 + Math.PI * 2) % (Math.PI * 2);
+const direction = delta <= Math.PI ? 1 : -1;
+if (delta > Math.PI) delta = Math.PI * 2 - delta;
+const steps = Math.max(1, Math.ceil(delta / (stepDeg * Math.PI / 180)));
+for (let i = 1; i <= steps; i += 1) {
+const angle = a1 + direction * delta * i / steps;
+out.push({ x: vertex.x + radius * Math.cos(angle), y: vertex.y + radius * Math.sin(angle), z });
+}
+};
+for (const [from, to, offsetMm] of edges) {
+const length = xy(from, to);
+if (length < 1e-6) {
+if (!prevEnd) out.push({ x: from.x, y: from.y, z: zOf(from) ?? prevEnd?.z ?? null });
+out.push({ x: to.x, y: to.y, z: zOf(to) ?? prevEnd?.z ?? null });
+prevEnd = { x: to.x, y: to.y, z: zOf(to) ?? prevEnd?.z ?? null };
+prevDir = null; prevOffset = offsetMm; prevVertex = to;
+continue;
+}
+const nx = -(to.y - from.y) / length, ny = (to.x - from.x) / length;
+const z = zOf(to) ?? zOf(from) ?? prevEnd?.z ?? null;
+const a = { x: from.x + nx * offsetMm, y: from.y + ny * offsetMm, z: zOf(from) ?? z };
+const b = { x: to.x + nx * offsetMm, y: to.y + ny * offsetMm, z };
+const dir = { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
+if (!prevEnd) {
+out.push(a);
+} else {
+const angle = prevDir ? prevDir.x * dir.y - prevDir.y * dir.x : 0;
+const straight = prevDir && Math.abs(angle) < 1e-9;
+const jump = xy(prevEnd, a);
+if (!straight && jump > 1e-6 && Math.abs(prevOffset) > 1e-6 && Math.abs(offsetMm - prevOffset) < 1e-6 && prevVertex) {
+arc(prevVertex, prevEnd, a, Math.abs(offsetMm), z);
+} else if (jump > 1e-6) {
+out.push(a);
+}
+}
+out.push(b);
+prevEnd = b; prevDir = dir; prevOffset = offsetMm; prevVertex = to;
+}
+return out;
+}
+function routingLaidCablePath(project, cableId, geometry, options = {}) {
 const cable = (project.routingCables || []).find(row => row.id === cableId);
 if (!cable) return null;
 const segmentById = new Map((geometry.segments || []).map(segment => [segment.id, segment]));
 const layouts = new Map();
-const layoutOf = id => { if (!layouts.has(id)) layouts.set(id, routingSegmentLayout(project, id)); return layouts.get(id); };
-const points = [];
+const layoutOf = id => {
+if (!layouts.has(id)) {
+const saved = routingSegmentLayout(project, id);
+layouts.set(id, options.auto && !saved?.configured ? routingAutoLayout(project, id, geometry) : saved);
+}
+return layouts.get(id);
+};
+const pieces = [];
 let axisLengthMm = 0;
 let laid = false;
+let current = null;
 for (const step of cable.walk || []) {
 const segment = segmentById.get(step.segmentId);
 if (!segment?.points?.length) return null;
 const source = step.reverse ? [...segment.points].reverse() : segment.points;
 axisLengthMm += Number.isFinite(segment.lengthMm) ? segment.lengthMm : source.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - source[index].x, point.y - source[index].y, point.z - source[index].z), 0);
 const layout = layoutOf(segment.id);
-const place = layout?.configured ? layout.offsets?.get(cable.id) : null;
-let shifted = source;
-if (place) {
-laid = true;
-const side = layout.side === "right" ? -1 : 1;
-shifted = source.map((point, index) => {
-const before = source[Math.max(0, index - 1)], after = source[Math.min(source.length - 1, index + 1)];
-const dx = after.x - before.x, dy = after.y - before.y, length = Math.hypot(dx, dy) || 1;
-const shift = side * place.offsetMm;
-return { x: point.x - dy / length * shift, y: point.y + dx / length * shift, z: point.z };
-});
-}
-for (const point of shifted) {
-const last = points.at(-1);
-if (!last || Math.hypot(point.x - last.x, point.y - last.y, point.z - last.z) > 1e-9) points.push(point);
+const place = layout?.offsets?.get(cable.id);
+const side = layout?.side === "right" ? -1 : 1;
+const offsetMm = place ? side * place.offsetMm : 0;
+if (place) laid = true;
+if (!current) current = { schemeId: step.reverse ? segment.toSchemeId : segment.schemeId, toSchemeId: step.reverse ? segment.schemeId : segment.toSchemeId, edges: [] };
+for (let i = 1; i < source.length; i += 1) current.edges.push([source[i - 1], source[i], offsetMm]);
+const next = step.reverse ? segment.schemeId : segment.toSchemeId;
+if (next !== current.schemeId || step === cable.walk.at(-1)) {
+pieces.push({ ...current, points: routingOffsetPolyline(current.edges) });
+current = null;
 }
 }
+const points = pieces.flatMap(piece => piece.points);
 const lengthMm = points.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - points[index].x, point.y - points[index].y, point.z - points[index].z), 0);
-return { points, lengthMm, axisLengthMm, laid };
+return { points, pieces, lengthMm, axisLengthMm, laid };
+}
+const routingLaidPathsCache = new WeakMap();
+function routingLaidCablePaths(project, geometry, options = {}) {
+const key = options.auto ? "auto" : "saved";
+let cached = routingLaidPathsCache.get(project);
+if (!cached) { cached = new Map(); routingLaidPathsCache.set(project, cached); }
+if (!cached.get(key) || cached.get(key).geometry !== geometry) {
+const paths = new Map();
+for (const cable of project.routingCables || []) {
+const laid = routingLaidCablePath(project, cable.id, geometry, options);
+if (laid) paths.set(cable.id, laid);
+}
+cached.set(key, { geometry, paths });
+}
+return cached.get(key).paths;
 }
 function routingLayoutOrderProposal(project, segmentId, geometry = null) {
 const segment = (project.routingSegments || []).find(row => row.id === segmentId);
