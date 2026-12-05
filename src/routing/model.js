@@ -1,6 +1,7 @@
 import {EQUIPMENT_PERSISTED_COLLECTIONS} from "../equipmentStorage.js";
 import { routingTerminalRecordValid } from "./terminalData.js";
 import { ROUTING_NETWORK_SYSTEMS, routingNetworkSettingsValid, routingSeparationRulesValid } from "./networkData.js";
+import { routingSegmentLayoutValid } from "./layout.js";
 import { slopeContourSimple } from "../slopeEditing.js";
 // Монтажный граф не зависит от имитации дома, DOM и файлов. Касса ID и
 // запись снимка остаются в model.js; этот модуль готовит и проверяет данные.
@@ -245,7 +246,7 @@ function routingRecordValid(kind, item) {
       && routingPresetRowValid(item.data.connection);
   }
   if (kind === "routingNodes") return typeof item.schemeId === "string" && ["waypoint", "port", "junction", "ledFeed", "powerSupply", "controller"].includes(item.kind) && typeof item.label === "string" && item.position && [item.position.xMm, item.position.yMm, item.position.offsetMm].every(Number.isFinite) && ["floor", "ceiling", "absolute"].includes(item.position.zRef) && (item.position.zRef === "absolute" || item.position.offsetMm >= 0) && (!item.ports || Array.isArray(item.ports) && item.ports.every(port => typeof port.label === "string" && typeof port.kind === "string" && Array.isArray(port.signals) && (!Object.hasOwn(port, "channel") || Number.isInteger(port.channel) && port.channel >= 1)));
-  if (kind === "routingSegments") return typeof item.fromNodeId === "string" && typeof item.toNodeId === "string" && typeof item.locked === "boolean";
+  if (kind === "routingSegments") return typeof item.fromNodeId === "string" && typeof item.toNodeId === "string" && typeof item.locked === "boolean" && routingSegmentLayoutValid(item.layout);
   if (kind === "routingLines") return ROUTING_SYSTEMS.includes(item.system) && typeof item.label === "string" && typeof item.topology === "string" && item.source && typeof item.source.portId === "string" && Array.isArray(item.members) && item.members.every(member => typeof member.portId === "string") && item.settings && item.review;
   if (kind === "routingCables") return typeof item.label === "string" && item.from && item.to && ["connected", "reserve"].includes(item.status) && Array.isArray(item.walk) && item.walk.every(step => typeof step.segmentId === "string" && typeof step.reverse === "boolean") && Array.isArray(item.roles) && item.roles.every(role => typeof role.lineId === "string" && Array.isArray(role.coreMap)) && item.allowance && item.review && Object.values(item.allowance).every(value => value === null || typeof value === "number" && value >= 0);
   if (kind === "routingConstraints") return routingConstraintValid(item);

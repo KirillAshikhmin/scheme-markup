@@ -9,7 +9,7 @@ function routingSegmentSystems(cables) {
   return routingSystemList(cables.flatMap(cable => cable?.systems?.length ? cable.systems : cable?.system ? [cable.system] : []));
 }
 
-export function routingPlanItems(geometry, cables, schemeId, selectedCableId = null, issues = null) {
+export function routingPlanItems(geometry, cables, schemeId, selectedCableId = null, issues = null, layoutBySegment = null) {
   const floor = geometry.floors.find(item => item.schemeId === schemeId);
   const origin = floor?.originMm || { x: 0, y: 0 };
   const nodes = new Map(geometry.nodes.map(node => [node.id, node]));
@@ -39,7 +39,7 @@ export function routingPlanItems(geometry, cables, schemeId, selectedCableId = n
     if (!owners.length || !onFloor(a) && !onFloor(b)) return [];
     const points = segment.points.length ? segment.points.map(local) : [a, b].filter(Boolean).map(node => ({ x: node.position.xMm, y: node.position.yMm, z: node.xyzMm?.z ?? null }));
     const issues = issuesBySegment.get(segment.id) || [];
-    return [{ ...segment, points, systems: routingSegmentSystems(owners), cableIds: owners.map(c => c.id), cableLabels: owners.map(c => c.label), selected: activeIds.has(segment.id), reserve: owners.every(c => c.status === "reserve"), issues }];
+    return [{ ...segment, points, systems: routingSegmentSystems(owners), cableIds: owners.map(c => c.id), cableLabels: owners.map(c => c.label), selected: activeIds.has(segment.id), selectedCableIds: [...selectedIds], reserve: owners.every(c => c.status === "reserve"), issues, layout: layoutBySegment?.get(segment.id) || null }];
   });
   const activeNodes = new Set(segments.filter(s => s.selected).flatMap(s => [s.fromNodeId, s.toNodeId]));
   const handles = geometry.nodes.filter(node => activeNodes.has(node.id) && onFloor(node)).map(node => ({ kind: "node", id: node.id, point: { x: node.position.xMm, y: node.position.yMm }, xyzMm: node.xyzMm }));
@@ -248,6 +248,29 @@ export function drawRoutingPlan(ctx, items, view, { editSelection = null, editin
     const focused = editSelection?.kind === "segment" && editSelection.id === segment.id;
     if (segment.points.length < 2) continue;
     const points = segment.points.map(screen);
+    // Монтажная раскладка: каждый физический кабель — своей линией на своём
+    // месте. Базовая ось остаётся тонким пунктиром для привязки.
+    if (segment.layout?.offsets?.size) {
+      const layout = segment.layout;
+      const exceeded = layout.problems?.some(problem => problem.code === "layoutWidthExceeded");
+      routingStrokePath(ctx, points, { color: exceeded ? "#b42330" : "#94a3b8", width: 1, dash: [3, 3], alpha: .55 });
+      const side = layout.side === "right" ? -1 : 1;
+      const color = routingSystemPaint(segment.systems?.[0] || "power").ink;
+      for (const cableId of segment.cableIds) {
+        const place = layout.offsets.get(cableId);
+        if (!place) continue;
+        const shifted = points.map((point, index) => {
+          const before = points[Math.max(0, index - 1)], after = points[Math.min(points.length - 1, index + 1)];
+          const dx = after.x - before.x, dy = after.y - before.y, length = Math.hypot(dx, dy) || 1;
+          const shift = side * place.offsetMm * view.zoom;
+          return { x: point.x - dy / length * shift, y: point.y + dx / length * shift };
+        });
+        const picked = segment.selectedCableIds?.includes(cableId);
+        if (picked) routingStrokePath(ctx, shifted, { color: "#f59e0b", width: 9, alpha: .4 });
+        routingStrokePath(ctx, shifted, { color, width: picked ? 3.4 : 1.8, alpha: .95 });
+      }
+      continue;
+    }
     const systems = segment.systems || [];
     const reserve = segment.reserve === true;
     const failed = segment.issues.some(issue => issue.severity === "error");

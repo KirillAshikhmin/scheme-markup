@@ -30,6 +30,7 @@ import { routingPlanItems, drawRoutingPlan, hitRoutingPlan, routingPlanLegend, r
 import { ROUTING_SYSTEM_ORDER, routingSystemPaint, routingSystemList, routingSystemText } from "../routing/systemStyle.js";
 import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry, routingLedGeometry, routingLedHostGeometry, routingLedHostStamp, routingLedPoint } from "../routing/geometry.js";
 import { routingCheckRequest, routingCheckCancel, routingCheckCached } from "../routingCheckClient.js";
+import { routingSegmentLayout } from "../routing/layout.js";
 import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingRoomIndex, routingIssueRooms, routingSelectionCableIds, routingLineMarks } from "../routing/presentation.js";
 import { canvasCommit } from "../canvas.js";
 import { drawDrawing, drawMeasure, drawingUnitBridge, drawFont, draftSnap } from "../render.js";
@@ -207,6 +208,7 @@ function mountRouting(host, api) {
   root.dataset.display=display; root.dataset.pane="";
   let editSelection = null;
   let routeEditCableId = null;
+  let routingLayoutShown = false;
   let gesture = null;
   let planItems = null;
   let labelItems = [];
@@ -427,7 +429,10 @@ function mountRouting(host, api) {
     const measured=measuring() && measureEnds("drawing",measureKeyOf(state));
     if(measured?.from && measured.to)drawMeasure(ctx,bridge.toScreen(measured.from),bridge.toScreen(measured.to),measureDrawingLines(measured.from,measured.to));
     const shown = gesture?.previewData || data;
-    planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, routingSelectionCableIds(state.project, state.routingSelection), shown.problems);
+    const layoutBySegment = routingLayoutShown
+      ? new Map((state.project.routingSegments || []).filter(segment => segment.layout).map(segment => [segment.id, routingSegmentLayout(state.project, segment.id)]))
+      : null;
+    planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, routingSelectionCableIds(state.project, state.routingSelection), shown.problems, layoutBySegment);
     const passageById = new Map((data.passages || []).map(passage => [passage.id, passage]));
     for (const obstacle of planItems.obstacles) if (obstacle.kind === "passage") obstacle.passageConfirmed = passageById.get(obstacle.id)?.confirmed === true;
     const legendItems=routingPlanLegend(planItems),nextLegend=JSON.stringify(legendItems.map(row=>[row.key,row.mark]));
@@ -712,6 +717,69 @@ function mountRouting(host, api) {
       groupForm.append(uiField(words.group,groupInput),submitButton());
       groupForm.addEventListener("submit",event=>{event.preventDefault();commitPatch({put:{routingLines:[{...line,settings:{...line.settings,group:groupInput.value}}]}},words.groupSaved,error);});right.append(groupForm);
       heightFields(right, line.settings.mount, words.groupHeight, { lineId: line.id });
+    }
+    // Физическая раскладка выбранного участка: ширина, просвет, высота и
+    // сторона. Ряды и порядок кабелей — следующие шаги; здесь показывается
+    // фактическая занятая ширина и нехватка.
+    // Данные кабеля для раскладки: проектный диаметр и радиус изгиба с
+    // источником. Пустое значение не подменяет паспорт.
+    if (appAllows("editRouting", getState())) {
+      const cableLayout = cable.layout || {};
+      const cableForm = uiEl("form", { class: "routing-form" });
+      const diameter = numberInput(cableLayout.diameterMm, "cableDiameterMm", false); diameter.min = "0";
+      const diameterSource = uiEl("input", { class: "ui-input", value: cableLayout.source || "", attrs: { name: "cableDiameterSource" } });
+      const bend = numberInput(cableLayout.bendRadiusMm, "cableBendMm", false); bend.min = "0";
+      const bendBasis = routingSelectControl(Object.entries(words.bendBases), cableLayout.bendBasis || "axis");
+      bendBasis.name = "cableBendBasis";
+      const bendSource = uiEl("input", { class: "ui-input", value: cableLayout.bendSource || "", attrs: { name: "cableBendSource" } });
+      const cableError = errorNode();
+      cableForm.append(uiEl("p", { text: words.cableDiameterHint }), uiField(words.cableDiameter, diameter), uiField(words.cableDiameterSource, diameterSource),
+        uiField(words.bendRadius, bend), uiField(words.bendBasis, bendBasis), uiField(words.bendSource, bendSource), cableError, submitButton());
+      cableForm.addEventListener("submit", event => {
+        event.preventDefault();
+        if (!cableForm.reportValidity()) return;
+        const next = { ...cableLayout };
+        for (const [key, input] of [["diameterMm", diameter], ["bendRadiusMm", bend]]) {
+          const value = numberValue(input);
+          if (value == null) delete next[key]; else next[key] = value;
+        }
+        for (const [key, input] of [["source", diameterSource], ["bendSource", bendSource]]) {
+          const value = input.value.trim();
+          if (value) next[key] = value; else delete next[key];
+        }
+        next.bendBasis = bendBasis.value;
+        commitPatch({ put: { routingCables: [{ ...cable, layout: next }] } }, words.layoutSave, cableError);
+      });
+      right.append(cableForm);
+    }
+    const layoutSegment = segment || segments[0];
+    if (layoutSegment) {
+      const layout = layoutSegment.layout || {};
+      const box = uiEl("fieldset", {}, [uiEl("legend", { text: words.layoutTitle })]);
+      const info = routingSegmentLayout(project, layoutSegment.id);
+      if (info?.configured && info.availableWidth != null) box.append(uiEl("p", { text: text("routing.layoutUsed", { used: Math.round(info.usedWidth), available: Math.round(info.availableWidth), deficit: Math.round(info.deficitMm || 0) }) }));
+      if (info) box.append(uiEl("p", { text: text("routing.layoutOffsets", { placed: info.offsets.size, total: info.offsets.size + info.unplaced.length }) }));
+      if (info?.unknown.length) box.append(uiEl("p", { class: "routing-error", text: text("routing.layoutUnknown", { count: info.unknown.length }) }));
+      const layoutForm = uiEl("form", { class: "routing-form" });
+      const width = numberInput(layout.widthMm, "layoutWidthMm", false); width.min = "0";
+      const gap = numberInput(layout.gapMm, "layoutGapMm", false); gap.min = "0";
+      const height = numberInput(layout.heightMm, "layoutHeightMm", false); height.min = "0";
+      const side = routingSelectControl(Object.entries(words.layoutSides), layout.side || "left");
+      side.name = "layoutSide";
+      const layoutError = errorNode();
+      layoutForm.append(uiField(words.layoutWidth, width), uiField(words.layoutGap, gap), uiField(words.layoutHeight, height), uiField(words.layoutSide, side), layoutError, submitButton());
+      layoutForm.addEventListener("submit", event => {
+        event.preventDefault();
+        if (!layoutForm.reportValidity()) return;
+        const next = { ...layout, side: side.value };
+        for (const [key, input] of [["widthMm", width], ["gapMm", gap], ["heightMm", height]]) {
+          const value = numberValue(input);
+          if (value == null) delete next[key]; else next[key] = value;
+        }
+        commitPatch({ put: { routingSegments: [{ ...layoutSegment, layout: next }] } }, words.layoutSave, layoutError);
+      });
+      box.append(layoutForm);
+      right.append(box);
     }
     const choose = routingSelectControl([["", words.noSelection], ...segments.map((s, i) => [s.id, words.segment + " " + (i + 1)])], segment?.id || "", event => { editSelection = event.target.value ? { kind: "segment", id: event.target.value } : null; showProperties(); paint(); });
     right.append(uiField(words.segment, choose));
@@ -1644,6 +1712,7 @@ function mountRouting(host, api) {
     dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("minus", { title: strings.routing.zoomOut, on: { click: () => changeZoom(1 / 1.2) } }), uiIconButton("plus", { title: strings.routing.zoomIn, on: { click: () => changeZoom(1.2) } }), ...(state.layout !== "desktop" ? [uiButton(root.classList.contains("is-plan-only") ? words.panels : words.planOnly, { on: { click: () => { if (getState().layout === "desktop") document.querySelector("#workspace-focus button")?.click(); else root.classList.toggle("is-plan-only"); if(compact())root.dataset.pane=root.classList.contains("is-plan-only")?"":"lines"; render(); } } })] : []));
     if (appAllows("editRouting", state)) dock.append(uiButton(words.create, { class: "ui-btn ui-btn--primary", on: { click: showForm } }), uiButton(words.plannerTitle, { attrs: { "data-routing-plan": "" }, on: { click: () => showPlanner() } }));
     dock.prepend(uiButton(words.plan,{attrs:{"data-routing-display":"plan","aria-pressed":String(display==="plan")},on:{click:()=>{if(compact())root.dataset.pane="";switchDisplay("plan");}}}),uiButton("3D",{attrs:{"data-routing-display":"volume","aria-pressed":String(display==="volume")},on:{click:()=>{switchDisplay("volume");fitVolume();}}}));
+    dock.append(uiButton(words.layoutMode,{class:"ui-btn"+(routingLayoutShown?" is-on":""),title:words.layoutHint,attrs:{"data-routing-layout-mode":"","aria-pressed":String(routingLayoutShown)},on:{click:()=>{routingLayoutShown=!routingLayoutShown;render();paint();}}}));
     if (appAllows("checkRouting",state)) dock.append(uiButton(words.check,{attrs:{"data-routing-check":""},on:{click:runChecks}}));
     if(display==="volume"){
       const params=volumeParamsRead();
