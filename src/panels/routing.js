@@ -30,7 +30,8 @@ import { routingEditPatch, routingAffectedCables } from "../routing/editing.js";
 import { routingPlanItems, drawRoutingPlan, hitRoutingPlan, routingPlanLegend, routingPlanLabels, layoutRoutingLabels, drawRoutingLabels } from "../routing/render.js";
 import { ROUTING_SYSTEM_ORDER, routingSystemPaint, routingSystemList, routingSystemText } from "../routing/systemStyle.js";
 import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry, routingLedGeometry, routingLedHostGeometry, routingLedHostStamp, routingLedPoint } from "../routing/geometry.js";
-import { routingCheckRequest, routingCheckCancel, routingCheckCached } from "../routingCheckClient.js";
+import { routingCheckRequest, routingCheckCancel, routingCheckCached, routingReportsRequest } from "../routingCheckClient.js";
+import { busyShow, busyHide } from "./busy.js";
 import { routingSegmentLayout, routingLayoutOrderProposal, routingAutoLayout, routingAutoLayoutMap, routingLaidCablePaths } from "../routing/layout.js";
 import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingRoomIndex, routingCableInRoom, routingIssueRooms, routingSelectionCableIds, routingLineMarks, routingCabinetNodeIds } from "../routing/presentation.js";
 import { canvasCommit } from "../canvas.js";
@@ -1303,15 +1304,43 @@ function mountRouting(host, api) {
     checksProject = project; checksIssues = null; checksPending = true; checksCancelled = false;
     const token = ++checksToken;
     notice = words.issueCheckPending;
+    busyShow();
     render();
-    // Тяжёлая проверка запускается следующим кадром: сначала видно состояние
-    // «выполняется», отмена до запуска не считается.
-    setTimeout(() => {
+    // Отчёты («Проверить») считаются в потоке: перебор всех кабелей занимает
+    // секунды, и держать их на главной нити нельзя — окно ожидания тогда
+    // замёрзло бы вместе с интерфейсом. Замечания спрашиваются там же, в
+    // потоке проверок; окно уходит, когда готовы оба ответа.
+    let waiting = 2;
+    const finish = () => {
+      waiting -= 1;
+      if (waiting > 0) return;
+      busyHide();
       if (token !== checksToken || checksCancelled || getState().project !== project) return;
-      routingWorkspaceChecks.run(project);
-      checksPending = false; checksProject = null;
       render();
-    }, 100);
+    };
+    routingReportsRequest(project, result => {
+      if (token !== checksToken || checksCancelled || getState().project !== project) { finish(); return; }
+      if (result.error) {
+        // Поток недоступен — считаем здесь, как прежде.
+        setTimeout(() => {
+          if (token !== checksToken || checksCancelled || getState().project !== project) { finish(); return; }
+          routingWorkspaceChecks.run(project);
+          checksPending = false; checksProject = null;
+          finish();
+        }, 0);
+        return;
+      }
+      routingWorkspaceChecks.adopt(project, result.reports);
+      checksPending = false; checksProject = null;
+      finish();
+    });
+    routingCheckRequest(project, null, result => {
+      if (token === checksToken && !checksCancelled && getState().project === project && !result.error) {
+        checksIssues = result.issues;
+        checksProject = project;
+      }
+      finish();
+    });
   }
 
   function volumeGround() { return volumeSceneData?.stackMm?.bottomMm ?? volumeSceneData?.groundMm ?? 0; }

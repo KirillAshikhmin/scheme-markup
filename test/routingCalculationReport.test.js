@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildElectricalReport } from "../src/routing/calculations.js";
-import { buildRoutingOutputSnapshot, routingOutputCsv } from "../src/routing/presentation.js";
+import { buildRoutingOutputSnapshot } from "../src/routing/presentation.js";
+import { routingOutputCsv } from "../src/routing/outputCsv.js";
 import { quantityFixture } from "./routingSchedule.test.js";
 
 test("changing installed allowance stales a saved report without altering a selected export", () => {
