@@ -8016,7 +8016,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5186870;
+    var PAGE_BYTES = 5187170;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -9478,16 +9478,23 @@ points.push({ ...part.b, bend: part.bend });
 }
 }
 const orthogonal = [];
-for (const point of points) {
+const axisAligned = (a, b) => Math.abs(a.x - b.x) < 1e-6 || Math.abs(a.y - b.y) < 1e-6;
+for (let index = 0; index < points.length; index += 1) {
+const point = points[index];
 if (!orthogonal.length) { orthogonal.push(point); continue; }
 const last = orthogonal[orthogonal.length - 1];
 const dx = point.x - last.x, dy = point.y - last.y;
 if (Math.abs(dx) > 1e-6 && Math.abs(dy) > 1e-6) {
-const before = orthogonal.length > 1 ? orthogonal[orthogonal.length - 2] : null;
-const previousHorizontal = before ? Math.abs(last.y - before.y) < 1e-6 : Math.abs(dx) >= Math.abs(dy);
+const previous = points[index - 2] || null;
+const next = points[index + 1] || null;
+const previousAxis = !previous || axisAligned(previous, last);
+const nextAxis = !next || axisAligned(point, next);
+if (previousAxis && nextAxis) {
+const previousHorizontal = previous ? Math.abs(last.y - previous.y) < 1e-6 : Math.abs(dx) >= Math.abs(dy);
 orthogonal.push(previousHorizontal
 ? { x: point.x, y: last.y, z: point.z, bend: point.bend }
 : { x: last.x, y: point.y, z: point.z, bend: point.bend });
+}
 }
 orthogonal.push(point);
 }
