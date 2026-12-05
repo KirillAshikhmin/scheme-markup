@@ -290,6 +290,26 @@ test('разворот участка сохраняет физическую с
   assert.equal(Math.round(backward.points.at(-1).y), 5, 'обратный ход по тому же участку — та же физическая сторона, а не зеркальная');
 });
 
+test('первый спуск у щита начинается в узле: выход из шкафа, а не сбоку', () => {
+  const geometry = { segments: [
+    { id: '1', schemeId: '1', toSchemeId: '1', fromNodeId: 'a', toNodeId: 'b', points: [{ x: 1000, y: 1000, z: 1600 }, { x: 1000, y: 1000, z: 1000 }], lengthMm: 600 },
+    { id: '2', schemeId: '1', toSchemeId: '1', fromNodeId: 'b', toNodeId: 'c', points: [{ x: 1000, y: 1000, z: 1000 }, { x: 2000, y: 1000, z: 1000 }], lengthMm: 1000 },
+  ] };
+  const layout = { rows: [['1', '2']], gapMm: 0, side: 'left' };
+  const project = { routingSegments: [
+      { id: '1', fromNodeId: 'a', toNodeId: 'b', layout },
+      { id: '2', fromNodeId: 'b', toNodeId: 'c', layout: { ...layout, widthMm: 30 } },
+    ], routingCables: [
+      { id: '1', walk: [{ segmentId: '1' }, { segmentId: '2' }], profileSnapshot: { data: { diameterMm: 10 } } },
+      { id: '2', walk: [{ segmentId: '1' }, { segmentId: '2' }], profileSnapshot: { data: { diameterMm: 10 } } },
+    ] };
+  const first = routingLaidCablePath(project, '1', geometry);
+  const second = routingLaidCablePath(project, '2', geometry);
+  assert.ok(Math.abs(first.points[0].y - 1000) < 1e-6 && Math.abs(first.points[0].x - 1000) < 1e-6, 'первый кабель начинается в узле: ' + JSON.stringify(first.points[0]));
+  assert.ok(Math.abs(second.points[0].y - 1000) < 1e-6, 'второй кабель тоже начинается в узле, а не сбоку от шкафа');
+  assert.ok(first.points.some(point => Math.abs(point.y - 1005) < 1e-6) && second.points.some(point => Math.abs(point.y - 1015) < 1e-6), 'веер начинается после выхода, на потолке');
+});
+
 test('прямой коридор держит место кабеля на всех участках', () => {
   const geometry = { segments: [
     { id: '1', schemeId: '1', toSchemeId: '1', fromNodeId: 'a', toNodeId: 'b', points: [{ x: 0, y: 0, z: 1000 }, { x: 1000, y: 0, z: 1000 }], lengthMm: 1000 },
