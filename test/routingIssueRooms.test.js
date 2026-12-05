@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { routingRoomIndex, routingIssueRooms } from '../src/routing/presentation.js';
+import { routingRoomIndex, routingCableInRoom, routingIssueRooms } from '../src/routing/presentation.js';
 
 function fixture() {
   return {
@@ -45,4 +45,27 @@ test('помещение замечания: несколько комнат у 
   project.marks[1].roomId = '2'; project.rooms.push({ id: '2', name: 'Кухня' });
   const index = routingRoomIndex(project);
   assert.deepEqual([...routingIssueRooms(index, { refs: [{ collection: 'routingCables', id: '1' }] })].sort(), ['1', '2']);
+});
+
+test('фильтр по помещению: кабель попадает в комнаты своих концов', () => {
+  const project = fixture();
+  project.marks[1].roomId = '2';
+  const index = routingRoomIndex(project);
+  assert.equal(routingCableInRoom(index, '1', '1'), true);
+  assert.equal(routingCableInRoom(index, '1', '2'), true);
+  assert.equal(routingCableInRoom(index, '1', '3'), false);
+});
+
+test('фильтр по помещению: пустое помещение снимает фильтр', () => {
+  const index = routingRoomIndex(fixture());
+  assert.equal(routingCableInRoom(index, '1', ''), true);
+  assert.equal(routingCableInRoom(null, '1', ''), true);
+});
+
+test('фильтр по помещению: кабель без комнаты ничьим не считается', () => {
+  const project = fixture();
+  project.marks[0].roomId = null;
+  project.marks[1].roomId = null;
+  const index = routingRoomIndex(project);
+  assert.equal(routingCableInRoom(index, '1', '1'), false);
 });

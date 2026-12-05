@@ -4,10 +4,11 @@ import {equipmentEngineeringTables} from "../equipmentReports.js";
 import { electricalPointRow, electricalMarkIsPhysical, electricalGroupRows, electricalAccessOf, electricalProjectIssues } from "./electricalProject.js";
 import { buildCalculationInput, calculateCableQuantities, routingElectricalReportState, routingLedReportState } from "./calculations.js";
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry, routingPassageStamp, routingPointWorld } from "./geometry.js";
-import { routingState } from "./model.js";
+import { routingLaidCablePath, routingSegmentLayout } from "./layout.js";
+import { routingState, routingDecisionValid, routingDecisionStamp } from "./model.js";
 import { validateRouting, routingIssueState } from "./checks.js";
 
-import { labelOf, findScheme, planPixelsPerMeter, schemeWidthPx, schemeHeightPx, schemeAnchorOriginMm } from "../model.js";
+import { labelOf, planMmToFraction } from "../model.js";
 import { toCsv } from "../tables.js";
 import { strings, text } from "../strings.js";
 
@@ -80,10 +81,25 @@ export function routingRoomIndex(project) {
     if (!outlines.has(outline.schemeId)) outlines.set(outline.schemeId, []);
     outlines.get(outline.schemeId).push(outline);
   }
+  const roomCache = new Map();
+  const roomAtFraction = (schemeId, fraction) => {
+    if (!fraction) return null;
+    const found = (outlines.get(schemeId) || []).find(outline => routingFractionInOutline(fraction, outline));
+    return found ? found.roomId : null;
+  };
+  // Комната узла: метка-хозяин, а если её нет (коробка, точка поворота) — место
+  // на плане. Коробки комнат не носят, но стоят в помещении, и кабели,
+  // которые через них идут, должны находиться фильтром этого помещения.
   const nodeRoom = nodeId => {
+    if (roomCache.has(nodeId)) return roomCache.get(nodeId);
     const node = nodes.get(nodeId);
     const mark = node?.host?.markId != null ? marks.get(node.host.markId) : null;
-    return mark?.roomId ?? null;
+    let room = mark?.roomId ?? null;
+    if (!room && node?.position && Number.isFinite(node.position.xMm) && Number.isFinite(node.position.yMm)) {
+      room = roomAtFraction(node.schemeId, planMmToFraction(project, node.schemeId, { x: node.position.xMm, y: node.position.yMm }));
+    }
+    roomCache.set(nodeId, room);
+    return room;
   };
   const cableRooms = new Map();
   for (const cable of project.routingCables || []) {
@@ -96,19 +112,28 @@ export function routingRoomIndex(project) {
   return { project, marks, nodes, outlines, cableRooms, nodeRoom };
 }
 
-function routingPointInOutline(project, schemeId, pointMm, outline) {
-  const scheme = findScheme(project, schemeId);
-  const ppm = planPixelsPerMeter(project, schemeId);
-  if (!scheme || !(ppm > 0) || !Array.isArray(outline.points) || outline.points.length < 3) return false;
-  const origin = schemeAnchorOriginMm(project, schemeId);
-  const x = ((pointMm.x - origin.x) / 1000 * ppm) / schemeWidthPx(scheme);
-  const y = ((pointMm.y - origin.y) / 1000 * ppm) / schemeHeightPx(scheme);
+// Кабель принадлежит помещению, если в нём стоит любой его узел: конец-
+// потребитель, распределительная коробка или проходная точка трассы. Пустое
+// помещение — фильтр снят. Одна дверь и для списка «Кабели», и для «Объёма».
+export function routingCableInRoom(index, cableId, roomId) {
+  if (!roomId) return true;
+  return index?.cableRooms?.get(cableId)?.has(roomId) === true;
+}
+
+// Точка в контуре помещения. Мост «миллиметры трассы → доли плана» — только
+// `planMmToFraction`: он один знает калибровку, начало и поворот плана.
+function routingFractionInOutline(fraction, outline) {
+  if (!fraction || !Array.isArray(outline.points) || outline.points.length < 3) return false;
   let inside = false;
   for (let i = 0, j = outline.points.length - 1; i < outline.points.length; j = i, i += 1) {
     const a = outline.points[i], b = outline.points[j];
-    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+    if (a.y > fraction.y !== b.y > fraction.y && fraction.x < ((b.x - a.x) * (fraction.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
   }
   return inside;
+}
+
+function routingPointInOutline(project, schemeId, pointMm, outline) {
+  return routingFractionInOutline(planMmToFraction(project, schemeId, pointMm), outline);
 }
 
 export function routingIssueRooms(index, issue, target = null) {
@@ -144,9 +169,43 @@ export function routingLineMarks(project, line) {
 
 /** Кабели, которые нужно подсветить для выбранной метки, узла или линии.
  * Светильник тянет за собой выключатели: их маршруты тоже часть цепи. */
+// Цепочка кабеля: вся логическая линия (щит → коробки → потребители) и
+// выключатели, которые управляют её концами. Иначе выделение обрывается на
+// распределительной коробке, хотя провод идёт дальше.
+function routingCircuitCableIds(project, seedId) {
+  const cables = project.routingCables || [];
+  const nodes = new Map((project.routingNodes || []).map(node => [node.id, node]));
+  const ids = new Set([seedId]);
+  const lineIds = new Set((cables.find(cable => cable.id === seedId)?.roles || []).map(role => role.lineId));
+  for (const cable of cables) if ((cable.roles || []).some(role => lineIds.has(role.lineId))) ids.add(cable.id);
+  // Выключатель может быть на другой линии: ищем метки, которые управляют
+  // концами выбранной цепи, и добавляем их кабели.
+  const controlledBy = new Map();
+  for (const mark of project.marks || []) for (const target of mark.electrical?.controlledMarkIds || []) {
+    if (!controlledBy.has(target)) controlledBy.set(target, new Set());
+    controlledBy.get(target).add(mark.id);
+  }
+  const switchMarks = new Set();
+  for (const cable of cables) {
+    if (!ids.has(cable.id)) continue;
+    for (const end of [cable.from, cable.to]) {
+      const markId = nodes.get(end?.nodeId)?.host?.markId;
+      for (const controlling of controlledBy.get(markId) || []) switchMarks.add(controlling);
+    }
+  }
+  const switchLines = new Set();
+  for (const cable of cables) for (const end of [cable.from, cable.to]) {
+    if (!switchMarks.has(nodes.get(end?.nodeId)?.host?.markId)) continue;
+    ids.add(cable.id);
+    for (const role of cable.roles || []) switchLines.add(role.lineId);
+  }
+  for (const cable of cables) if ((cable.roles || []).some(role => switchLines.has(role.lineId))) ids.add(cable.id);
+  return [...ids];
+}
+
 export function routingSelectionCableIds(project, selection) {
   if (!selection) return [];
-  if (selection.kind === "cable") return [selection.id];
+  if (selection.kind === "cable") return routingCircuitCableIds(project, selection.id);
   const cableIds = new Set();
   const lineIds = new Set();
   if (selection.kind === "line") lineIds.add(selection.id);
@@ -186,7 +245,17 @@ export function routingIssueGroups(issues) {
     const point = evidence.pointMm && Number.isFinite(evidence.pointMm.x) ? evidence.pointMm : null;
     let key = issue.key || issue.code || "issue";
     let kind = "row";
-    if (ROUTING_PLACE_CODES.has(issue.code) && (segments.length || point)) {
+    if (issue.code === "passportMissing") {
+      // Паспортные проверки прибора — один открытый пункт: недостающие поля
+      // перечисляются парами внутри, а не отдельным пунктом на каждое поле.
+      const unit = (issue.refs || []).find(ref => ref.collection === "equipmentUnits")?.id;
+      if (unit) key = "passport|unit:" + unit;
+    } else if (issue.code === "passage" && evidence.wallId) {
+      // Проход — один открытый пункт на стену: состояние прохода и все
+      // участки, которые на него опираются.
+      key = "passage|wall:" + evidence.wallId;
+      kind = "place";
+    } else if (ROUTING_PLACE_CODES.has(issue.code) && (segments.length || point)) {
       const place = point
         ? [Math.round(point.x / 500), Math.round(point.y / 500), Math.round((point.z || 0) / 500)].join(",")
         : segments.slice().sort().join(":");
@@ -195,10 +264,11 @@ export function routingIssueGroups(issues) {
     }
     let group = groups.get(key);
     if (!group) {
-      group = { key, code: issue.code, severity: issue.severity || "incomplete", kind, pointMm: point, issues: [] };
+      group = { key, code: issue.code, severity: issue.severity || "incomplete", kind, pointMm: point, issues: [], segments: new Set() };
       groups.set(key, group);
     }
     group.issues.push(issue);
+    if (segments.length) for (const id of segments) group.segments.add(id);
     if ((ROUTING_ISSUE_RANK[issue.severity] ?? 3) < (ROUTING_ISSUE_RANK[group.severity] ?? 3)) group.severity = issue.severity;
     if (!group.pointMm && point) group.pointMm = point;
   }
@@ -306,15 +376,26 @@ export function buildRoutingView(project, selection = null, context = {}) {
     const routingEndpointLabel = (end,node) => !node || end.portId && !node.ports?.some(port=>port.id===end.portId)
       || cable.status!=="reserve" && !end.portId ? null : routingNodeLabel(project,node);
     const path = routingCablePath(project,cable.id,geometry);
+    // Заданная раскладка — своя ось кабеля; на поворотах её длина отличается
+    // от общей осевой. Показывается и считается та, которую прокладывают.
+    const laid = cable.walk.some(step => (project.routingSegments || []).some(segment => segment.id === step.segmentId && segment.layout))
+      ? routingLaidCablePath(project, cable.id, geometry) : null;
     const cableChecks = deferred ? {geometry:pendingCheck,topology:pendingCheck,electrical:pendingCheck} : {geometry:check("geometry",cable),topology:check("topology",cable),electrical:routingElectricalOverview(project,reports,cable,reportState)};
     return {...cable,system:lines[0]?.system || null,systems:lines.map(l=>l.system),groups:lines.map(l=>l.settings.group).filter(Boolean),
       fromLabel:routingEndpointLabel(cable.from,from),toLabel:routingEndpointLabel(cable.to,to),fromMarkId:from?.host?.markId,toMarkId:to?.host?.markId,schemeId:from?.schemeId,
       schemeIds:[...new Set([from?.schemeId,to?.schemeId,...path.spans.flatMap(s=>[s.schemeId,s.toSchemeId])].filter(Boolean))],
-      path,checks:cableChecks,checkStatus:cableChecks.geometry.ready && cableChecks.topology.ready && (cableChecks.electrical.ready || cableChecks.electrical.outputState==="notRun") ? "checked" : cableChecks.geometry.state === "stale" || cableChecks.topology.state === "stale" || cableChecks.electrical.state === "stale" ? "stale" : "draft",
+      path, laidLengthMm: laid?.laid ? laid.lengthMm : null,
+      checks:cableChecks,checkStatus:cableChecks.geometry.ready && cableChecks.topology.ready && (cableChecks.electrical.ready || cableChecks.electrical.outputState==="notRun") ? "checked" : cableChecks.geometry.state === "stale" || cableChecks.topology.state === "stale" || cableChecks.electrical.state === "stale" ? "stale" : "draft",
       selected:selection?.kind === "cable" && selection.id === cable.id};
   });
-  const filters = context.filters || {}, query = (filters.query || "").trim().toLocaleLowerCase();
-  const visibleCables = cables.filter(c => (!filters.schemeId || c.schemeIds.includes(filters.schemeId)) && (!filters.system || c.systems.includes(filters.system))
+  // Локальные решения по общему пути: показываются в карточке и на
+  // монтажном листе. Устаревшее решение видно, но ничего не закрывает.
+  const decisions = state.routingDecisions.map(decision => ({
+    ...decision,
+    state: !routingDecisionValid(decision) ? "invalid" : routingDecisionStamp(project, decision) === decision.geometryStamp ? "current" : "stale",
+    cableRows: decision.cableIds.map(id => cables.find(cable => cable.id === id) || null),
+  }));
+  const filters = context.filters || {}, query = (filters.query || "").trim().toLocaleLowerCase();  const visibleCables = cables.filter(c => (!filters.schemeId || c.schemeIds.includes(filters.schemeId)) && (!filters.system || c.systems.includes(filters.system))
     && (!filters.group || c.groups.includes(filters.group)) && (!filters.reserve || c.status === filters.reserve) && (!filters.status || c.checkStatus === filters.status)
     && [c.label,c.fromLabel,c.toLabel,...c.groups,...state.routingLines.filter(l=>c.roles.some(r=>r.lineId===l.id)).map(l=>l.label)].join(" ").toLocaleLowerCase().includes(query));
   const segmentIds = new Set(visibleCables.flatMap(c=>c.walk.map(s=>s.segmentId)));
@@ -330,7 +411,7 @@ export function buildRoutingView(project, selection = null, context = {}) {
       state:c.confirmation?.status || "projected", source:c.confirmation?.source || null};
   });
   const endpoints = nodes.map(node=>({...node,label:routingNodeLabel(project,node),hostLabel:node.host?.markId ? labelOf(project,node.host.markId) : null}));
-  return {geometry,cables,visibleCables,lines:state.routingLines,nodes:endpoints,ledSections,passages,segmentPointsWorld,groups:[...new Set(cables.flatMap(c=>c.groups))],
+  return {geometry,cables,visibleCables,lines:state.routingLines,nodes:endpoints,ledSections,passages,decisions,segmentPointsWorld,groups:[...new Set(cables.flatMap(c=>c.groups))],
     empty:cables.length===0 && !ledSections.length,selected:selected || null,selection,problems,checks,status:checks.geometry.ready && checks.topology.ready && (checks.electrical.ready || checks.electrical.outputState==="notRun") ? "checked":"draft"};
 }
 
@@ -490,6 +571,205 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
       routingSheetXYZ(p.exit),[p.widthMm,p.heightMm].map(routingSheetNumber).join(" × "),
       (strings.routing.passageStates[p.state] || strings.routing.passageStates.projected)+(p.confirmed ? "" : " · "+words.unconfirmed)]);
     tabulate("passages",words.passages,words.passageHeaders,passageRows,subtitle);
+    // Укрупнённые листы выхода из щитов и коробок: окно вокруг узла-источника,
+    // чтобы пучок кабелей читался по отдельности на своём масштабе.
+    const sourceCables = new Map();
+    for (const cable of view.cables) {
+      const end = cable.from?.nodeId !== cable.to?.nodeId ? cable.from?.nodeId : null;
+      if (end) sourceCables.set(end, (sourceCables.get(end) || 0) + 1);
+    }
+    const detailRects = [];
+    const detailRoom = box => {
+      const area = rect => Math.max(0, rect.maxX - rect.minX) * Math.max(0, rect.maxY - rect.minY);
+      const shared = detailRects.some(rect => {
+        const width = Math.max(0, Math.min(box.maxX, rect.maxX) - Math.max(box.minX, rect.minX));
+        const height = Math.max(0, Math.min(box.maxY, rect.maxY) - Math.max(box.minY, rect.minY));
+        return width * height > 0.5 * Math.min(area(box), area(rect));
+      });
+      if (shared) return false;
+      detailRects.push(box);
+      return true;
+    };
+    const detailSheet = (title, line, center, half) => {
+      const pad = 250;
+      const box = { minX: center.x - half - pad, minY: center.y - half - pad, maxX: center.x + half + pad, maxY: center.y + half + pad };
+      if (!detailRoom(box)) return false;
+      pages.push({ ...metadata, kind: "plan", title, subtitle: line + " · " + subtitle,
+        floor, routes, routePoints, passages, markIds, viewBox: box });
+      return true;
+    };
+    const sourceDetailIds = new Set();
+    for (const node of floorNodes.filter(node => ["junction","powerSupply","controller"].includes(node.kind) && (sourceCables.get(node.id) || 0) >= 6)) {
+      const atLocal = { x: node.position.xMm, y: node.position.yMm };
+      const near = [];
+      for (const segment of view.geometry.segments || []) {
+        if (segment.schemeId !== schemeId || !segment.points.length || !(segment.fromNodeId === node.id || segment.toNodeId === node.id)) continue;
+        for (const point of segment.points) {
+          const at = { x: point.x - originMm.x, y: point.y - originMm.y };
+          if (Math.hypot(at.x - atLocal.x, at.y - atLocal.y) <= 1800) near.push(at);
+        }
+      }
+      if (near.length < 4) continue;
+      const pad = 250;
+      const box = { minX: Math.min(...near.map(p => p.x)) - pad, minY: Math.min(...near.map(p => p.y)) - pad,
+        maxX: Math.max(...near.map(p => p.x)) + pad, maxY: Math.max(...near.map(p => p.y)) + pad };
+      if (!detailRoom(box)) continue;
+      sourceDetailIds.add(node.id);
+      pages.push({ ...metadata, kind: "plan", title: words.panelDetail,
+        subtitle: (node.label || node.hostLabel || words.unnamed) + " · " + subtitle,
+        floor, routes, routePoints, passages, markIds, viewBox: box });
+    }
+    // Укрупнённые листы плотных поворотов, отводов и проходов: пучок в шесть
+    // и больше кабелей на повороте или в отводе, четыре и больше — в проходе.
+    // Окно ставится вокруг места, а не на весь лист: монтажник видит, какой
+    // кабель куда уходит, на своём масштабе. Окна не повторяются: новый лист
+    // отвергается, только если половину его площади уже показывает прежний.
+    const segmentById = new Map((view.geometry.segments || []).map(segment => [segment.id, segment]));
+    const nodeCables = new Map();
+    const passageCables = new Map();
+    for (const cable of view.cables) for (const step of cable.walk || []) {
+      const segment = segmentById.get(step.segmentId);
+      if (!segment) continue;
+      for (const nodeId of [segment.fromNodeId, segment.toNodeId]) {
+        if (!nodeCables.has(nodeId)) nodeCables.set(nodeId, new Set());
+        nodeCables.get(nodeId).add(cable.id);
+      }
+      if (segment.passageId) {
+        if (!passageCables.has(segment.passageId)) passageCables.set(segment.passageId, new Set());
+        passageCables.get(segment.passageId).add(cable.id);
+      }
+    }
+    const turnCandidates = [];
+    for (const node of floorNodes) {
+      if (sourceDetailIds.has(node.id)) continue;
+      const adjacent = (view.geometry.segments || []).filter(segment => segment.schemeId === schemeId && segment.points?.length
+        && (segment.fromNodeId === node.id || segment.toNodeId === node.id));
+      if (adjacent.length < 2) continue;
+      const count = nodeCables.get(node.id)?.size || 0;
+      if (count < 6) continue;
+      if (adjacent.length >= 3) { turnCandidates.push({ node, kind: "branch", count }); continue; }
+      const farEndOf = segment => segment.fromNodeId === node.id ? segment.points[segment.points.length - 1] : segment.points[0];
+      const nodeEndOf = segment => segment.fromNodeId === node.id ? segment.points[0] : segment.points[segment.points.length - 1];
+      const at = nodeEndOf(adjacent[0]);
+      const ends = adjacent.map(farEndOf);
+      const a = { x: at.x - ends[0].x, y: at.y - ends[0].y, z: (at.z || 0) - (ends[0].z || 0) };
+      const b = { x: ends[1].x - at.x, y: ends[1].y - at.y, z: (ends[1].z || 0) - (at.z || 0) };
+      const lenA = Math.hypot(a.x, a.y, a.z);
+      const lenB = Math.hypot(b.x, b.y, b.z);
+      if (lenA < 1 || lenB < 1) continue;
+      const angle = Math.acos(Math.max(-1, Math.min(1, (a.x * b.x + a.y * b.y + a.z * b.z) / (lenA * lenB)))) * 180 / Math.PI;
+      if (angle >= 30) turnCandidates.push({ node, kind: "turn", count });
+    }
+    // Проходы плотнее поворотов по смыслу: сначала лист прохода, затем
+    // поворот или отвод. Окно прохода, занявшее место, отменяет соседний
+    // поворот только если половина его площади уже на листе.
+    const passageDetail = passages.filter(p => p.schemeId === schemeId && p.entry && (passageCables.get(p.id)?.size || 0) >= 4)
+      .map(p => ({ p, count: passageCables.get(p.id).size }));
+    passageDetail.sort((a, b) => b.count - a.count);
+    let passageSheets = 0;
+    for (const { p, count } of passageDetail) {
+      if (passageSheets >= 6) break;
+      const entry = { x: p.entry.x - originMm.x, y: p.entry.y - originMm.y };
+      const exit = p.toSchemeId === schemeId && p.exit ? { x: p.exit.x - originMm.x, y: p.exit.y - originMm.y } : null;
+      const center = exit ? { x: (entry.x + exit.x) / 2, y: (entry.y + exit.y) / 2 } : entry;
+      const half = exit ? Math.max(900, Math.hypot(exit.x - entry.x, exit.y - entry.y) / 2 + 400) : 1100;
+      if (!detailSheet(words.passageDetail, text("routingOutput.passageDetailLine", { mark: p.mark, count }), center, half)) continue;
+      passageSheets += 1;
+    }
+    turnCandidates.sort((a, b) => b.count - a.count);
+    let turnSheets = 0;
+    for (const candidate of turnCandidates) {
+      if (turnSheets >= 8) break;
+      const center = { x: candidate.node.position.xMm, y: candidate.node.position.yMm };
+      if (!detailSheet(candidate.kind === "branch" ? words.branchDetail : words.turnDetail,
+        (candidate.node.label || candidate.node.hostLabel || words.unnamed) + " · " + text("routingOutput.detailCables", { count: candidate.count }),
+        center, candidate.kind === "branch" ? 1300 : 1100)) continue;
+      turnSheets += 1;
+    }
+  }
+  // Локальные решения по общему пути — рядом с участками: монтажник видит,
+  // что два физических подвода разделены проектным решением, кем и когда оно
+  // принято, и что монтаж с оборудованием этим не подтверждены.
+  const decisionWords = strings.routing.decisions;
+  const decisionRows = (view.decisions || []).filter(decision => !selected || decision.cableRows.some(cable => cable?.schemeIds?.some(id => selected.has(id)))).map(decision => [
+    decision.cableRows.map(cable => cable ? cableLabel(cable) : words.unnamed).join("\n"),
+    decision.segmentIds.map(id => text("routingOutput.routeMark", { number: view.geometry.segments.findIndex(segment => segment.id === id) + 1 })).join(", "),
+    decision.runs.map(run => text("routingOutput.decisionRuns", { value: text("routing.decisions.run", { length: routingSheetNumber(run.lengthMm / 1000), from: routingSheetXYZ(run.fromMm), to: routingSheetXYZ(run.toMm) }) })).join("\n"),
+    decisionWords.methods[decision.method] || decision.method,
+    decision.separationMm == null ? "—" : routingSheetNumber(decision.separationMm),
+    decision.author,
+    routingOutputDateTime(decision.project?.at),
+    text("routingOutput.decisionInstallation", { installation: decisionWords.installationStates[decision.installation?.status] || "—", equipment: decisionWords.equipmentStates[decision.equipment?.status] || "—" }),
+    decisionWords.states[decision.state] || decision.state,
+  ]);
+  if (decisionRows.length) tabulate("routeDecisions", words.routeDecisions, words.routeDecisionHeaders, decisionRows);
+  // Монтажная ведомость раскладки: кабели в физическом порядке укладки,
+  // ширина полосы, просвет, высота, сторона и крепёж. Старый проект без
+  // раскладки не получает сотню пустых строк — одна строка состояния.
+  const layoutSegments = view.geometry?.segments || [];
+  const layoutProject = { routingSegments: layoutSegments, routingCables: view.cables || [] };
+  const layoutRows = [];
+  for (const segment of layoutSegments) {
+    if (!segment.layout) continue;
+    if (selected && ![segment.schemeId, segment.toSchemeId].some(id => selected.has(id))) continue;
+    const layout = routingSegmentLayout(layoutProject, segment.id);
+    if (!layout) continue;
+    const order = layout.rows.flat().map(id => {
+      const cable = (view.cables || []).find(row => row.id === id);
+      const place = layout.offsets.get(id);
+      return (cable ? cableLabel(cable) : id) + (place ? " · Ø" + routingSheetNumber(place.diameterMm) + " · " + routingSheetNumber(place.offsetMm) : "");
+    });
+    const problems = layout.problems.filter(problem => problem.code !== "layoutMissing");
+    // Крепёж в ведомости: изделие, монтажный габарит, допустимая нагрузка и
+    // шаг. Нагрузку сверяет инженер по массе кабеля — в объекте её нет.
+    const fastening = layout.fastening;
+    const fasteningCell = fastening ? [
+      fastening.label || strings.routing.unknown,
+      layout.fasteningWidth != null ? text("routingOutput.sectionFasteningWidth", { value: routingSheetNumber(layout.fasteningWidth) }) : null,
+      fastening.loadKg != null ? text("routingOutput.sectionFasteningLoad", { value: routingSheetNumber(fastening.loadKg) }) : null,
+      fastening.spacingMm != null ? text("routingOutput.sectionFasteningSpacing", { value: routingSheetNumber(fastening.spacingMm) }) : null,
+      fastening.source ? "(" + fastening.source + ")" : null,
+    ].filter(Boolean).join(" · ") : "—";
+    const stateParts = [];
+    if (layout.deficitMm > 0) stateParts.push(text("routing.layoutUsed", { used: Math.round(layout.usedWidth), available: Math.round(layout.availableWidth), deficit: Math.round(layout.deficitMm) }));
+    if (layout.fasteningDeficitMm > 0) stateParts.push(text("routing.problems.fasteningWidthExceeded", { used: Math.round(layout.usedWidth), available: Math.round(layout.fasteningWidth), deficit: Math.round(layout.fasteningDeficitMm) }));
+    if (!stateParts.length && problems.length) stateParts.push(problems.map(problem => strings.routing.problems[problem.code] || problem.code).join(", "));
+    layoutRows.push([
+      text("routingOutput.routeMark", { number: layoutSegments.indexOf(segment) + 1 }),
+      order.join("\n") || "—",
+      routingSheetNumber(layout.usedWidth) + " / " + (layout.availableWidth != null ? routingSheetNumber(layout.availableWidth) : "—"),
+      [routingSheetNumber(layout.gapMm), layout.heightMm != null ? routingSheetNumber(layout.heightMm) : "—", strings.routing.layoutSides[layout.side] || layout.side].join(" · "),
+      fasteningCell,
+      stateParts.length ? stateParts.join("; ") : "—",
+    ]);
+  }
+  if (layoutRows.length) tabulate("segmentLayouts", words.segmentLayouts, words.segmentLayoutHeaders, layoutRows);
+  else if ((view.cables || []).length) tabulate("segmentLayouts", words.segmentLayouts, words.segmentLayoutHeaders, [["—", strings.routing.layoutNotSet, "—", "—", "—", strings.routing.layoutNotSet]]);
+  // Поперечные разрезы полос: кабели в рядах с марками, ширина и просвет.
+  // Разрез нужен там, где полоса реально задана и в ней больше одного кабеля.
+  const cableById = new Map((view.cables || []).map(cable => [cable.id, cable]));
+  for (const segment of layoutSegments) {
+    if (!segment.layout) continue;
+    if (selected && ![segment.schemeId, segment.toSchemeId].some(id => selected.has(id))) continue;
+    const layout = routingSegmentLayout(layoutProject, segment.id);
+    if (!layout || layout.offsets.size < 2) continue;
+    const number = layoutSegments.indexOf(segment) + 1;
+    const floorRow = view.geometry.floors?.find(f => f.schemeId === segment.schemeId);
+    const rows = layout.rows.map(row => row.map(id => {
+      const place = layout.offsets.get(id);
+      const cable = cableById.get(id);
+      return { id, label: cable ? cableLabel(cable) : id, system: cable?.systems?.[0] || cable?.system || null,
+        diameterMm: place?.diameterMm ?? null, offsetMm: place?.offsetMm ?? null };
+    }));
+    pages.push({ ...metadata, kind: "layoutSection", title: words.layoutSectionTitle,
+      subtitle: text("routingOutput.routeMark", { number }) + " · " + schemeTitle(segment.schemeId),
+      floor: floorRow ? { schemeId: floorRow.schemeId, originMm: floorRow.originMm, baseMm: floorRow.datum?.baseMm ?? 0 } : null,
+      section: { number, rows, gapMm: layout.gapMm, side: layout.side,
+        availableWidth: layout.availableWidth, usedWidth: layout.usedWidth, deficitMm: layout.deficitMm, heightMm: layout.heightMm,
+        fastening: layout.fastening ? { label: layout.fastening.label || null, widthMm: layout.fasteningWidth,
+          loadKg: Number.isFinite(layout.fastening.loadKg) ? layout.fastening.loadKg : null,
+          spacingMm: Number.isFinite(layout.fastening.spacingMm) ? layout.fastening.spacingMm : null } : null,
+        fasteningDeficitMm: layout.fasteningDeficitMm } });
   }
   const outputCables = view.cables.filter(cable=>!selected || cable.schemeIds.some(id=>selected.has(id)));
   const lineIds = new Set(outputCables.flatMap(cable=>cable.roles.map(role=>role.lineId)));
@@ -514,7 +794,7 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
   }
   tabulate("connections",words.terminations,words.connectionHeaders,connectionRows);
   const supplied = schedule || outputCables.map(cable=>({label:cableLabel(cable),system:systems(cable),from:cable.fromLabel || endpointLabel(cable.from),
-    to:cable.toLabel || endpointLabel(cable.to),status:status(cable),length:routingOutputCell(cable.path.lengthMm==null ? null : cable.path.lengthMm/1000)}));
+    to:cable.toLabel || endpointLabel(cable.to),status:status(cable),length:routingOutputCell((cable.laidLengthMm ?? cable.path.lengthMm)==null ? null : (cable.laidLengthMm ?? cable.path.lengthMm)/1000)}));
   tabulate("schedule",words.schedule,words.scheduleHeaders,supplied.map(row=>[row.label,row.system,row.from,row.to,row.status,row.length]));
   for (const table of options.outputTables || []) tabulate(table.kind,table.title,table.headers,table.rows,table.note);
   const bad = (view.problems || []).filter(issue=>["error","incomplete","warning"].includes(issue.severity));
@@ -552,6 +832,52 @@ export function buildCableSchedule(project, results, options = {}) {
     return {...row,purchaseRoundedM,roundingM,display:{installedM:format(row.installedM),purchaseM:format(row.purchaseM),purchaseRoundedM:format(purchaseRoundedM),roundingM:format(roundingM)}};
   });
   return {cables,procurement,report:{status:result.status,methodVersion:result.methodVersion,inputStamp:result.inputStamp,electricalChecked:false},issues:result.issues};
+}
+
+// Тип кабеля для сводки закупки: исполнение и состав жил из паспорта.
+// Сечение жилы — не диаметр: в подпись типа идёт число жил и сечение.
+const routingCableSectionText = value => new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(value);
+function routingCableTypeOf(profile) {
+  const data = profile?.data;
+  if (!data?.execution) return { key: "none", label: strings.routingOutput.withoutPassport };
+  const counts = new Map();
+  for (const core of data.cores || []) {
+    if (!Number.isFinite(core.sectionMm2) || core.sectionMm2 <= 0) continue;
+    counts.set(core.sectionMm2, (counts.get(core.sectionMm2) || 0) + 1);
+  }
+  const composition = [...counts.entries()].map(([section, count]) => count + "×" + routingCableSectionText(section)).join("+");
+  return { key: [data.execution, composition].join("|"), label: [data.execution, composition].filter(Boolean).join(" ") };
+}
+
+/** Сводка «сколько кабеля нужно»: монтажная длина, запас и закупка по типу
+ * кабеля, а не по линиям. Тип — исполнение и состав жил паспорта; кабели без
+ * паспорта сводятся отдельной строкой. Сумма не выдумывается: если хотя бы
+ * у одного кабеля длины нет, итог типа остаётся неизвестным. */
+export function routingCableTypeSummary(cables = []) {
+  const groups = new Map();
+  for (const cable of cables) {
+    const type = routingCableTypeOf(cable.profileSnapshot);
+    let group = groups.get(type.key);
+    if (!group) {
+      group = { key: type.key, label: type.label, cableIds: [], reserveCableIds: [], installedM: 0, purchaseExtraM: 0, purchaseM: 0, missing: [] };
+      groups.set(type.key, group);
+    }
+    group.cableIds.push(cable.cableId);
+    if (cable.status === "reserve") group.reserveCableIds.push(cable.cableId);
+    for (const field of ["installedM", "purchaseExtraM", "purchaseM"]) {
+      group[field] = group[field] === null || cable[field] == null ? null : group[field] + cable[field];
+    }
+    group.missing.push(...(cable.missing || []).map(field => ({ cableId: cable.cableId, field })));
+  }
+  return [...groups.values()].map(group => {
+    let purchaseRoundedM = null;
+    if (group.purchaseM != null) {
+      // Машинный шум точного десятичного шага убирается так же, как в ведомости.
+      const scaled = group.purchaseM * 10, nearest = Math.round(scaled);
+      purchaseRoundedM = Math.ceil(Math.abs(scaled - nearest) <= Number.EPSILON * Math.max(1, Math.abs(scaled)) * 4 ? nearest : scaled) / 10;
+    }
+    return { ...group, purchaseRoundedM, roundingM: purchaseRoundedM == null ? null : purchaseRoundedM - group.purchaseM };
+  }).sort((a, b) => (a.key === "none" ? 1 : 0) - (b.key === "none" ? 1 : 0) || (b.purchaseM ?? -1) - (a.purchaseM ?? -1) || a.label.localeCompare(b.label, "ru"));
 }
 
 function routingOutputValue(value, digits = 3) {
@@ -788,7 +1114,7 @@ export function electricalProjectTables(project,options={}) {
     return [[...new Set(objects)].join(" · "),w.severity[issue.severity]||issue.severity,text(issue.messageKey,issue.args)];
   });
   const rows=[
-    routingOutputTable("powerGroups",w.groups,w.groupsHeaders,groups.map(row=>[row.designation,label(row.sourceMarkId),row.consumerMarkIds.map(label).join(", "),row.knownPowerW,row.unknownCount,row.protection?.label||null,row.complete?w.statuses.verified:w.statuses.draft]),w.groupHint),
+    routingOutputTable("powerGroups",w.groups,w.groupsHeaders,groups.map(row=>[row.designation,label(row.sourceMarkId),row.consumers.map(consumer=>label(consumer.markId)+(consumer.supply?" "+text("electricalProject.through",{label:label(consumer.supply.fromMarkId)}):"")).join(", "),row.knownPowerW,row.unknownCount,row.protection?.label||null,row.complete?w.statuses.verified:w.statuses.draft]),w.groupHint),
     routingOutputTable("consumers",w.consumers,w.consumerHeaders,consumerRows),
     routingOutputTable("junctions",w.nodes,w.nodeHeaders,nodeRows),
     routingOutputTable("ioBindings",w.io,w.ioHeaders,ioRows),

@@ -36,3 +36,21 @@ test('негеометрическое замечание остаётся от�
   assert.equal(groups[0].kind, 'row');
   assert.equal(groups[0].issues.length, 1);
 });
+
+test('паспортные проверки прибора — один пункт со всеми недостающими полями', () => {
+  const passport = (field) => ({ key: 'equipmentUnits:7:passportMissing:' + field, code: 'passportMissing', severity: 'incomplete',
+    refs: [{ collection: 'equipmentUnits', id: '7' }], field, messageKey: 'equipmentConnections.problems.passportMissing' });
+  const groups = routingIssueGroups([passport('electrical.driverSnapshot.source'), passport('channel.3.ratedPowerW')]);
+  assert.equal(groups.length, 1, 'одна единица — один открытый пункт');
+  assert.equal(groups[0].issues.length, 2, 'поля остаются парами внутри');
+});
+
+test('проход через одну стену — один пункт, участки собраны вместе', () => {
+  const passage = (segment, wall, extra = {}) => ({ key: 'routing:passage:routingSegments:' + segment + ':wall:' + wall, code: 'passage', severity: 'incomplete',
+    refs: [{ collection: 'routingSegments', id: segment }, { collection: 'walls', id: wall }],
+    evidence: { wallId: wall, segments: [segment], pointMm: { x: Number(segment) * 400, y: 0, z: 0 }, ...extra } });
+  const groups = routingIssueGroups([passage('1', '3'), passage('2', '3', { passageState: 'projected' })]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].key, 'passage|wall:3');
+  assert.deepEqual([...groups[0].segments].sort(), ['1', '2']);
+});

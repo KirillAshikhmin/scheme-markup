@@ -40,3 +40,28 @@ test("coincident gateway ports and equal addresses stay separate, only identical
   assert.equal(issues().filter(issue => issue.code === "dali.duplicatePort").length, 2);
   assert.equal(issues().filter(issue => issue.code === "dali.disconnected").length, 1);
 });
+
+test("DALI: паспортная дистанция между крайними приборами проверяется отдельно, сумма ветвей — только по паспорту", () => {
+  const source = { nodeId: "1", portId: "1" }, mid = { nodeId: "2", portId: "2" }, end = { nodeId: "3", portId: "3" };
+  const node = (id, port) => ({ id, ports: [{ id: port, kind: "dali" }] });
+  const cable = (id, from, to) => ({ id, from, to, status: "connected", roles: [{ lineId: "1", coreMap: [] }],
+    allowance: { startAllowanceMm: 0, endAllowanceMm: 0, otherInstalledAllowanceMm: 0 },
+    profileSnapshot: { data: { passport: "WB-DALI3", adjacentPair: true, crossSectionMm2: 1.5 }, source: { document: "WB-DALI3", status: "verified" } } });
+  const line = { id: "1", label: "DALI", system: "dali", topology: "chain", source,
+    members: [{ ...mid, dali: { currentMa: 1, passport: "P", units: [{ kind: "gear", address: 0 }] } }, { ...end, dali: { currentMa: 1, passport: "P", units: [{ kind: "gear", address: 1 }] } }],
+    settings: { dali: { limits: { passport: "WB-DALI3", maxPathMm: 300000, maxGear: 64, maxDevices: 64, topologies: ["chain"] },
+      supply: { kind: "integrated", source: "WB-DALI3", guaranteedMa: 200, maximumMa: 200 } } } };
+  const project = { routingNodes: [node("1", "1"), node("2", "2"), node("3", "3")], routingLines: [line],
+    routingCables: [cable("1", source, mid), cable("2", mid, end)] };
+  let cableLength = () => 150000;
+  const issues = () => checks.validateRouting(project, { geometry: { problems: [] }, cableLength });
+  assert.equal(issues().some(issue => issue.code === "dali.length"), false, "300 м между крайними приборами при паспортном пределе 300 м — не incomplete");
+  assert.equal(issues().some(issue => issue.code === "dali.lengthLimit"), false);
+  line.settings.dali.limits.maxTotalMm = 200000;
+  assert.ok(issues().some(issue => issue.code === "dali.lengthLimit"), "сумма ветвей проверяется, когда паспорт называет её пределом");
+  delete line.settings.dali.limits.maxTotalMm;
+  cableLength = () => 200000;
+  assert.ok(issues().some(issue => issue.code === "dali.lengthLimit"), "расстояние между крайними точками превышено");
+  delete line.settings.dali.limits.maxPathMm;
+  assert.ok(issues().some(issue => issue.code === "dali.length"), "без паспортного предела расстояния проверка неполна");
+});

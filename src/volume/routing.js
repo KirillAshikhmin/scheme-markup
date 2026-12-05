@@ -1,6 +1,8 @@
 import { buildRoutingView } from "../routing/presentation.js";
 import { routingFloorStamp } from "../routing/geometry.js";
 import { routingSystemList } from "../routing/systemStyle.js";
+import { routingLaidCablePaths } from "../routing/layout.js";
+import { routingCeilingBoxes } from "../routing/boxes.js";
 import { schemeAnchorOf } from "../model.js";
 import { volumeRoomKeyAt } from "./shapes.js";
 
@@ -33,21 +35,61 @@ export function volumeRoutingOverlay(project, schemeId, options = {}) {
   const local = p => ({x:p.x-origin.x,y:p.y-origin.y,z:p.z-baseMm});
   const visible = view.visibleCables || view.cables;
   const highlight = options.highlightCableIds instanceof Set ? options.highlightCableIds : new Set(options.highlightCableIds || []);
+  const layoutBySegment = options.layoutBySegment || null;
+  const laidPaths = layoutBySegment ? routingLaidCablePaths(project, view.geometry, { auto: true }) : null;
   const focusRoom = options.focusRoom ?? null;
   const stack = volumeRoutingFloorPlan(project,schemeId,view.geometry);
   const floors = new Set(stack ? stack.floors.map(f=>f.schemeId) : [schemeId]);
-  const segments = !origin || !Number.isFinite(baseMm) ? [] : view.geometry.segments.filter(s=>s.points.length && floors.has(s.schemeId) && floors.has(s.toSchemeId) && visible.some(c=>c.walk.some(step=>step.segmentId === s.id))).map(s=>{
+  // Монтажная раскладка: каждый кабель — свои куски с дугами на углах, а не
+  // осевой сегмент со сдвигом. Оси остаются для проекта без раскладки.
+  const laidSegments = !origin || !Number.isFinite(baseMm) || !laidPaths ? [] : visible.flatMap(cable => {
+    const laid = laidPaths.get(cable.id);
+    if (!laid?.laid) return [];
+    return laid.pieces.filter(piece => floors.has(piece.schemeId) && floors.has(piece.toSchemeId)).map(piece => {
+      const linePoints = piece.points.map(local);
+      const room = options.rooms ? volumeRoomKeyAt(options.rooms, routingSegmentMiddle(linePoints)) : null;
+      return { id: "laid:" + cable.id + ":" + piece.schemeId + ":" + piece.toSchemeId, points: linePoints,
+        systems: routingSystemList(cable.systems?.length ? cable.systems : cable.system ? [cable.system] : []),
+        selected: cable.selected || highlight.has(cable.id),
+        reserve: cable.status === "reserve",
+        cableIds: [cable.id], issues: [], room, foreign: focusRoom != null && room !== focusRoom };
+    });
+  });
+  const segments = !origin || !Number.isFinite(baseMm) ? [] : view.geometry.segments.filter(s=>s.points.length && floors.has(s.schemeId) && floors.has(s.toSchemeId) && visible.some(c=>c.walk.some(step=>step.segmentId === s.id))).flatMap(s=>{
     const cables = visible.filter(c=>c.walk.some(step=>step.segmentId === s.id));
     const issues = (view.geometry.problems || []).filter(issue=>issue.refs.some(ref=>ref.collection==="routingSegments" && ref.id===s.id));
     const points=s.points.map(local);
-    const room=options.rooms ? volumeRoomKeyAt(options.rooms,routingSegmentMiddle(points)) : null;
-    return {id:s.id,points,systems:routingSystemList(cables.flatMap(c=>c.systems?.length?c.systems:c.system?[c.system]:[])),
-      selected:cables.some(c=>c.selected || highlight.has(c.id)),reserve:cables.every(c=>c.status === "reserve"),cableIds:cables.map(c=>c.id),
-      issues:issues.map(issue=>issue.severity),room,foreign:focusRoom!=null && room!==focusRoom};
+    const layout=layoutBySegment?.get(s.id);
+    const segmentOf = (linePoints, cable) => {
+      const room=options.rooms ? volumeRoomKeyAt(options.rooms,routingSegmentMiddle(linePoints)) : null;
+      return {id:cable ? s.id+":"+cable.id : s.id,points:linePoints,
+        systems:routingSystemList((cable ? (cable.systems?.length?cable.systems:cable.system?[cable.system]:[]) : cables.flatMap(c=>c.systems?.length?c.systems:c.system?[c.system]:[]))),
+        selected:cable ? (cable.selected || highlight.has(cable.id)) : cables.some(c=>c.selected || highlight.has(c.id)),
+        reserve:cable ? cable.status === "reserve" : cables.every(c=>c.status === "reserve"),
+        cableIds:cable ? [cable.id] : cables.map(c=>c.id),
+        issues:issues.map(issue=>issue.severity),room,foreign:focusRoom!=null && room!==focusRoom};
+    };
+    // В режиме раскладки кабели рисует laidSegments; оси не задваиваются.
+    if (layout?.offsets?.size && !laidPaths) {
+      const side = layout.side === "right" ? -1 : 1;
+      return cables.flatMap(cable => {
+        const place = layout.offsets.get(cable.id);
+        if (!place) return [];
+        const shifted = points.map((point, index) => {
+          const before = points[Math.max(0, index - 1)], after = points[Math.min(points.length - 1, index + 1)];
+          const dx = after.x - before.x, dy = after.y - before.y, length = Math.hypot(dx, dy) || 1;
+          const shift = side * place.offsetMm;
+          return { x: point.x - dy / length * shift, y: point.y + dx / length * shift, z: point.z };
+        });
+        return [segmentOf(shifted, cable)];
+      });
+    }
+    if (laidPaths) return [];
+    return [segmentOf(points, null)];
   });
   const nodeKinds=["junction","powerSupply","controller","ledFeed"];
   const nodes = !origin || !Number.isFinite(baseMm) ? [] : view.geometry.nodes.filter(n=>n.xyzMm && floors.has(n.schemeId) && view.nodes.some(raw=>raw.id===n.id && nodeKinds.includes(raw.kind))).map(n=>({id:n.id,point:local(n.xyzMm),kind:view.nodes.find(raw=>raw.id===n.id).kind}));
-  return {readonly:true,segmentPoints:view.segmentPointsWorld,segments,nodes,baseMm,originMm:origin,problems:view.problems,focusRoom};
+  return {readonly:true,segmentPoints:view.segmentPointsWorld,segments:[...segments,...laidSegments],nodes,boxes:routingCeilingBoxes(project),baseMm,originMm:origin,problems:view.problems,focusRoom};
 }
 
 /** Physical stack; unmeasured floors are omitted, never positioned by the visual

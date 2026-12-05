@@ -57,3 +57,21 @@ test('common checks use the same driver loss adapter as the detailed board repor
  p.equipmentUnits[0].electrical.inputSnapshot.source.status='proposed';
  assert.equal(equipmentProjectChecks(p).some(issue=>issue.code==='heatLossUnknown'),true);
 });
+
+test('подбор без модели — один открытый пункт на требование, а не «нет модели» на каждую единицу', () => {
+  const p = fixture();
+  p.equipmentUnits.find(unit => unit.id === '2').equipmentId = null;
+  p.equipmentSelections = [{ id: '1', requiredKind: 'device', requiredQuantity: { unit: 'piece', value: 1 },
+    candidateEquipmentIds: [], fulfilledUnitIds: ['2'], requirements: { designStage: 'Номинал по расчёту' } }];
+  const issues = equipmentProblems(p);
+  const open = issues.filter(issue => issue.code === 'selectionOpen');
+  assert.equal(open.length, 1, 'требование согласовано — оно и есть открытый пункт');
+  assert.deepEqual(open[0].refs.map(ref => ref.collection + ':' + ref.id), ['equipmentSelections:1', 'equipmentUnits:2']);
+  assert.deepEqual(open[0].args.requirements, { designStage: 'Номинал по расчёту' });
+  assert.equal(issues.some(issue => issue.code === 'unitModelMissing' && issue.refs.some(ref => ref.collection === 'equipmentUnits' && ref.id === '2')), false,
+    'позиция подбора не дублируется замечанием единицы');
+  p.equipmentUnits.find(unit => unit.id === '3').equipmentId = null;
+  const again = equipmentProblems(p);
+  assert.ok(again.some(issue => issue.code === 'unitModelMissing' && issue.refs.some(ref => ref.collection === 'equipmentUnits' && ref.id === '3')),
+    'единица без подбора остаётся на стадии выбора сама');
+});
