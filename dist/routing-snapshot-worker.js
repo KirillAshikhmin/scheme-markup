@@ -4729,7 +4729,8 @@ ruleNames: {ampacity:"Допустимый ток",installation:"Монтаж",g
 "allowances": "Запасы кабеля",
 "summary": "Сколько кабеля",
 "summaryHint": "Итог по типам кабеля: исполнение и состав жил из паспорта, монтажная длина по раскладке, запасы на концы и закупочная надбавка. Резерв входит в монтаж и показан отдельным числом. Кабели без паспорта сведены последней строкой.",
-"summaryHeaders": ["Кабель", "Кабелей, шт.", "Из них резерв", "Монтаж, м", "Запас, м", "К закупке, м"],
+"summaryHeaders": ["Кабель", "Назначение", "Кабелей, шт.", "Из них резерв", "Монтаж, м", "Запас, м", "К закупке, м"],
+"purposes": { "sockets": "розетки", "lighting": "освещение", "dali": "DALI", "sensors": "датчики", "modbus": "Modbus", "led": "LED", "ethernet": "витая пара", "floors": "тёплые полы", "appliances": "техника", "power": "силовые", "signals": "сигналы", "other": "прочее" },
 "emptySummary": "Типов кабеля пока нет: назначьте паспорта кабелям — сводка соберётся сама.",
 "summaryStatus": "Типов: {types} · кабелей: {cables} · к закупке: {purchase} м",
 "summaryMethodWhole": "Сумма по точному исполнению. Монтаж и запас показаны точно, к закупке округляется вверх до целого метра.",
@@ -36398,7 +36399,7 @@ function buildCableSchedule(project, results, options = {}) {
 const result=results || calculateCableQuantities(buildCalculationInput(project,options.selection).input);
 const format=value=>Number.isFinite(value)?new Intl.NumberFormat("ru-RU",{maximumFractionDigits:3}).format(value):"—";
 const fields=["routeM","startAllowanceM","endAllowanceM","otherInstalledAllowanceM","installedM","electricalM","purchasePercent","purchaseExtraM","purchaseM"];
-const cables=result.cables.map(row=>({...row,display:Object.fromEntries(fields.map(field=>[field,format(row[field])]))}));
+const cables=result.cables.map(row=>({...row,purposes:routingCablePurposes(project,row.cableId),display:Object.fromEntries(fields.map(field=>[field,format(row[field])]))}));
 const procurement=result.procurement.map(row=>{
 const scaled=row.purchaseM*10,nearest=Math.round(scaled);
 const purchaseRoundedM=row.purchaseM==null?null:Math.ceil(Math.abs(scaled-nearest)<=Number.EPSILON*Math.max(1,Math.abs(scaled))*4?nearest:scaled)/10;
@@ -36419,6 +36420,42 @@ counts.set(core.sectionMm2, (counts.get(core.sectionMm2) || 0) + 1);
 const composition = [...counts.entries()].map(([section, count]) => count + "×" + routingCableSectionText(section)).join("+");
 return { key: [data.execution, composition].join("|"), label: [data.execution, composition].filter(Boolean).join(" ") };
 }
+function routingPurposeKey(line, extra = "") {
+const text = [line.label, line.settings?.group, line.settings?.powerGroup?.designation, extra].filter(Boolean).join(" ").toLocaleLowerCase();
+if (line.system === "dali") return "dali";
+if (line.system === "ledDc") return "led";
+if (line.system === "modbusRtu") return "modbus";
+if (line.system === "ethernet") return "ethernet";
+if (line.system === "signal") {
+if (/lan|провайдер|интернет|витая|ethernet/.test(text)) return "ethernet";
+if (/ntc|датчик|геркон|протеч|движ|дым|темп|влаж|di-/.test(text)) return "sensors";
+return "signals";
+}
+if (line.system === "power") {
+if (/свет|освещ|люстр|подсвет/.test(text)) return "lighting";
+if (/розет/.test(text)) return "sockets";
+if (/тёпл|тепл/.test(text) && /пол/.test(text)) return "floors";
+if (/вытяж|вароч|духов|пмм|посудом|холодиль|стирал|сушил|сплит|кондиц|свч|измельчит|осмос|техник/.test(text)) return "appliances";
+return "power";
+}
+return "other";
+}
+function routingCablePurposes(project, cableId) {
+const cable = (project.routingCables || []).find(row => row.id === cableId);
+if (!cable) return [];
+const lines = new Map((project.routingLines || []).map(line => [line.id, line]));
+const execution = String(cable.profileSnapshot?.data?.execution || "").toLocaleLowerCase();
+const extra = [cable.label, execution].filter(Boolean).join(" ");
+const found = new Set();
+for (const role of cable.roles || []) {
+const line = lines.get(role.lineId);
+if (!line) continue;
+if (line.system === "signal" && /витая|utp|ftp|lan|cat\d/.test(execution)) found.add("ethernet");
+else found.add(routingPurposeKey(line, extra));
+}
+if (!found.size) found.add("other");
+return [...found];
+}
 function routingCableTypeSummary(cables = []) {
 const groups = new Map();
 for (const cable of cables) {
@@ -36429,6 +36466,8 @@ group = { key: type.key, label: type.label, cableIds: [], reserveCableIds: [], i
 groups.set(type.key, group);
 }
 group.cableIds.push(cable.cableId);
+if (!group.purposeCounts) group.purposeCounts = new Map();
+for (const purpose of cable.purposes || []) group.purposeCounts.set(purpose, (group.purposeCounts.get(purpose) || 0) + 1);
 if (cable.status === "reserve") group.reserveCableIds.push(cable.cableId);
 for (const field of ["installedM", "purchaseExtraM", "purchaseM"]) {
 group[field] = group[field] === null || cable[field] == null ? null : group[field] + cable[field];
@@ -36441,7 +36480,12 @@ if (group.purchaseM != null) {
 const scaled = group.purchaseM * 10, nearest = Math.round(scaled);
 purchaseRoundedM = Math.ceil(Math.abs(scaled - nearest) <= Number.EPSILON * Math.max(1, Math.abs(scaled)) * 4 ? nearest : scaled) / 10;
 }
-return { ...group, purchaseRoundedM, roundingM: purchaseRoundedM == null ? null : purchaseRoundedM - group.purchaseM };
+const purposeOrder = ["sockets", "lighting", "dali", "sensors", "modbus", "led", "ethernet", "floors", "appliances", "power", "signals", "other"];
+const purposes = [...(group.purposeCounts || new Map()).entries()]
+.sort((a, b) => b[1] - a[1] || purposeOrder.indexOf(a[0]) - purposeOrder.indexOf(b[0]))
+.map(([purpose]) => purpose);
+delete group.purposeCounts;
+return { ...group, purposes, purchaseRoundedM, roundingM: purchaseRoundedM == null ? null : purchaseRoundedM - group.purchaseM };
 }).sort((a, b) => (a.key === "none" ? 1 : 0) - (b.key === "none" ? 1 : 0) || (b.purchaseM ?? -1) - (a.purchaseM ?? -1) || a.label.localeCompare(b.label, "ru"));
 }
 function routingOutputValue(value, digits = 3) {

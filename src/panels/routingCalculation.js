@@ -223,7 +223,8 @@ export function openRoutingCalculation(api,options={}) {
     const head=uiEl("thead",{},[uiEl("tr",{},w.summaryHeaders.map(label=>uiEl("th",{text:label,attrs:{scope:"col"}})))]);
     const tbody=uiEl("tbody");
     for(const row of rows){
-      const cells=[row.label,row.cableIds.length,row.reserveCableIds.length,routingOutputCell(row.installedM),routingOutputCell(row.purchaseExtraM),routingOutputCell(purchaseWholeM(row))];
+      const purposeText=row.purposes?.length?row.purposes.slice(0,4).map(key=>w.purposes[key]||key).join(", ")+(row.purposes.length>4?"…":""):"—";
+      const cells=[row.label,purposeText,row.cableIds.length,row.reserveCableIds.length,routingOutputCell(row.installedM),routingOutputCell(row.purchaseExtraM),routingOutputCell(purchaseWholeM(row))];
       const tr=uiEl("tr",{attrs:{"data-cable-type":row.key}});
       cells.forEach((value,index)=>tr.append(uiEl(index?"td":"th",{text:String(value),attrs:index?{}:{scope:"row"}})));
       tbody.append(tr);
