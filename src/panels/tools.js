@@ -944,7 +944,8 @@ function mountSizesButton(host, api) {
 
   function render() {
     const state = getState();
-    host.hidden = state.layout !== "mobile" || !appAllows("viewSizes", state);
+    // «Интерфейс» нужен на любой раскладке: на широкой у него не было входа.
+    host.hidden = !appAllows("viewSizes", state);
   }
 
   subscribe((state, changed) => {
