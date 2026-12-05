@@ -709,6 +709,16 @@ function volumeDrawRidge(ctx, aim, ridge, palette) {
   }
 }
 
+/** Тот же цвет с другой прозрачностью: палитра пишет и `rgb(...)`, и `rgba(...)` — обе формы. */
+function volumeCssAlpha(css, alpha) {
+  const text = String(css || "");
+  const solid = /^rgb\(([^)]+)\)$/.exec(text);
+  if (solid) return "rgba(" + solid[1] + "," + Math.round(alpha * 100) / 100 + ")";
+  const soft = /^rgba\(([^,]+,[^,]+,[^,]+),[^)]*\)$/.exec(text);
+  if (soft) return "rgba(" + soft[1] + "," + Math.round(alpha * 100) / 100 + ")";
+  return text;
+}
+
 /**
  * Фон кадра: небо со светилом, звёздами и облаками, земля, а дальше то, что
  * выбрано видом фона (G273) — ничего, природа или город.
@@ -760,6 +770,9 @@ export function volumeDrawBackdrop(ctx, box, camera, mood = null, land = null, g
   const line = Math.max(-box.height, Math.min(box.height * 2, horizonY));
   const sky = ctx.createLinearGradient(0, Math.min(0, line - box.height), 0, line);
   sky.addColorStop(0, hour.sky.top);
+  // Середина растяжки (правка 2026-12-05): небо перестаёт быть линейкой из
+  // двух цветов; у «простого» фона её может не быть — там двух хватает.
+  if (hour.sky.mid && hour.kind !== "plain") sky.addColorStop(0.62, hour.sky.mid);
   sky.addColorStop(1, hour.sky.low);
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, box.width, Math.max(0, line));
@@ -772,13 +785,24 @@ export function volumeDrawBackdrop(ctx, box, camera, mood = null, land = null, g
   volumeDrawMoon(ctx, above, hour);
   if (hour.kind !== "plain") volumeDrawClouds(ctx, above, hour);
   if (line < box.height) {
-    // Земля — плоским тоном (G237): тем же, которым красится плита чертежа, и
-    // дом от этого стоит на ней, а не на доске. Час красит обе одной краской
-    // (`volumeTintRgb`), поэтому стык не виден и в полночь.
-    ctx.fillStyle = palette.land;
-    ctx.fillRect(0, Math.max(0, line), box.width, box.height - Math.max(0, line));
+    const top = Math.max(0, line);
+    // Земля — плоским тоном (G237) у «простого»; у остальных — растяжкой от
+    // дымки у горизонта к своему цвету (правка 2026-12-05): стык с небом
+    // перестаёт быть линейкой, а дальний план — доской.
+    if (hour.kind === "plain") {
+      ctx.fillStyle = palette.land;
+    } else {
+      const ground = ctx.createLinearGradient(0, top, 0, box.height);
+      ground.addColorStop(0, palette.landFar || palette.land);
+      ground.addColorStop(0.28, palette.land);
+      // Ближняя земля чуть светлее (правка 2026-12-05): у взгляда сверху
+      // горизонта нет вовсе, и без третьей точки поле остаётся одной заливкой.
+      ground.addColorStop(1, palette.landLight || palette.land);
+      ctx.fillStyle = ground;
+    }
+    ctx.fillRect(0, top, box.width, box.height - top);
   }
-  if (hour.kind !== "plain") volumeDrawGround(ctx, box, camera, hour, land, false, groundMm);
+  if (hour.kind !== "plain") volumeDrawGround(ctx, box, camera, hour, land, false, groundMm, line);
   volumeDrawFogBand(ctx, box, line, hour);
   return line;
 }
@@ -793,12 +817,12 @@ function volumeDrawClouds(ctx, aim, hour) {
   // В тумане облаков не видно вовсе: небо — сам туман.
   if (hour.weather && hour.weather.fog >= 1) return;
   if (!(cloud > 0.3)) {
-    for (const one of VOLUME_CLOUDS) volumeDrawCloud(ctx, aim, one, palette.cloud);
+    for (const one of VOLUME_CLOUDS) volumeDrawCloud(ctx, aim, one, palette.cloud, palette.cloudDark);
     return;
   }
   const paint = cloud >= 1 ? palette.cloudDark : palette.cloud;
-  for (const one of VOLUME_CLOUDS) volumeDrawCloud(ctx, aim, { ...one, size: one.size * 1.3 }, paint);
-  for (const one of VOLUME_CLOUDS_MORE) volumeDrawCloud(ctx, aim, one, paint);
+  for (const one of VOLUME_CLOUDS) volumeDrawCloud(ctx, aim, { ...one, size: one.size * 1.3 }, paint, palette.cloudDark);
+  for (const one of VOLUME_CLOUDS_MORE) volumeDrawCloud(ctx, aim, one, paint, palette.cloudDark);
 }
 
 /** Ещё облака — для облачного и пасмурного неба. */
@@ -859,7 +883,7 @@ export function volumeDrawBackdropNear(ctx, box, camera, mood = null, land = nul
  * (дорога, река, улицы, разметка) рисуется до стоящего — оно лежит на земле и
  * закрыть собой дерево не может.
  */
-function volumeDrawGround(ctx, box, camera, hour, land, near, groundMm = 0) {
+function volumeDrawGround(ctx, box, camera, hour, land, near, groundMm = 0, line = null) {
   const palette = hour.palette;
   const aim = volumeGroundAim(camera, box, groundMm);
   const places = volumeBackdropPlaces(land);
@@ -932,6 +956,10 @@ function volumeDrawGround(ctx, box, camera, hour, land, near, groundMm = 0) {
       // Горы — самое далёкое, что есть в панораме: раньше всего, что стоит на
       // земле (G238). Полосы уходят за гряды, поэтому гряды после них.
       for (const peak of places.mountains) volumeDrawPeak(ctx, aim, peak, palette);
+      // Поля и дальняя опушка (правка 2026-12-05): ровная зелень перестаёт
+      // быть доской. Пятна лежат на земле и уходят под дорогу и реку; опушка
+      // стоит на горизонте за холмами.
+      volumeDrawFields(ctx, aim, palette);
       volumeDrawStrip(ctx, aim, places.road, (run) =>
         volumeStripFill(ctx, run, palette.roadNear, palette.roadFar),
       );
@@ -939,6 +967,7 @@ function volumeDrawGround(ctx, box, camera, hour, land, near, groundMm = 0) {
         volumeStripFill(ctx, run, palette.riverNear, palette.riverFar),
       );
       for (const ridge of places.hills) volumeDrawRidge(ctx, aim, ridge, palette);
+      volumeDrawTreeline(ctx, box, line, palette);
     }
     take(places.greens, (spot) => volumeDrawTree(ctx, aim, spot, palette));
     take(places.trees, (spot) => volumeDrawTree(ctx, aim, spot, palette));
@@ -948,6 +977,60 @@ function volumeDrawGround(ctx, box, camera, hour, land, near, groundMm = 0) {
   // десятки вещей, а не тысячи граней.
   standing.sort((one, two) => two.depth - one.depth);
   for (const item of standing) item.paint(item.spot, item.index);
+}
+
+/**
+ * Поля на земле (правка 2026-12-05): несколько мягких пятен светлее и темнее
+ * земли. Они лежат на своих местах в метрах и уходят под дорогу и реку —
+ * поэтому зовутся до них. Цена — четыре растяжки и четыре заливки.
+ */
+const VOLUME_FIELD_SPOTS = [
+  { x: -260000, y: 180000, r: 110000, light: true },
+  { x: 240000, y: 260000, r: 130000, light: false },
+  { x: -120000, y: 420000, r: 150000, light: true },
+  { x: 380000, y: 90000, r: 90000, light: false },
+];
+
+function volumeDrawFields(ctx, aim, palette) {
+  for (const spot of VOLUME_FIELD_SPOTS) {
+    const base = volumeGroundPoint(aim, spot.x, spot.y, 0);
+    if (!base) continue;
+    const radius = Math.min(2200, Math.max(8, spot.r * base.scale));
+    const tone = spot.light ? palette.landLight : palette.landDark;
+    ctx.save();
+    ctx.translate(base.x, base.y);
+    ctx.scale(1, 0.34);
+    const gradient = ctx.createRadialGradient(0, 0, radius * 0.15, 0, 0, radius);
+    gradient.addColorStop(0, volumeCssAlpha(tone, 0.22));
+    gradient.addColorStop(1, volumeCssAlpha(tone, 0));
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+/**
+ * Дальняя опушка: неровная полоса леса на самом горизонте. Одна заливка на
+ * кадр; она прячет линейку «земля — небо» и даёт дальнему плану глубину.
+ */
+function volumeDrawTreeline(ctx, box, line, palette) {
+  if (line === null || !(line > -box.height * 0.5 && line < box.height)) return;
+  const y = Math.max(0, Math.min(box.height, line));
+  if (!(y > 1)) return;
+  const height = Math.max(4, box.height * 0.018);
+  ctx.fillStyle = volumeCssAlpha(palette.crownFar, 0.55);
+  ctx.beginPath();
+  ctx.moveTo(0, y);
+  const step = Math.max(10, box.width / 64);
+  for (let x = 0; x <= box.width + step; x += step) {
+    const bump = 0.35 + 0.65 * Math.abs(Math.sin(x * 0.017 + 1.3));
+    ctx.lineTo(x, y - height * bump);
+  }
+  ctx.lineTo(box.width, y);
+  ctx.closePath();
+  ctx.fill();
 }
 
 // ——— город (G273) ————————————————————————————————————————————————————————
@@ -1219,9 +1302,21 @@ function volumeDrawSun(ctx, aim, hour) {
   const at = volumeSkyPoint(aim, hour.sun.az, hour.sun.rise);
   if (!at) return;
   const radius = Math.max(4, VOLUME_SUN_AT.size * DEG * at.scale);
-  ctx.fillStyle = hour.sunColors.halo;
+  // Ореол мягкой растяжкой у «природы» и «города» (правка 2026-12-05):
+  // сплошной диск выдаёт плоский фон. У «простого» остаётся прежний плоский
+  // круг — там небо и так из двух цветов, а лишняя растяжка — лишняя цена
+  // кадра (тест простого фона держит число растяжек).
+  if (hour.kind !== "plain") {
+    const glow = ctx.createRadialGradient(at.x, at.y, radius * 0.7, at.x, at.y, radius * 2.9);
+    glow.addColorStop(0, volumeCssAlpha(hour.sunColors.halo, 0.9));
+    glow.addColorStop(0.45, volumeCssAlpha(hour.sunColors.halo, 0.35));
+    glow.addColorStop(1, volumeCssAlpha(hour.sunColors.halo, 0));
+    ctx.fillStyle = glow;
+  } else {
+    ctx.fillStyle = hour.sunColors.halo;
+  }
   ctx.beginPath();
-  ctx.arc(at.x, at.y, radius * 2.1, 0, Math.PI * 2);
+  ctx.arc(at.x, at.y, radius * (hour.kind !== "plain" ? 2.9 : 2.1), 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = hour.sunColors.body;
   ctx.beginPath();
@@ -1252,6 +1347,19 @@ function volumeDrawMoon(ctx, aim, hour) {
   if (!at) return;
   const radius = Math.max(4, VOLUME_MOON_SIZE_DEG * DEG * at.scale);
   const shown = Math.max(0.35, Math.min(1, hour.stars + 0.35)) * moon.glow;
+  // Свечение вокруг месяца (правка 2026-12-05) — одна растяжка, и только у
+  // непростого фона: над плоским небом прежняя тишина, у «природы» и
+  // «города» месяц перестаёт висеть вырезанным пятном.
+  if (hour.kind !== "plain") {
+    const glow = ctx.createRadialGradient(at.x, at.y, radius * 0.7, at.x, at.y, radius * 3.4);
+    glow.addColorStop(0, "rgba(226,230,238," + Math.round(shown * 0.18 * 100) / 100 + ")");
+    glow.addColorStop(0.5, "rgba(226,230,238," + Math.round(shown * 0.07 * 100) / 100 + ")");
+    glow.addColorStop(1, "rgba(226,230,238,0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(at.x, at.y, radius * 3.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.fillStyle = "rgba(242,243,228," + Math.round(shown * 100) / 100 + ")";
   const edge = volumeMoonShape(radius, moon.edge, moon.tiltDeg);
   ctx.beginPath();
@@ -1297,15 +1405,29 @@ function volumeDrawPeak(ctx, aim, peak, palette) {
   ctx.fill();
 }
 
-function volumeDrawCloud(ctx, aim, cloud, paint) {
+function volumeDrawCloud(ctx, aim, cloud, paint, shadow = null) {
   const at = volumeSkyPoint(aim, cloud.az, cloud.rise);
   if (!at) return;
   const radius = Math.max(4, cloud.size * DEG * at.scale * 0.4);
+  const shape = (offset) => {
+    ctx.beginPath();
+    ctx.arc(at.x - radius, at.y + offset, radius * 0.72, 0, Math.PI * 2);
+    ctx.arc(at.x, at.y - radius * 0.3 + offset, radius, 0, Math.PI * 2);
+    ctx.arc(at.x + radius, at.y + offset, radius * 0.66, 0, Math.PI * 2);
+  };
+  // **Тень нижней кромки** (правка 2026-12-05): облако перестаёт быть плоским
+  // белым пятном — снизу и чуть позади у него своя серая кромка. Одна заливка
+  // на облако.
+  if (shadow) {
+    ctx.save();
+    ctx.globalAlpha = 0.42;
+    ctx.fillStyle = shadow;
+    shape(radius * 0.22);
+    ctx.fill();
+    ctx.restore();
+  }
   ctx.fillStyle = paint;
-  ctx.beginPath();
-  ctx.arc(at.x - radius, at.y, radius * 0.72, 0, Math.PI * 2);
-  ctx.arc(at.x, at.y - radius * 0.3, radius, 0, Math.PI * 2);
-  ctx.arc(at.x + radius, at.y, radius * 0.66, 0, Math.PI * 2);
+  shape(0);
   ctx.fill();
 }
 
@@ -1316,6 +1438,16 @@ function volumeDrawTree(ctx, aim, tree, palette) {
   const base = volumeGroundPoint(aim, tree.x, tree.y, 0);
   if (!base) return;
   const height = Math.max(6, tree.heightMm * base.scale);
+  // **Тень у корня** (правка 2026-12-05): ближнее дерево больше не висит над
+  // землёй — у его основания мягкое тёмное пятно. Дальнему ряду оно не нужно:
+  // там дерево и так сходится с землёй в точку.
+  if ((Number(tree.awayMm) || 0) < 260000) {
+    const wide = height * 0.7;
+    ctx.fillStyle = volumeCssAlpha(palette.landDark, 0.3);
+    ctx.beginPath();
+    ctx.ellipse(base.x, base.y, Math.max(2, wide * 0.5), Math.max(1, wide * 0.14), 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   // Дальнее — бледнее: зелень у горизонта видна сквозь воздух. Мера теперь
   // настоящая — дальность в метрах, а не высота основания над горизонтом:
   // дальше трёхсот метров зелень блёкнет, ближе остаётся своей.

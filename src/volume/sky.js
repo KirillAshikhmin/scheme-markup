@@ -658,7 +658,14 @@ export function volumeMood(options = {}) {
     moon,
     moonLight,
     tint,
-    sky: { top: "rgb(" + sky.top.join(",") + ")", low: "rgb(" + sky.low.join(",") + ")" },
+    // Середина неба (правка 2026-12-05): третья ступень растяжки, чтобы небо
+    // не было линейкой из двух цветов. Доли взяты с воздуха: верх глубже,
+    // к горизонту светлее.
+    sky: {
+      top: "rgb(" + sky.top.join(",") + ")",
+      mid: "rgb(" + sky.top.map((value, index) => Math.round(value * 0.55 + sky.low[index] * 0.45)).join(",") + ")",
+      low: "rgb(" + sky.low.join(",") + ")",
+    },
     sunColors: volumeSunColors(sun.height),
     // Звёзды зажигаются после сумерек и только там, где небо уже тёмное; тучи
     // их закрывают.
@@ -817,8 +824,15 @@ export function volumeBackdropPalette(tint, season = "summer", warm = 0) {
     volumeTintCss(volumeMix(volumeHexRgb(hex), VOLUME_MEGA_WARM_RGB, Math.max(0, Math.min(1, warm)) * VOLUME_MEGA_WARM_SHARE), tint);
   const look = VOLUME_SEASON_PALETTE[season] || VOLUME_SEASON_PALETTE.summer;
   const pick = (key, fallback) => css(look[key] || fallback);
+  const landRgb = look.land || VOLUME_LAND_RGB;
   return {
-    land: volumeTintCss(look.land || VOLUME_LAND_RGB, tint),
+    // **Земля втроём** (правка 2026-12-05): ровный тон у горизонта и ближе,
+    // светлее и темнее — для полей и мягких пятен. Дальняя земля уже съедена
+    // воздухом, как холмы: стык с небом перестаёт быть линейкой.
+    land: volumeTintCss(landRgb, tint),
+    landFar: volumeTintCss(volumeMix(landRgb, volumeHexRgb(VOLUME_HILL_FAR), 0.35), tint),
+    landLight: volumeTintCss(volumeMix(landRgb, [255, 255, 255], 0.1), tint),
+    landDark: volumeTintCss(volumeMix(landRgb, [0, 0, 0], 0.1), tint),
     cloud: css(VOLUME_CLOUD),
     cloudDark: css(VOLUME_CLOUD_DARK),
     trunk: css(VOLUME_TRUNK),
