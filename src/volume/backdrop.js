@@ -720,6 +720,20 @@ function volumeCssAlpha(css, alpha) {
 }
 
 /**
+ * Тот же цвет, сдвинутый к белому (`share > 0`) или к чёрному (`share < 0`):
+ * шары кроны и кустов красятся разными оттенками одной краски, а не одной.
+ */
+function volumeCssShade(css, share) {
+  const match = /^rgba?\(([^)]+)\)$/.exec(String(css || ""));
+  if (!match) return css;
+  const parts = match[1].split(",").slice(0, 3).map(Number);
+  if (parts.length < 3 || parts.some((value) => !Number.isFinite(value))) return css;
+  const amount = Math.max(0, Math.min(1, Math.abs(share)));
+  const target = share >= 0 ? 255 : 0;
+  return "rgb(" + parts.map((value) => Math.round(value + (target - value) * amount)).join(",") + ")";
+}
+
+/**
  * Фон кадра: небо со светилом, звёздами и облаками, земля, а дальше то, что
  * выбрано видом фона (G273) — ничего, природа или город.
  *
@@ -1411,8 +1425,13 @@ function volumeDrawCloud(ctx, aim, cloud, paint, shadow = null) {
   const radius = Math.max(4, cloud.size * DEG * at.scale * 0.4);
   const shape = (offset) => {
     ctx.beginPath();
+    // `moveTo` перед каждой дугой — без него между шарами облака тянется
+    // хорда, и непустой обход может вырезать треугольник.
+    ctx.moveTo(at.x - radius + radius * 0.72, at.y + offset);
     ctx.arc(at.x - radius, at.y + offset, radius * 0.72, 0, Math.PI * 2);
+    ctx.moveTo(at.x + radius, at.y - radius * 0.3 + offset);
     ctx.arc(at.x, at.y - radius * 0.3 + offset, radius, 0, Math.PI * 2);
+    ctx.moveTo(at.x + radius + radius * 0.66, at.y + offset);
     ctx.arc(at.x + radius, at.y + offset, radius * 0.66, 0, Math.PI * 2);
   };
   // **Тень нижней кромки** (правка 2026-12-05): облако перестаёт быть плоским
@@ -1456,8 +1475,13 @@ function volumeDrawTree(ctx, aim, tree, palette) {
     const radius = height * 0.5;
     ctx.fillStyle = palette.bush;
     ctx.beginPath();
+    // `moveTo` перед каждой дугой: без него дуги склеиваются хордой, и
+    // непустой обход вырезает между ними треугольник — те самые «дырки».
+    ctx.moveTo(base.x - radius * 0.8 + radius * 0.62, base.y - radius * 0.6);
     ctx.arc(base.x - radius * 0.8, base.y - radius * 0.6, radius * 0.62, 0, Math.PI * 2);
+    ctx.moveTo(base.x + radius * 0.75 + radius * 0.56, base.y - radius * 0.5);
     ctx.arc(base.x + radius * 0.75, base.y - radius * 0.5, radius * 0.56, 0, Math.PI * 2);
+    ctx.moveTo(base.x + radius * 0.78, base.y - radius * 0.95);
     ctx.arc(base.x, base.y - radius * 0.95, radius * 0.78, 0, Math.PI * 2);
     ctx.fill();
     return;
@@ -1545,19 +1569,42 @@ function volumeDrawTree(ctx, aim, tree, palette) {
     ctx.fillStyle = far ? palette.crownFar : palette.birchCrown;
     const leaf = height * 0.3;
     ctx.beginPath();
-    ctx.ellipse(base.x, base.y - height * 0.78, leaf * 0.85, leaf * 1.15, 0, 0, Math.PI * 2);
+    // `moveTo` перед каждой фигурой — иначе между дугами тянется хорда и
+    // непустой обход вырезает треугольник (та же болезнь, что у круглого).
+    ctx.moveTo(base.x - leaf * 0.55 + leaf * 0.6, base.y - height * 0.58);
     ctx.ellipse(base.x - leaf * 0.55, base.y - height * 0.58, leaf * 0.6, leaf * 0.8, 0, 0, Math.PI * 2);
+    ctx.moveTo(base.x + leaf * 0.55 + leaf * 0.55, base.y - height * 0.62);
     ctx.ellipse(base.x + leaf * 0.55, base.y - height * 0.62, leaf * 0.55, leaf * 0.75, 0, 0, Math.PI * 2);
+    ctx.moveTo(base.x + leaf * 0.85, base.y - height * 0.78);
+    ctx.ellipse(base.x, base.y - height * 0.78, leaf * 0.85, leaf * 1.15, 0, 0, Math.PI * 2);
     ctx.fill();
     return;
   }
-  ctx.fillStyle = far ? palette.crownFar : volumeCrownOf(tree, palette);
-  const radius = height * 0.34;
-  ctx.beginPath();
-  ctx.arc(base.x, base.y - height * 0.66, radius, 0, Math.PI * 2);
-  ctx.arc(base.x - radius * 0.72, base.y - height * 0.47, radius * 0.66, 0, Math.PI * 2);
-  ctx.arc(base.x + radius * 0.7, base.y - height * 0.5, radius * 0.6, 0, Math.PI * 2);
-  ctx.fill();
+  // Круглое дерево — не три круга одной краской (слова заказчика: «эти
+  // деревья из 3 кругов с какими-то дырками треугольными выглядят странно…
+  // можно шары разными оттенками и убрать дырки»). Каждый шар — свой путь и
+  // свой тон: верх светлее, теневая сторона темнее, и сторона тени у каждого
+  // дерева своя по его числу. Четвёртый шар снизу закрывает развилку у ствола.
+  // Дырок нет потому, что шары больше не склеены одним путём: склейка давала
+  // между дугами хорду с нулевым обходом — треугольник цвета неба.
+  const crown = far ? palette.crownFar : volumeCrownOf(tree, palette);
+  const seed = volumeTreeSeed(tree);
+  const radius = height * 0.34 * (1 + (seed - 0.5) * 0.06);
+  const light = volumeCssShade(crown, 0.09);
+  const dark = volumeCssShade(crown, -0.09);
+  const shadowRight = seed > 0.5;
+  const balls = [
+    { x: base.x - radius * (0.72 + seed * 0.06), y: base.y - height * 0.47, r: radius * 0.66, tone: shadowRight ? crown : dark },
+    { x: base.x + radius * (0.7 + seed * 0.06), y: base.y - height * 0.5, r: radius * 0.6, tone: shadowRight ? dark : crown },
+    { x: base.x + radius * (seed - 0.5) * 0.25, y: base.y - height * 0.4, r: radius * 0.42, tone: crown },
+    { x: base.x, y: base.y - height * 0.66, r: radius, tone: light },
+  ];
+  for (const ball of balls) {
+    ctx.fillStyle = ball.tone;
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
   // Весной круглые деревья в цвету: несколько светлых пятнышек по кроне.
   if (palette.blossom && !far && radius > 3) {
     const seed = volumeTreeSeed(tree);
