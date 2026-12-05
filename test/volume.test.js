@@ -2996,6 +2996,45 @@ test("фон рисует дорогу, реку, гряды и зелень —
   assert.ok(total < 560, "фон разросся: операций холста на два кадра " + total);
 });
 
+test("дальняя опушка стоит на земле: при повороте головы едет вместе с фоном", () => {
+  const box = { x: 0, y: 0, width: 1280, height: 720 };
+  const at = { x: 0, y: 0, z: 1600 };
+  // Опушка — залитые ломаные с полупрозрачной краской кроны (у леса бывают
+  // поляны, поэтому дуг несколько). Полоса прежней правки рисовалась по
+  // координатам экрана, и её точки при повороте головы не менялись — заказчик
+  // увидел это как «полоска стоит, а фон весь крутится».
+  const treeline = (yaw) => {
+    const filled = [];
+    let path = null;
+    const ctx = {
+      createLinearGradient: () => ({ addColorStop: () => {} }),
+      createRadialGradient: () => ({ addColorStop: () => {} }),
+      translate: () => {},
+      scale: () => {},
+      beginPath: () => { path = []; },
+      moveTo: (x, y) => { path = [[x, y]]; },
+      lineTo: (x, y) => { if (path) path.push([x, y]); },
+      closePath: () => {},
+      fill: () => { if (path && /^rgba\(/.test(ctx.fillStyle)) filled.push(path); },
+      fillRect: () => {},
+      arc: () => {},
+      ellipse: () => {},
+      save: () => {},
+      restore: () => {},
+      fillStyle: "",
+    };
+    const mood = volumeMood({ minutes: 900, times: DAY_TIMES, kind: "nature" });
+    volumeDrawBackdrop(ctx, box, { at, yaw, pitch: -0.08 }, mood);
+    assert.ok(filled.length > 0, "опушки в кадре нет");
+    return filled.flat();
+  };
+  const peakX = (path) => path.reduce((best, point) => (point[1] < best[1] ? point : best), path[0])[0];
+  const one = treeline((90 * Math.PI) / 180);
+  const two = treeline((140 * Math.PI) / 180);
+  assert.notDeepEqual(one, two, "опушка при повороте головы осталась на месте — снова полоса по экрану");
+  assert.ok(Math.abs(peakX(one) - peakX(two)) > 20, "самая высокая точка опушки не поехала: " + Math.abs(peakX(one) - peakX(two)));
+});
+
 // ——— час суток: одно непрерывное время (таск 181, G282) ———————————————————
 //
 // «сразу заложи по фону что бы можно было указывать время суток и фон менялся,
