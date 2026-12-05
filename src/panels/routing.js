@@ -32,7 +32,7 @@ import { ROUTING_SYSTEM_ORDER, routingSystemPaint, routingSystemList, routingSys
 import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry, routingLedGeometry, routingLedHostGeometry, routingLedHostStamp, routingLedPoint } from "../routing/geometry.js";
 import { routingCheckRequest, routingCheckCancel, routingCheckCached } from "../routingCheckClient.js";
 import { routingSegmentLayout, routingLayoutOrderProposal, routingAutoLayout, routingAutoLayoutMap, routingLaidCablePaths } from "../routing/layout.js";
-import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingRoomIndex, routingCableInRoom, routingIssueRooms, routingSelectionCableIds, routingLineMarks } from "../routing/presentation.js";
+import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingRoomIndex, routingCableInRoom, routingIssueRooms, routingSelectionCableIds, routingLineMarks, routingCabinetNodeIds } from "../routing/presentation.js";
 import { canvasCommit } from "../canvas.js";
 import { drawDrawing, drawMeasure, drawingUnitBridge, drawFont, draftSnap } from "../render.js";
 import { createPlanNav } from "../planNav.js";
@@ -188,6 +188,8 @@ function mountRouting(host, api) {
   let checkStatus = "";
   let floorFilter = "";
   let roomFilter = "";
+  let rowsEl = null;
+  let cabinetCache = { project: null, ids: null };
   let roomIndexCache = { project: null, index: null };
   let display="plan";
   const measuring = () => getState().measuring === true;
@@ -451,7 +453,8 @@ function mountRouting(host, api) {
     // Карта берётся готовой редакции и не пересчитывается на каждый кадр жеста.
     const layoutBySegment = routingLayoutShown ? routingAutoLayoutMap(state.project, data.geometry) : null;
     const cablePaths = routingLayoutShown ? routingLaidCablePaths(state.project, data.geometry, { auto: true }) : null;
-    planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, routingSelectionCableIds(state.project, state.routingSelection), shown.problems, layoutBySegment, cablePaths);
+    if (cabinetCache.project !== state.project) cabinetCache = { project: state.project, ids: routingCabinetNodeIds(state.project) };
+    planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, routingSelectionCableIds(state.project, state.routingSelection), shown.problems, layoutBySegment, cablePaths, { firstLegNodeIds: cabinetCache.ids });
     const passageById = new Map((data.passages || []).map(passage => [passage.id, passage]));
     for (const obstacle of planItems.obstacles) if (obstacle.kind === "passage") obstacle.passageConfirmed = passageById.get(obstacle.id)?.confirmed === true;
     const legendItems=routingPlanLegend(planItems),nextLegend=JSON.stringify(legendItems.map(row=>[row.key,row.mark]));
@@ -667,6 +670,7 @@ function mountRouting(host, api) {
     for(const kind of ["geometry","topology","electrical"]){const check=data.checks[kind];checkBox.append(uiEl("p",{attrs:{"data-routing-check-state":kind},text:words.checkKinds[kind]+" · "+strings.routingOutput.states[routingOutputCheckState(check)]}));}
 
     const rows = uiEl("div", { class: "routing-rows" });
+    rowsEl = rows;
     left.append(rows);
     function showRows() {
       rows.replaceChildren();
@@ -1821,7 +1825,21 @@ function mountRouting(host, api) {
 
   function cancelForm(update = true) { stopPlanning(); form = null; propertyFormKey=null; pickEndpoint = null; pointPicker = null; if (update) showProperties(); }
 
-  function render() {
+  // Выделение кабеля меняет только подсветку строк, плана и карточки. Полный
+  // список — 245 кнопок с фильтрами — на каждый щелчок пересобирать незачем:
+  // это давало заметный рывок интерфейса. Строки обновляются на месте.
+  function syncRowSelection(selection) {
+    if (!rowsEl?.isConnected) return false;
+    const selectedId = selection?.kind === "cable" ? String(selection.id) : null;
+    for (const button of rowsEl.querySelectorAll("[data-routing-cable]")) {
+      const on = selectedId != null && String(button.dataset.routingCable) === selectedId;
+      button.classList.toggle("is-on", on);
+      button.setAttribute("aria-pressed", String(on));
+    }
+    return true;
+  }
+
+  function render(changed = null) {
     const state = getState();
     if (!state.project || !state.schemeId) return;
     if(propertyFormKey && propertyFormKey!==state.routingSelection?.kind+":"+state.routingSelection?.id)cancelForm(false);
@@ -1833,7 +1851,9 @@ function mountRouting(host, api) {
     root.classList.toggle("is-compact",compact());
     if (state.layout === "desktop") root.classList.toggle("is-plan-only", panelHidden("left") && panelHidden("right"));
     data = refreshView(state.project);
-    showList(); showProperties();
+    const selectionOnly = changed && Object.keys(changed).length === 1 && "routingSelection" in changed;
+    if (!selectionOnly || !syncRowSelection(state.routingSelection)) showList();
+    showProperties();
     right.inert=display==="volume";
     for(const button of left.querySelectorAll("[data-routing-create-node],[data-routing-create-led],[data-routing-create-zone],[data-routing-constraint]"))button.disabled=display!=="plan";
     dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("minus", { title: strings.routing.zoomOut, on: { click: () => changeZoom(1 / 1.2) } }), uiIconButton("plus", { title: strings.routing.zoomIn, on: { click: () => changeZoom(1.2) } }), ...(state.layout !== "desktop" ? [uiButton(root.classList.contains("is-plan-only") ? words.panels : words.planOnly, { on: { click: () => { if (getState().layout === "desktop") document.querySelector("#workspace-focus button")?.click(); else root.classList.toggle("is-plan-only"); if(compact())root.dataset.pane=root.classList.contains("is-plan-only")?"":"lines"; render(); } } })] : []));
@@ -2029,7 +2049,7 @@ function mountRouting(host, api) {
   simWatch(()=>{if(getState().screen==="routing" && display==="volume")paint();});
   volumeParamsWatch(()=>{volumeProject=null;if(getState().screen==="routing" && display==="volume")paint();});
   document.addEventListener("routing-issue",event=>{if(getState().screen==="routing")focusIssue(event.detail);});
-  subscribe((state, changed) => { if ("project" in changed || "screen" in changed || "schemeId" in changed) stopVolumeNavigation(); if (["project", "screen", "schemeId", "routingSelection", "layout", "measuring", "planShown", "drawingShown", "markLabelsShown"].some(key => key in changed)) render(); });
+  subscribe((state, changed) => { if ("project" in changed || "screen" in changed || "schemeId" in changed) stopVolumeNavigation(); if (["project", "screen", "schemeId", "routingSelection", "layout", "measuring", "planShown", "drawingShown", "markLabelsShown"].some(key => key in changed)) render(changed); });
   render();
 }
 
