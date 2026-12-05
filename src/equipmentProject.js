@@ -76,9 +76,16 @@ function equipmentCoreInspect(project, context) {
     for (const matches of keys.values()) if (matches.length > 1) for (const row of matches) add('identityConflict', kind, row, 'key', matches.map(item => equipmentCoreRef(kind, item.id)), 'error');
   }
   for(const line of equipmentCoreRows(project,'routingLines'))if(line.settings?.protectionUnitId!=null)reference('routingLines',line,'settings.protectionUnitId','equipmentUnits',line.settings.protectionUnitId);
+  // Согласованное требование и фактический выбор — разные ступени. Позиция,
+  // которую закрывает подбор без выбранной модели, остаётся на стадии выбора:
+  // один открытый пункт на подбор, а не «нет модели» на каждую единицу.
+  const selectionByUnit = new Map();
+  for (const selection of rows.equipmentSelections.filter(equipmentCoreObject)) {
+    for (const id of Array.isArray(selection.fulfilledUnitIds) ? selection.fulfilledUnitIds : []) if (!selectionByUnit.has(id)) selectionByUnit.set(id, selection);
+  }
   for (const row of rows.equipmentUnits.filter(equipmentCoreObject)) {
     if (row.equipmentId != null) reference('equipmentUnits', row, 'equipmentId', 'equipment', row.equipmentId);
-    else add('unitModelMissing', 'equipmentUnits', row, 'equipmentId');
+    else if (!selectionByUnit.has(row.id)) add('unitModelMissing', 'equipmentUnits', row, 'equipmentId');
     if (!row.location&&!row.trackMount&&!boardAllocations.has(String(row.id))) add('unitLocationMissing', 'equipmentUnits', row, 'location');
     else if (row.location?.markId != null) physicalMark('equipmentUnits', row, 'location.markId', row.location.markId);
     else if (row.location?.objectId != null) reference('equipmentUnits', row, 'location.objectId', 'schemeObjects', row.location.objectId);
@@ -86,6 +93,13 @@ function equipmentCoreInspect(project, context) {
     const source = row.measurement?.lengthSource;
     if (source?.kind === 'ledSections') for (const id of Array.isArray(source.sectionIds) ? source.sectionIds : []) reference('equipmentUnits', row, 'measurement.lengthSource.sectionIds', 'routingLedSections', id);
     if (source?.kind === 'railPath') physicalMark('equipmentUnits', row, 'measurement.lengthSource.markId', source.markId);
+  }
+  // Требование согласовано, артикул ещё не выбран: одна открытая позиция на
+  // подбор, паспортные проверки — после выбора модели.
+  for (const selection of rows.equipmentSelections.filter(equipmentCoreObject)) {
+    if (selection.selectedEquipmentId != null) continue;
+    const units = (Array.isArray(selection.fulfilledUnitIds) ? selection.fulfilledUnitIds : []).map(id => equipmentCoreRef('equipmentUnits', id));
+    add('selectionOpen', 'equipmentSelections', selection, 'selectedEquipmentId', units, 'incomplete', { requirements: selection.requirements || {} });
   }
   for (const kind of ['equipmentFunctions','equipmentSelections']) for(const row of rows[kind].filter(equipmentCoreObject)) for(const id of Array.isArray(row.sourcePlacementIds)?row.sourcePlacementIds:[]) reference(kind,row,'sourcePlacementIds','placements',id);
   for (const row of rows.equipmentFunctions.filter(equipmentCoreObject)) {

@@ -11,7 +11,10 @@ import { brotliCompress, brotliReachable } from "../brotliCodec.js";
 import { scenarioLibIndex, scenarioLibRefOf } from "../scenarioLib.js";
 import { strings, text } from "../strings.js";
 import { VIEW_LINK_PARAM, viewLinkPack } from "../viewLink.js";
-import { buildRoutingOutputSnapshot, buildRoutingSheets, routingOutputDateTime, routingOutputCsv, routingOutputReports } from "../routing/presentation.js";
+import { buildRoutingOutputSnapshot, buildRoutingSheets, routingOutputDateTime, routingOutputReports } from "../routing/presentation.js";
+import { routingOutputCsv } from "../routing/outputCsv.js";
+import { routingSnapshotRequest, routingSnapshotCached } from "../routingCheckClient.js";
+import { busyShow, busyHide } from "./busy.js";
 import { ROUTING_SYSTEMS } from "../routing/model.js";
 import { routingWorkspaceChecks } from "../projectChecks.js";
 import {
@@ -1371,26 +1374,48 @@ export function exportRoutingDialog(api, selected = null) {
   const systems=uiEl("fieldset",{},[uiEl("legend",{text:words.pickSystems}),...systemChoices.map(choice=>choice.label)]);
   const body=uiEl("div",{class:"routing-output-dialog"},[floors,systems,snapshotLabel,uiField(words.csvKind,csvKind),status]);
   let snapshot=null;
-  function selectSnapshot() {
-    const schemeIds=choices.filter(choice=>choice.input.checked).map(choice=>choice.scheme.id);
-    const chosenSystems=systemChoices.filter(choice=>choice.input.checked).map(choice=>choice.key);
-    const systemsOption=chosenSystems.length&&chosenSystems.length<ROUTING_SYSTEMS.length?{systems:chosenSystems}:{};
-    snapshot=null;status.textContent="";
-    if(schemeIds.length){
-      try {
-        if(selected && schemeIds.length===schemes.length){
-          const sheets=buildRoutingSheets(selected.view,null,{schemes,schemeIds,madeAt:new Date(selected.createdAt).toLocaleDateString("ru-RU"),revision:selected.revision,outputTables:selected.tables,...systemsOption});
-          snapshot={...selected,sheets};
-        }else snapshot=buildRoutingOutputSnapshot(project,{reports,schemes,schemeIds,readonly:!appAllows("checkRouting",state),...systemsOption});
-      } catch(error) {
-        status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});
-      }
-    }else status.textContent=words.selectFloor;
+  let snapshotToken=0;
+  let snapshotBusy=false;
+  function snapshotReady() {
     const kind=csvKind.value, tables=snapshot?.tables.filter(table=>table.rows.length)||[];
     csvKind.replaceChildren(...tables.map(table=>uiEl("option",{value:table.kind,text:table.title})));
     if(tables.some(table=>table.kind===kind))csvKind.value=kind;
     csv.disabled=!tables.length;pdf.disabled=!snapshot?.sheets.length;csvKind.disabled=csv.disabled;
     snapshotLabel.textContent=snapshot?words.snapshot+" · "+routingOutputDateTime(snapshot.createdAt)+" · "+strings.routingOutput.states[snapshot.view.checks.electrical.outputState]:"";
+  }
+  function stopSnapshotBusy(){if(snapshotBusy){busyHide();snapshotBusy=false;}}
+  function selectSnapshot() {
+    const schemeIds=choices.filter(choice=>choice.input.checked).map(choice=>choice.scheme.id);
+    const chosenSystems=systemChoices.filter(choice=>choice.input.checked).map(choice=>choice.key);
+    const systemsOption=chosenSystems.length&&chosenSystems.length<ROUTING_SYSTEMS.length?{systems:chosenSystems}:{};
+    snapshot=null;status.textContent="";
+    if(!schemeIds.length){status.textContent=words.selectFloor;snapshotReady();return;}
+    if(selected && schemeIds.length===schemes.length){
+      try {
+        const sheets=buildRoutingSheets(selected.view,null,{schemes,schemeIds,madeAt:new Date(selected.createdAt).toLocaleDateString("ru-RU"),revision:selected.revision,outputTables:selected.tables,...systemsOption});
+        snapshot={...selected,sheets};
+      } catch(error) {
+        status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});
+      }
+      snapshotReady();return;
+    }
+    // Снимок на всю квартиру считает пути и ведомости секундами: его делает
+    // поток, а окно показывает ожидание, пока главная нить свободна.
+    const key=JSON.stringify({schemeIds,systems:chosenSystems});
+    const cached=routingSnapshotCached(project,key);
+    const token=++snapshotToken;
+    const apply=result=>{
+      if(token!==snapshotToken)return;
+      stopSnapshotBusy();
+      if(result.error){try{snapshot=buildRoutingOutputSnapshot(project,{reports,schemes,schemeIds,readonly:!appAllows("checkRouting",state),...systemsOption});}catch(error){status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});}}
+      else snapshot=result.snapshot;
+      status.textContent="";snapshotReady();
+    };
+    if(cached){apply({snapshot:cached});return;}
+    snapshotReady();
+    status.textContent=strings.routingCalculation.loading;
+    if(!snapshotBusy){snapshotBusy=true;busyShow();}
+    routingSnapshotRequest(project,{reports,schemes,schemeIds,readonly:!appAllows("checkRouting",state),...systemsOption},apply,key);
   }
   const csv=uiButton(words.downloadCsv,{attrs:{"data-routing-export-csv":""},on:{click:()=>{
     const table=snapshot?.tables.find(item=>item.kind===csvKind.value);
@@ -1423,7 +1448,7 @@ export function exportRoutingDialog(api, selected = null) {
       floors.disabled=pdf.disabled=false;csvKind.disabled=csv.disabled=!csvKind.options.length;
     }
   }}});
-  const closeButton=uiButton(strings.dialog.close,{attrs:{"data-routing-output-close":""},on:{click:()=>modal.close()}});
+  const closeButton=uiButton(strings.dialog.close,{attrs:{"data-routing-output-close":""},on:{click:()=>{stopSnapshotBusy();snapshotToken+=1;modal.close();}}});
   const modal=uiModal({title:words.title,body,actions:[csv,pdf,closeButton],primary:pdf});
   modal.card.classList.add("routing-calculation-modal");
   const head=uiEl("div",{class:"routing-calculation-head"});
