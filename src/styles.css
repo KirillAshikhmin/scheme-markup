@@ -1610,10 +1610,11 @@ body {
 .routing-plan-legend dd { margin:0; overflow-wrap:anywhere; }
 /* Замечания: серьёзность — полосой у строки, а не красным текстом всего списка. */
 .routing-issue-counts { margin:0 0 6px; font-weight:600; }
+.routing-issue-marker-control { display:flex; align-items:center; gap:8px; min-height:36px; color:var(--panel-text); cursor:pointer; }
 .routing-issue-groups { display:grid; gap:4px; }
 .routing-issue-group { border:1px solid var(--panel-line); border-left-width:4px; border-radius:6px; background:#fff; color:#172e46; }
 .routing-issue-group .ui-btn { background:#eef3f8; color:#172e46; border-color:#cbd5e1; }
-.routing-issue-group .ui-btn:hover { background:#e2eaf3; }
+.routing-pane .routing-issue-group .ui-btn:hover:not(:disabled) { background:#e2eaf3; color:#172e46; }
 .routing-issue-group--error { border-left-color:#b42330; }
 .routing-issue-group--incomplete { border-left-color:#b45309; }
 .routing-issue-group--warning { border-left-color:#64748b; }
@@ -1624,8 +1625,13 @@ body {
 .routing-issue-title { order:2; flex:1 0 100%; min-width:0; overflow-wrap:break-word; }
 .routing-issue-count { order:1; flex:none; font-weight:650; color:#475569; margin-left:auto; }
 .routing-issue-pairs { display:grid; gap:4px; padding:0 8px 8px 12px; }
-.routing-issue-card { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:2px 10px; margin:6px 0; font-size:12px; }
-.routing-issue-card dt { color:#64748b; }
+.routing-issue-pair-row { display:flex; flex-direction:column; gap:4px; }
+.routing-issue-pair-row > .ui-btn { width:100%; min-height:36px; white-space:normal; }
+.routing-issue-pair-detail { padding:2px 6px 6px; border-bottom:1px solid #d5dee9; }
+.routing-issue-pair-detail > summary { display:list-item; color:#334e70; cursor:pointer; padding:4px 0; font-size:12px; }
+.routing-issue-pair-detail > summary:focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
+.routing-issue-card { display:grid; grid-template-columns:minmax(0,1fr); gap:2px; margin:6px 0; font-size:12px; }
+.routing-issue-card dt { color:#64748b; margin-top:6px; }
 .routing-issue-card dd { margin:0; overflow-wrap:anywhere; }
 .routing-issue-pair { text-align:left; }
 .routing-pane-head, .compact-panel-name, .compact-pane-close { display:none; }

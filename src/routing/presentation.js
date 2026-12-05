@@ -255,7 +255,18 @@ const ROUTING_ISSUE_RANK = Object.freeze({ error: 0, incomplete: 1, warning: 2 }
  * считаются места и пары, каждая исходная пара остаётся доступной. */
 export function routingIssueGroups(issues) {
   const groups = new Map();
-  for (const issue of issues || []) {
+  const spatial = new Map();
+  // Стабильный порядок и расстояние до опорной точки дают одну группу по
+  // обе стороны границы сетки, не сливая отдалённые места цепочкой соседей.
+  const sorted = [...(issues || [])].sort((a, b) => {
+    const pa = a.evidence?.pointMm || {}, pb = b.evidence?.pointMm || {};
+    return String(a.code || "").localeCompare(String(b.code || ""))
+      || (Number.isFinite(pa.x) ? pa.x : Infinity) - (Number.isFinite(pb.x) ? pb.x : Infinity)
+      || (Number.isFinite(pa.y) ? pa.y : Infinity) - (Number.isFinite(pb.y) ? pb.y : Infinity)
+      || (Number.isFinite(pa.z) ? pa.z : Infinity) - (Number.isFinite(pb.z) ? pb.z : Infinity)
+      || String(a.key || "").localeCompare(String(b.key || ""));
+  });
+  for (const issue of sorted) {
     const evidence = issue.evidence || {};
     const segments = Array.isArray(evidence.segments) ? evidence.segments.filter(Boolean) : [];
     const point = evidence.pointMm && Number.isFinite(evidence.pointMm.x) ? evidence.pointMm : null;
@@ -272,10 +283,28 @@ export function routingIssueGroups(issues) {
       key = "passage|wall:" + evidence.wallId;
       kind = "place";
     } else if (ROUTING_PLACE_CODES.has(issue.code) && (segments.length || point)) {
-      const place = point
-        ? [Math.round(point.x / 500), Math.round(point.y / 500), Math.round((point.z || 0) / 500)].join(",")
-        : segments.slice().sort().join(":");
-      key = issue.code + "|" + place;
+      if (point && Number.isFinite(point.y)) {
+        const cellSize = 150;
+        const scope = issue.placeScope || issue.target?.schemeId || issue.evidence?.schemeId || "unknown:" + (segments.length ? segments.slice().sort().join(":") : issue.key || "");
+        const cx = Math.floor(point.x / cellSize), cy = Math.floor(point.y / cellSize);
+        const knownZ = Number.isFinite(point.z), cz = knownZ ? Math.floor(point.z / cellSize) : 0;
+        const cellKey = (x, y, z) => [issue.code, scope, x, y, knownZ ? z : "unknown"].join("|");
+        let match = null;
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+          for (let dz = knownZ ? -1 : 0; dz <= (knownZ ? 1 : 0); dz++) {
+            for (const row of spatial.get(cellKey(cx + dx, cy + dy, cz + dz)) || []) {
+              if (Math.hypot(row.point.x - point.x, row.point.y - point.y, knownZ ? row.point.z - point.z : 0) <= cellSize
+                && (!match || row.order < match.order)) match = row;
+            }
+          }
+        }
+        if (match) key = match.key;
+        else {
+          key = issue.code + "|" + scope + "|place:" + [point.x, point.y, knownZ ? point.z : "unknown"].join(",");
+          const bucketKey = cellKey(cx, cy, cz), candidates = spatial.get(bucketKey) || [];
+          candidates.push({ key, point, order: groups.size }); spatial.set(bucketKey, candidates);
+        }
+      } else key = issue.code + "|segments:" + segments.slice().sort().join(":");
       kind = "place";
     }
     let group = groups.get(key);
@@ -290,6 +319,97 @@ export function routingIssueGroups(issues) {
   }
   return [...groups.values()].sort((left, right) =>
     (ROUTING_ISSUE_RANK[left.severity] ?? 3) - (ROUTING_ISSUE_RANK[right.severity] ?? 3) || right.issues.length - left.issues.length);
+}
+
+/** Число пунктов по высшей серьёзности и число исходных замечаний. */
+export function routingIssueSummary(issues) {
+  const groups = routingIssueGroups(issues);
+  return { error: groups.filter(group => group.severity === "error").length,
+    incomplete: groups.filter(group => group.severity === "incomplete").length,
+    warning: groups.filter(group => group.severity === "warning").length,
+    total: groups.length, pairs: (issues || []).length };
+}
+
+/** Краткое обозначение пары в раскрытом месте. */
+export function routingIssuePairLabel(issue, cables) {
+  const ids = [...new Set((issue.refs || []).filter(ref => ref.collection === "routingCables").map(ref => ref.id))];
+  if (ids.length !== 2) return "";
+  const label = id => (cables || []).find(cable => cable.id === id)?.label || text("routing.issueCableFallback", { id });
+  const pair = text("routing.issuePairLabel", { first: label(ids[0]), second: label(ids[1]) });
+  return Number.isFinite(issue.evidence?.distanceMm)
+    ? text("routing.issuePairDistance", { pair, value: Math.round(issue.evidence.distanceMm) }) : pair;
+}
+
+/** Общий фильтр списка и плана; пара видна по любому из её кабелей. */
+export function routingFilterIssues(project, issues, { severity = "", kind = "", cableIds = null, roomId = "", roomIndex = null } = {}) {
+  const index = routingIssueIndex(project);
+  const rooms = roomId ? roomIndex || routingRoomIndex(project) : null;
+  return (issues || []).filter(issue => {
+    if (severity && issue.severity !== severity) return false;
+    if (kind && issue.evidence?.kind !== kind) return false;
+    const target = issue.target || routingIssueTarget(project, issue, index);
+    const refs = (issue.refs || []).filter(ref => ref.collection === "routingCables").map(ref => ref.id);
+    if (cableIds && (refs.length ? !refs.some(id => cableIds.has(id)) : target?.cableId && !cableIds.has(target.cableId))) return false;
+    if (roomId) {
+      const found = routingIssueRooms(rooms, issue, target);
+      if (roomId === "__none" ? found.size > 0 : !found.has(roomId)) return false;
+    }
+    return true;
+  });
+}
+
+/** Этаж точки известен только если все затронутые участки лежат на нём. */
+export function routingIssueEvidenceScheme(issue, geometry, index = null) {
+  const ids = issue.evidence?.segments || [];
+  if (!ids.length) return null;
+  const segments = index || new Map((geometry?.segments || []).map(row => [row.id, row]));
+  let schemeId = null;
+  for (const id of ids) {
+    const segment = segments.get(id);
+    if (!segment?.schemeId || segment.schemeId !== segment.toSchemeId || schemeId && schemeId !== segment.schemeId) return null;
+    schemeId = segment.schemeId;
+  }
+  return schemeId;
+}
+
+/** Точки замечаний, относящиеся к одному этажу; без угадывания этажа. */
+export function routingIssuePlanMarkers(issues, geometry, schemeId) {
+  const floor = geometry?.floors?.find(row => row.schemeId === schemeId);
+  if (!floor?.originMm) return [];
+  const segments = new Map((geometry.segments || []).map(row => [row.id, row]));
+  const localIssues = (issues || []).filter(issue => {
+    const point = issue.evidence?.pointMm;
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
+    const ids = issue.evidence?.segments || [];
+    if (!ids.length) {
+      const explicit = issue.evidence?.schemeId || (issue.refs || []).find(ref => ref.collection === "schemes")?.id;
+      return explicit === schemeId;
+    }
+    return routingIssueEvidenceScheme(issue, geometry, segments) === schemeId;
+  });
+  return routingIssueGroups(localIssues).filter(group => group.pointMm).map(group => ({
+    key: group.key, severity: group.severity, count: group.issues.length,
+    point: { x: group.pointMm.x - floor.originMm.x, y: group.pointMm.y - floor.originMm.y },
+    issues: group.issues,
+  }));
+}
+
+/** Только экранная группировка: сами места и исходные записи не меняются. */
+export function routingClusterIssueMarkers(markers, toScreen, cellPx = 24) {
+  const clusters = new Map();
+  for (const marker of markers || []) {
+    const point = toScreen(marker.point);
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
+    const key = Math.floor(point.x / cellPx) + ":" + Math.floor(point.y / cellPx);
+    let cluster = clusters.get(key);
+    if (!cluster) {
+      cluster = { point, severity: marker.severity, places: 0, records: 0 };
+      clusters.set(key, cluster);
+    }
+    cluster.places += 1; cluster.records += marker.count || 0;
+    if ((ROUTING_ISSUE_RANK[marker.severity] ?? 3) < (ROUTING_ISSUE_RANK[cluster.severity] ?? 3)) cluster.severity = marker.severity;
+  }
+  return [...clusters.values()];
 }
 
 function routingViewCheck(project, reports, kind, cable = null) {
@@ -381,10 +501,15 @@ export function buildRoutingView(project, selection = null, context = {}) {
     : {geometry:check("geometry"),topology:check("topology"),electrical:routingElectricalOverview(project,reports,null,reportState)};
   const findings = issued.length ? issued.flatMap(report=>report.results?.issues || []) : context.readonly ? reports.flatMap(report=>report.results?.issues || []) : deferred ? [] : [...(context.validateResults || validateRouting(project,{geometry})),...reports.filter(report=>["electrical","ledSupply"].includes(report.kind)&&reportState(report)!=="stale").flatMap(report=>report.results?.issues || [])];
   const issueIndex = routingIssueIndex(project);
+  const geometrySegmentIndex = new Map((geometry.segments || []).map(row => [row.id, row]));
   const problems = [...new Map(findings.map(issue => [JSON.stringify([issue.code || issue.messageKey,issue.ruleId,issue.scope,issue.field,(issue.refs || []).map(ref=>[ref.collection,ref.id]).sort()]),issue])).values()].map(issue => {
     const knownReason = Object.hasOwn(strings.routingCalculation.electricalReasons,issue.code);
     const messageKey = issue.messageKey || (knownReason?"routingCalculation.electricalReasons."+issue.code:"routingOutput.publicIssue");
-    return {...issue,messageKey,target:routingIssueTarget(project,issue,issueIndex)};
+    const target = routingIssueTarget(project,issue,issueIndex);
+    const evidenceScheme = routingIssueEvidenceScheme(issue, geometry, geometrySegmentIndex);
+    const segmentIds = issue.evidence?.segments || [];
+    const placeScope = evidenceScheme || (segmentIds.length ? "segments:" + segmentIds.slice().sort().join(":") : target.schemeId || "");
+    return {...issue,messageKey,placeScope,target:evidenceScheme ? {...target, schemeId:evidenceScheme} : target};
   });
   const cables = state.routingCables.map(cable => {
     const lines = state.routingLines.filter(item => cable.roles.some(role => role.lineId === item.id));

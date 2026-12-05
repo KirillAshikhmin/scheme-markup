@@ -33,7 +33,7 @@ import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildR
 import { routingCheckRequest, routingCheckCancel, routingCheckCached, routingReportsRequest } from "../routingCheckClient.js";
 import { busyShow, busyHide } from "./busy.js";
 import { routingSegmentLayout, routingLayoutOrderProposal, routingAutoLayout, routingAutoLayoutMap, routingLaidCablePaths } from "../routing/layout.js";
-import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingRoomIndex, routingCableInRoom, routingIssueRooms, routingSelectionCableIds, routingLineMarks, routingCabinetNodeIds } from "../routing/presentation.js";
+import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingIssueSummary, routingIssuePlanMarkers, routingClusterIssueMarkers, routingIssuePairLabel, routingFilterIssues, routingRoomIndex, routingCableInRoom, routingIssueRooms, routingSelectionCableIds, routingLineMarks, routingCabinetNodeIds } from "../routing/presentation.js";
 import { canvasCommit } from "../canvas.js";
 import { drawDrawing, drawMeasure, drawingUnitBridge, drawFont, draftSnap } from "../render.js";
 import { createPlanNav } from "../planNav.js";
@@ -218,6 +218,8 @@ function mountRouting(host, api) {
   let gesture = null;
   let planItems = null;
   let labelItems = [];
+  let issuePlanMarkers = [];
+  let issueMarkersShown = true;
   let labelLayout = { key: "", offsets: new Map() };
   let panHeld = false;
   let pointPicker = null;
@@ -266,6 +268,11 @@ function mountRouting(host, api) {
   const filtered = (source = data) => (source?.cables || []).filter(c => (!system || c.systems.includes(system)) && (!status || c.status === status) && (!group || c.groups.includes(group)) && (!checkStatus || c.checkStatus === checkStatus) && (!floorFilter || c.schemeIds.includes(floorFilter))
     && routingCableInRoom(roomIndexFor(getState().project), c.id, roomFilter)
     && [c.label,c.fromLabel,c.toLabel,...c.groups].join(" ").toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+
+  const visibleRoutingIssues = project => routingFilterIssues(project, data?.problems || [], {
+    severity: issueSeverity, kind: issueKind, cableIds: new Set(filtered().map(cable => cable.id)),
+    roomId: issueRoom, roomIndex: roomIndexFor(project),
+  });
 
   function stopPlanning() {
     if (planJob) planJob.controller.abort();
@@ -458,7 +465,9 @@ function mountRouting(host, api) {
     planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, routingSelectionCableIds(state.project, state.routingSelection), shown.problems, layoutBySegment, cablePaths, { firstLegNodeIds: cabinetCache.ids });
     const passageById = new Map((data.passages || []).map(passage => [passage.id, passage]));
     for (const obstacle of planItems.obstacles) if (obstacle.kind === "passage") obstacle.passageConfirmed = passageById.get(obstacle.id)?.confirmed === true;
-    const legendItems=routingPlanLegend(planItems),nextLegend=JSON.stringify(legendItems.map(row=>[row.key,row.mark]));
+    const legendItems=routingPlanLegend(planItems);
+    if (issuePlanMarkers.length && issueMarkersShown) legendItems.push({key:"issues",kind:"issue",mark:words.issuePlanMark,description:words.issuePlanMarkHint});
+    const nextLegend=JSON.stringify(legendItems.map(row=>[row.key,row.mark]));
     if(nextLegend!==legendStamp){legendStamp=nextLegend;legendRows.replaceChildren(...legendItems.flatMap(row=>{
       const term=uiEl("dt",{text:row.mark});
       if(row.kind==="system")term.style.color=routingSystemPaint(row.system).ink;
@@ -485,6 +494,13 @@ function mountRouting(host, api) {
     }
     labelItems = laidLabels;
     drawRoutingLabels(ctx, laidLabels);
+    // Маркеры не перехватывают мышь: выбор и перенос кабелей остаются на месте.
+    for (const marker of issueMarkersShown ? routingClusterIssueMarkers(issuePlanMarkers, point => bridge.toScreen(point)) : []) {
+      const at = marker.point;
+      if (at.x < -10 || at.y < -10 || at.x > width + 10 || at.y > height + 10) continue;
+      ctx.save(); ctx.fillStyle = marker.severity === "error" ? "#b42330" : "#b45309"; ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 1.5; ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(at.x, at.y - 6); ctx.lineTo(at.x + 6, at.y); ctx.lineTo(at.x, at.y + 6); ctx.lineTo(at.x - 6, at.y); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+    }
     if (issuePoint && issueScheme === state.schemeId) {
       const at = bridge.toScreen(issuePoint);
       ctx.save(); ctx.strokeStyle = "#b42330"; ctx.lineWidth = 2; ctx.setLineDash([]);
@@ -949,7 +965,8 @@ function mountRouting(host, api) {
     // Замечания: заголовок, количества по серьёзности, фильтр и группы по
     // физическим местам. Цвет строки — только признак серьёзности, не весь
     // список красным.
-    const issuesBox = detailBox(words.issues + " (" + data.problems.length + ")", true);
+    const issueSummary = routingIssueSummary(data.problems);
+    const issuesBox = detailBox(words.issues + " (" + issueSummary.total + ")", true);
     // Состояние проверок — агрегат интерфейса, исходный результат он не меняет:
     // устаревшее, неполное и непроверенное называются явно.
     const checkStates = Object.values(data.checks || {}).map(check => routingOutputCheckState(check));
@@ -962,7 +979,7 @@ function mountRouting(host, api) {
         : words.issueCheckActual });
     const cancelChecksButton = checksArePending ? uiButton(words.issueCheckCancel, { class: "ui-btn", attrs: { "data-routing-check-cancel": "" }, on: { click: () => { notice = words.issueCheckCancelled; cancelChecks(); } } }) : null;
     const counts = uiEl("p", { class: "routing-issue-counts" });
-    const severityChoice = routingSelectControl([["", words.issueAll], ...Object.entries(words.issueSeverities)], issueSeverity, event => { issueSeverity = event.target.value; drawIssues(); });
+    const severityChoice = routingSelectControl([["", words.issueAll], ...Object.entries(words.issueSeverities)], issueSeverity, event => { issueSeverity = event.target.value; drawIssues(true); });
     severityChoice.name = "issueSeverity";
     // Помещение считается по точке конфликта, концам кабеля или узлу. Кабель,
     // проходящий через несколько комнат, находится в каждой из них.
@@ -970,14 +987,17 @@ function mountRouting(host, api) {
     const roomIds = new Set();
     for (const issue of data.problems) for (const id of routingIssueRooms(roomIndex, issue, issue.target || routingIssueTarget(project, issue))) roomIds.add(id);
     const roomName = id => project.rooms?.find(room => room.id === id)?.name || text("routing.roomFallback", { id });
-    const roomChoice = routingSelectControl([["", words.issueRoomsAll], ...[...roomIds].sort((a, b) => roomName(a).localeCompare(roomName(b), "ru")).map(id => [id, roomName(id)]), ["__none", words.issueRoomNone]], issueRoom, event => { issueRoom = event.target.value; drawIssues(); });
+    const roomChoice = routingSelectControl([["", words.issueRoomsAll], ...[...roomIds].sort((a, b) => roomName(a).localeCompare(roomName(b), "ru")).map(id => [id, roomName(id)]), ["__none", words.issueRoomNone]], issueRoom, event => { issueRoom = event.target.value; drawIssues(true); });
     roomChoice.name = "issueRoom";
     roomChoice.setAttribute("aria-label", words.issueRoom);
     // Отдельный фильтр по совпадению осей: параллельный ход, пересечение или
     // косое сближение. Замечания о расстоянии называют свой вид в evidence.
-    const kindChoice = routingSelectControl([["", words.issueAll], ...Object.entries(words.distanceKinds)], issueKind, event => { issueKind = event.target.value; drawIssues(); });
+    const kindChoice = routingSelectControl([["", words.issueAll], ...Object.entries(words.distanceKinds)], issueKind, event => { issueKind = event.target.value; drawIssues(true); });
     kindChoice.name = "issueKind";
     kindChoice.setAttribute("aria-label", words.axisFilter);
+    const markerCheck = uiEl("input", { type: "checkbox", attrs: { "data-routing-issue-markers": "" }, on: { change: event => { issueMarkersShown = event.target.checked; paint(); } } });
+    markerCheck.checked = issueMarkersShown;
+    const markerControl = uiEl("label", { class: "routing-issue-marker-control" }, [markerCheck, uiEl("span", { text: words.issueMarkersShow })]);
     const groupList = uiEl("div", { class: "routing-issue-groups" });
     const issueCard = (issue, target, group = null) => {
       const evidence = issue.evidence || {};
@@ -986,10 +1006,11 @@ function mountRouting(host, api) {
       push(words.issueReason, issueText(issue));
       const scheme = target?.schemeId ? findScheme(project, target.schemeId) : null;
       const point = evidence.pointMm;
+      const pointOrigin = target?.schemeId ? schemeAnchorOriginMm(project, target.schemeId) : null;
       const segments = [...new Set([...(evidence.segments || []), ...(group?.segments ? [...group.segments] : [])].filter(Boolean))];
       push(words.issuePlace, [
         scheme?.name || target?.schemeId,
-        point && Number.isFinite(point.x) ? text("routing.issuePointValue", { x: Math.round(point.x), y: Math.round(point.y) }) : null,
+        point && Number.isFinite(point.x) ? text("routing.issuePointValue", { x: Math.round(point.x - (pointOrigin?.x || 0)), y: Math.round(point.y - (pointOrigin?.y || 0)) }) : null,
         segments.length ? words.issueSegments + ": " + segments.join(", ") : null,
       ].filter(Boolean).join(" · "));
       if (evidence.passageState) push(words.passageStateLabel, words.passageStates[evidence.passageState] || evidence.passageState);
@@ -1010,29 +1031,18 @@ function mountRouting(host, api) {
       push(words.issueSource, evidence.sourceHidden ? words.sourceHidden : evidence.source || words.issueRuleLegacy);
       push(words.issueRuleStatus, strings.equipmentProject?.evidenceKinds?.[evidence.ruleStatus] || evidence.ruleStatus || null);
       const missing = [...(issue.missing || []), ...(evidence.missing || [])].map(code => words.issueMissingCodes[code] || code);
-      push(words.issueMissing, missing.length ? [...new Set(missing)].join(", ") : words.issueNothingMissing);
+      push(words.issueMissing, missing.length ? [...new Set(missing)].join(", ") : issue.severity === "incomplete" ? (issue.code === "distanceCrossing" ? words.issueNeedsInstallationDecision : words.issueNeedsDecision) : words.issueNothingMissing);
       const cableIds = [...new Set([...(issue.refs || []).filter(ref => ref.collection === "routingCables").map(ref => ref.id), target?.cableId].filter(Boolean))];
       push(words.issueCables, cableIds.map(id => data.cables.find(cable => cable.id === id)?.label || "К-" + id).join(", "));
       return uiEl("dl", { class: "routing-issue-card" }, rows.flatMap(([label, value]) => [uiEl("dt", { text: label }), uiEl("dd", { text: value })]));
     };
-    const drawIssues = () => {
-      const count = severity => data.problems.filter(issue => issue.severity === severity).length;
-      counts.textContent = text("routing.issueCounts", { error: count("error"), incomplete: count("incomplete"), warning: count("warning") });
-      const cableIds = new Set(filtered().map(cable => cable.id));
-      const visible = data.problems.filter(issue => {
-        if (issueSeverity && issue.severity !== issueSeverity) return false;
-        if (issueKind && issue.evidence?.kind !== issueKind) return false;
-        const target = issue.target || routingIssueTarget(project, issue);
-        if (target?.cableId && !cableIds.has(target.cableId)) return false;
-        if (issueRoom) {
-          const rooms = routingIssueRooms(roomIndex, issue, target);
-          if (issueRoom === "__none" ? rooms.size > 0 : !rooms.has(issueRoom)) return false;
-        }
-        return true;
-      });
+    const drawIssues = (repaint = false) => {
+      counts.textContent = text("routing.issueCounts", issueSummary);
+      const visible = visibleRoutingIssues(project);
+      issuePlanMarkers = routingIssuePlanMarkers(visible, data.geometry, getState().schemeId);
+      if (repaint) paint();
       const groups = routingIssueGroups(visible);
-      const shown = groups.slice(0, 200);
-      groupList.replaceChildren(...shown.map(group => {
+      const createGroup = group => {
         const first = group.issues[0];
         const target = first.target || routingIssueTarget(project, first);
         const box = uiEl("details", { class: "routing-issue-group routing-issue-group--" + group.severity });
@@ -1052,17 +1062,45 @@ function mountRouting(host, api) {
         if (sharedPair.length >= 2 && appAllows("editRouting", state)) actions.append(uiButton(words.decisions.create, { class: "ui-btn", attrs: { "data-routing-decision-pair": sharedPair.join(":") }, on: { click: () => routingDecisionDialog(api, { cableIds: sharedPair }) } }));
         inner.append(actions, issueCard(first, target, group));
         if (group.kind === "place") inner.append(uiButton(words.issueShowPlace, { attrs: { "data-routing-issue-place": group.key }, on: { click: () => focusIssue(first) } }));
-        const pairRows = group.issues.slice(0, 40);
-        for (const issue of pairRows) inner.append(uiButton(issueText(issue), { class: "ui-btn routing-issue-pair", on: { click: () => focusIssue(issue) } }));
-        if (group.issues.length > pairRows.length) inner.append(uiEl("p", { class: "routing-note", text: text("routing.issuePairsHidden", { count: group.issues.length - pairRows.length }) }));
+        let pairOffset = 0;
+        const morePairs = uiButton(words.issueMorePairs, { class: "ui-btn", attrs: { "data-routing-issue-more-pairs": group.key }, on: { click: () => appendPairs() } });
+        const appendPairs = () => {
+          const slice = group.issues.slice(pairOffset, pairOffset + 40);
+          for (const issue of slice) {
+            const pair = [...new Set((issue.refs || []).filter(ref => ref.collection === "routingCables").map(ref => ref.id))];
+            const row = uiEl("div", { class: "routing-issue-pair-row" }, [uiButton(routingIssuePairLabel(issue, data.cables) || issueText(issue), { class: "ui-btn routing-issue-pair", title: issueText(issue), on: { click: () => focusIssue(issue) } })]);
+            const pairTarget = issue.target || routingIssueTarget(project, issue);
+            const details = uiEl("details", { class: "routing-issue-pair-detail" }, [uiEl("summary", { text: words.issuePairDetails }), issueCard(issue, pairTarget)]);
+            if (["sharedPathForbidden", "sharedPathUnknown"].includes(issue.code) && pair.length >= 2 && appAllows("editRouting", state)) details.append(uiButton(words.decisions.create, { class: "ui-btn", attrs: { "data-routing-decision-pair": pair.join(":") }, on: { click: () => routingDecisionDialog(api, { cableIds: pair }) } }));
+            row.append(details);
+            inner.insertBefore(row, morePairs);
+          }
+          pairOffset += slice.length;
+          morePairs.hidden = pairOffset >= group.issues.length;
+          morePairs.textContent = text("routing.issueMorePairsRemaining", { count: group.issues.length - pairOffset });
+        };
+        inner.append(morePairs);
+        let pairsLoaded = false;
+        box.addEventListener("toggle", () => { if (box.open && !pairsLoaded) { pairsLoaded = true; appendPairs(); } });
         box.append(inner);
         return box;
-      }));
-      if (groups.length > shown.length) groupList.append(uiEl("p", { class: "routing-note", text: text("routing.issueGroupsHidden", { count: groups.length - shown.length }) }));
+      };
+      groupList.replaceChildren();
+      let groupOffset = 0;
+      const moreGroups = uiButton(words.issueMorePairs, { class: "ui-btn", attrs: { "data-routing-issue-more-groups": "" }, on: { click: () => appendGroups() } });
+      const appendGroups = () => {
+        const slice = groups.slice(groupOffset, groupOffset + 200);
+        for (const group of slice) groupList.insertBefore(createGroup(group), moreGroups);
+        groupOffset += slice.length;
+        moreGroups.hidden = groupOffset >= groups.length;
+        moreGroups.textContent = text("routing.issueMoreGroups", { count: groups.length - groupOffset });
+      };
+      groupList.append(moreGroups);
+      appendGroups();
       if (!visible.length) groupList.append(uiEl("p", { text: words.noIssues }));
     };
     drawIssues();
-    issuesBox.append(checkSummary, ...(cancelChecksButton ? [cancelChecksButton] : []), counts, severityChoice, kindChoice, roomChoice, groupList);
+    issuesBox.append(checkSummary, ...(cancelChecksButton ? [cancelChecksButton] : []), counts, severityChoice, kindChoice, roomChoice, markerControl, groupList);
     target.append(issuesBox);
     const editable = appAllows("editRouting", state);
     const constraints = detailBox(words.constraints);
@@ -1880,6 +1918,7 @@ function mountRouting(host, api) {
     root.classList.toggle("is-compact",compact());
     if (state.layout === "desktop") root.classList.toggle("is-plan-only", panelHidden("left") && panelHidden("right"));
     data = refreshView(state.project);
+    issuePlanMarkers = routingIssuePlanMarkers(visibleRoutingIssues(state.project), data.geometry, state.schemeId);
     const selectionOnly = changed && Object.keys(changed).length === 1 && "routingSelection" in changed;
     if (!selectionOnly || !syncRowSelection(state.routingSelection)) showList();
     showProperties();
