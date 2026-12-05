@@ -6,6 +6,7 @@ import { routingRouteContextStamp, routingRouteStamp, routingIssue, routingInput
 // Геометрические и протокольные проверки маршрутов.
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry } from "./geometry.js";
 import { classicCircuitProblems } from "./connections.js";
+import { routingLayoutProblems } from "./layout.js";
 
 const routingDaliGuide = "https://www.dali-alliance.org/data/downloadables/3/4/8/dali-quick-start-guide_public-v1_1_april-2023.pdf";
 const routingDaliLength = "https://www.dali-alliance.org/tech-notes/cable-length.html";
@@ -203,6 +204,13 @@ export function validateRouting(project, context = {}) {
   if (!external && routingValidateCache?.project === project) return routingValidateCache.issues;
   const geometry = context.geometry || buildRoutingGeometry(project);
   const issues = [...(geometry.problems || []), ...routingLedChecks(project, geometry), ...routingNetworkProblems(project)];
+  // Физическая раскладка: только настроенные участки. Старый объект без неё
+  // не получает сотни «не задано» — состояние показывается отдельно.
+  issues.push(...routingLayoutProblems(project).map(problem => ({
+    ...routingIssue(problem.code, "layout", problem.refs),
+    severity: problem.code === "layoutWidthExceeded" ? "error" : "incomplete",
+    args: { used: Math.round(problem.usedMm || 0), available: Math.round(problem.availableMm || 0), deficit: Math.round(problem.deficitMm || 0) },
+  })));
   if(routingContactMode(project))issues.push(...routingTerminalProblems(project));
   const hasElectricalProject=project.marks?.some(mark=>mark.electrical)||(project.routingLines||[]).some(line=>line.settings?.powerGroup)||(project.routingNodes||[]).some(node=>node.data?.serviceAccess||node.ports?.some(port=>port.ioBinding));
   if(hasElectricalProject)issues.push(...electricalProjectIssues(project).map(issue=>({...issue,scope:"topology"})));
