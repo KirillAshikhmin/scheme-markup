@@ -288,16 +288,26 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
   // двумя линиями заменяется прямым углом. Порядок ног выбирается по
   // направлению подхода, чтобы поворот остался один, а не два встречных.
   const orthogonal = [];
-  for (const point of points) {
+  const axisAligned = (a, b) => Math.abs(a.x - b.x) < 1e-6 || Math.abs(a.y - b.y) < 1e-6;
+  for (let index = 0; index < points.length; index += 1) {
+    const point = points[index];
     if (!orthogonal.length) { orthogonal.push(point); continue; }
     const last = orthogonal[orthogonal.length - 1];
     const dx = point.x - last.x, dy = point.y - last.y;
     if (Math.abs(dx) > 1e-6 && Math.abs(dy) > 1e-6) {
-      const before = orthogonal.length > 1 ? orthogonal[orthogonal.length - 2] : null;
-      const previousHorizontal = before ? Math.abs(last.y - before.y) < 1e-6 : Math.abs(dx) >= Math.abs(dy);
-      orthogonal.push(previousHorizontal
-        ? { x: point.x, y: last.y, z: point.z, bend: point.bend }
-        : { x: last.x, y: point.y, z: point.z, bend: point.bend });
+      // Прямой угол ставим только между осевыми линиями. Если сам маршрут
+      // здесь наклонный (диагональный участок объекта), подвод повторяет
+      // его направление: иначе на стыке появляются иглы и развороты.
+      const previous = points[index - 2] || null;
+      const next = points[index + 1] || null;
+      const previousAxis = !previous || axisAligned(previous, last);
+      const nextAxis = !next || axisAligned(point, next);
+      if (previousAxis && nextAxis) {
+        const previousHorizontal = previous ? Math.abs(last.y - previous.y) < 1e-6 : Math.abs(dx) >= Math.abs(dy);
+        orthogonal.push(previousHorizontal
+          ? { x: point.x, y: last.y, z: point.z, bend: point.bend }
+          : { x: last.x, y: point.y, z: point.z, bend: point.bend });
+      }
     }
     orthogonal.push(point);
   }
