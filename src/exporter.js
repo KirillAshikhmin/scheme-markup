@@ -424,6 +424,14 @@ function exportRoutingSection(ctx, sheet, width, height) {
   const notes=[];
   if(section.usedWidth!=null)notes.push(text("routingOutput.sectionUsed",{value:printNumber(section.usedWidth)}));
   if(section.deficitMm>0)notes.push(text("routing.layoutUsed",{used:Math.round(section.usedWidth||0),available:Math.round(section.availableWidth||0),deficit:Math.round(section.deficitMm)}));
+  if(section.fastening){
+    const parts=[section.fastening.label||"—"];
+    if(section.fastening.widthMm!=null)parts.push(text("routingOutput.sectionFasteningWidth",{value:printNumber(section.fastening.widthMm)}));
+    if(section.fastening.loadKg!=null)parts.push(text("routingOutput.sectionFasteningLoad",{value:printNumber(section.fastening.loadKg)}));
+    if(section.fastening.spacingMm!=null)parts.push(text("routingOutput.sectionFasteningSpacing",{value:printNumber(section.fastening.spacingMm)}));
+    notes.push(text("routingOutput.sectionFastening",{value:parts.join(" · ")}));
+  }
+  if(section.fasteningDeficitMm>0)notes.push(text("routing.problems.fasteningWidthExceeded",{used:Math.round(section.usedWidth||0),available:Math.round(section.fastening?.widthMm||0),deficit:Math.round(section.fasteningDeficitMm)}));
   if(section.gapMm!=null)notes.push(text("routingOutput.sectionGap",{value:printNumber(section.gapMm)}));
   if(section.heightMm!=null)notes.push(text("routingOutput.sectionHeight",{value:printNumber(section.heightMm)}));
   notes.push((strings.routing.layoutSides[section.side]||section.side||"")+ " · "+(strings.routingOutput.sectionViewLine||""));

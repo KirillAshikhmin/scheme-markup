@@ -211,7 +211,7 @@ export function validateRouting(project, context = {}) {
   // не получает сотни «не задано» — состояние показывается отдельно.
   issues.push(...routingLayoutProblems(project).map(problem => ({
     ...routingIssue(problem.code, "layout", problem.refs),
-    severity: problem.code === "layoutWidthExceeded" ? "error" : "incomplete",
+    severity: problem.code === "layoutWidthExceeded" || problem.code === "fasteningWidthExceeded" ? "error" : "incomplete",
     args: { used: Math.round(problem.usedMm || 0), available: Math.round(problem.availableMm || 0), deficit: Math.round(problem.deficitMm || 0) },
   })));
   if(routingContactMode(project))issues.push(...routingTerminalProblems(project));

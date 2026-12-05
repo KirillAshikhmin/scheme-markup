@@ -8016,7 +8016,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5162279;
+    var PAGE_BYTES = 5172565;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -9351,11 +9351,16 @@ at += info.diameterMm + gap;
 }
 const unknown = [...new Set(rowWidths.flatMap(row => row.unknown))];
 const unplaced = cables.filter(cable => !placed.has(cable.id)).map(cable => ({ cableId: cable.id, reason: "notInRows" }));
+const fastening = layout?.fastening || null;
+const fasteningWidth = layoutNumber(fastening?.widthMm) ? fastening.widthMm : null;
 const problems = [];
 if (!layout) problems.push({ code: "layoutMissing", segmentId: segment.id });
 if (unknown.length) problems.push({ code: "layoutDiameterMissing", segmentId: segment.id, cableIds: unknown });
 if (availableWidth != null && usedWidth > availableWidth + 1e-9) problems.push({
 code: "layoutWidthExceeded", segmentId: segment.id, usedMm: usedWidth, availableMm: availableWidth, deficitMm: usedWidth - availableWidth,
+});
+if (fasteningWidth != null && usedWidth > fasteningWidth + 1e-9) problems.push({
+code: "fasteningWidthExceeded", segmentId: segment.id, usedMm: usedWidth, availableMm: fasteningWidth, deficitMm: usedWidth - fasteningWidth,
 });
 if (unplaced.length) problems.push({ code: "layoutCablesUnplaced", segmentId: segment.id, cableIds: unplaced.map(row => row.cableId) });
 return {
@@ -9365,6 +9370,9 @@ offsets, unplaced, unknown, configured: Boolean(layout), problems,
 side: layout?.side === "right" ? "right" : "left",
 gapMm: gap,
 heightMm: layoutNumber(layout?.heightMm) ? layout.heightMm : null,
+fastening,
+fasteningWidth,
+fasteningDeficitMm: fasteningWidth != null ? Math.max(0, usedWidth - fasteningWidth) : null,
 };
 }
 function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
@@ -9424,7 +9432,7 @@ out.push(a);
 const angle = prevDir ? prevDir.x * dir.y - prevDir.y * dir.x : 0;
 const straight = prevDir && Math.abs(angle) < 1e-9;
 const jump = xy(prevEnd, a);
-if (!straight && jump > 1e-6 && prevVertex) {
+if (prevDir && !straight && jump > 1e-6 && prevVertex) {
 const normalOf = (edgeDir, edgeOffset) => {
 const n = { x: -edgeDir.y, y: edgeDir.x };
 return edgeOffset < 0 ? { x: -n.x, y: -n.y } : n;
@@ -13859,11 +13867,20 @@ routeSegments: "Участки трасс — диагностическая в�
 routeDecisions: "Локальные решения по общему пути", routeDecisionHeaders: ["Кабели", "Участки", "Границы общей прокладки", "Способ разделения", "Просвет, мм", "Автор", "Принято проектом", "Монтаж · оборудование", "Состояние"],
 segmentLayouts: "Раскладка участков — монтажная ведомость", segmentLayoutHeaders: ["Участок", "Кабели в порядке укладки (Ø, смещение)", "Занято / доступно, мм", "Просвет · высота · сторона, мм", "Крепёж", "Состояние"],
 layoutSectionTitle: "Поперечный разрез полосы",
+turnDetail: "Поворот пучка — укрупнённо",
+branchDetail: "Отвод пучка — укрупнённо",
+passageDetail: "Проход — укрупнённо",
+detailCables: "Кабелей: {count}",
+passageDetailLine: "Проход {mark} · кабелей: {count}",
 panelDetail: "Выход из щита — укрупнённый лист",
 sectionWidth: "Доступная ширина полосы: {value} мм",
 sectionUsed: "Занято: {value} мм",
 sectionGap: "Просвет: {value} мм",
 sectionHeight: "Высота полосы: {value} мм",
+sectionFastening: "Крепёж: {value}",
+sectionFasteningWidth: "габарит {value} мм",
+sectionFasteningLoad: "допустимая нагрузка {value} кг",
+sectionFasteningSpacing: "шаг {value} мм",
 sectionViewLine: "направление взгляда — по ходу трассы",
 decisionRuns: "Границы: {value}", decisionInstallation: "Монтаж: {installation} · оборудование: {equipment}",
 passageMark: "Проход {number}", confirmed: "Подтверждён", unconfirmed: "Требует подтверждения",
@@ -14029,9 +14046,17 @@ routing: {
 "layoutHeight": "Высота полосы, мм",
 "layoutSide": "Сторона укладки",
 "layoutSides": { "left": "Слева от оси", "right": "Справа от оси" },
+"layoutFastening": "Крепёж",
+"layoutFasteningHint": "Изделие, которым крепится полоса. Монтажный габарит ограничивает ширину полосы; шаг и допустимая нагрузка показываются в ведомости, нагрузку сверяйте с массой кабеля по паспорту — в объекте её нет.",
+"layoutFasteningLabel": "Изделие",
+"layoutFasteningSource": "Источник",
+"layoutFasteningWidth": "Монтажный габарит, мм",
+"layoutFasteningLoad": "Допустимая нагрузка, кг",
+"layoutFasteningSpacing": "Шаг креплений, мм",
+"layoutFasteningUsed": "Крепёж «{label}»: занято {used} мм из {available} мм.",
 "layoutSave": "Сохранить раскладку",
 "layoutRows": "Ряды и порядок кабелей",
-"layoutRowsHint": "Одна строка — один ряд; кабели через запятую в порядке укладки. Пустое поле — все кабели одним рядом.",
+"layoutRowsHint": "Каждый кабель — отдельной строкой в порядке укладки; пустая строка разделяет ряды. Пустое поле — все кабели одним рядом.",
 "layoutOrderPropose": "Предложить порядок от щита",
 "layoutOrderPreview": "Порядок предложен по остатку пути от щита. Переставьте кабели, разделите строки на ряды и сохраните.",
 "layoutOrderNeighbors": "Сверьте порядок на соседних участках: {list}.",
@@ -14199,7 +14224,7 @@ plannerChanged: "Состав предложения изменился. Пос�
 routeStale: "Геометрия маршрута устарела. Старый путь сохранён; постройте и примите новое предложение.",
 sharedPathForbidden: "Общий участок запрещён правилом этой пары систем.", sharedPathUnknown: "Не определено разрешение общего маршрута для этой пары систем.", sharedCableForbidden: "Совместное использование физического кабеля запрещено.", sharedCableUnknown: "Разрешение общего физического кабеля не задано.", decisionStale: "Решение по общему пути требует повторной проверки: маршрут или названные участки изменились.", decisionInvalid: "Решение по общему пути потеряло кабели или участки. Удалите его или назначьте заново.", networkRulesInvalid: "Проверьте правила: пара систем должна быть уникальной, а поля — корректными.", networkRuleUnverified: "Правило совместной прокладки пока не подтверждено источником.", networkDataMissing: "Не хватает паспортных параметров интерфейса или их подтверждения.", networkDataInvalid: "Параметры интерфейса заданы некорректно.", networkProtocolReview: "Этот интерфейс требует отдельной проверки топологии или питания по паспорту.", networkConductorsMissing: "Число назначенных проводников не соответствует числу пар или требуемой контактной цепи.", networkWiringUnknown: "Назначения жил или подключений интерфейса пока не позволяют подтвердить цепь.", networkTopologyAmbiguous: "У линии несколько путей или замкнутый контур; уточните топологию.", networkTopologyInvalid: "Соединение «точка — точка» содержит несколько потребителей или ответвление.", networkLengthUnknown: "Полная длина канала с монтажными припусками неизвестна.", networkLengthExceeded: "Длина канала превышает заданный паспортный предел.",
 daliSharing: "Укажите документ, разные жилы и подтвердите совместимость изоляции, конструкции и оборудования.", connectionExtension: "Подтвердите добавление двух кабелей к входному модулю.", classicContacts: "Классическая цепь разорвана или контакты объединены неверно. Проверьте назначения жил.", connectionPosition: "У подключения нет физической точки. Назначьте источник, порт и место установки.", classicAssignment: "Проверьте порядок уникальных клавиш, источник, нагрузку и узел соединения.", inputModule: "Для механической клавиши на шине укажите отдельный входной модуль и обозначение его входа.", connectionSelection: "Укажите подключение этой системы для каждой выбранной метки.", alignment: "Совмещение этажей не задано или изменилось. Укажите общую XY-точку и подтвердите её.", surface: "В этой точке нет согласованной поверхности потолка.", slab: "Для межэтажного прохода нужна измеренная толщина перекрытия.", hostStale: "Геометрия хозяина изменилась. Проверьте и переназначьте привязку.", locked: "Участок закреплён. Снимите фиксацию перед правкой.", bendEndpoint: "Этот узел является концом, ответвлением или обязательной точкой и не удаляется как излом.", forbidden: "Участок пересекает запретную зону.", requiredPoint: "Кабель не проходит через обязательную точку.", passage: "Нужен назначенный подтверждённый проход, совпадающий с маршрутом.", passageStale: "Хозяин прохода изменился. Проверьте проход повторно.", passageHost: "Вход и выход не пересекают указанную стену или перекрытие.", distanceMissing: "Задайте расстояние между разными системами.", systemDistance: "Расстояние между системами меньше введённого требования.", distanceCrossing: "Локальное пересечение или косое сближение систем ближе введённого предела. Это место требует собственного монтажного решения.",
-layoutWidthExceeded: "Ширина раскладки {used} мм больше доступных {available} мм: не хватает {deficit} мм. Уменьшать диаметры и просветы нельзя — измените полосу или число рядов.", layoutDiameterMissing: "Не задан наружный диаметр одного или нескольких кабелей участка. Укажите паспорт или проектное значение с источником.", layoutCablesUnplaced: "Часть кабелей участка не размещена в рядах раскладки. Укажите их место или причину.",
+layoutWidthExceeded: "Ширина раскладки {used} мм больше доступных {available} мм: не хватает {deficit} мм. Уменьшать диаметры и просветы нельзя — измените полосу или число рядов.", layoutDiameterMissing: "Не задан наружный диаметр одного или нескольких кабелей участка. Укажите паспорт или проектное значение с источником.", layoutCablesUnplaced: "Часть кабелей участка не размещена в рядах раскладки. Укажите их место или причину.", fasteningWidthExceeded: "Полоса {used} мм шире монтажного габарита крепежа {available} мм: не хватает {deficit} мм. Выберите изделие шире или измените раскладку.",
 separationRuleContext: "Правило разделения привязано к другому способу прокладки участка. Применить его вслепую нельзя: уточните способ или правило.", screenUnconfirmed: "Экран или разделитель заявлен без подтверждённого источника и области действия. Предел расстояния не ослаблен.", entryRuleUnconfirmed: "Сближение у ввода в оборудование не разрешено подтверждённым правилом. Общая точка ещё не доказательство допустимости.",
 internalZoneIncomplete: "Оба кабеля отнесены к внутренней зоне, но щит, границы или условия размещения не заданы. Внешнее расстояние к ним не применяется до уточнения зоны.", selfIntersection: "Путь пересекает сам себя на одной высоте.", input: "Проверьте введённые поля: числа должны быть конечными, высота и запасы — неотрицательными.", position: "Укажите схему, координаты и высоту каждой точки.", reference: "Ссылка на узел, порт или участок потеряна. Кабель сохранён для переназначения.", stale: "Объект изменился. Откройте ввод заново.", datum: "Задайте подтверждённые отметки и привязки этажей.", height: "Не задана измеренная высота потолка.", disconnected: "Участки не образуют непрерывный путь между концами кабеля.", scale: "Для этой метки сначала задайте масштаб и привязку плана в «Схеме»." },
 },
@@ -59284,7 +59309,7 @@ const geometry = context.geometry || buildRoutingGeometry(project);
 const issues = [...(geometry.problems || []), ...routingLedChecks(project, geometry), ...routingNetworkProblems(project)];
 issues.push(...routingLayoutProblems(project).map(problem => ({
 ...routingIssue(problem.code, "layout", problem.refs),
-severity: problem.code === "layoutWidthExceeded" ? "error" : "incomplete",
+severity: problem.code === "layoutWidthExceeded" || problem.code === "fasteningWidthExceeded" ? "error" : "incomplete",
 args: { used: Math.round(problem.usedMm || 0), available: Math.round(problem.availableMm || 0), deficit: Math.round(problem.deficitMm || 0) },
 })));
 if(routingContactMode(project))issues.push(...routingTerminalProblems(project));
@@ -60070,6 +60095,27 @@ for (const cable of view.cables) {
 const end = cable.from?.nodeId !== cable.to?.nodeId ? cable.from?.nodeId : null;
 if (end) sourceCables.set(end, (sourceCables.get(end) || 0) + 1);
 }
+const detailRects = [];
+const detailRoom = box => {
+const area = rect => Math.max(0, rect.maxX - rect.minX) * Math.max(0, rect.maxY - rect.minY);
+const shared = detailRects.some(rect => {
+const width = Math.max(0, Math.min(box.maxX, rect.maxX) - Math.max(box.minX, rect.minX));
+const height = Math.max(0, Math.min(box.maxY, rect.maxY) - Math.max(box.minY, rect.minY));
+return width * height > 0.5 * Math.min(area(box), area(rect));
+});
+if (shared) return false;
+detailRects.push(box);
+return true;
+};
+const detailSheet = (title, line, center, half) => {
+const pad = 250;
+const box = { minX: center.x - half - pad, minY: center.y - half - pad, maxX: center.x + half + pad, maxY: center.y + half + pad };
+if (!detailRoom(box)) return false;
+pages.push({ ...metadata, kind: "plan", title, subtitle: line + " · " + subtitle,
+floor, routes, routePoints, passages, markIds, viewBox: box });
+return true;
+};
+const sourceDetailIds = new Set();
 for (const node of floorNodes.filter(node => ["junction","powerSupply","controller"].includes(node.kind) && (sourceCables.get(node.id) || 0) >= 6)) {
 const atLocal = { x: node.position.xMm, y: node.position.yMm };
 const near = [];
@@ -60082,11 +60128,72 @@ if (Math.hypot(at.x - atLocal.x, at.y - atLocal.y) <= 1800) near.push(at);
 }
 if (near.length < 4) continue;
 const pad = 250;
+const box = { minX: Math.min(...near.map(p => p.x)) - pad, minY: Math.min(...near.map(p => p.y)) - pad,
+maxX: Math.max(...near.map(p => p.x)) + pad, maxY: Math.max(...near.map(p => p.y)) + pad };
+if (!detailRoom(box)) continue;
+sourceDetailIds.add(node.id);
 pages.push({ ...metadata, kind: "plan", title: words.panelDetail,
 subtitle: (node.label || node.hostLabel || words.unnamed) + " · " + subtitle,
-floor, routes, routePoints, passages, markIds,
-viewBox: { minX: Math.min(...near.map(p => p.x)) - pad, minY: Math.min(...near.map(p => p.y)) - pad,
-maxX: Math.max(...near.map(p => p.x)) + pad, maxY: Math.max(...near.map(p => p.y)) + pad } });
+floor, routes, routePoints, passages, markIds, viewBox: box });
+}
+const segmentById = new Map((view.geometry.segments || []).map(segment => [segment.id, segment]));
+const nodeCables = new Map();
+const passageCables = new Map();
+for (const cable of view.cables) for (const step of cable.walk || []) {
+const segment = segmentById.get(step.segmentId);
+if (!segment) continue;
+for (const nodeId of [segment.fromNodeId, segment.toNodeId]) {
+if (!nodeCables.has(nodeId)) nodeCables.set(nodeId, new Set());
+nodeCables.get(nodeId).add(cable.id);
+}
+if (segment.passageId) {
+if (!passageCables.has(segment.passageId)) passageCables.set(segment.passageId, new Set());
+passageCables.get(segment.passageId).add(cable.id);
+}
+}
+const turnCandidates = [];
+for (const node of floorNodes) {
+if (sourceDetailIds.has(node.id)) continue;
+const adjacent = (view.geometry.segments || []).filter(segment => segment.schemeId === schemeId && segment.points?.length
+&& (segment.fromNodeId === node.id || segment.toNodeId === node.id));
+if (adjacent.length < 2) continue;
+const count = nodeCables.get(node.id)?.size || 0;
+if (count < 6) continue;
+if (adjacent.length >= 3) { turnCandidates.push({ node, kind: "branch", count }); continue; }
+const farEndOf = segment => segment.fromNodeId === node.id ? segment.points[segment.points.length - 1] : segment.points[0];
+const nodeEndOf = segment => segment.fromNodeId === node.id ? segment.points[0] : segment.points[segment.points.length - 1];
+const at = nodeEndOf(adjacent[0]);
+const ends = adjacent.map(farEndOf);
+const a = { x: at.x - ends[0].x, y: at.y - ends[0].y, z: (at.z || 0) - (ends[0].z || 0) };
+const b = { x: ends[1].x - at.x, y: ends[1].y - at.y, z: (ends[1].z || 0) - (at.z || 0) };
+const lenA = Math.hypot(a.x, a.y, a.z);
+const lenB = Math.hypot(b.x, b.y, b.z);
+if (lenA < 1 || lenB < 1) continue;
+const angle = Math.acos(Math.max(-1, Math.min(1, (a.x * b.x + a.y * b.y + a.z * b.z) / (lenA * lenB)))) * 180 / Math.PI;
+if (angle >= 30) turnCandidates.push({ node, kind: "turn", count });
+}
+const passageDetail = passages.filter(p => p.schemeId === schemeId && p.entry && (passageCables.get(p.id)?.size || 0) >= 4)
+.map(p => ({ p, count: passageCables.get(p.id).size }));
+passageDetail.sort((a, b) => b.count - a.count);
+let passageSheets = 0;
+for (const { p, count } of passageDetail) {
+if (passageSheets >= 6) break;
+const entry = { x: p.entry.x - originMm.x, y: p.entry.y - originMm.y };
+const exit = p.toSchemeId === schemeId && p.exit ? { x: p.exit.x - originMm.x, y: p.exit.y - originMm.y } : null;
+const center = exit ? { x: (entry.x + exit.x) / 2, y: (entry.y + exit.y) / 2 } : entry;
+const half = exit ? Math.max(900, Math.hypot(exit.x - entry.x, exit.y - entry.y) / 2 + 400) : 1100;
+if (!detailSheet(words.passageDetail, text("routingOutput.passageDetailLine", { mark: p.mark, count }), center, half)) continue;
+passageSheets += 1;
+}
+turnCandidates.sort((a, b) => b.count - a.count);
+let turnSheets = 0;
+for (const candidate of turnCandidates) {
+if (turnSheets >= 8) break;
+const center = { x: candidate.node.position.xMm, y: candidate.node.position.yMm };
+if (!detailSheet(candidate.kind === "branch" ? words.branchDetail : words.turnDetail,
+(candidate.node.label || candidate.node.hostLabel || words.unnamed) + " · " + text("routingOutput.detailCables", { count: candidate.count }),
+center, candidate.kind === "branch" ? 1300 : 1100)) continue;
+turnSheets += 1;
 }
 }
 const decisionWords = strings.routing.decisions;
@@ -60116,14 +60223,25 @@ const place = layout.offsets.get(id);
 return (cable ? cableLabel(cable) : id) + (place ? " · Ø" + routingSheetNumber(place.diameterMm) + " · " + routingSheetNumber(place.offsetMm) : "");
 });
 const problems = layout.problems.filter(problem => problem.code !== "layoutMissing");
+const fastening = layout.fastening;
+const fasteningCell = fastening ? [
+fastening.label || strings.routing.unknown,
+layout.fasteningWidth != null ? text("routingOutput.sectionFasteningWidth", { value: routingSheetNumber(layout.fasteningWidth) }) : null,
+fastening.loadKg != null ? text("routingOutput.sectionFasteningLoad", { value: routingSheetNumber(fastening.loadKg) }) : null,
+fastening.spacingMm != null ? text("routingOutput.sectionFasteningSpacing", { value: routingSheetNumber(fastening.spacingMm) }) : null,
+fastening.source ? "(" + fastening.source + ")" : null,
+].filter(Boolean).join(" · ") : "—";
+const stateParts = [];
+if (layout.deficitMm > 0) stateParts.push(text("routing.layoutUsed", { used: Math.round(layout.usedWidth), available: Math.round(layout.availableWidth), deficit: Math.round(layout.deficitMm) }));
+if (layout.fasteningDeficitMm > 0) stateParts.push(text("routing.problems.fasteningWidthExceeded", { used: Math.round(layout.usedWidth), available: Math.round(layout.fasteningWidth), deficit: Math.round(layout.fasteningDeficitMm) }));
+if (!stateParts.length && problems.length) stateParts.push(problems.map(problem => strings.routing.problems[problem.code] || problem.code).join(", "));
 layoutRows.push([
 text("routingOutput.routeMark", { number: layoutSegments.indexOf(segment) + 1 }),
 order.join("\n") || "—",
 routingSheetNumber(layout.usedWidth) + " / " + (layout.availableWidth != null ? routingSheetNumber(layout.availableWidth) : "—"),
 [routingSheetNumber(layout.gapMm), layout.heightMm != null ? routingSheetNumber(layout.heightMm) : "—", strings.routing.layoutSides[layout.side] || layout.side].join(" · "),
-layout.layout?.fastening?.label || "—",
-layout.deficitMm > 0 ? text("routing.layoutUsed", { used: Math.round(layout.usedWidth), available: Math.round(layout.availableWidth), deficit: Math.round(layout.deficitMm) })
-: problems.length ? problems.map(problem => strings.routing.problems[problem.code] || problem.code).join(", ") : "—",
+fasteningCell,
+stateParts.length ? stateParts.join("; ") : "—",
 ]);
 }
 if (layoutRows.length) tabulate("segmentLayouts", words.segmentLayouts, words.segmentLayoutHeaders, layoutRows);
@@ -60146,7 +60264,11 @@ pages.push({ ...metadata, kind: "layoutSection", title: words.layoutSectionTitle
 subtitle: text("routingOutput.routeMark", { number }) + " · " + schemeTitle(segment.schemeId),
 floor: floorRow ? { schemeId: floorRow.schemeId, originMm: floorRow.originMm, baseMm: floorRow.datum?.baseMm ?? 0 } : null,
 section: { number, rows, gapMm: layout.gapMm, side: layout.side,
-availableWidth: layout.availableWidth, usedWidth: layout.usedWidth, deficitMm: layout.deficitMm, heightMm: layout.heightMm } });
+availableWidth: layout.availableWidth, usedWidth: layout.usedWidth, deficitMm: layout.deficitMm, heightMm: layout.heightMm,
+fastening: layout.fastening ? { label: layout.fastening.label || null, widthMm: layout.fasteningWidth,
+loadKg: Number.isFinite(layout.fastening.loadKg) ? layout.fastening.loadKg : null,
+spacingMm: Number.isFinite(layout.fastening.spacingMm) ? layout.fastening.spacingMm : null } : null,
+fasteningDeficitMm: layout.fasteningDeficitMm } });
 }
 const outputCables = view.cables.filter(cable=>!selected || cable.schemeIds.some(id=>selected.has(id)));
 const lineIds = new Set(outputCables.flatMap(cable=>cable.roles.map(role=>role.lineId)));
@@ -70519,6 +70641,14 @@ ctx.fillText(label,x-textWidth/2,y+r+22,Math.max(textWidth+8,60));
 const notes=[];
 if(section.usedWidth!=null)notes.push(text("routingOutput.sectionUsed",{value:printNumber(section.usedWidth)}));
 if(section.deficitMm>0)notes.push(text("routing.layoutUsed",{used:Math.round(section.usedWidth||0),available:Math.round(section.availableWidth||0),deficit:Math.round(section.deficitMm)}));
+if(section.fastening){
+const parts=[section.fastening.label||"—"];
+if(section.fastening.widthMm!=null)parts.push(text("routingOutput.sectionFasteningWidth",{value:printNumber(section.fastening.widthMm)}));
+if(section.fastening.loadKg!=null)parts.push(text("routingOutput.sectionFasteningLoad",{value:printNumber(section.fastening.loadKg)}));
+if(section.fastening.spacingMm!=null)parts.push(text("routingOutput.sectionFasteningSpacing",{value:printNumber(section.fastening.spacingMm)}));
+notes.push(text("routingOutput.sectionFastening",{value:parts.join(" · ")}));
+}
+if(section.fasteningDeficitMm>0)notes.push(text("routing.problems.fasteningWidthExceeded",{used:Math.round(section.usedWidth||0),available:Math.round(section.fastening?.widthMm||0),deficit:Math.round(section.fasteningDeficitMm)}));
 if(section.gapMm!=null)notes.push(text("routingOutput.sectionGap",{value:printNumber(section.gapMm)}));
 if(section.heightMm!=null)notes.push(text("routingOutput.sectionHeight",{value:printNumber(section.heightMm)}));
 notes.push((strings.routing.layoutSides[section.side]||section.side||"")+ " · "+(strings.routingOutput.sectionViewLine||""));
@@ -101730,6 +101860,10 @@ const box = uiEl("fieldset", {}, [uiEl("legend", { text: words.layoutTitle })]);
 const info = routingSegmentLayout(project, layoutSegment.id);
 if (auto) box.append(uiEl("p", { class: "routing-note", text: words.layoutAuto }));
 if (info?.configured && info.availableWidth != null) box.append(uiEl("p", { text: text("routing.layoutUsed", { used: Math.round(info.usedWidth), available: Math.round(info.availableWidth), deficit: Math.round(info.deficitMm || 0) }) }));
+if (info?.configured && info.fasteningWidth != null) {
+box.append(uiEl("p", { class: info.fasteningDeficitMm > 0 ? "routing-error" : "", text: text("routing.layoutFasteningUsed", { label: layout.fastening?.label || words.layoutFastening, used: Math.round(info.usedWidth), available: Math.round(info.fasteningWidth) }) }));
+if (info.fasteningDeficitMm > 0) box.append(uiEl("p", { class: "routing-error", text: text("routing.problems.fasteningWidthExceeded", { used: Math.round(info.usedWidth), available: Math.round(info.fasteningWidth), deficit: Math.round(info.fasteningDeficitMm) }) }));
+}
 const shownInfo = auto || info;
 if (shownInfo) box.append(uiEl("p", { text: text("routing.layoutOffsets", { placed: shownInfo.offsets.size, total: shownInfo.offsets.size + shownInfo.unplaced.length }) }));
 if (shownInfo?.unknown.length) box.append(uiEl("p", { class: "routing-error", text: text("routing.layoutUnknown", { count: shownInfo.unknown.length }) }));
@@ -101739,22 +101873,36 @@ const gap = numberInput(layout.gapMm ?? auto?.gapMm, "layoutGapMm", false); gap.
 const height = numberInput(layout.heightMm, "layoutHeightMm", false); height.min = "0";
 const side = routingSelectControl(Object.entries(words.layoutSides), layout.side || "left");
 side.name = "layoutSide";
+const fastening = layout.fastening || {};
+const fasteningLabel = uiEl("input", { class: "ui-input", value: fastening.label || "", attrs: { name: "layoutFasteningLabel" } });
+const fasteningSource = uiEl("input", { class: "ui-input", value: fastening.source || "", attrs: { name: "layoutFasteningSource" } });
+const fasteningWidth = numberInput(fastening.widthMm, "layoutFasteningWidth", false); fasteningWidth.min = "0";
+const fasteningLoad = numberInput(fastening.loadKg, "layoutFasteningLoad", false); fasteningLoad.min = "0";
+const fasteningSpacing = numberInput(fastening.spacingMm, "layoutFasteningSpacing", false); fasteningSpacing.min = "0";
+const fasteningBox = uiEl("details", {}, [
+uiEl("summary", { text: words.layoutFastening }),
+uiEl("p", { class: "routing-note", text: words.layoutFasteningHint }),
+uiField(words.layoutFasteningLabel, fasteningLabel), uiField(words.layoutFasteningSource, fasteningSource),
+uiField(words.layoutFasteningWidth, fasteningWidth), uiField(words.layoutFasteningLoad, fasteningLoad),
+uiField(words.layoutFasteningSpacing, fasteningSpacing),
+]);
 const segmentCables = (project.routingCables || []).filter(cable => (cable.walk || []).some(step => step.segmentId === layoutSegment.id));
 const cableLabelOf = id => segmentCables.find(cable => cable.id === id)?.label || id;
+const rowsValue = rows => rows.map(row => row.map(cableLabelOf).join("\n")).join("\n\n");
 const initialRows = layout.rows?.length ? layout.rows : auto?.rows?.length ? auto.rows : [segmentCables.map(cable => cable.id)];
-const rowsInput = uiEl("textarea", { class: "ui-input", value: initialRows.map(row => row.map(cableLabelOf).join(", ")).join("\n"), attrs: { name: "layoutRows", rows: "3" } });
+const rowsInput = uiEl("textarea", { class: "ui-input", value: rowsValue(initialRows), attrs: { name: "layoutRows", rows: "6" } });
 const rowsNote = uiEl("p", { class: "routing-note" });
 const segmentNumbers = new Map((project.routingSegments || []).map((row, index) => [row.id, index + 1]));
 const propose = uiButton(words.layoutOrderPropose, { attrs: { "data-routing-layout-order": "" }, on: { click: () => {
 const proposal = routingLayoutOrderProposal(project, layoutSegment.id, buildRoutingGeometry(project, { constraints: false }));
 if (!proposal) return;
-rowsInput.value = proposal.rows.map(row => row.map(cableLabelOf).join(", ")).join("\n");
+rowsInput.value = rowsValue(proposal.rows);
 rowsNote.textContent = words.layoutOrderPreview + (proposal.neighbors.length
 ? " " + text("routing.layoutOrderNeighbors", { list: proposal.neighbors.map(id => text("routingOutput.routeMark", { number: segmentNumbers.get(id) || id })).join(", ") }) : "");
 } } });
 const layoutError = errorNode();
 layoutForm.append(uiField(words.layoutWidth, width), uiField(words.layoutGap, gap), uiField(words.layoutHeight, height), uiField(words.layoutSide, side),
-uiField(words.layoutRows, rowsInput), uiEl("p", { class: "routing-note", text: words.layoutRowsHint }), propose, rowsNote, layoutError, submitButton());
+fasteningBox, uiField(words.layoutRows, rowsInput), uiEl("p", { class: "routing-note", text: words.layoutRowsHint }), propose, rowsNote, layoutError, submitButton());
 layoutForm.addEventListener("submit", event => {
 event.preventDefault();
 if (!layoutForm.reportValidity()) return;
@@ -101763,9 +101911,19 @@ for (const [key, input] of [["widthMm", width], ["gapMm", gap], ["heightMm", hei
 const value = numberValue(input);
 if (value == null) delete next[key]; else next[key] = value;
 }
+const fasteningNext = {};
+for (const [key, input] of [["label", fasteningLabel], ["source", fasteningSource]]) {
+const value = input.value.trim();
+if (value) fasteningNext[key] = value;
+}
+for (const [key, input] of [["widthMm", fasteningWidth], ["loadKg", fasteningLoad], ["spacingMm", fasteningSpacing]]) {
+const value = numberValue(input);
+if (value != null) fasteningNext[key] = value;
+}
+if (Object.keys(fasteningNext).length) next.fastening = fasteningNext; else delete next.fastening;
 const byLabel = new Map(segmentCables.map(cable => [String(cable.label || cable.id), cable.id]));
 const validIds = new Set(segmentCables.map(cable => cable.id));
-const rows = rowsInput.value.split(/\n/).map(line => line.split(",").map(value => value.trim()).filter(Boolean)).filter(row => row.length);
+const rows = rowsInput.value.split(/\n\s*\n/).map(block => block.split(/\n/).map(value => value.trim()).filter(Boolean)).filter(row => row.length);
 const mapped = rows.map(row => row.map(value => byLabel.get(value) || (validIds.has(value) ? value : null)));
 if (mapped.some(row => row.some(id => !id))) { layoutError.textContent = words.layoutRowsUnknown; return; }
 const flat = mapped.flat();

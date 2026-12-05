@@ -520,6 +520,27 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
       const end = cable.from?.nodeId !== cable.to?.nodeId ? cable.from?.nodeId : null;
       if (end) sourceCables.set(end, (sourceCables.get(end) || 0) + 1);
     }
+    const detailRects = [];
+    const detailRoom = box => {
+      const area = rect => Math.max(0, rect.maxX - rect.minX) * Math.max(0, rect.maxY - rect.minY);
+      const shared = detailRects.some(rect => {
+        const width = Math.max(0, Math.min(box.maxX, rect.maxX) - Math.max(box.minX, rect.minX));
+        const height = Math.max(0, Math.min(box.maxY, rect.maxY) - Math.max(box.minY, rect.minY));
+        return width * height > 0.5 * Math.min(area(box), area(rect));
+      });
+      if (shared) return false;
+      detailRects.push(box);
+      return true;
+    };
+    const detailSheet = (title, line, center, half) => {
+      const pad = 250;
+      const box = { minX: center.x - half - pad, minY: center.y - half - pad, maxX: center.x + half + pad, maxY: center.y + half + pad };
+      if (!detailRoom(box)) return false;
+      pages.push({ ...metadata, kind: "plan", title, subtitle: line + " · " + subtitle,
+        floor, routes, routePoints, passages, markIds, viewBox: box });
+      return true;
+    };
+    const sourceDetailIds = new Set();
     for (const node of floorNodes.filter(node => ["junction","powerSupply","controller"].includes(node.kind) && (sourceCables.get(node.id) || 0) >= 6)) {
       const atLocal = { x: node.position.xMm, y: node.position.yMm };
       const near = [];
@@ -532,11 +553,80 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
       }
       if (near.length < 4) continue;
       const pad = 250;
+      const box = { minX: Math.min(...near.map(p => p.x)) - pad, minY: Math.min(...near.map(p => p.y)) - pad,
+        maxX: Math.max(...near.map(p => p.x)) + pad, maxY: Math.max(...near.map(p => p.y)) + pad };
+      if (!detailRoom(box)) continue;
+      sourceDetailIds.add(node.id);
       pages.push({ ...metadata, kind: "plan", title: words.panelDetail,
         subtitle: (node.label || node.hostLabel || words.unnamed) + " · " + subtitle,
-        floor, routes, routePoints, passages, markIds,
-        viewBox: { minX: Math.min(...near.map(p => p.x)) - pad, minY: Math.min(...near.map(p => p.y)) - pad,
-          maxX: Math.max(...near.map(p => p.x)) + pad, maxY: Math.max(...near.map(p => p.y)) + pad } });
+        floor, routes, routePoints, passages, markIds, viewBox: box });
+    }
+    // Укрупнённые листы плотных поворотов, отводов и проходов: пучок в шесть
+    // и больше кабелей на повороте или в отводе, четыре и больше — в проходе.
+    // Окно ставится вокруг места, а не на весь лист: монтажник видит, какой
+    // кабель куда уходит, на своём масштабе. Окна не повторяются: новый лист
+    // отвергается, только если половину его площади уже показывает прежний.
+    const segmentById = new Map((view.geometry.segments || []).map(segment => [segment.id, segment]));
+    const nodeCables = new Map();
+    const passageCables = new Map();
+    for (const cable of view.cables) for (const step of cable.walk || []) {
+      const segment = segmentById.get(step.segmentId);
+      if (!segment) continue;
+      for (const nodeId of [segment.fromNodeId, segment.toNodeId]) {
+        if (!nodeCables.has(nodeId)) nodeCables.set(nodeId, new Set());
+        nodeCables.get(nodeId).add(cable.id);
+      }
+      if (segment.passageId) {
+        if (!passageCables.has(segment.passageId)) passageCables.set(segment.passageId, new Set());
+        passageCables.get(segment.passageId).add(cable.id);
+      }
+    }
+    const turnCandidates = [];
+    for (const node of floorNodes) {
+      if (sourceDetailIds.has(node.id)) continue;
+      const adjacent = (view.geometry.segments || []).filter(segment => segment.schemeId === schemeId && segment.points?.length
+        && (segment.fromNodeId === node.id || segment.toNodeId === node.id));
+      if (adjacent.length < 2) continue;
+      const count = nodeCables.get(node.id)?.size || 0;
+      if (count < 6) continue;
+      if (adjacent.length >= 3) { turnCandidates.push({ node, kind: "branch", count }); continue; }
+      const farEndOf = segment => segment.fromNodeId === node.id ? segment.points[segment.points.length - 1] : segment.points[0];
+      const nodeEndOf = segment => segment.fromNodeId === node.id ? segment.points[0] : segment.points[segment.points.length - 1];
+      const at = nodeEndOf(adjacent[0]);
+      const ends = adjacent.map(farEndOf);
+      const a = { x: at.x - ends[0].x, y: at.y - ends[0].y, z: (at.z || 0) - (ends[0].z || 0) };
+      const b = { x: ends[1].x - at.x, y: ends[1].y - at.y, z: (ends[1].z || 0) - (at.z || 0) };
+      const lenA = Math.hypot(a.x, a.y, a.z);
+      const lenB = Math.hypot(b.x, b.y, b.z);
+      if (lenA < 1 || lenB < 1) continue;
+      const angle = Math.acos(Math.max(-1, Math.min(1, (a.x * b.x + a.y * b.y + a.z * b.z) / (lenA * lenB)))) * 180 / Math.PI;
+      if (angle >= 30) turnCandidates.push({ node, kind: "turn", count });
+    }
+    // Проходы плотнее поворотов по смыслу: сначала лист прохода, затем
+    // поворот или отвод. Окно прохода, занявшее место, отменяет соседний
+    // поворот только если половина его площади уже на листе.
+    const passageDetail = passages.filter(p => p.schemeId === schemeId && p.entry && (passageCables.get(p.id)?.size || 0) >= 4)
+      .map(p => ({ p, count: passageCables.get(p.id).size }));
+    passageDetail.sort((a, b) => b.count - a.count);
+    let passageSheets = 0;
+    for (const { p, count } of passageDetail) {
+      if (passageSheets >= 6) break;
+      const entry = { x: p.entry.x - originMm.x, y: p.entry.y - originMm.y };
+      const exit = p.toSchemeId === schemeId && p.exit ? { x: p.exit.x - originMm.x, y: p.exit.y - originMm.y } : null;
+      const center = exit ? { x: (entry.x + exit.x) / 2, y: (entry.y + exit.y) / 2 } : entry;
+      const half = exit ? Math.max(900, Math.hypot(exit.x - entry.x, exit.y - entry.y) / 2 + 400) : 1100;
+      if (!detailSheet(words.passageDetail, text("routingOutput.passageDetailLine", { mark: p.mark, count }), center, half)) continue;
+      passageSheets += 1;
+    }
+    turnCandidates.sort((a, b) => b.count - a.count);
+    let turnSheets = 0;
+    for (const candidate of turnCandidates) {
+      if (turnSheets >= 8) break;
+      const center = { x: candidate.node.position.xMm, y: candidate.node.position.yMm };
+      if (!detailSheet(candidate.kind === "branch" ? words.branchDetail : words.turnDetail,
+        (candidate.node.label || candidate.node.hostLabel || words.unnamed) + " · " + text("routingOutput.detailCables", { count: candidate.count }),
+        center, candidate.kind === "branch" ? 1300 : 1100)) continue;
+      turnSheets += 1;
     }
   }
   // Локальные решения по общему пути — рядом с участками: монтажник видит,
@@ -572,14 +662,27 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
       return (cable ? cableLabel(cable) : id) + (place ? " · Ø" + routingSheetNumber(place.diameterMm) + " · " + routingSheetNumber(place.offsetMm) : "");
     });
     const problems = layout.problems.filter(problem => problem.code !== "layoutMissing");
+    // Крепёж в ведомости: изделие, монтажный габарит, допустимая нагрузка и
+    // шаг. Нагрузку сверяет инженер по массе кабеля — в объекте её нет.
+    const fastening = layout.fastening;
+    const fasteningCell = fastening ? [
+      fastening.label || strings.routing.unknown,
+      layout.fasteningWidth != null ? text("routingOutput.sectionFasteningWidth", { value: routingSheetNumber(layout.fasteningWidth) }) : null,
+      fastening.loadKg != null ? text("routingOutput.sectionFasteningLoad", { value: routingSheetNumber(fastening.loadKg) }) : null,
+      fastening.spacingMm != null ? text("routingOutput.sectionFasteningSpacing", { value: routingSheetNumber(fastening.spacingMm) }) : null,
+      fastening.source ? "(" + fastening.source + ")" : null,
+    ].filter(Boolean).join(" · ") : "—";
+    const stateParts = [];
+    if (layout.deficitMm > 0) stateParts.push(text("routing.layoutUsed", { used: Math.round(layout.usedWidth), available: Math.round(layout.availableWidth), deficit: Math.round(layout.deficitMm) }));
+    if (layout.fasteningDeficitMm > 0) stateParts.push(text("routing.problems.fasteningWidthExceeded", { used: Math.round(layout.usedWidth), available: Math.round(layout.fasteningWidth), deficit: Math.round(layout.fasteningDeficitMm) }));
+    if (!stateParts.length && problems.length) stateParts.push(problems.map(problem => strings.routing.problems[problem.code] || problem.code).join(", "));
     layoutRows.push([
       text("routingOutput.routeMark", { number: layoutSegments.indexOf(segment) + 1 }),
       order.join("\n") || "—",
       routingSheetNumber(layout.usedWidth) + " / " + (layout.availableWidth != null ? routingSheetNumber(layout.availableWidth) : "—"),
       [routingSheetNumber(layout.gapMm), layout.heightMm != null ? routingSheetNumber(layout.heightMm) : "—", strings.routing.layoutSides[layout.side] || layout.side].join(" · "),
-      layout.layout?.fastening?.label || "—",
-      layout.deficitMm > 0 ? text("routing.layoutUsed", { used: Math.round(layout.usedWidth), available: Math.round(layout.availableWidth), deficit: Math.round(layout.deficitMm) })
-        : problems.length ? problems.map(problem => strings.routing.problems[problem.code] || problem.code).join(", ") : "—",
+      fasteningCell,
+      stateParts.length ? stateParts.join("; ") : "—",
     ]);
   }
   if (layoutRows.length) tabulate("segmentLayouts", words.segmentLayouts, words.segmentLayoutHeaders, layoutRows);
@@ -604,7 +707,11 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
       subtitle: text("routingOutput.routeMark", { number }) + " · " + schemeTitle(segment.schemeId),
       floor: floorRow ? { schemeId: floorRow.schemeId, originMm: floorRow.originMm, baseMm: floorRow.datum?.baseMm ?? 0 } : null,
       section: { number, rows, gapMm: layout.gapMm, side: layout.side,
-        availableWidth: layout.availableWidth, usedWidth: layout.usedWidth, deficitMm: layout.deficitMm, heightMm: layout.heightMm } });
+        availableWidth: layout.availableWidth, usedWidth: layout.usedWidth, deficitMm: layout.deficitMm, heightMm: layout.heightMm,
+        fastening: layout.fastening ? { label: layout.fastening.label || null, widthMm: layout.fasteningWidth,
+          loadKg: Number.isFinite(layout.fastening.loadKg) ? layout.fastening.loadKg : null,
+          spacingMm: Number.isFinite(layout.fastening.spacingMm) ? layout.fastening.spacingMm : null } : null,
+        fasteningDeficitMm: layout.fasteningDeficitMm } });
   }
   const outputCables = view.cables.filter(cable=>!selected || cable.schemeIds.some(id=>selected.has(id)));
   const lineIds = new Set(outputCables.flatMap(cable=>cable.roles.map(role=>role.lineId)));

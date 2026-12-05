@@ -417,11 +417,16 @@ at += info.diameterMm + gap;
 }
 const unknown = [...new Set(rowWidths.flatMap(row => row.unknown))];
 const unplaced = cables.filter(cable => !placed.has(cable.id)).map(cable => ({ cableId: cable.id, reason: "notInRows" }));
+const fastening = layout?.fastening || null;
+const fasteningWidth = layoutNumber(fastening?.widthMm) ? fastening.widthMm : null;
 const problems = [];
 if (!layout) problems.push({ code: "layoutMissing", segmentId: segment.id });
 if (unknown.length) problems.push({ code: "layoutDiameterMissing", segmentId: segment.id, cableIds: unknown });
 if (availableWidth != null && usedWidth > availableWidth + 1e-9) problems.push({
 code: "layoutWidthExceeded", segmentId: segment.id, usedMm: usedWidth, availableMm: availableWidth, deficitMm: usedWidth - availableWidth,
+});
+if (fasteningWidth != null && usedWidth > fasteningWidth + 1e-9) problems.push({
+code: "fasteningWidthExceeded", segmentId: segment.id, usedMm: usedWidth, availableMm: fasteningWidth, deficitMm: usedWidth - fasteningWidth,
 });
 if (unplaced.length) problems.push({ code: "layoutCablesUnplaced", segmentId: segment.id, cableIds: unplaced.map(row => row.cableId) });
 return {
@@ -431,6 +436,9 @@ offsets, unplaced, unknown, configured: Boolean(layout), problems,
 side: layout?.side === "right" ? "right" : "left",
 gapMm: gap,
 heightMm: layoutNumber(layout?.heightMm) ? layout.heightMm : null,
+fastening,
+fasteningWidth,
+fasteningDeficitMm: fasteningWidth != null ? Math.max(0, usedWidth - fasteningWidth) : null,
 };
 }
 function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
@@ -490,7 +498,7 @@ out.push(a);
 const angle = prevDir ? prevDir.x * dir.y - prevDir.y * dir.x : 0;
 const straight = prevDir && Math.abs(angle) < 1e-9;
 const jump = xy(prevEnd, a);
-if (!straight && jump > 1e-6 && prevVertex) {
+if (prevDir && !straight && jump > 1e-6 && prevVertex) {
 const normalOf = (edgeDir, edgeOffset) => {
 const n = { x: -edgeDir.y, y: edgeDir.x };
 return edgeOffset < 0 ? { x: -n.x, y: -n.y } : n;
@@ -5454,11 +5462,20 @@ routeSegments: "Участки трасс — диагностическая в�
 routeDecisions: "Локальные решения по общему пути", routeDecisionHeaders: ["Кабели", "Участки", "Границы общей прокладки", "Способ разделения", "Просвет, мм", "Автор", "Принято проектом", "Монтаж · оборудование", "Состояние"],
 segmentLayouts: "Раскладка участков — монтажная ведомость", segmentLayoutHeaders: ["Участок", "Кабели в порядке укладки (Ø, смещение)", "Занято / доступно, мм", "Просвет · высота · сторона, мм", "Крепёж", "Состояние"],
 layoutSectionTitle: "Поперечный разрез полосы",
+turnDetail: "Поворот пучка — укрупнённо",
+branchDetail: "Отвод пучка — укрупнённо",
+passageDetail: "Проход — укрупнённо",
+detailCables: "Кабелей: {count}",
+passageDetailLine: "Проход {mark} · кабелей: {count}",
 panelDetail: "Выход из щита — укрупнённый лист",
 sectionWidth: "Доступная ширина полосы: {value} мм",
 sectionUsed: "Занято: {value} мм",
 sectionGap: "Просвет: {value} мм",
 sectionHeight: "Высота полосы: {value} мм",
+sectionFastening: "Крепёж: {value}",
+sectionFasteningWidth: "габарит {value} мм",
+sectionFasteningLoad: "допустимая нагрузка {value} кг",
+sectionFasteningSpacing: "шаг {value} мм",
 sectionViewLine: "направление взгляда — по ходу трассы",
 decisionRuns: "Границы: {value}", decisionInstallation: "Монтаж: {installation} · оборудование: {equipment}",
 passageMark: "Проход {number}", confirmed: "Подтверждён", unconfirmed: "Требует подтверждения",
@@ -5624,9 +5641,17 @@ routing: {
 "layoutHeight": "Высота полосы, мм",
 "layoutSide": "Сторона укладки",
 "layoutSides": { "left": "Слева от оси", "right": "Справа от оси" },
+"layoutFastening": "Крепёж",
+"layoutFasteningHint": "Изделие, которым крепится полоса. Монтажный габарит ограничивает ширину полосы; шаг и допустимая нагрузка показываются в ведомости, нагрузку сверяйте с массой кабеля по паспорту — в объекте её нет.",
+"layoutFasteningLabel": "Изделие",
+"layoutFasteningSource": "Источник",
+"layoutFasteningWidth": "Монтажный габарит, мм",
+"layoutFasteningLoad": "Допустимая нагрузка, кг",
+"layoutFasteningSpacing": "Шаг креплений, мм",
+"layoutFasteningUsed": "Крепёж «{label}»: занято {used} мм из {available} мм.",
 "layoutSave": "Сохранить раскладку",
 "layoutRows": "Ряды и порядок кабелей",
-"layoutRowsHint": "Одна строка — один ряд; кабели через запятую в порядке укладки. Пустое поле — все кабели одним рядом.",
+"layoutRowsHint": "Каждый кабель — отдельной строкой в порядке укладки; пустая строка разделяет ряды. Пустое поле — все кабели одним рядом.",
 "layoutOrderPropose": "Предложить порядок от щита",
 "layoutOrderPreview": "Порядок предложен по остатку пути от щита. Переставьте кабели, разделите строки на ряды и сохраните.",
 "layoutOrderNeighbors": "Сверьте порядок на соседних участках: {list}.",
@@ -5794,7 +5819,7 @@ plannerChanged: "Состав предложения изменился. Пос�
 routeStale: "Геометрия маршрута устарела. Старый путь сохранён; постройте и примите новое предложение.",
 sharedPathForbidden: "Общий участок запрещён правилом этой пары систем.", sharedPathUnknown: "Не определено разрешение общего маршрута для этой пары систем.", sharedCableForbidden: "Совместное использование физического кабеля запрещено.", sharedCableUnknown: "Разрешение общего физического кабеля не задано.", decisionStale: "Решение по общему пути требует повторной проверки: маршрут или названные участки изменились.", decisionInvalid: "Решение по общему пути потеряло кабели или участки. Удалите его или назначьте заново.", networkRulesInvalid: "Проверьте правила: пара систем должна быть уникальной, а поля — корректными.", networkRuleUnverified: "Правило совместной прокладки пока не подтверждено источником.", networkDataMissing: "Не хватает паспортных параметров интерфейса или их подтверждения.", networkDataInvalid: "Параметры интерфейса заданы некорректно.", networkProtocolReview: "Этот интерфейс требует отдельной проверки топологии или питания по паспорту.", networkConductorsMissing: "Число назначенных проводников не соответствует числу пар или требуемой контактной цепи.", networkWiringUnknown: "Назначения жил или подключений интерфейса пока не позволяют подтвердить цепь.", networkTopologyAmbiguous: "У линии несколько путей или замкнутый контур; уточните топологию.", networkTopologyInvalid: "Соединение «точка — точка» содержит несколько потребителей или ответвление.", networkLengthUnknown: "Полная длина канала с монтажными припусками неизвестна.", networkLengthExceeded: "Длина канала превышает заданный паспортный предел.",
 daliSharing: "Укажите документ, разные жилы и подтвердите совместимость изоляции, конструкции и оборудования.", connectionExtension: "Подтвердите добавление двух кабелей к входному модулю.", classicContacts: "Классическая цепь разорвана или контакты объединены неверно. Проверьте назначения жил.", connectionPosition: "У подключения нет физической точки. Назначьте источник, порт и место установки.", classicAssignment: "Проверьте порядок уникальных клавиш, источник, нагрузку и узел соединения.", inputModule: "Для механической клавиши на шине укажите отдельный входной модуль и обозначение его входа.", connectionSelection: "Укажите подключение этой системы для каждой выбранной метки.", alignment: "Совмещение этажей не задано или изменилось. Укажите общую XY-точку и подтвердите её.", surface: "В этой точке нет согласованной поверхности потолка.", slab: "Для межэтажного прохода нужна измеренная толщина перекрытия.", hostStale: "Геометрия хозяина изменилась. Проверьте и переназначьте привязку.", locked: "Участок закреплён. Снимите фиксацию перед правкой.", bendEndpoint: "Этот узел является концом, ответвлением или обязательной точкой и не удаляется как излом.", forbidden: "Участок пересекает запретную зону.", requiredPoint: "Кабель не проходит через обязательную точку.", passage: "Нужен назначенный подтверждённый проход, совпадающий с маршрутом.", passageStale: "Хозяин прохода изменился. Проверьте проход повторно.", passageHost: "Вход и выход не пересекают указанную стену или перекрытие.", distanceMissing: "Задайте расстояние между разными системами.", systemDistance: "Расстояние между системами меньше введённого требования.", distanceCrossing: "Локальное пересечение или косое сближение систем ближе введённого предела. Это место требует собственного монтажного решения.",
-layoutWidthExceeded: "Ширина раскладки {used} мм больше доступных {available} мм: не хватает {deficit} мм. Уменьшать диаметры и просветы нельзя — измените полосу или число рядов.", layoutDiameterMissing: "Не задан наружный диаметр одного или нескольких кабелей участка. Укажите паспорт или проектное значение с источником.", layoutCablesUnplaced: "Часть кабелей участка не размещена в рядах раскладки. Укажите их место или причину.",
+layoutWidthExceeded: "Ширина раскладки {used} мм больше доступных {available} мм: не хватает {deficit} мм. Уменьшать диаметры и просветы нельзя — измените полосу или число рядов.", layoutDiameterMissing: "Не задан наружный диаметр одного или нескольких кабелей участка. Укажите паспорт или проектное значение с источником.", layoutCablesUnplaced: "Часть кабелей участка не размещена в рядах раскладки. Укажите их место или причину.", fasteningWidthExceeded: "Полоса {used} мм шире монтажного габарита крепежа {available} мм: не хватает {deficit} мм. Выберите изделие шире или измените раскладку.",
 separationRuleContext: "Правило разделения привязано к другому способу прокладки участка. Применить его вслепую нельзя: уточните способ или правило.", screenUnconfirmed: "Экран или разделитель заявлен без подтверждённого источника и области действия. Предел расстояния не ослаблен.", entryRuleUnconfirmed: "Сближение у ввода в оборудование не разрешено подтверждённым правилом. Общая точка ещё не доказательство допустимости.",
 internalZoneIncomplete: "Оба кабеля отнесены к внутренней зоне, но щит, границы или условия размещения не заданы. Внешнее расстояние к ним не применяется до уточнения зоны.", selfIntersection: "Путь пересекает сам себя на одной высоте.", input: "Проверьте введённые поля: числа должны быть конечными, высота и запасы — неотрицательными.", position: "Укажите схему, координаты и высоту каждой точки.", reference: "Ссылка на узел, порт или участок потеряна. Кабель сохранён для переназначения.", stale: "Объект изменился. Откройте ввод заново.", datum: "Задайте подтверждённые отметки и привязки этажей.", height: "Не задана измеренная высота потолка.", disconnected: "Участки не образуют непрерывный путь между концами кабеля.", scale: "Для этой метки сначала задайте масштаб и привязку плана в «Схеме»." },
 },
@@ -29209,7 +29234,7 @@ const geometry = context.geometry || buildRoutingGeometry(project);
 const issues = [...(geometry.problems || []), ...routingLedChecks(project, geometry), ...routingNetworkProblems(project)];
 issues.push(...routingLayoutProblems(project).map(problem => ({
 ...routingIssue(problem.code, "layout", problem.refs),
-severity: problem.code === "layoutWidthExceeded" ? "error" : "incomplete",
+severity: problem.code === "layoutWidthExceeded" || problem.code === "fasteningWidthExceeded" ? "error" : "incomplete",
 args: { used: Math.round(problem.usedMm || 0), available: Math.round(problem.availableMm || 0), deficit: Math.round(problem.deficitMm || 0) },
 })));
 if(routingContactMode(project))issues.push(...routingTerminalProblems(project));
