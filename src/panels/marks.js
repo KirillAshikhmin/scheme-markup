@@ -1538,8 +1538,11 @@ function mountMarksPanel(host, api) {
     const groups = grouped
       ? [
           group("main", strings.markCard.groupMain, [roomNode, fieldsNode, lengthNode, wallTextNode, wallNode]),
+          // «Монтаж и высоты» — сюда, к размерам и посадке: заказчик спросил,
+          // не про одно ли это, и ответ — да, одна дверь про габарит и место.
           group("sizes", strings.markCard.groupSizes, [
             sizesButton,
+            mountingNode,
             curtainNode,
             hangingNode,
             revealNode,
@@ -1549,7 +1552,6 @@ function mountMarksPanel(host, api) {
           group("links", strings.markCard.groupLinks, [
             controlsButton,
             equipmentButton,
-            mountingNode,
             deviceButton,
             controlledByNode,
             linkedNode,
