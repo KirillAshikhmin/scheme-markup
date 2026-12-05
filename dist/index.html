@@ -2114,6 +2114,200 @@ font-size: 12px;
 .sizes__inherited:empty {
 display: none;
 }
+#mark-window {
+position: absolute;
+left: 0;
+right: 0;
+bottom: 0;
+z-index: 30;
+display: flex;
+justify-content: center;
+pointer-events: none;
+}
+#mark-window[hidden] { display: none; }
+.mark-window__box {
+pointer-events: auto;
+display: flex;
+flex-direction: column;
+width: 100%;
+max-height: min(58vh, 460px);
+overflow: hidden;
+border-top: 1px solid var(--panel-line);
+border-radius: 12px 12px 0 0;
+background: var(--panel-bg);
+color: var(--panel-text);
+box-shadow: 0 -8px 30px #0d111733;
+}
+.mark-window__head {
+display: flex;
+align-items: center;
+gap: 8px;
+flex: none;
+padding: 4px 14px;
+border-bottom: 1px solid var(--panel-line);
+}
+.mark-window__title {
+flex: 1 1 auto;
+margin: 0;
+font-size: 13px;
+font-weight: 600;
+}
+.mark-window__close { flex: none; padding: 3px 6px; }
+.mark-window__body {
+display: flex;
+flex-direction: column;
+gap: 6px;
+min-height: 0;
+padding: 8px 14px 10px;
+overflow: auto;
+}
+.mark-window .workspace-inspector {
+display: flex;
+flex-wrap: wrap;
+align-items: flex-end;
+gap: 8px 14px;
+padding: 0;
+border: 0;
+}
+.mark-window .workspace__title,
+.mark-window .workspace__empty { display: none; }
+.mark-window .mark-row {
+margin: 0;
+padding: 0;
+border: 0;
+background: transparent;
+cursor: auto;
+}
+.mark-row--window .mark-row__toggle { display: none; }
+.mark-window #workspace-mark-properties { flex: 1 1 100%; min-width: 0; }
+.mark-row--window {
+display: flex;
+flex-direction: row;
+flex-wrap: wrap;
+align-items: flex-start;
+gap: 8px 12px;
+width: 100%;
+min-width: 0;
+}
+.mark-window__identity {
+display: flex;
+align-items: center;
+gap: 10px;
+flex: 1 1 auto;
+min-width: 0;
+}
+.mark-window__identity .mark-row__head {
+display: flex;
+flex-wrap: nowrap;
+align-items: center;
+gap: 6px;
+min-width: 0;
+padding: 0;
+border: 0;
+}
+.mark-window__identity .mark-row__toggle { display: none; }
+.mark-window__identity .mark-row__ident { flex: 0 0 auto; flex-wrap: nowrap; }
+.mark-window__identity .mark-row__type {
+flex: 1 1 auto;
+padding-left: 0;
+white-space: nowrap;
+overflow: hidden;
+text-overflow: ellipsis;
+}
+.mark-row__group {
+display: flex;
+flex-direction: column;
+gap: 5px;
+min-width: 0;
+}
+.mark-row__group--main { flex: 1.1 1 280px; min-width: 240px; }
+.mark-row__group--sizes { flex: 0.9 1 200px; min-width: 170px; }
+.mark-row__group--links {
+flex: 1.4 1 330px;
+min-width: 280px;
+display: grid;
+grid-template-columns: repeat(3, minmax(0, 1fr));
+gap: 3px 8px;
+align-content: start;
+}
+.mark-row__group--links .mark-row__groupTitle,
+.mark-row__group--links .mark-row__by,
+.mark-row__group--links .mark-row__deviceRow { grid-column: 1 / -1; }
+.mark-row__groupTitle {
+margin: 0;
+color: var(--panel-muted);
+font-size: 11px;
+font-weight: 600;
+}
+.mark-window .ui-input,
+.mark-window .ui-select { min-height: 28px; padding: 2px 8px; font-size: 13px; }
+.mark-window .ui-btn { min-height: 28px; padding: 3px 8px; font-size: 12px; }
+.mark-window .mark-row__fields { gap: 5px; }
+.mark-row__group--main .mark-row__fields { grid-template-columns: 1fr 1fr; }
+.mark-window .mark-row__number { min-height: 26px; }
+.mark-window .mark-row__by { margin: 0; font-size: 11px; line-height: 1.3; }
+.mark-window .mark-row__deviceRow { gap: 4px; }
+.mark-window .mark-row__device.ui-btn { min-height: 26px; padding: 2px 6px; line-height: 1.25; }
+.mark-window .mark-row__groupTitle { font-size: 10px; line-height: 1.2; }
+.mark-row__group--sizes .ui-btn { white-space: normal; text-align: left; }
+#mark-window #workspace-mark-actions { flex: none; }
+#mark-window #workspace-mark-actions:not(:empty) { margin: 0; }
+#mark-window #workspace-card {
+flex: 1 1 320px;
+min-width: 0;
+}
+#mark-window #workspace-card #canvas-card { position: static; display: block; pointer-events: auto; }
+#mark-window #workspace-card.is-details { margin: 0; padding: 0; border: 0; }
+#mark-window #workspace-card .mark-card {
+display: flex;
+flex-wrap: wrap;
+align-items: center;
+gap: 6px 12px;
+width: 100%;
+max-height: none;
+margin: 0;
+padding: 0;
+border: 0;
+background: transparent;
+color: var(--panel-text);
+box-shadow: none;
+pointer-events: auto;
+}
+#mark-window #workspace-card .mark-card__body {
+display: flex;
+flex-wrap: wrap;
+flex-direction: row;
+gap: 6px 14px;
+padding: 0;
+}
+#mark-window #workspace-card .mark-card__row--act {
+display: flex;
+align-items: center;
+gap: 6px;
+}
+#mark-window #workspace-card .mark-card__name { font-size: 12px; color: var(--panel-muted); }
+#mark-window #workspace-card .mark-card__head,
+#mark-window #workspace-card .mark-card__row:not(.mark-card__row--act),
+#mark-window #workspace-card .mark-card__empty { display: none; }
+.mark-window #workspace-room-properties { flex: 1 1 100%; min-width: 0; }
+.mark-window .workspace-room {
+display: flex;
+flex-wrap: wrap;
+align-items: flex-end;
+gap: 8px 18px;
+width: 100%;
+}
+.mark-window .workspace-room .workspace__field { flex: 0 1 260px; min-width: 220px; }
+.mark-window .workspace-room__color { margin: 0; flex: 0 0 auto; }
+.mark-window .workspace__label { flex: 1 1 100%; margin: 0; }
+.mark-window .workspace-room__actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.mark-window .workspace-room__actions .ui-btn {
+min-height: 30px;
+padding: 4px 8px;
+font-size: 12px;
+white-space: normal;
+text-align: left;
+}
 .picker--objects {
 width: min(calc(96vw - 40px), calc(var(--picker-columns, 1) * 290px));
 min-width: min(calc(96vw - 40px), 300px);
@@ -7739,7 +7933,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5101100;
+    var PAGE_BYTES = 5109522;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -8171,6 +8365,11 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
              Верхние углы заняты подсказкой и полным экраном, и драться с ними
              ей незачем. -->
         <div id="canvas-card" class="mount"></div>
+        <!-- Окно свойств выделенной метки (2026-12-05): снизу по центру поверх
+             поля и не на весь экран — щёлкать по списку меток и по плану оно
+             не мешает. Содержимое — тот же инспектор свойств, что раньше стоял
+             в правой колонке; колонка теперь остаётся списком. -->
+        <div id="mark-window" class="mark-window" hidden></div>
         <!-- Имитация умного дома (таск 08): полоса запуска и часов сверху
              плана, журнал в нижнем углу. Видны только в «Схеме». -->
         <div id="sim-journal" class="mount"></div>
@@ -8186,8 +8385,10 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
           <h2 class="workspace__title" data-text="workspace.properties"></h2>
           <p class="workspace__empty" data-text="workspace.empty"></p>
           <div id="workspace-room-properties"></div>
-          <div id="workspace-mark-actions"></div>
           <div id="workspace-mark-properties"></div>
+          <!-- «Сменить тип» — после полей метки: в окне свойств кнопка стоит
+               под группами, а не над головой метки. -->
+          <div id="workspace-mark-actions"></div>
           <div id="workspace-card"></div>
         </section>
         <!-- Правая колонка своя в каждом режиме (таск 153): в Чертеже — три
@@ -12818,6 +13019,7 @@ typeHint: "При смене типа назначаются новые номе
 },
 workspace: {
 properties: "Свойства",
+propertiesRoom: "Свойства помещения",
 empty: "Выберите метку или помещение для правки.",
 focus: "Только план — скрыть боковые панели",
 restorePanels: "Вернуть боковые панели",
@@ -12981,6 +13183,11 @@ viewHint: "Вернуться к просмотру: план во весь эк
 viewOnly: "Режим просмотра — правка на компьютере",
 },
 markCard: {
+properties: "Свойства метки",
+closeProperties: "Закрыть свойства метки",
+groupMain: "Метка",
+groupSizes: "Размеры и посадка",
+groupLinks: "Оборудование и связи",
 close: "Закрыть карточку метки",
 collapse: "Свернуть карточку метки — останется ярлычок внизу плана",
 expand: "Развернуть карточку метки",
@@ -66524,6 +66731,7 @@ marks: "panel-marks",
 properties: "panel-properties",
 canvas: "canvas-host",
 overlay: "canvas-overlay",
+markWindow: "mark-window",
 canvasCard: "canvas-card",
 canvasModes: "canvas-modes",
 simBar: "sim-bar",
@@ -88713,7 +88921,7 @@ else setWall(mark.id, select.value || null);
 });
 return select;
 }
-function markRow(state, row, selected, repeats, controllers) {
+function markRow(state, row, selected, repeats, controllers, options = {}) {
 const mark = row.mark;
 const view = marksRowModel(state.project, row, {
 open: selected,
@@ -88814,29 +89022,26 @@ on: { click: () => resetDevice(mark.id) },
 : null,
 ])
 : null;
-const node = uiEl(
-"div",
-{
-class: "mark-row" + (view.open ? " is-current is-open" : ""),
-title: strings.marks.focus,
-},
-[
-head,
-view.fields ? roomField(state, mark) : null,
-view.fields && view.fields.curtain ? curtainField(state, mark, view.fields.curtain) : null,
+const roomNode = view.fields ? roomField(state, mark) : null;
+const curtainNode =
+view.fields && view.fields.curtain ? curtainField(state, mark, view.fields.curtain) : null;
+const hangingNode =
 view.fields && view.fields.hanging !== null && view.fields.hanging !== undefined
 ? hangingField(state, mark, view.fields.hanging)
-: null,
+: null;
+const revealNode =
 view.fields && view.fields.reveal !== null && view.fields.reveal !== undefined
 ? revealField(state, mark, view.fields.reveal)
-: null,
+: null;
+const squareNode =
 view.fields && view.fields.square !== null && view.fields.square !== undefined
 ? squareField(state, mark, view.fields.square)
-: null,
+: null;
+const updownNode =
 view.fields && view.fields.updown !== null && view.fields.updown !== undefined
 ? updownField(state, mark, view.fields.updown)
-: null,
-view.fields
+: null;
+const fieldsNode = view.fields
 ? uiEl("div", { class: "mark-row__fields" }, [
 uiEl("input", {
 class: "ui-input mark-row__location",
@@ -88857,42 +89062,102 @@ on: { change: (event) => setField(mark.id, "original", event.target.value) },
 })
 : null,
 ])
-: null,
+: null;
+const lengthNode =
 view.fields && view.fields.lengthText
 ? uiEl("p", {
 class: "mark-row__by mark-row__length",
 text: text("scale.markLength", { value: view.fields.lengthText }),
 })
-: null,
+: null;
+const wallTextNode =
 view.fields && view.fields.wallText
 ? uiEl("p", { class: "mark-row__by mark-row__wall", text: view.fields.wallText })
-: null,
-view.fields ? wallField(view, mark) : null,
-controlsButton,
-equipmentButton,
-sizesButton,
-electricalMarkButton(state, api, mark.id),
-view.fields ? mountingMarkButton(state,api,mark.id) : null,
-deviceButton,
+: null;
+const wallNode = view.fields ? wallField(view, mark) : null;
+const controlledByNode =
 view.fields && view.fields.controlledBy.length > 0
 ? uiEl("p", {
 class: "mark-row__by",
 text: text("marks.controlledBy", { labels: view.fields.controlledBy.join(", ") }),
 })
-: null,
+: null;
+const linkedNode =
 view.fields && view.fields.linked.entries.length > 0
 ? uiEl("p", {
 class: "mark-row__by mark-row__linked",
 text: text("marks.linked", { labels: marksLinkedText(view.fields.linked) }),
 title: marksLinkedTitle(view.fields.linked),
 })
-: null,
+: null;
+const mountingNode = view.fields ? mountingMarkButton(state, api, mark.id) : null;
+const group = (kind, title, items) => {
+const shown = items.filter(Boolean);
+return shown.length
+? uiEl("section", { class: "mark-row__group mark-row__group--" + kind }, [
+uiEl("h3", { class: "mark-row__groupTitle", text: title }),
+...shown,
+])
+: null;
+};
+const grouped = options.grouped === true;
+const groups = grouped
+? [
+group("main", strings.markCard.groupMain, [roomNode, fieldsNode, lengthNode, wallTextNode, wallNode]),
+group("sizes", strings.markCard.groupSizes, [
+sizesButton,
+curtainNode,
+hangingNode,
+revealNode,
+squareNode,
+updownNode,
+]),
+group("links", strings.markCard.groupLinks, [
+controlsButton,
+equipmentButton,
+mountingNode,
+deviceButton,
+controlledByNode,
+linkedNode,
+]),
+].filter(Boolean)
+: null;
+const attrs = {
+class: "mark-row" + (view.open ? " is-current is-open" : "") + (grouped ? " mark-row--window" : ""),
+};
+if (!grouped) attrs.title = strings.marks.focus;
+const node = uiEl(
+"div",
+attrs,
+grouped
+? [head, ...groups]
+: [
+head,
+roomNode,
+curtainNode,
+hangingNode,
+revealNode,
+squareNode,
+updownNode,
+fieldsNode,
+lengthNode,
+wallTextNode,
+wallNode,
+controlsButton,
+equipmentButton,
+sizesButton,
+mountingNode,
+deviceButton,
+controlledByNode,
+linkedNode,
 ],
 );
+if (!grouped) {
 node.addEventListener("pointerdown", (event) => {
 if (event.target.closest("input, select, button, option")) return;
 selectMark(mark.id);
 });
+}
 if (!appAllows("editMarks", state)) {
 for (const field of node.querySelectorAll("input")) field.readOnly = true;
 for (const field of node.querySelectorAll("select")) field.disabled = true;
@@ -88970,7 +89235,12 @@ return node;
 );
 if (docked && context.kind === "mark") {
 const row = rows.find((entry) => entry.mark.id === context.ids[0]);
-if (row) inspector.append(markRow(state, row, true, repeats, controllers));
+if (row) {
+inspector.append(markRow(state, row, true, repeats, controllers, { grouped: true }));
+const identity = document.getElementById("mark-window-identity");
+const head = inspector.querySelector(".mark-row--window .mark-row__head");
+if (identity && head) identity.replaceChildren(head);
+}
 }
 const selection = state.selectedMarkIds.join(",");
 const current = list.querySelector(".mark-row.is-current");
@@ -88983,10 +89253,7 @@ need === MARKS_SCROLL_MOVED
 ? MARKS_ALIGN_LEAST
 : MARKS_ALIGN_TOP;
 clickedRow = null;
-if (docked && selection !== shownSelection && selection) {
-const panel = inspector.closest(".panel");
-if (panel) panel.scrollTop = 0;
-} else if (!docked && need) marksScrollToRow(current, align, { head: top, foot });
+if (!docked && need) marksScrollToRow(current, align, { head: top, foot });
 shownSelection = selection;
 shownBox = shown.box;
 }
@@ -109482,12 +109749,43 @@ const app = document.getElementById("app");
 const card = document.getElementById(PANEL_IDS.canvasCard);
 const canvas = document.getElementById("canvas-area");
 const dock = document.getElementById("workspace-card");
+const rightPanel = document.getElementById("panel-right");
 const empty = host.querySelector(".workspace__empty");
 const rooms = document.getElementById("workspace-room-properties");
 const marks = document.getElementById("workspace-mark-properties");
 const tools = document.getElementById("workspace-dock-tools");
 const toolbar = document.getElementById("workspace-tool-dock");
 const nav = document.getElementById("workspace-nav");
+const windowHost = document.getElementById(PANEL_IDS.markWindow);
+const windowBody = uiEl("div", { class: "mark-window__body" });
+const closeInspector = () =>
+api.setState({ selectedMarkIds: [], inspectorRoomId: null, selectedOutlineId: null });
+const windowTitle = uiEl("h2", { class: "mark-window__title", text: strings.markCard.properties });
+const windowIdentity = uiEl("div", { class: "mark-window__identity", attrs: { id: "mark-window-identity" } });
+const windowBox = uiEl("div", { class: "mark-window__box" }, [
+uiEl("div", { class: "mark-window__head" }, [
+windowIdentity,
+windowTitle,
+uiIconButton("close", {
+class: "ui-btn mark-window__close",
+label: strings.markCard.closeProperties,
+on: { click: closeInspector },
+}),
+]),
+windowBody,
+]);
+if (windowHost) windowHost.append(windowBox);
+const rightAnchor = rightPanel ? rightPanel.querySelector(".panel__section") : null;
+function placeInspector(inWindow) {
+if (!windowHost) return;
+if (inWindow) {
+if (host.parentNode !== windowBody) windowBody.append(host);
+windowHost.hidden = false;
+return;
+}
+windowHost.hidden = true;
+if (rightPanel && host.parentNode !== rightPanel) rightPanel.insertBefore(host, rightAnchor);
+}
 const moves = [
 ["panel-tools", tools, "scheme"], ["panel-draw-tools", tools, "drawing"],
 ["header-search", null, null, nav],
@@ -109566,11 +109864,22 @@ if (selection) active.setSelectionRange(...selection);
 }
 syncFocus();
 const context = workspaceContext(state);
-host.hidden = context.kind === "hidden";
+const inWindow = context.kind === "mark" || context.kind === "room" || context.kind === "group";
+placeInspector(inWindow);
+host.hidden = !inWindow;
 host.classList.toggle("is-empty", context.kind === "empty");
 empty.hidden = context.kind !== "empty";
 rooms.hidden = context.kind !== "room";
 marks.hidden = context.kind !== "mark";
+windowTitle.textContent =
+context.kind === "room"
+? strings.workspace.propertiesRoom
+: context.kind === "group"
+? api.text("selection.count", { count: context.ids.length })
+: strings.markCard.properties;
+windowTitle.hidden = context.kind === "mark" || context.kind === "group";
+windowIdentity.hidden = context.kind !== "mark";
+if (context.kind !== "mark") windowIdentity.replaceChildren();
 const selected = context.kind === "mark" ? state.project.marks.find((mark) => mark.id === context.ids[0]) : null;
 dock.hidden = context.kind === "empty" || context.kind === "room";
 dock.classList.toggle("is-details", Boolean(selected) && !markIsComment(selected) && !state.simRunning);

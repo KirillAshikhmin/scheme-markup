@@ -1,5 +1,4 @@
 import {mountingMarkButton} from "./mounting.js";
-import { electricalMarkButton } from "./electricalProject.js";
 // Список меток схемы: обозначение, помещение, расположение и комментарий —
 // правятся прямо в строке.
 //
@@ -1286,7 +1285,7 @@ function mountMarksPanel(host, api) {
   // Раскрыта та метка, что выделена: клик по строке и клик по метке на плане
   // — один и тот же выбор, и показывать они должны одно и то же. Поэтому
   // отдельного «раскрытого» состояния нет: одно выделение на список и холст.
-  function markRow(state, row, selected, repeats, controllers) {
+  function markRow(state, row, selected, repeats, controllers, options = {}) {
     const mark = row.mark;
     const view = marksRowModel(state.project, row, {
       open: selected,
@@ -1425,115 +1424,174 @@ function mountMarksPanel(host, api) {
             : null,
         ])
       : null;
+    // Поля строки — по одной переменной: раскрытая строка в списке показывает
+    // их подряд, а окно свойств собирает те же поля в группы. Второго набора
+    // полей у метки нет.
+    const roomNode = view.fields ? roomField(state, mark) : null;
+    const curtainNode =
+      view.fields && view.fields.curtain ? curtainField(state, mark, view.fields.curtain) : null;
+    const hangingNode =
+      view.fields && view.fields.hanging !== null && view.fields.hanging !== undefined
+        ? hangingField(state, mark, view.fields.hanging)
+        : null;
+    const revealNode =
+      view.fields && view.fields.reveal !== null && view.fields.reveal !== undefined
+        ? revealField(state, mark, view.fields.reveal)
+        : null;
+    const squareNode =
+      view.fields && view.fields.square !== null && view.fields.square !== undefined
+        ? squareField(state, mark, view.fields.square)
+        : null;
+    const updownNode =
+      view.fields && view.fields.updown !== null && view.fields.updown !== undefined
+        ? updownField(state, mark, view.fields.updown)
+        : null;
+    // «Расположение» и «Комментарий» — каждое на своей строке.
+    //
+    // Это отмена прежнего решения, и обе просьбы тут от одного человека.
+    // 2026-09-19, G121: «поле „В оригинале“ расположи справа от
+    // Расположения» — поля свели в одну строку (таск 80). 2026-10-08,
+    // G164: «в правой колонке у меток Расположение и комментарий сделай
+    // не на одной строке а на разных» — развели обратно, и заодно
+    // переименовали поле в «Комментарий». Следующему исполнителю: это не
+    // недосмотр и не регресс таска 80 — не «чините» назад, увидев G121 в
+    // манифесте; снять G164 может только заказчик.
+    const fieldsNode = view.fields
+      ? uiEl("div", { class: "mark-row__fields" }, [
+          uiEl("input", {
+            class: "ui-input mark-row__location",
+            type: "text",
+            value: view.fields.location,
+            placeholder: strings.marks.locationPlaceholder,
+            title: strings.marks.location,
+            on: { change: (event) => setField(mark.id, "location", event.target.value) },
+          }),
+          // Комментарий интегратора заказчику не показывается (G19).
+          appAllows("integratorComment", state)
+            ? uiEl("input", {
+                class: "ui-input mark-row__original",
+                type: "text",
+                value: view.fields.original,
+                placeholder: strings.marks.comment,
+                title: strings.marks.comment,
+                on: { change: (event) => setField(mark.id, "original", event.target.value) },
+              })
+            : null,
+        ])
+      : null;
+    // Длина по плану — строкой и только для чтения: это вывод из точек
+    // метки и масштаба схемы, а не поле, которое правят. Главный ответ
+    // закупке: сколько метров ленты заказывать. Без масштаба строки нет.
+    const lengthNode =
+      view.fields && view.fields.lengthText
+        ? uiEl("p", {
+            class: "mark-row__by mark-row__length",
+            text: text("scale.markLength", { value: view.fields.lengthText }),
+          })
+        : null;
+    // Стена под меткой — строкой: где метка стоит и в каком месте стены.
+    // Строка только читается; переназначается стена списком под ней.
+    const wallTextNode =
+      view.fields && view.fields.wallText
+        ? uiEl("p", { class: "mark-row__by mark-row__wall", text: view.fields.wallText })
+        : null;
+    // Выбор стены рукой (G202) — под строкой: сперва человек читает, что
+    // получилось само, потом правит, если автоматика ошиблась.
+    const wallNode = view.fields ? wallField(view, mark) : null;
+    // Обратная сторона связи — строкой и только для чтения: стоя у
+    // светильника, надо видеть, какой выключатель его включает, а правится
+    // связь там, где её завели, — у выключателя.
+    const controlledByNode =
+      view.fields && view.fields.controlledBy.length > 0
+        ? uiEl("p", {
+            class: "mark-row__by",
+            text: text("marks.controlledBy", { labels: view.fields.controlledBy.join(", ") }),
+          })
+        : null;
+    // Связка — последней строкой и тоже только для чтения: это вывод из
+    // уже записанных связей, а не ещё одно поле метки. Стоит после обеих
+    // прямых связей нарочно: сперва названо то, что записано у метки
+    // руками, потом то, что из этого следует.
+    const linkedNode =
+      view.fields && view.fields.linked.entries.length > 0
+        ? uiEl("p", {
+            class: "mark-row__by mark-row__linked",
+            text: text("marks.linked", { labels: marksLinkedText(view.fields.linked) }),
+            title: marksLinkedTitle(view.fields.linked),
+          })
+        : null;
+    const mountingNode = view.fields ? mountingMarkButton(state, api, mark.id) : null;
+    // Окно свойств собирает те же поля в группы; в списке строка остаётся
+    // плоской. Электрические параметры в список больше не идут (слова
+    // заказчика: «в список добавилась кнопка Электрические параметры, которой
+    // в списке быть не должно») — их дверь в карточке метки.
+    const group = (kind, title, items) => {
+      const shown = items.filter(Boolean);
+      return shown.length
+        ? uiEl("section", { class: "mark-row__group mark-row__group--" + kind }, [
+            uiEl("h3", { class: "mark-row__groupTitle", text: title }),
+            ...shown,
+          ])
+        : null;
+    };
+    const grouped = options.grouped === true;
+    const groups = grouped
+      ? [
+          group("main", strings.markCard.groupMain, [roomNode, fieldsNode, lengthNode, wallTextNode, wallNode]),
+          group("sizes", strings.markCard.groupSizes, [
+            sizesButton,
+            curtainNode,
+            hangingNode,
+            revealNode,
+            squareNode,
+            updownNode,
+          ]),
+          group("links", strings.markCard.groupLinks, [
+            controlsButton,
+            equipmentButton,
+            mountingNode,
+            deviceButton,
+            controlledByNode,
+            linkedNode,
+          ]),
+        ].filter(Boolean)
+      : null;
+    const attrs = {
+      class: "mark-row" + (view.open ? " is-current is-open" : "") + (grouped ? " mark-row--window" : ""),
+    };
+    if (!grouped) attrs.title = strings.marks.focus;
     const node = uiEl(
       "div",
-      {
-        class: "mark-row" + (view.open ? " is-current is-open" : ""),
-        title: strings.marks.focus,
-      },
-      [
-        head,
-        view.fields ? roomField(state, mark) : null,
-        view.fields && view.fields.curtain ? curtainField(state, mark, view.fields.curtain) : null,
-        view.fields && view.fields.hanging !== null && view.fields.hanging !== undefined
-          ? hangingField(state, mark, view.fields.hanging)
-          : null,
-        view.fields && view.fields.reveal !== null && view.fields.reveal !== undefined
-          ? revealField(state, mark, view.fields.reveal)
-          : null,
-        view.fields && view.fields.square !== null && view.fields.square !== undefined
-          ? squareField(state, mark, view.fields.square)
-          : null,
-        view.fields && view.fields.updown !== null && view.fields.updown !== undefined
-          ? updownField(state, mark, view.fields.updown)
-          : null,
-        // «Расположение» и «Комментарий» — каждое на своей строке.
-        //
-        // Это отмена прежнего решения, и обе просьбы тут от одного человека.
-        // 2026-09-19, G121: «поле „В оригинале“ расположи справа от
-        // Расположения» — поля свели в одну строку (таск 80). 2026-10-08,
-        // G164: «в правой колонке у меток Расположение и комментарий сделай
-        // не на одной строке а на разных» — развели обратно, и заодно
-        // переименовали поле в «Комментарий». Следующему исполнителю: это не
-        // недосмотр и не регресс таска 80 — не «чините» назад, увидев G121 в
-        // манифесте; снять G164 может только заказчик.
-        //
-        // Подписи у полей по-прежнему нет: что это за поле, говорит подсказка
-        // в пустом, а у заполненного — подсказка при наведении. В полную
-        // ширину панели оба названия влезают целиком, поэтому короткого имени
-        // «В оригинале» больше не нужно — строка одна на оба поля.
-        view.fields
-          ? uiEl("div", { class: "mark-row__fields" }, [
-              uiEl("input", {
-                class: "ui-input mark-row__location",
-                type: "text",
-                value: view.fields.location,
-                placeholder: strings.marks.locationPlaceholder,
-                title: strings.marks.location,
-                on: { change: (event) => setField(mark.id, "location", event.target.value) },
-              }),
-              // Комментарий интегратора заказчику не показывается (G19).
-              appAllows("integratorComment", state)
-                ? uiEl("input", {
-                    class: "ui-input mark-row__original",
-                    type: "text",
-                    value: view.fields.original,
-                    placeholder: strings.marks.comment,
-                    title: strings.marks.comment,
-                    on: { change: (event) => setField(mark.id, "original", event.target.value) },
-                  })
-                : null,
-            ])
-          : null,
-        // Длина по плану — строкой и только для чтения: это вывод из точек
-        // метки и масштаба схемы, а не поле, которое правят. Главный ответ
-        // закупке: сколько метров ленты заказывать. Без масштаба строки нет.
-        view.fields && view.fields.lengthText
-          ? uiEl("p", {
-              class: "mark-row__by mark-row__length",
-              text: text("scale.markLength", { value: view.fields.lengthText }),
-            })
-          : null,
-        // Стена под меткой — строкой: где метка стоит и в каком месте стены.
-        // Строка только читается; переназначается стена списком под ней.
-        view.fields && view.fields.wallText
-          ? uiEl("p", { class: "mark-row__by mark-row__wall", text: view.fields.wallText })
-          : null,
-        // Выбор стены рукой (G202) — под строкой: сперва человек читает, что
-        // получилось само, потом правит, если автоматика ошиблась.
-        view.fields ? wallField(view, mark) : null,
-        controlsButton,
-        equipmentButton,
-        sizesButton,
-        electricalMarkButton(state, api, mark.id),
-        view.fields ? mountingMarkButton(state,api,mark.id) : null,
-        deviceButton,
-        // Обратная сторона связи — строкой и только для чтения: стоя у
-        // светильника, надо видеть, какой выключатель его включает, а правится
-        // связь там, где её завели, — у выключателя.
-        view.fields && view.fields.controlledBy.length > 0
-          ? uiEl("p", {
-              class: "mark-row__by",
-              text: text("marks.controlledBy", { labels: view.fields.controlledBy.join(", ") }),
-            })
-          : null,
-        // Связка — последней строкой и тоже только для чтения: это вывод из
-        // уже записанных связей, а не ещё одно поле метки. Стоит после обеих
-        // прямых связей нарочно: сперва названо то, что записано у метки
-        // руками, потом то, что из этого следует.
-        view.fields && view.fields.linked.entries.length > 0
-          ? uiEl("p", {
-              class: "mark-row__by mark-row__linked",
-              text: text("marks.linked", { labels: marksLinkedText(view.fields.linked) }),
-              title: marksLinkedTitle(view.fields.linked),
-            })
-          : null,
-      ],
+      attrs,
+      grouped
+        ? [head, ...groups]
+        : [
+            head,
+            roomNode,
+            curtainNode,
+            hangingNode,
+            revealNode,
+            squareNode,
+            updownNode,
+            fieldsNode,
+            lengthNode,
+            wallTextNode,
+            wallNode,
+            controlsButton,
+            equipmentButton,
+            sizesButton,
+            mountingNode,
+            deviceButton,
+            controlledByNode,
+            linkedNode,
+          ],
     );
-    node.addEventListener("pointerdown", (event) => {
-      if (event.target.closest("input, select, button, option")) return;
-      selectMark(mark.id);
-    });
+    if (!grouped) {
+      node.addEventListener("pointerdown", (event) => {
+        if (event.target.closest("input, select, button, option")) return;
+        selectMark(mark.id);
+      });
+    }
     // Режим просмотра: строка читается и подводит к метке на плане, но поля
     // в ней не правятся — правка живёт на широком экране.
     if (!appAllows("editMarks", state)) {
@@ -1650,7 +1708,14 @@ function mountMarksPanel(host, api) {
     );
     if (docked && context.kind === "mark") {
       const row = rows.find((entry) => entry.mark.id === context.ids[0]);
-      if (row) inspector.append(markRow(state, row, true, repeats, controllers));
+      if (row) {
+        inspector.append(markRow(state, row, true, repeats, controllers, { grouped: true }));
+        // Голова метки — заголовок нижнего листа: значок, код, номер и тип
+        // стоят в одной строке с крестиком, а не первой колонкой полей.
+        const identity = document.getElementById("mark-window-identity");
+        const head = inspector.querySelector(".mark-row--window .mark-row__head");
+        if (identity && head) identity.replaceChildren(head);
+      }
     }
     // Подводим список к выделенной строке по двум поводам: сменилось выделение
     // или строка переехала сама. Всё остальное — рука пользователя, и трогать
@@ -1673,10 +1738,7 @@ function mountMarksPanel(host, api) {
           ? MARKS_ALIGN_LEAST
           : MARKS_ALIGN_TOP;
     clickedRow = null;
-    if (docked && selection !== shownSelection && selection) {
-      const panel = inspector.closest(".panel");
-      if (panel) panel.scrollTop = 0;
-    } else if (!docked && need) marksScrollToRow(current, align, { head: top, foot });
+    if (!docked && need) marksScrollToRow(current, align, { head: top, foot });
     shownSelection = selection;
     shownBox = shown.box;
   }
