@@ -145,9 +145,43 @@ export function routingLineMarks(project, line) {
 
 /** Кабели, которые нужно подсветить для выбранной метки, узла или линии.
  * Светильник тянет за собой выключатели: их маршруты тоже часть цепи. */
+// Цепочка кабеля: вся логическая линия (щит → коробки → потребители) и
+// выключатели, которые управляют её концами. Иначе выделение обрывается на
+// распределительной коробке, хотя провод идёт дальше.
+function routingCircuitCableIds(project, seedId) {
+  const cables = project.routingCables || [];
+  const nodes = new Map((project.routingNodes || []).map(node => [node.id, node]));
+  const ids = new Set([seedId]);
+  const lineIds = new Set((cables.find(cable => cable.id === seedId)?.roles || []).map(role => role.lineId));
+  for (const cable of cables) if ((cable.roles || []).some(role => lineIds.has(role.lineId))) ids.add(cable.id);
+  // Выключатель может быть на другой линии: ищем метки, которые управляют
+  // концами выбранной цепи, и добавляем их кабели.
+  const controlledBy = new Map();
+  for (const mark of project.marks || []) for (const target of mark.electrical?.controlledMarkIds || []) {
+    if (!controlledBy.has(target)) controlledBy.set(target, new Set());
+    controlledBy.get(target).add(mark.id);
+  }
+  const switchMarks = new Set();
+  for (const cable of cables) {
+    if (!ids.has(cable.id)) continue;
+    for (const end of [cable.from, cable.to]) {
+      const markId = nodes.get(end?.nodeId)?.host?.markId;
+      for (const controlling of controlledBy.get(markId) || []) switchMarks.add(controlling);
+    }
+  }
+  const switchLines = new Set();
+  for (const cable of cables) for (const end of [cable.from, cable.to]) {
+    if (!switchMarks.has(nodes.get(end?.nodeId)?.host?.markId)) continue;
+    ids.add(cable.id);
+    for (const role of cable.roles || []) switchLines.add(role.lineId);
+  }
+  for (const cable of cables) if ((cable.roles || []).some(role => switchLines.has(role.lineId))) ids.add(cable.id);
+  return [...ids];
+}
+
 export function routingSelectionCableIds(project, selection) {
   if (!selection) return [];
-  if (selection.kind === "cable") return [selection.id];
+  if (selection.kind === "cable") return routingCircuitCableIds(project, selection.id);
   const cableIds = new Set();
   const lineIds = new Set();
   if (selection.kind === "line") lineIds.add(selection.id);

@@ -47,6 +47,7 @@ import {
 } from "./volume.js";
 import { volumeGlLampShape, volumeGlLightingMake, VOLUME_GL_SPOT_ANGLE } from "./volumeGlLighting.js";
 import { routingSystemList, routingSystemPaint, routingSystemRgb } from "./routing/systemStyle.js";
+import { drawFont } from "./render.js";
 
 /** Копия three.js рядом со страницей (`web/vendor/three/`, версия — в README там же). */
 export const VOLUME_GL_MODULE = "./vendor/three/three.module.min.js";
@@ -419,6 +420,66 @@ export function volumeGlMake(THREE) {
   routingPicked.frustumCulled = false;
   routingPicked.visible = false;
   world.add(solid, fixtures, land, contact, haloGroup, glassGroup, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines, routingLines, routingFadeLines, routingHaloLines, routingPicked);
+  // Потолочные распредкоробки — настоящие корпуса с крышкой и подписью,
+  // а не крестик узла: по ведомости объекта у каждой есть габарит.
+  const routingBoxGroup = new THREE.Group();
+  routingBoxGroup.renderOrder = 5;
+  world.add(routingBoxGroup);
+  const routingBoxTextures = new Map();
+  function routingBoxTexture(label) {
+    if (routingBoxTextures.has(label)) return routingBoxTextures.get(label);
+    const canvas = document.createElement("canvas");
+    canvas.width = 512; canvas.height = 128;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+    ctx.fillRect(6, 18, 500, 92);
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = drawFont(64, 700);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(label, 256, 66, 470);
+    const texture = new THREE.CanvasTexture(canvas);
+    routingBoxTextures.set(label, texture);
+    return texture;
+  }
+  let routingBoxesWas = null;
+  function routingBoxesMesh(overlay) {
+    if (routingBoxesWas === overlay) return;
+    routingBoxesWas = overlay;
+    for (const child of [...routingBoxGroup.children]) {
+      routingBoxGroup.remove(child);
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) child.material.dispose();
+    }
+    const nodes = new Map((overlay?.nodes || []).map(node => [node.id, node]));
+    for (const box of overlay?.boxes || []) {
+      const node = nodes.get(box.nodeId);
+      if (!node?.point) continue;
+      const point = node.point;
+      // Плита на 30 мм выше оси ввода; корпус висит под плитой крышкой вниз.
+      const topMm = point.z + 30;
+      const lidHeightMm = box.heightMm * 0.18;
+      const bodyHeightMm = box.heightMm - lidHeightMm;
+      const center = (routingX, routingY, routingZ) => new THREE.Vector3(routingX * S, routingZ * S, routingY * S);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(box.widthMm * S, bodyHeightMm * S, box.depthMm * S),
+        new THREE.MeshBasicMaterial({ color: 0xf1efe9 }));
+      body.position.copy(center(point.x, point.y, topMm - bodyHeightMm / 2));
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(box.widthMm * 1.05 * S, lidHeightMm * S, box.depthMm * 1.05 * S),
+        new THREE.MeshBasicMaterial({ color: 0xc9c3b7 }));
+      lid.position.copy(center(point.x, point.y, topMm - bodyHeightMm - lidHeightMm / 2));
+      const outline = new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry),
+        new THREE.LineBasicMaterial({ color: 0x56677d }));
+      outline.position.copy(body.position);
+      routingBoxGroup.add(body, lid, outline);
+      if (box.label) {
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: routingBoxTexture(box.label), transparent: true, depthTest: false, depthWrite: false,
+        }));
+        sprite.position.copy(center(point.x, point.y, topMm + 160));
+        sprite.scale.set(600 * S, 150 * S, 1);
+        routingBoxGroup.add(sprite);
+      }
+    }
+  }
   let routingWas = null;
   // Лента выделенной линии: вершины несут направление (other) и сторону,
   // ширина задаётся в шейдере в точках экрана. На стыке рёбер вставляется
@@ -469,6 +530,7 @@ export function volumeGlMake(THREE) {
   function routingMesh(overlay) {
     if (routingWas === overlay) return;
     routingWas = overlay;
+    routingBoxesMesh(overlay);
     const near = { pos: [], col: [] };
     const fade = { pos: [], col: [] };
     const haloPos = [];
