@@ -4,7 +4,7 @@ import {equipmentEngineeringTables} from "../equipmentReports.js";
 import { electricalPointRow, electricalMarkIsPhysical, electricalGroupRows, electricalAccessOf, electricalProjectIssues } from "./electricalProject.js";
 import { buildCalculationInput, calculateCableQuantities, routingElectricalReportState, routingLedReportState } from "./calculations.js";
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry, routingPassageStamp, routingPointWorld } from "./geometry.js";
-import { routingState } from "./model.js";
+import { routingState, routingDecisionValid, routingDecisionStamp } from "./model.js";
 import { validateRouting, routingIssueState } from "./checks.js";
 
 import { labelOf, findScheme, planPixelsPerMeter, schemeWidthPx, schemeHeightPx, schemeAnchorOriginMm } from "../model.js";
@@ -313,8 +313,14 @@ export function buildRoutingView(project, selection = null, context = {}) {
       path,checks:cableChecks,checkStatus:cableChecks.geometry.ready && cableChecks.topology.ready && (cableChecks.electrical.ready || cableChecks.electrical.outputState==="notRun") ? "checked" : cableChecks.geometry.state === "stale" || cableChecks.topology.state === "stale" || cableChecks.electrical.state === "stale" ? "stale" : "draft",
       selected:selection?.kind === "cable" && selection.id === cable.id};
   });
-  const filters = context.filters || {}, query = (filters.query || "").trim().toLocaleLowerCase();
-  const visibleCables = cables.filter(c => (!filters.schemeId || c.schemeIds.includes(filters.schemeId)) && (!filters.system || c.systems.includes(filters.system))
+  // Локальные решения по общему пути: показываются в карточке и на
+  // монтажном листе. Устаревшее решение видно, но ничего не закрывает.
+  const decisions = state.routingDecisions.map(decision => ({
+    ...decision,
+    state: !routingDecisionValid(decision) ? "invalid" : routingDecisionStamp(project, decision) === decision.geometryStamp ? "current" : "stale",
+    cableRows: decision.cableIds.map(id => cables.find(cable => cable.id === id) || null),
+  }));
+  const filters = context.filters || {}, query = (filters.query || "").trim().toLocaleLowerCase();  const visibleCables = cables.filter(c => (!filters.schemeId || c.schemeIds.includes(filters.schemeId)) && (!filters.system || c.systems.includes(filters.system))
     && (!filters.group || c.groups.includes(filters.group)) && (!filters.reserve || c.status === filters.reserve) && (!filters.status || c.checkStatus === filters.status)
     && [c.label,c.fromLabel,c.toLabel,...c.groups,...state.routingLines.filter(l=>c.roles.some(r=>r.lineId===l.id)).map(l=>l.label)].join(" ").toLocaleLowerCase().includes(query));
   const segmentIds = new Set(visibleCables.flatMap(c=>c.walk.map(s=>s.segmentId)));
@@ -330,7 +336,7 @@ export function buildRoutingView(project, selection = null, context = {}) {
       state:c.confirmation?.status || "projected", source:c.confirmation?.source || null};
   });
   const endpoints = nodes.map(node=>({...node,label:routingNodeLabel(project,node),hostLabel:node.host?.markId ? labelOf(project,node.host.markId) : null}));
-  return {geometry,cables,visibleCables,lines:state.routingLines,nodes:endpoints,ledSections,passages,segmentPointsWorld,groups:[...new Set(cables.flatMap(c=>c.groups))],
+  return {geometry,cables,visibleCables,lines:state.routingLines,nodes:endpoints,ledSections,passages,decisions,segmentPointsWorld,groups:[...new Set(cables.flatMap(c=>c.groups))],
     empty:cables.length===0 && !ledSections.length,selected:selected || null,selection,problems,checks,status:checks.geometry.ready && checks.topology.ready && (checks.electrical.ready || checks.electrical.outputState==="notRun") ? "checked":"draft"};
 }
 
@@ -491,6 +497,22 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
       (strings.routing.passageStates[p.state] || strings.routing.passageStates.projected)+(p.confirmed ? "" : " · "+words.unconfirmed)]);
     tabulate("passages",words.passages,words.passageHeaders,passageRows,subtitle);
   }
+  // Локальные решения по общему пути — рядом с участками: монтажник видит,
+  // что два физических подвода разделены проектным решением, кем и когда оно
+  // принято, и что монтаж с оборудованием этим не подтверждены.
+  const decisionWords = strings.routing.decisions;
+  const decisionRows = (view.decisions || []).filter(decision => !selected || decision.cableRows.some(cable => cable?.schemeIds?.some(id => selected.has(id)))).map(decision => [
+    decision.cableRows.map(cable => cable ? cableLabel(cable) : words.unnamed).join("\n"),
+    decision.segmentIds.map(id => text("routingOutput.routeMark", { number: view.geometry.segments.findIndex(segment => segment.id === id) + 1 })).join(", "),
+    decision.runs.map(run => text("routingOutput.decisionRuns", { value: text("routing.decisions.run", { length: routingSheetNumber(run.lengthMm / 1000), from: routingSheetXYZ(run.fromMm), to: routingSheetXYZ(run.toMm) }) })).join("\n"),
+    decisionWords.methods[decision.method] || decision.method,
+    decision.separationMm == null ? "—" : routingSheetNumber(decision.separationMm),
+    decision.author,
+    routingOutputDateTime(decision.project?.at),
+    text("routingOutput.decisionInstallation", { installation: decisionWords.installationStates[decision.installation?.status] || "—", equipment: decisionWords.equipmentStates[decision.equipment?.status] || "—" }),
+    decisionWords.states[decision.state] || decision.state,
+  ]);
+  if (decisionRows.length) tabulate("routeDecisions", words.routeDecisions, words.routeDecisionHeaders, decisionRows);
   const outputCables = view.cables.filter(cable=>!selected || cable.schemeIds.some(id=>selected.has(id)));
   const lineIds = new Set(outputCables.flatMap(cable=>cable.roles.map(role=>role.lineId)));
   const connectionRows = [];
