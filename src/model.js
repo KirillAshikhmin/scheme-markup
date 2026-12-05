@@ -3871,10 +3871,25 @@ export function axisOnFloor(heightAboveFloor) {
  * поля привязки руками нельзя: у метки прежней разметки их нет вовсе.
  */
 export function markOnWall(project, mark) {
+  // Явная настенная посадка главнее прежней привязки: у метки нового формата
+  // полей wallId нет вовсе, а сторона записана в посадке. Так же решается и
+  // смешанная запись — старые поля поверх mounting, — иначе сторона искалась
+  // бы через геометрию, которую этот же вызов ещё считает.
+  const mounted = markWallMountingHost(mark);
+  if (mounted) {
+    const wall = findWall(project, mounted.id);
+    return Boolean(wall && wallVectors(wall));
+  }
   const binding = markWall(mark);
   const wall = binding ? findWall(project, binding.wallId) : null;
   if (!wall || !wallVectors(wall)) return false;
   return Boolean(markWallSideOn(project, mark, wall.id));
+}
+
+/** Стена явной посадки метки — только когда посадка настенная. */
+function markWallMountingHost(mark) {
+  const host = mark?.mounting?.host;
+  return host?.kind === "wall" ? host : null;
 }
 
 /**
@@ -10679,6 +10694,10 @@ export function markWallSide(project, mark) {
  * считаются одним кодом — второй системы названий сторон не заводится.
  */
 export function markWallSideOn(project, mark, wallId) {
+  // У явной настенной посадки сторона записана в ней самой: читать её через
+  // место метки — значит спрашивать геометрию, которая ещё не досчитана.
+  const mounted = markWallMountingHost(mark);
+  if (mounted && String(mounted.id) === String(wallId) && (mounted.face === "left" || mounted.face === "right")) return mounted.face;
   const wall = findWall(project, wallId);
   // У линии сторону решает её середина: концы ленты лежат у самой стены, и
   // первый из них может оказаться по другую сторону от оси на миллиметр.
@@ -15956,7 +15975,7 @@ export function effectiveMarkGeometry(project,mark,options={}) {
  const at=options.pointMm&&!options.retainPosition?options.pointMm:mountingPlanPoint(mark,place.atMm,host);
  const surface=effectiveCeilingSurfaces(project,mark.schemeId,at);
  return resolveMountingGeometry({owner,pointMm:at,resolvedPointMm:options.pointMm&&!options.retainPosition?options.pointMm:null,turnDeg:place.turnDeg??mark.turnDeg??0,sizes:place.sizes,
-  legacySeat:markAxisSeat(project,mark),mounting:mark.mounting,...host,
+  legacySeat:mark.mounting?undefined:markAxisSeat(project,mark),mounting:mark.mounting,...host,
   ...surface,surfaceIssues:mark.mounting&&(mark.mounting.host?.kind==="ceiling"||["finishedCeiling","structuralCeiling"].includes(mark.mounting.elevation?.reference))?surface.issues:[],surfaceNormal:host.surfaceNormal||surface.normal,surfaceProvenance:surface.provenance,connections:mountingConnectionsOf(project,owner)});
 }
 export function effectiveMarkPath(project,mark) {

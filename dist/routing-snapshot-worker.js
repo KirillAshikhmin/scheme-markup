@@ -17854,10 +17854,19 @@ function axisOnFloor(heightAboveFloor) {
 return heightAboveFloor === 0;
 }
 function markOnWall(project, mark) {
+const mounted = markWallMountingHost(mark);
+if (mounted) {
+const wall = findWall(project, mounted.id);
+return Boolean(wall && wallVectors(wall));
+}
 const binding = markWall(mark);
 const wall = binding ? findWall(project, binding.wallId) : null;
 if (!wall || !wallVectors(wall)) return false;
 return Boolean(markWallSideOn(project, mark, wall.id));
+}
+function markWallMountingHost(mark) {
+const host = mark?.mounting?.host;
+return host?.kind === "wall" ? host : null;
 }
 function markAxisSeat(project, mark) {
 return axisSeatOf(markSizes(project, mark).heightAboveFloor, markOnWall(project, mark));
@@ -21548,6 +21557,8 @@ if (!binding) return null;
 return markWallSideOn(project, mark, binding.wallId);
 }
 function markWallSideOn(project, mark, wallId) {
+const mounted = markWallMountingHost(mark);
+if (mounted && String(mounted.id) === String(wallId) && (mounted.face === "left" || mounted.face === "right")) return mounted.face;
 const wall = findWall(project, wallId);
 const at = wall ? markMiddleMm(project, mark) : null;
 if (!wall || !at) return null;
@@ -24875,7 +24886,7 @@ const host=mountingHostContext(project,mark,new Set());
 const at=options.pointMm&&!options.retainPosition?options.pointMm:mountingPlanPoint(mark,place.atMm,host);
 const surface=effectiveCeilingSurfaces(project,mark.schemeId,at);
 return resolveMountingGeometry({owner,pointMm:at,resolvedPointMm:options.pointMm&&!options.retainPosition?options.pointMm:null,turnDeg:place.turnDeg??mark.turnDeg??0,sizes:place.sizes,
-legacySeat:markAxisSeat(project,mark),mounting:mark.mounting,...host,
+legacySeat:mark.mounting?undefined:markAxisSeat(project,mark),mounting:mark.mounting,...host,
 ...surface,surfaceIssues:mark.mounting&&(mark.mounting.host?.kind==="ceiling"||["finishedCeiling","structuralCeiling"].includes(mark.mounting.elevation?.reference))?surface.issues:[],surfaceNormal:host.surfaceNormal||surface.normal,surfaceProvenance:surface.provenance,connections:mountingConnectionsOf(project,owner)});
 }
 function effectiveMarkPath(project,mark) {

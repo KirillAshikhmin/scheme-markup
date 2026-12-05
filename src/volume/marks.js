@@ -1125,14 +1125,27 @@ export function volumeBlockSeats(project, marks) {
  * от этого аргумента не двигается. Пост рамки (`seat`) старше: у блока место
  * считано по всему блоку, а не по точке.
  */
+/** Метка для старой посадки: у явной настенной записи подставляются поля
+ * прежней привязки, чтобы кадр строился стенным правилом. Сама посадка
+ * остаётся — по ней считается сторона и геометрия. */
+function volumeMountingVisualMark(mark) {
+ const host=mark?.mounting?.host;
+ if(!host||host.kind!=="wall")return mark;
+ return {...mark,wallId:host.id,wallAtMm:Number(mark.mounting.position?.alongMm)||0,wallManual:true};
+}
+
 export function volumeMarkPlacement(project,mark,where=[],seat=null,pointIndex=0,openDoorIds=null) {
  const owner=mark&& (markPlace(project,mark).object||mark);
- let place=volumeLegacyMarkPlacement(project,mark,where,seat,pointIndex);
+ // Явная настенная посадка строит исходный кадр тем же стенным правилом, что
+ // и прежняя привязка: без этого зеркало считается лежачим корпусом, и карта
+ // растягивает его 600 мм по оси толщины 30 мм.
+ const visual=volumeMountingVisualMark(mark);
+ let place=volumeLegacyMarkPlacement(project,visual,where,seat,pointIndex);
  if(place?.skip&&owner?.mounting&&owner===mark){
   const measured=effectiveMarkGeometry(project,mark);
   if(Number.isFinite(measured.centerMm)){
    const displayed={...mark,heightAboveFloor:measured.centerMm};
-   place=volumeLegacyMarkPlacement({...project,marks:project.marks.map(m=>m.id===mark.id?displayed:m)},displayed,where,seat,pointIndex);
+   place=volumeLegacyMarkPlacement({...project,marks:project.marks.map(m=>m.id===mark.id?displayed:m)},{...displayed,...(visual!==mark?{wallId:visual.wallId,wallAtMm:visual.wallAtMm,wallManual:visual.wallManual}:{})},where,seat,pointIndex);
   }
  }
  if(!place||place.skip)return place;

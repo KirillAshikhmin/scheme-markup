@@ -119,3 +119,58 @@ test("explicit flat body at positive height stays flat in readers",()=>{
  const g=m.effectiveMarkGeometry(q,m.findMark(q,id));assert.equal(g.body.sizeMm.z,100);assert.equal(g.orientation,"flat");
  assert.equal(m.effectiveMarkPlace(q,m.findMark(q,id)).orientation,"flat");
 });
+
+function mirrorFixture() {
+  const added = m.addScheme(m.createProject({ name: "Mirror QA" }), { name: "Floor", width: 1000, height: 1000 });
+  let p = m.setPlanScale(added.project, added.scheme.id, { a: { x: 0, y: 0 }, b: { x: 1, y: 0 }, meters: 10 }).project;
+  p = m.setPlanOrigin(p, added.scheme.id, { at: { x: 0, y: 0 }, turn: 0 }).project;
+  const wall = m.addWall(p, { schemeId: added.scheme.id, aMm: { x: 1000, y: 1000 }, bMm: { x: 1000, y: 6000 }, thicknessMm: 200 });
+  const mirror = m.addMark(wall.project, { schemeId: added.scheme.id, typeId: wall.project.markTypes.find(t => t.code === "ПЗ").id, kind: "point", points: [{ x: .2, y: .3 }] });
+  let q = m.setMarkDimensions(mirror.project, mirror.mark.id, { length: 600, width: 600, depth: 30, heightAboveFloor: 1450 }).project;
+  q = m.setEntityMounting(q, { kind: "mark", id: mirror.mark.id }, { mounting: { host: { kind: "wall", id: wall.wall.id, face: "right" }, orientation: "upright", position: { alongMm: 2000, normalMm: 15 }, elevation: { reference: "floor", anchor: "center", offsetMm: 1450 }, source: "manual" } }).project;
+  return { project: q, id: mirror.mark.id, wallId: wall.wall.id, sid: added.scheme.id };
+}
+function mirrorFacesInside(project, id) {
+  const mark = m.findMark(project, id);
+  const g = m.effectiveMarkGeometry(project, mark);
+  const place = volumeMarkPlacement(project, mark);
+  const points = volumeMarkFaces(place, []).flatMap(face => face.p || []);
+  assert.ok(points.length > 0);
+  for (const axis of ["x", "y", "z"]) {
+    const values = points.map(point => point[axis]);
+    assert.ok(Math.min(...values) >= g.body.bounds.min[axis] - 0.5, axis + " min");
+    assert.ok(Math.max(...values) <= g.body.bounds.max[axis] + 0.5, axis + " max");
+  }
+  return { g, place };
+}
+test("явная настенная посадка зеркала строит вертикальный корпус и лицо в комнату", () => {
+  const { project, id } = mirrorFixture();
+  const { g, place } = mirrorFacesInside(project, id);
+  assert.equal(g.orientation, "upright");
+  assert.deepEqual(g.body.sizeMm, { x: 600, y: 30, z: 600 });
+  assert.equal(g.centerMm, 1450);
+  assert.equal(place.mode, "wall");
+  for (const axis of ["x", "y", "z"]) assert.ok(Math.abs(place.face.normal[axis] - g.frame.y[axis]) < 1e-9, "лицо смотрит по нормали посадки, а не вверх: " + axis);
+  assert.ok(Math.abs(place.face.normal.x + 1) < 1e-9, "лицо зеркала обращено в комнату по −X");
+});
+test("старые поля привязки рядом с посадкой не зацикливают геометрию и не уводят со стены", () => {
+  const { project, id, wallId } = mirrorFixture();
+  const mixed = structuredClone(project);
+  Object.assign(m.findMark(mixed, id), { wallId: String(wallId), wallAtMm: 1000, wallManual: false });
+  const g = m.effectiveMarkGeometry(mixed, m.findMark(mixed, id));
+  assert.equal(g.orientation, "upright");
+  assert.equal(m.markWallSideOn(mixed, m.findMark(mixed, id), wallId), "right");
+  assert.equal(m.markOnWall(mixed, m.findMark(mixed, id)), true);
+  const { place } = mirrorFacesInside(mixed, id);
+  assert.equal(place.mode, "wall");
+  assert.equal(place.side, "right");
+  assert.deepEqual(m.findMark(mixed, id).mounting.host.id, project.marks.find(mark => mark.id === id).mounting.host.id, "метка осталась на той же стене");
+});
+test("квадратное зеркало на настенной посадке тоже не выходит за габарит", () => {
+  const { project, id } = mirrorFixture();
+  const square = structuredClone(project);
+  m.findMark(square, id).square = true;
+  const { place } = mirrorFacesInside(square, id);
+  assert.equal(place.mode, "wall");
+  assert.deepEqual(place.face.normal, { x: -1, y: 0, z: 0 });
+});
