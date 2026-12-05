@@ -30,6 +30,7 @@ import { routingPlanItems, drawRoutingPlan, hitRoutingPlan, routingPlanLegend, r
 import { ROUTING_SYSTEM_ORDER, routingSystemPaint, routingSystemList, routingSystemText } from "../routing/systemStyle.js";
 import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry, routingLedGeometry, routingLedHostGeometry, routingLedHostStamp, routingLedPoint } from "../routing/geometry.js";
 import { validateRouting } from "../routing/checks.js";
+import { routingCheckRequest, routingCheckCancel, routingCheckCached } from "../routingCheckClient.js";
 import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingRoomIndex, routingIssueRooms, routingSelectionCableIds, routingLineMarks } from "../routing/presentation.js";
 import { canvasCommit } from "../canvas.js";
 import { drawDrawing, drawMeasure, drawingUnitBridge, drawFont, draftSnap } from "../render.js";
@@ -1065,26 +1066,24 @@ function mountRouting(host, api) {
   let checksCancelled = false;
   let checksToken = 0;
   function ensureChecks(project) {
+    const cached = routingCheckCached(project);
+    if (cached) { checksProject = project; checksIssues = cached; return cached; }
     if (checksProject === project) return checksIssues;
     if (checksPending) return null;
     checksProject = project; checksIssues = null; checksPending = true; checksCancelled = false;
     const token = ++checksToken;
-    // Даём браузеру нарисовать план до тяжёлой проверки: иначе первый кадр
-    // «Кабелей» ждёт полный перебор пар и участков.
-    setTimeout(() => {
-      const issues = validateRouting(project, { geometry: buildRoutingGeometry(project) });
-      if (token !== checksToken || checksCancelled || getState().project !== project) {
-        if (token === checksToken) { checksPending = false; checksCancelled = false; checksProject = null; }
-        return;
-      }
-      checksIssues = issues; checksPending = false; render();
-    }, 200);
+    routingCheckRequest(project, data?.geometry, result => {
+      if (token !== checksToken || checksCancelled || getState().project !== project) return;
+      if (result.error) { checksPending = false; checksProject = null; render(); return; }
+      checksIssues = result.issues; checksPending = false; render();
+    });
     return null;
   }
   function cancelChecks() {
     // Отмена оставляет редакцию без результата: автоматически заново не
     // запускаем, пока инженер явно не нажмёт «Проверить».
     checksCancelled = true; checksToken += 1; checksPending = false;
+    routingCheckCancel();
     checksProject = getState().project; checksIssues = null;
     render();
   }
@@ -1174,6 +1173,24 @@ function mountRouting(host, api) {
     }
     return best;
   }
+  function volumeMarkAt(point){
+    const places=volumeSceneData?.marks||[];
+    if(!places.length)return null;
+    const overlay=volumeOverlayData;
+    const origin=overlay?.originMm,base=overlay?.baseMm;
+    const camera={at:freeCamera.eye,yaw:freeCamera.yaw,pitch:freeCamera.pitch};
+    const box={width:canvas.clientWidth,height:canvas.clientHeight};
+    let best=null;
+    for(const place of places){
+      if(!place?.anchor||!place.markId)continue;
+      const local=origin?{x:place.anchor.x-origin.x,y:place.anchor.y-origin.y,z:place.anchor.z-base}:place.anchor;
+      const at=volumeScreenAt(local,camera,box);
+      if(!at)continue;
+      const distance=Math.hypot(point.x-at.x,point.y-at.y);
+      if(distance<=16&&(!best||distance<best.distance))best={markId:place.markId,distance};
+    }
+    return best;
+  }
   function volumeNodeAt(point){
     const nodes=volumeOverlayData?.nodes||[];
     const camera={at:freeCamera.eye,yaw:freeCamera.yaw,pitch:freeCamera.pitch};
@@ -1189,6 +1206,8 @@ function mountRouting(host, api) {
   }
   function volumePickCable(point){
     if(!appAllows("viewRouting",getState()))return;
+    const mark=volumeMarkAt(point);
+    if(mark?.markId){setState({routingSelection:{kind:"mark",id:mark.markId}});return;}
     const node=volumeNodeAt(point);
     if(node?.node?.id){setState({routingSelection:{kind:"node",id:node.node.id}});return;}
     const hit=volumeCableAt(point);

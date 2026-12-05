@@ -82,6 +82,11 @@ const workerSourceFile = path.join(srcDir, "sim", "workerSource.js");
 const WORKER_SOURCE_SLOT = /export const SIM_WORKER_SOURCE = "";/g;
 // Вызов, который сборка дописывает в конец бандла: модуль только объявляет функцию.
 const WORKER_BUNDLE_CALL = "simWorkerMain(self);";
+// Проверка трасс — вторым потоком: отдельный файл рядом со страницами, чтобы
+// 5-секундный перебор не занимал главную нить и не раздувал страницу словарём.
+const routingWorkerEntryFile = path.join(srcDir, "routing", "checkWorker.js");
+const ROUTING_WORKER_BUNDLE_CALL = "routingCheckWorkerMain(self);";
+export const ROUTING_WORKER_FILE = "routing-check-worker.js";
 
 async function listFiles(dir, extension) {
   const entries = await readdir(dir, { withFileTypes: true });
@@ -624,6 +629,21 @@ function moduleCode(source, file) {
   return stripModuleSyntax(stripComments(source), file);
 }
 
+// Бандл проверки трасс: тот же разбор зависимостей, но словарь едет целиком.
+// Проверки строят `messageKey` и в рантайме читают подписи соседних модулей
+// (оборудование, электрика); выжимка потока имитации здесь не годится.
+function routingWorkerBundleFrom(sources) {
+  const files = walkModules(sources, [routingWorkerEntryFile]);
+  const modules = files.map((file) => ({ name: relativeName(file), source: sources.get(file).source }));
+  assertWorkerPure(modules);
+  const body = files
+    .map((file) => "// " + relativeName(file) + "\n" + moduleCode(sources.get(file).source, file))
+    .join("\n\n");
+  const source = "(function () {\n" + body + "\n" + ROUTING_WORKER_BUNDLE_CALL + "\n})();\n";
+  assertParses(source, "бандл проверки трасс");
+  return { source, modules: files.map(relativeName) };
+}
+
 /**
  * Бандл потока строкой JS для вставки в страницу. Страница — это один
  * `<script>`, и вся строка проходит её проверки (`notes.md` §9 п.8):
@@ -985,6 +1005,7 @@ export async function buildPage() {
   assertUniqueTopLevelNames(sources);
 
   const worker = workerBundleFrom(sources);
+  const routingWorker = routingWorkerBundleFrom(sources);
   const script = orderModules(sources)
     .map((file) => {
       const own = stripComments(sources.get(file).source);
@@ -1030,10 +1051,13 @@ export async function buildPage() {
     [VIEW_PAGE_FILE, view],
     [ICON_FILE, iconSvgFrom(html) + "\n"],
     [ICON_MASKABLE_FILE, maskableSvgFrom(iconSvgFrom(html)) + "\n"],
+    // Проверка трасс — отдельным файлом: страница получает поток по имени и не
+    // несёт вторую копию словаря в себе.
+    [ROUTING_WORKER_FILE, routingWorker.source],
     // В офлайн-кэш установки идут шрифт и распаковщик кодека: без первого
     // подписи на объекте без сети рисуются запасным шрифтом, без второго не
     // откроется ссылка.
-    [WORKER_FILE, await workerScript(html, [...assetNames, ...VENDOR_CACHED], view)],
+    [WORKER_FILE, await workerScript(html, [...assetNames, ROUTING_WORKER_FILE, ...VENDOR_CACHED], view)],
     // Памятка едет в `dist/` как есть: ни склейки, ни подстановок в ней нет.
     [GUIDE_FILE, await readFile(path.join(webDir, GUIDE_FILE), "utf8")],
   ];

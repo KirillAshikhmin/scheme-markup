@@ -46,6 +46,7 @@ import {
   validate,
 } from "../model.js";
 import { PROJECT_CHECK_CODES, createProjectCheckSession, routingWorkspaceChecks } from "../projectChecks.js";
+import { routingCheckRequest } from "../routingCheckClient.js";
 import { strings, text } from "../strings.js";
 import { canvasCommit } from "../canvas.js";
 import { uiButton, uiDialogDepth, uiEl, uiIcon, uiIconButton } from "./ui.js";
@@ -291,7 +292,7 @@ export function warningWhere(project, place) {
  * счётчик в шапке показывает то, что ещё ждёт ответа. Сами ответы — списком
  * `accepted`, из него их и возвращают в работу.
  */
-export function warningsModel(project, recommendations = []) {
+export function warningsModel(project, recommendations = [], checkedRoutingIssues = null) {
   if (!project) return { total: 0, level: "ok", groups: [], accepted: [] };
   const byCode = new Map();
   // Что общая база предлагает типу (таск 218): строке мало текста — ей нужны
@@ -355,7 +356,7 @@ export function warningsModel(project, recommendations = []) {
     });
   }
 
-  const routingIssues = project.routingVersion ? [...new Map(validateRouting(project).map(issue=>[issue.key,issue])).values()] : [];
+  const routingIssues = checkedRoutingIssues ?? (project.routingVersion ? [...new Map(validateRouting(project).map(issue=>[issue.key,issue])).values()] : []);
   const total = groups.reduce((sum, group) => sum + group.count, 0) + routingIssues.length;
   // Принятые ошибки видно отдельно от принятых предупреждений: «принял и
   // забыл» не должно навсегда спрятать порванную связь.
@@ -880,7 +881,15 @@ function mountWarningsPanel(host, api) {
       if (token !== refreshToken || getState().project !== project) return;
       if (modelProject !== project) {
         modelProject = project;
-        model = warningsModel(project, checks.issues(project));
+        // Проверка трасс — в потоке: счётчик сначала показывает «идёт
+        // проверка», а список остальных предупреждений появляется сразу же.
+        routingCheckRequest(project, null, result => {
+          if (token !== refreshToken || getState().project !== project) return;
+          model = warningsModel(project, checks.issues(project), result.error ? [] : result.issues || []);
+          renderToggle();
+          if (open) renderDrop();
+        });
+        return;
       }
       renderToggle();
       if (open) renderDrop();
