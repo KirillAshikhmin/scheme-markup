@@ -3,6 +3,7 @@ import { routingSeparationBetween, routingSharedSpan } from "./networkData.js";
 import { schemeAnchorOriginMm, findScheme, wallHeightOf, planFractionToMm, markPlace, outlineSlopes, outlineHasCeiling, roomHasFloor, pointInOutline, schemeAnchorOf, outlinesInOrder, openingsInWall } from "../model.js";
 import { slopeProfile, slopesHeightAt, slopePlane } from "../slopes.js";
 import { routingState, routingIssue, routingInputStamp, routingConstraintValid, routingDecisionValid, routingDecisionStamp } from "./model.js";
+import { routingCableLayoutInfo, routingSegmentLayout } from "./layout.js";
 
 const ROUTING_EPS_MM = 0.001;
 const routingXYZDistance = (a, b) => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
@@ -585,6 +586,28 @@ function routingConstraintProblems(project, geometry) {
   const lineById = new Map(state.routingLines.map(l => [l.id, l]));
   const cableSystems = cable => [...new Set(cable.roles.map(role => lineById.get(role.lineId)?.system).filter(Boolean))];
   const cableSegments = cable => cable.walk.map(step => segmentById.get(step.segmentId)).filter(s => s?.points.length);
+  // Физический зазор пары: диаметры кабелей и их место в пучке участка.
+  // Раскладка считается один раз на участок — на объекте тысячи пар.
+  const layoutBySegment = new Map();
+  const segmentLayout = id => {
+    if (!layoutBySegment.has(id)) layoutBySegment.set(id, routingSegmentLayout(project, id));
+    return layoutBySegment.get(id);
+  };
+  const laidPoints = (cable, segmentId) => {
+    const span = segmentById.get(segmentId);
+    if (!span?.points.length) return null;
+    const layout = segmentLayout(segmentId);
+    // Без заданной раскладки у кабелей одна общая ось: сдвигать нечего.
+    const place = layout?.configured ? layout.offsets?.get(cable.id) : null;
+    if (!place) return span.points;
+    const side = layout.side === "right" ? -1 : 1;
+    return span.points.map((point, index) => {
+      const before = span.points[Math.max(0, index - 1)], after = span.points[Math.min(span.points.length - 1, index + 1)];
+      const dx = after.x - before.x, dy = after.y - before.y, length = Math.hypot(dx, dy) || 1;
+      const shift = side * place.offsetMm;
+      return { x: point.x - dy / length * shift, y: point.y + dx / length * shift, z: point.z };
+    });
+  };
   // Внутренняя зона щита — только по явной принадлежности линии. Два кабеля,
   // чьи концы привязаны к одному прибору, сами по себе зону не образуют.
   const cableZone = cable => {
@@ -620,7 +643,14 @@ function routingConstraintProblems(project, geometry) {
     }
     if (!code && c.confirmation.confirmed !== true) code = "passage";
     if (!code && c.confirmation.geometryStamp !== routingPassageStamp(project, c)) code = "passageStale";
-    if (code) issues.push(routingGeomIssue(code, "routingConstraints", c.id, "confirmation"));
+    if (code) {
+      // Один открытый пункт на проход: участки, которые на него опираются,
+      // перечислены здесь, а не повторяются каждый своим замечанием.
+      const dependents = state.routingSegments.filter(segment => segment.passageId === c.id).map(segment => segment.id);
+      issues.push({ ...routingGeomIssue(code, "routingConstraints", c.id, "confirmation"),
+        evidence: { segments: dependents, ...(c.geometry.wallId ? { wallId: c.geometry.wallId } : { toSchemeId: c.geometry.toSchemeId || null }),
+          passageState: c.confirmation?.status || "projected" } });
+    }
     passageProblems.set(c.id, code);
   }
   for (const segment of geometry.segments) {
@@ -628,7 +658,14 @@ function routingConstraintProblems(project, geometry) {
     const passage = constraintById.get(segment.passageId);
     const floors = routingFloorCrossings(project,segment.schemeId,segment.toSchemeId,segment.points);
     issues.push(...floors.problems.map(issue=>routingGeomIssue(issue.code,"routingSegments",segment.id,issue.field,issue.refs)));
-    const allowPassage = wallId => passage?.kind === "passage" && (wallId ? passage.geometry.wallId === wallId : !passage.geometry.wallId && [passage.schemeId, passage.geometry.toSchemeId].includes(segment.schemeId) && [passage.schemeId, passage.geometry.toSchemeId].includes(segment.toSchemeId)) && !passageProblems.get(passage.id) && routingPassageFits(segment.points, passage, routingPassageWorld(project, passage, geometry.surfaces));
+    // Проход, у которого есть собственный открытый пункт, уже назвал свои
+    // участки; отдельное замечание участка остаётся только там, где геометрия
+    // в этот проход не проходит.
+    const passageWorld = passage?.kind === "passage" ? routingPassageWorld(project, passage, geometry.surfaces) : null;
+    const passageFits = wallId => passage?.kind === "passage" && (wallId ? passage.geometry.wallId === wallId : !passage.geometry.wallId && [passage.schemeId, passage.geometry.toSchemeId].includes(segment.schemeId) && [passage.schemeId, passage.geometry.toSchemeId].includes(segment.toSchemeId))
+      && routingPassageFits(segment.points, passage, passageWorld);
+    const passageBroken = passage?.kind === "passage" && !!passageProblems.get(passage.id);
+    const allowPassage = wallId => passageFits(wallId) && !passageBroken;
     for (const c of constraints.filter(c => c.kind === "forbiddenZone" && floors.schemeIds.includes(c.schemeId))) {
       if (c.settings.system && !state.routingCables.some(cable => cable.walk.some(step => step.segmentId === segment.id) && cableSystems(cable).includes(c.settings.system))) continue;
       const zoneOrigin = schemeAnchorOriginMm(project, c.schemeId);
@@ -641,9 +678,11 @@ function routingConstraintProblems(project, geometry) {
     }
     for (const crossing of floors.crossings) {
       const endpoints = [passage?.schemeId,passage?.geometry.toSchemeId];
-      if (!allowPassage(null) || !endpoints.includes(crossing.lower.schemeId) || !endpoints.includes(crossing.upper.schemeId)) issues.push({...routingGeomIssue("passage", "routingSegments", segment.id, "passageId", [{collection:"schemes",id:crossing.upper.schemeId}]),key:"routing:passage:routingSegments:"+segment.id+":passageId:"+crossing.upper.schemeId});
+      const fitsFloors = endpoints.includes(crossing.lower.schemeId) && endpoints.includes(crossing.upper.schemeId);
+      if (fitsFloors && passageBroken && passageFits(null)) continue;
+      if (!allowPassage(null) || !fitsFloors) issues.push({...routingGeomIssue("passage", "routingSegments", segment.id, "passageId", [{collection:"schemes",id:crossing.upper.schemeId}]),key:"routing:passage:routingSegments:"+segment.id+":passageId:"+crossing.upper.schemeId});
     }
-    if (segment.schemeId !== segment.toSchemeId && !floors.crossings.length && !allowPassage(null)) issues.push(routingGeomIssue("passage", "routingSegments", segment.id, "passageId"));
+    if (segment.schemeId !== segment.toSchemeId && !floors.crossings.length && !allowPassage(null) && !(passageBroken && passageFits(null))) issues.push(routingGeomIssue("passage", "routingSegments", segment.id, "passageId"));
     for (const wall of (project.walls || []).filter(w => floors.schemeIds.includes(w.schemeId) && w.heightMm !== 0)) {
       const wallOrigin = schemeAnchorOriginMm(project, wall.schemeId);
       const wallPoints = segment.points.map(p => ({ ...p, x: p.x - wallOrigin.x, y: p.y - wallOrigin.y }));
@@ -656,8 +695,11 @@ function routingConstraintProblems(project, geometry) {
       const inside = routingWallInsidePoints(wall, wallPoints).filter(point => point.z >= zLow - ROUTING_EPS_MM && point.z <= zHigh + ROUTING_EPS_MM);
       const closed = inside.filter(point => !routingOpeningCovers(project, wall, point));
       if (!closed.length) continue;
-      if (!allowPassage(wall.id)) issues.push({...routingGeomIssue("passage", "routingSegments", segment.id, "wall:" + wall.id, [{ collection: "walls", id: wall.id }]),
-        evidence: { wallId: wall.id, pointMm: closed[0], openings: openingsInWall(project, wall.id).length }});
+      // Сломанный проход этой же стены уже назвал участок в своём пункте;
+      // отдельное замечание нужно, только если участок в проход не проходит.
+      if (allowPassage(wall.id) || passageBroken && passageFits(wall.id)) continue;
+      issues.push({...routingGeomIssue("passage", "routingSegments", segment.id, "wall:" + wall.id, [{ collection: "walls", id: wall.id }]),
+        evidence: { wallId: wall.id, segments: [segment.id], pointMm: closed[0], openings: openingsInWall(project, wall.id).length }});
     }
   }
   for (const c of constraints.filter(c => c.kind === "requiredPoint")) {
@@ -758,6 +800,18 @@ function routingConstraintProblems(project, geometry) {
       }
       const explicit = separation.pairs.find(pair => pair.origin === "explicit");
       const appliedScreen = separation.screens.find(pair => pair.screen?.status === "verified" && pair.screen?.source && pair.screen?.scope)?.screen;
+      // Физический зазор: сначала место кабеля в пучке участка, затем минус
+      // радиусы. Неизвестный диаметр не выдумывается — зазор не называется.
+      const diameters = [cable, other].map(row => routingCableLayoutInfo(row).diameterMm);
+      const laidFirst = nearest?.segmentId ? laidPoints(cable, nearest.segmentId) : null;
+      const laidSecond = nearest?.otherSegmentId ? laidPoints(other, nearest.otherSegmentId) : null;
+      const laidDistanceMm = laidFirst && laidSecond ? routingPolylineDistance(laidFirst, laidSecond) : distance;
+      const clearanceMm = diameters.every(Number.isFinite) ? laidDistanceMm - (diameters[0] + diameters[1]) / 2 : null;
+      const bundleOffsetMm = [nearest?.segmentId, nearest?.otherSegmentId].map((id, index) => {
+        const layout = segmentLayout(id);
+        return layout?.configured ? layout.offsets?.get(index ? other.id : cable.id)?.offsetMm ?? null : null;
+      });
+      const fastening = [nearest?.segmentId, nearest?.otherSegmentId].map(id => segmentLayout(id)?.layout?.fastening?.label || null);
       const evidence = { distanceMm: distance, limitMm: limit, angleDeg, parallelLengthMm, kind,
         segments: [nearest?.segmentId || null, nearest?.otherSegmentId || null], pointMm: nearest?.pointMm || null,
         rule: explicit ? "separationRules:" + explicit.systems.join("/") : "routingSettings.systemDistanceMm",
@@ -766,6 +820,11 @@ function routingConstraintProblems(project, geometry) {
         ...(explicit?.sourceHidden ? { sourceHidden: true } : {}),
         ...(methods.length ? { installationMethods: methods } : {}),
         ...(appliedScreen ? { screen: appliedScreen } : {}),
+        ...(Math.abs(laidDistanceMm - distance) > ROUTING_EPS_MM ? { laidDistanceMm } : {}),
+        ...(clearanceMm != null ? { clearanceMm } : {}),
+        cableDiametersMm: diameters,
+        ...(bundleOffsetMm.some(value => value != null) ? { bundleOffsetMm } : {}),
+        ...(fastening.some(Boolean) ? { fastening } : {}),
         ...(sharedEquipment ? { equipmentEntry: true } : {}) };
       if (kind === "parallel") {
         issues.push({ ...routingGeomIssue("systemDistance", "routingCables", cable.id, "cable:" + other.id, [{ collection: "routingCables", id: other.id }]), evidence });

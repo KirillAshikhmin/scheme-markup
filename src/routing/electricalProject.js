@@ -130,10 +130,25 @@ function electricalContactSupply(context, endpoint) {
   return answer("switchingUnknown");
 }
 
-/** Вторичный потребитель: у него есть типизированный выход устройства. Прямой
- * проводящей связи с QF у него не бывает, проверка идёт через устройство. */
-function electricalConsumerDevice(project, markId) {
-  return (project.equipmentFunctions || []).some(fn => ["output", "bus"].includes(fn.kind) && Array.isArray(fn.markIds) && fn.markIds.includes(markId));
+/** Вторичный потребитель: у него есть типизированный выход устройства или
+ * фактическая линия от другого потребителя группы («ТП ТМ → ТП»,
+ * «МБ НБ → К»). Прямой проводящей связи с QF у него не бывает, проверка идёт
+ * через устройство; второй кабель от щита ему не назначается. */
+function electricalConsumerSupply(project, markId, groupMarkIds = null) {
+  const nodes = new Map((project.routingNodes || []).map(node => [node.id, node]));
+  const hostMark = nodeId => nodes.get(nodeId)?.host?.markId || null;
+  for (const line of project.routingLines || []) {
+    if (line.system !== "power") continue;
+    const source = hostMark(line.source?.nodeId);
+    if (!source || source === markId) continue;
+    if (groupMarkIds && !groupMarkIds.includes(source)) continue;
+    if ((line.members || []).some(member => hostMark(member.nodeId) === markId)) return { lineId: line.id, fromMarkId: source };
+  }
+  return null;
+}
+function electricalConsumerDevice(project, markId, groupMarkIds = null) {
+  return (project.equipmentFunctions || []).some(fn => ["output", "bus"].includes(fn.kind) && Array.isArray(fn.markIds) && fn.markIds.includes(markId))
+    || !!electricalConsumerSupply(project, markId, groupMarkIds);
 }
 
 export function electricalNodeLoad(project,node,line=null) {
@@ -192,7 +207,7 @@ const electricalGroupRowsCache = new WeakMap();
 export function electricalGroupRows(project) {
   if (electricalGroupRowsCache.has(project)) return electricalGroupRowsCache.get(project);
   const result = (project.routingLines||[]).filter(l=>l.system==="power"&&routingPowerGroupValid(l.settings?.powerGroup)).map(line=>{
-    const group=line.settings.powerGroup,consumers=[...new Set(group.consumerMarkIds||[])].map(id=>electricalConsumerLoad(project,id,line));
+    const group=line.settings.powerGroup,consumers=[...new Set(group.consumerMarkIds||[])].map(id=>({...electricalConsumerLoad(project,id,line),supply:electricalConsumerSupply(project,id,group.consumerMarkIds)}));
     const loadRows=equipmentLoadRows(project,group.consumerMarkIds.flatMap(markId=>equipmentMarkNodes(project,markId,line)),line);
     const unknownCount=loadRows.unknownCount;
     const controlledIssueCount=consumers.filter(c=>electricalControlProblems(project,project.marks?.find(m=>m.id===c.markId),line).length).length;
@@ -312,7 +327,7 @@ export function electricalProjectIssues(project) {
         // Нет назначенного порта: это не разрыв. Вторичный потребитель за
         // драйвером, терморегулятором или реле проверяется через устройство;
         // без данных о такой связи честно остаётся незавершённостью.
-        add(electricalConsumerDevice(project,consumer.markId)?"consumerThroughDevice":"consumerPortMissing",cr,"connection","incomplete");
+        add(electricalConsumerDevice(project,consumer.markId,row.consumerMarkIds)?"consumerThroughDevice":"consumerPortMissing",cr,"connection","incomplete");
       }else if(context){
         const endpoint=assigned.find(end=>key(end)===endpoints[0]) || assigned[0];
         const supply=electricalContactSupply(context,endpoint);
