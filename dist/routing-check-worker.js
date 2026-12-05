@@ -5194,6 +5194,8 @@ routingNetwork: {
 },
 routing: {
 "zoneButton": "Зона прокладки · {line}",
+"routeEdit": "Редактировать трассу",
+"routeEditClose": "Свернуть редактор",
 "lineCard": "Линия и цепь",
 "lineCardCables": "Кабели цепи",
 "lineCardQf": "Группа QF",
@@ -24242,12 +24244,15 @@ return { points };
 }
 let routingGeometryCache = null;
 const routingGeometryByProject = new WeakMap();
-function buildRoutingGeometry(project) {
-const cached = routingGeometryByProject.get(project);
+const routingGeometryFastCache = new WeakMap();
+function buildRoutingGeometry(project, options = {}) {
+const fast = options.constraints === false;
+const cache = fast ? routingGeometryFastCache : routingGeometryByProject;
+const cached = cache.get(project);
 if (cached) return cached;
 const state = routingState(project);
-const stamp = routingInputStamp({ nodes: state.routingNodes, segments: state.routingSegments, schemes: project.schemes, settings: state.routingSettings, outlines: project.outlines, rooms: project.rooms, walls: project.walls, marks: project.marks, objects: project.schemeObjects, mountingConnections:project.mountingConnections, objectMountSections:project.objectMountSections, objectVolumes:project.objectVolumes, constraints: state.routingConstraints, cables: state.routingCables, lines: state.routingLines });
-if (routingGeometryCache?.stamp === stamp) return routingGeometryCache.geometry;
+const stamp = fast ? null : routingInputStamp({ nodes: state.routingNodes, segments: state.routingSegments, schemes: project.schemes, settings: state.routingSettings, outlines: project.outlines, rooms: project.rooms, walls: project.walls, marks: project.marks, objects: project.schemeObjects, mountingConnections:project.mountingConnections, objectMountSections:project.objectMountSections, objectVolumes:project.objectVolumes, constraints: state.routingConstraints, cables: state.routingCables, lines: state.routingLines });
+if (!fast && routingGeometryCache?.stamp === stamp) return routingGeometryCache.geometry;
 const surfaces = routingSurfaces(project);
 const problems = [];
 const usedNodeIds = new Set([
@@ -24284,18 +24289,30 @@ return result;
 });
 const geometry = { floors: (project.schemes || []).map(scheme => ({ schemeId: scheme.id, originMm: schemeAnchorOriginMm(project, scheme.id), datum: state.routingSettings.floorDatums?.find(item => item.schemeId === scheme.id) || null })), nodes, segments, surfaces, obstacles: [], problems, stamp };
 geometry.obstacles = [...state.routingConstraints.map(c => ({ ...c })), ...(project.walls || []).map(wall => ({ id: wall.id, kind: "wall", schemeId: wall.schemeId, geometry: { pointsMm: routingWallPolygon(wall) } }))];
+if (!fast) {
 geometry.problems.push(...routingConstraintProblems(project, geometry));
 routingGeometryCache = { stamp, geometry };
-routingGeometryByProject.set(project, geometry);
+}
+cache.set(project, geometry);
 return geometry;
 }
+const routingCablePathCache = new WeakMap();
+const cableSegmentIndexCache = new WeakMap();
+function cableSegmentIndex(geometry) {
+let index = cableSegmentIndexCache.get(geometry);
+if (!index) { index = new Map(geometry.segments.map(segment => [segment.id, segment])); cableSegmentIndexCache.set(geometry, index); }
+return index;
+}
 function routingCablePath(project, cableId, geometry = buildRoutingGeometry(project)) {
+const cached = routingCablePathCache.get(geometry)?.get(cableId);
+if (cached) return cached;
 const cable = (project.routingCables || []).find(item => item.id === cableId);
+const segments = cableSegmentIndex(geometry);
 const spans = []; const points = []; const problems = [];
 let lengthMm = 0; let lastNodeId = cable?.from?.nodeId;
 if (!cable) return { points, spans, lengthMm: null, problems: [routingGeomIssue("reference", "routingCables", cableId)] };
 for (const step of cable.walk) {
-const segment = geometry.segments.find(item => item.id === step.segmentId);
+const segment = segments.get(step.segmentId);
 if (!segment || segment.lengthMm === null) { problems.push(...(segment?.problems || [routingGeomIssue("reference", "routingCables", cableId)])); continue; }
 const from = step.reverse ? segment.toNodeId : segment.fromNodeId;
 const to = step.reverse ? segment.fromNodeId : segment.toNodeId;
@@ -24307,7 +24324,10 @@ lengthMm += segment.lengthMm;
 lastNodeId = to;
 }
 if (!cable.walk.length || lastNodeId !== cable.to.nodeId) problems.push(routingGeomIssue("disconnected", "routingCables", cableId));
-return { points, spans, lengthMm: problems.length ? null : lengthMm, problems };
+const result = { points, spans, lengthMm: problems.length ? null : lengthMm, problems };
+if (!routingCablePathCache.has(geometry)) routingCablePathCache.set(geometry, new Map());
+routingCablePathCache.get(geometry).set(cableId, result);
+return result;
 }
 function routingEndpointFromMark(project, markId, offsetMm, options={}) {
 const mark = project.marks?.find(item => item.id === markId);

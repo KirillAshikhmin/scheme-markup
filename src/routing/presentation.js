@@ -264,8 +264,14 @@ function routingElectricalOverview(project, reports, cable, reportState = report
 }
 
 export function buildRoutingView(project, selection = null, context = {}) {
-  const state = routingState(project), geometry = context.geometry || buildRoutingGeometry(project), reports = context.exactReports ? context.reports : routingOutputReports(project,context.reports);
+  const state = routingState(project);
+  const reports = context.exactReports ? context.reports : routingOutputReports(project,context.reports);
   const issued = reports.every(report=>report.kind==="publicSummary") ? reports : [];
+  // Отложенная проверка: панель сначала рисует план и состояние «выполняется»,
+  // затем считает замечания и перерисовывает. Экспорт и отчёты по-прежнему
+  // получают полный синхронный результат.
+  const deferred = context.deferChecks === true && !issued.length && !context.readonly;
+  const geometry = context.geometry || buildRoutingGeometry(project, { constraints: !deferred });
   function check(kind, cable) {
     if (!issued.length) return routingViewCheck(project,reports,kind,cable);
     const precise = cable ? issued.flatMap(report=>report.results?.cableStates || []).find(row=>row.cableId===cable.id)?.checks[kind]
@@ -283,10 +289,7 @@ export function buildRoutingView(project, selection = null, context = {}) {
     if (!states.has(report)) states.set(report,routingReportOutputState(project,report));
     return states.get(report);
   }
-  // Отложенная проверка: панель сначала рисует план и состояние «выполняется»,
-  // затем считает замечания и перерисовывает. Экспорт и отчёты по-прежнему
-  // получают полный синхронный результат.
-  const deferred = context.deferChecks === true && !issued.length && !context.readonly;
+  // Отложенная проверка уже решена выше: и геометрия, и проверки совпадают.
   const pendingCheck = {state:"pending",outputState:"pending",ready:false,issues:[],applicable:true};
   const checks = deferred ? {geometry:pendingCheck,topology:pendingCheck,electrical:pendingCheck}
     : {geometry:check("geometry"),topology:check("topology"),electrical:routingElectricalOverview(project,reports,null,reportState)};
