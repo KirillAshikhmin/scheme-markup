@@ -136,7 +136,7 @@ export function openElectricalProject(api,options={}) {
       if(row.unknownCount)card.append(uiEl("p",{class:"electrical-project-attention",text:text("electricalProject.missingLoads",{count:row.unknownCount})}));
       if(row.controlledIssueCount)card.append(uiEl("p",{class:"electrical-project-attention",text:text("electricalProject.controlledIssues",{count:row.controlledIssueCount})}));
       if(row.unverifiedCount)card.append(uiEl("p",{text:text("electricalProject.unverified",{count:row.unverifiedCount})}));
-      card.append(uiEl("p",{text:w.protection+": "+(row.protection?.label||w.noProtection)}),uiEl("p",{text:row.consumerMarkIds.map(id=>labelOf(p,id)||w.unknown).join(", ")}));
+      card.append(uiEl("p",{text:w.protection+": "+(row.protection?.label||w.noProtection)}),uiEl("p",{text:row.consumers.map(consumer=>labelOf(p,consumer.markId)+(consumer.supply?" "+text("electricalProject.through",{label:labelOf(p,consumer.supply.fromMarkId)}):"")).join(", ")}));
       const controls=uiEl("div",{class:"routing-actions"},[uiButton(w.edit,{on:{click:()=>groupForm(row.lineId)}})]);
       const protectionUnitId=p.routingLines?.find(line=>line.id===row.lineId)?.settings?.protectionUnitId;
       if(protectionUnitId)controls.append(uiButton(strings.equipmentBoards.openBoard,{on:{click:()=>openEquipmentBoardsWindow(api,{unitId:protectionUnitId,onGroup:lineId=>openElectricalProject(api,{lineId})})}}),uiButton(strings.equipmentBoards.shortMounting,{on:{click:()=>openEquipmentMounting(api,protectionUnitId)}}));

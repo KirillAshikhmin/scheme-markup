@@ -101,8 +101,13 @@ export function routingBusConductorPaths(context) {
     const functions=[...routingPortConductors(context,group.source).keys()];
     if(functions.length<expected)problems.push({code:"contactSignalsMissing",severity:"incomplete",refs:[{collection:"routingLines",id:context.line.id}]});
     for(const end of group.targets){
-      const perConductor=functions.map(fn=>({function:fn,...routingConductorPath(context,group.source,end,fn)}));
-      if(perConductor.some(path=>path.status!=="complete"))problems.push({code:"contactPathMissing",severity:"incomplete",refs:[{collection:"routingLines",id:context.line.id},{collection:"routingPorts",id:end.portId}]});
+      // Проводники считаются по самому потребителю: COM и назначенный ему
+      // вход. У многоканального источника входов много, и требовать все сразу
+      // от каждого датчика — это искать пути чужих входов (ТЗ герконов:
+      // «считать по COM и назначенному входу конкретного датчика»).
+      const targetFunctions=[...routingPortConductors(context,end).keys()];
+      const perConductor=targetFunctions.map(fn=>({function:fn,...routingConductorPath(context,group.source,end,fn)}));
+      if(!perConductor.length||perConductor.some(path=>path.status!=="complete"))problems.push({code:"contactPathMissing",severity:"incomplete",refs:[{collection:"routingLines",id:context.line.id},{collection:"routingPorts",id:end.portId}]});
       const cablePaths=perConductor.map(path=>JSON.stringify(path.wires.map(wire=>wire.cableId)));
       if(new Set(cablePaths).size>1)problems.push({code:"contactPathsDiffer",severity:"incomplete",refs:[{collection:"routingLines",id:context.line.id},{collection:"routingPorts",id:end.portId}]});
       paths.push({source:group.source,end,conductors:perConductor});
