@@ -1705,3 +1705,20 @@
   white-space: normal;
   text-align: left;
 }
+
+
+/* ——— список меток: без раскрытия и с типом второй строкой ————————————————
+   Свойства открываются нижним листом, поэтому в настольном списке строки не
+   раскрываются и треугольник раскрытия убран. Тип метки показан второй
+   строкой мелко и приглушённо: по «Т1» не видно, что это за прибор. */
+#panel-marks.is-docked .mark-row__toggle { display: none; }
+#panel-marks.is-docked .mark-row { padding-left: 4px; }
+#panel-marks .mark-row:not(.is-open) .mark-row__head { flex-wrap: nowrap; }
+#panel-marks .mark-row:not(.is-open) .mark-row__label { flex: 0 1 auto; }
+#panel-marks .mark-row:not(.is-open) .mark-row__type {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-left: 6px;
+  font-size: 11px;
+  opacity: 0.75;
+}
