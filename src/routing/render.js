@@ -15,8 +15,12 @@ export function routingPlanItems(geometry, cables, schemeId, selectedCableId = n
   const nodes = new Map(geometry.nodes.map(node => [node.id, node]));
   const onFloor = node => node?.schemeId === schemeId;
   const local = point => ({ x: point.x - origin.x, y: point.y - origin.y, z: point.z });
-  const selected = cables.find(cable => cable.id === selectedCableId);
-  const activeIds = new Set(selected?.walk.map(step => step.segmentId) || []);
+  // Выделение — кабель, метка или целая линия: на входе набор кабелей.
+  const selectedIds = selectedCableId == null ? new Set()
+    : selectedCableId instanceof Set ? selectedCableId
+    : Array.isArray(selectedCableId) ? new Set(selectedCableId)
+    : new Set([selectedCableId]);
+  const activeIds = new Set(cables.filter(cable => selectedIds.has(cable.id)).flatMap(cable => cable.walk.map(step => step.segmentId)));
   // Один проход по кабелям и замечаниям вместо перебора всех пар на каждый
   // участок: на контрольном объекте это 762 участка и тысячи замечаний.
   const ownersBySegment = new Map();
@@ -154,6 +158,7 @@ export function drawRoutingLabels(ctx, labels, { color = "#173952", border = "#6
     const canvasWidth = ctx.canvas?.clientWidth || ctx.canvas?.width || Infinity;
     const x = Math.min(entry.box.x, Math.max(0, canvasWidth - width - 2));
     const b = { ...entry.box, x, width };
+    entry.drawnBox = b;
     ctx.strokeStyle = border; ctx.beginPath(); ctx.moveTo(entry.point.x, entry.point.y);
     ctx.lineTo(Math.max(b.x, Math.min(b.x + b.width, entry.point.x)), Math.max(b.y, Math.min(b.y + b.height, entry.point.y))); ctx.stroke();
     ctx.fillStyle = "#ffffffef"; ctx.fillRect(b.x, b.y, b.width, b.height); ctx.strokeRect(b.x, b.y, b.width, b.height);

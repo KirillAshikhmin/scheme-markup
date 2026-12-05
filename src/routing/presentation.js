@@ -133,6 +133,47 @@ export function routingIssueRooms(index, issue, target = null) {
   return new Set();
 }
 
+/** Метки, относящиеся к линии: потребители QF, концы кабелей и члены. */
+export function routingLineMarks(project, line) {
+  const ends = [...(line.members || []), ...(project.routingCables || []).flatMap(cable => (cable.roles || []).filter(role => role.lineId === line.id).flatMap(role => role.coreMap?.length ? role.coreMap.flatMap(core => [core.from, core.to]) : [cable.from, cable.to]))];
+  const assigned = line.settings?.powerGroup?.consumerMarkIds;
+  const sourceMarkId = project.routingNodes?.find(node => node.id === line.source?.nodeId)?.host?.markId;
+  const memberMarks = new Set((line.members || []).map(end => project.routingNodes?.find(node => node.id === end.nodeId)?.host?.markId));
+  return [...new Set((assigned?.length ? assigned : ends.map(end => project.routingNodes?.find(node => node.id === end?.nodeId)?.host?.markId)).filter(id => id && (id !== sourceMarkId || memberMarks.has(id)) && project.marks?.some(mark => mark.id === id)))];
+}
+
+/** Кабели, которые нужно подсветить для выбранной метки, узла или линии.
+ * Светильник тянет за собой выключатели: их маршруты тоже часть цепи. */
+export function routingSelectionCableIds(project, selection) {
+  if (!selection) return [];
+  if (selection.kind === "cable") return [selection.id];
+  const cableIds = new Set();
+  const lineIds = new Set();
+  if (selection.kind === "line") lineIds.add(selection.id);
+  const markIds = new Set();
+  if (selection.kind === "mark") markIds.add(selection.id);
+  if (selection.kind === "marks") for (const id of selection.ids || []) markIds.add(id);
+  let nodes = [];
+  if (selection.kind === "node") {
+    const node = (project.routingNodes || []).find(row => row.id === selection.id);
+    if (node) { nodes.push(node); if (node.host?.markId) markIds.add(node.host.markId); }
+  }
+  const queue = [...markIds];
+  while (queue.length) {
+    const markId = queue.pop();
+    for (const node of project.routingNodes || []) if (node.host?.markId === markId) nodes.push(node);
+    for (const mark of project.marks || []) if ((mark.electrical?.controlledMarkIds || []).includes(markId) && !markIds.has(mark.id)) { markIds.add(mark.id); queue.push(mark.id); }
+  }
+  for (const line of project.routingLines || []) {
+    const marks = routingLineMarks(project, line);
+    if (marks.some(id => markIds.has(id))) lineIds.add(line.id);
+  }
+  for (const lineId of lineIds) for (const cable of project.routingCables || []) if ((cable.roles || []).some(role => role.lineId === lineId)) cableIds.add(cable.id);
+  const nodeIds = new Set(nodes.map(node => node.id));
+  for (const cable of project.routingCables || []) if (nodeIds.has(cable.from?.nodeId) || nodeIds.has(cable.to?.nodeId)) cableIds.add(cable.id);
+  return [...cableIds];
+}
+
 const ROUTING_ISSUE_RANK = Object.freeze({ error: 0, incomplete: 1, warning: 2 });const ROUTING_PLACE_CODES = new Set(["systemDistance", "distanceCrossing", "sharedPathForbidden", "sharedPathUnknown", "passage", "passageStale", "forbidden", "selfIntersection"]);
 
 /** Группировка повторяющихся геометрических замечаний по физическому месту:
@@ -276,7 +317,7 @@ export function buildRoutingView(project, selection = null, context = {}) {
   const segmentIds = new Set(visibleCables.flatMap(c=>c.walk.map(s=>s.segmentId)));
   const segmentPointsWorld = geometry.segments.filter(s=>segmentIds.has(s.id)).map(s=>({segmentId:s.id,points:s.points}));
   const ledSections = state.routingLedSections.map(s=>({...s,schemeId:project.marks?.find(mark=>mark.id===s.markId)?.schemeId,label:labelOf(project,s.markId),geometry:routingLedGeometry(project,s.id,geometry)})), nodes = state.routingNodes.filter(node=>!node.data?.connectionDraft);
-  const selected = selection?.kind === "node" ? nodes.find(n=>n.id===selection.id) : selection?.kind === "ledSection" ? ledSections.find(s=>s.id===selection.id) : selection?.kind === "line" ? state.routingLines.find(l=>l.id===selection.id) : cables.find(c=>c.selected);
+  const selected = selection?.kind === "node" ? nodes.find(n=>n.id===selection.id) : selection?.kind === "mark" ? project.marks?.find(m=>m.id===selection.id) : selection?.kind === "ledSection" ? ledSections.find(s=>s.id===selection.id) : selection?.kind === "line" ? state.routingLines.find(l=>l.id===selection.id) : cables.find(c=>c.selected);
   const passages = state.routingConstraints.filter(c=>c.kind==="passage").map((c,index)=>{
     const g = c.geometry;
     const point = (schemeId,position)=>position && routingPointWorld(project,{id:c.id,schemeId,position},{surfaces:geometry.surfaces}).xyzMm;

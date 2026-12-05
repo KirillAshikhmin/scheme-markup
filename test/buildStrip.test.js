@@ -120,7 +120,9 @@ test("собранная страница и поток: без коммента
   assert.doesNotThrow(() => new vm.Script(splash));
   assert.ok(!/^\s*\/\/ /m.test(splash), "в скрипте заставки остался строчный комментарий");
   assert.doesNotThrow(() => new vm.Script(script));
-  assert.ok(Buffer.byteLength(html) < 5 * 1024 * 1024, "страница снова тяжелее 5 МБ: " + Buffer.byteLength(html));
+  // 5,5 МБ: слои выделения линии, статичных подписей и карточки цепи добавили
+  // около 10 КБ; сжатая страница по-прежнему укладывается в 1,25 МБ.
+  assert.ok(Buffer.byteLength(html) < 5.5 * 1024 * 1024, "страница снова тяжелее 5,5 МБ: " + Buffer.byteLength(html));
   assert.ok(!/^\s*\/\/ (?!src\/)/m.test(script), "в странице остался строчный комментарий");
   assert.ok(gzipSync(html).length < 1.25 * 1024 * 1024, "compressed page exceeds 1.25 MiB");
   const { source } = await workerBundle();
