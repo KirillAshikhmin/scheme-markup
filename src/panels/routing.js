@@ -219,6 +219,7 @@ function mountRouting(host, api) {
   let notice = "";
   let issueSeverity = "";
   let issueRoom = "";
+  let issueKind = "";
   let issuePoint = null;
   let issueScheme = null;
   let planJob = null;
@@ -886,20 +887,26 @@ function mountRouting(host, api) {
     const roomChoice = routingSelectControl([["", words.issueRoomsAll], ...[...roomIds].sort((a, b) => roomName(a).localeCompare(roomName(b), "ru")).map(id => [id, roomName(id)]), ["__none", words.issueRoomNone]], issueRoom, event => { issueRoom = event.target.value; drawIssues(); });
     roomChoice.name = "issueRoom";
     roomChoice.setAttribute("aria-label", words.issueRoom);
+    // Отдельный фильтр по совпадению осей: параллельный ход, пересечение или
+    // косое сближение. Замечания о расстоянии называют свой вид в evidence.
+    const kindChoice = routingSelectControl([["", words.issueAll], ...Object.entries(words.distanceKinds)], issueKind, event => { issueKind = event.target.value; drawIssues(); });
+    kindChoice.name = "issueKind";
+    kindChoice.setAttribute("aria-label", words.axisFilter);
     const groupList = uiEl("div", { class: "routing-issue-groups" });
-    const issueCard = (issue, target) => {
+    const issueCard = (issue, target, group = null) => {
       const evidence = issue.evidence || {};
       const rows = [];
       const push = (label, value) => { if (value != null && String(value).trim() !== "") rows.push([label, String(value)]); };
       push(words.issueReason, issueText(issue));
       const scheme = target?.schemeId ? findScheme(project, target.schemeId) : null;
       const point = evidence.pointMm;
-      const segments = (evidence.segments || []).filter(Boolean);
+      const segments = [...new Set([...(evidence.segments || []), ...(group?.segments ? [...group.segments] : [])].filter(Boolean))];
       push(words.issuePlace, [
         scheme?.name || target?.schemeId,
         point && Number.isFinite(point.x) ? text("routing.issuePointValue", { x: Math.round(point.x), y: Math.round(point.y) }) : null,
         segments.length ? words.issueSegments + ": " + segments.join(", ") : null,
       ].filter(Boolean).join(" · "));
+      if (evidence.passageState) push(words.passageStateLabel, words.passageStates[evidence.passageState] || evidence.passageState);
       if (evidence.distanceMm != null) {
         const kind = evidence.kind ? " · " + (words.distanceKinds[evidence.kind] || evidence.kind) : "";
         const angle = Number.isFinite(evidence.angleDeg) ? " · " + text("routing.issueAngleValue", { value: Math.round(evidence.angleDeg) }) : "";
@@ -907,6 +914,12 @@ function mountRouting(host, api) {
         push(words.issueActual, text("routing.issueDistanceValue", { value: Math.round(evidence.distanceMm) }) + kind + angle + parallel);
       }
       if (evidence.limitMm != null) push(words.issueLimit, text("routing.issueDistanceValue", { value: Math.round(evidence.limitMm) }));
+      // Физический зазор по диаметрам и месту в пучке: ось — не поверхность
+      // кабеля, и монтажнику нужен именно просвет между оболочками.
+      if (evidence.clearanceMm != null) push(words.issueClearance, text("routing.issueDistanceValue", { value: Math.round(evidence.clearanceMm) }));
+      if (Array.isArray(evidence.cableDiametersMm)) push(words.issueDiameters, evidence.cableDiametersMm.map(value => Number.isFinite(value) ? Math.round(value) + " " + words.mm : words.unknown).join(" / "));
+      if (Array.isArray(evidence.bundleOffsetMm)) push(words.issueBundleOffset, evidence.bundleOffsetMm.map(value => Number.isFinite(value) ? Math.round(value) + " " + words.mm : words.unknown).join(" / "));
+      if (Array.isArray(evidence.fastening)) push(words.issueFastening, evidence.fastening.map(value => value || words.unknown).join(" / "));
       push(words.issueRule, evidence.rule || null);
       push(words.issueSource, evidence.sourceHidden ? words.sourceHidden : evidence.source || words.issueRuleLegacy);
       push(words.issueRuleStatus, strings.equipmentProject?.evidenceKinds?.[evidence.ruleStatus] || evidence.ruleStatus || null);
@@ -922,6 +935,7 @@ function mountRouting(host, api) {
       const cableIds = new Set(filtered().map(cable => cable.id));
       const visible = data.problems.filter(issue => {
         if (issueSeverity && issue.severity !== issueSeverity) return false;
+        if (issueKind && issue.evidence?.kind !== issueKind) return false;
         const target = issue.target || routingIssueTarget(project, issue);
         if (target?.cableId && !cableIds.has(target.cableId)) return false;
         if (issueRoom) {
@@ -950,7 +964,7 @@ function mountRouting(host, api) {
         const sharedIssue = group.issues.find(issue => ["sharedPathForbidden", "sharedPathUnknown"].includes(issue.code));
         const sharedPair = sharedIssue ? [...new Set((sharedIssue.refs || []).filter(ref => ref.collection === "routingCables").map(ref => ref.id))] : [];
         if (sharedPair.length >= 2 && appAllows("editRouting", state)) actions.append(uiButton(words.decisions.create, { class: "ui-btn", attrs: { "data-routing-decision-pair": sharedPair.join(":") }, on: { click: () => routingDecisionDialog(api, { cableIds: sharedPair }) } }));
-        inner.append(actions, issueCard(first, target));
+        inner.append(actions, issueCard(first, target, group));
         if (group.kind === "place") inner.append(uiButton(words.issueShowPlace, { attrs: { "data-routing-issue-place": group.key }, on: { click: () => focusIssue(first) } }));
         const pairRows = group.issues.slice(0, 40);
         for (const issue of pairRows) inner.append(uiButton(issueText(issue), { class: "ui-btn routing-issue-pair", on: { click: () => focusIssue(issue) } }));
@@ -962,7 +976,7 @@ function mountRouting(host, api) {
       if (!visible.length) groupList.append(uiEl("p", { text: words.noIssues }));
     };
     drawIssues();
-    issuesBox.append(checkSummary, ...(cancelChecksButton ? [cancelChecksButton] : []), counts, severityChoice, roomChoice, groupList);
+    issuesBox.append(checkSummary, ...(cancelChecksButton ? [cancelChecksButton] : []), counts, severityChoice, kindChoice, roomChoice, groupList);
     target.append(issuesBox);
     const editable = appAllows("editRouting", state);
     const constraints = detailBox(words.constraints);

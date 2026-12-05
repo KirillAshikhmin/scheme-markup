@@ -186,7 +186,17 @@ export function routingIssueGroups(issues) {
     const point = evidence.pointMm && Number.isFinite(evidence.pointMm.x) ? evidence.pointMm : null;
     let key = issue.key || issue.code || "issue";
     let kind = "row";
-    if (ROUTING_PLACE_CODES.has(issue.code) && (segments.length || point)) {
+    if (issue.code === "passportMissing") {
+      // Паспортные проверки прибора — один открытый пункт: недостающие поля
+      // перечисляются парами внутри, а не отдельным пунктом на каждое поле.
+      const unit = (issue.refs || []).find(ref => ref.collection === "equipmentUnits")?.id;
+      if (unit) key = "passport|unit:" + unit;
+    } else if (issue.code === "passage" && evidence.wallId) {
+      // Проход — один открытый пункт на стену: состояние прохода и все
+      // участки, которые на него опираются.
+      key = "passage|wall:" + evidence.wallId;
+      kind = "place";
+    } else if (ROUTING_PLACE_CODES.has(issue.code) && (segments.length || point)) {
       const place = point
         ? [Math.round(point.x / 500), Math.round(point.y / 500), Math.round((point.z || 0) / 500)].join(",")
         : segments.slice().sort().join(":");
@@ -195,10 +205,11 @@ export function routingIssueGroups(issues) {
     }
     let group = groups.get(key);
     if (!group) {
-      group = { key, code: issue.code, severity: issue.severity || "incomplete", kind, pointMm: point, issues: [] };
+      group = { key, code: issue.code, severity: issue.severity || "incomplete", kind, pointMm: point, issues: [], segments: new Set() };
       groups.set(key, group);
     }
     group.issues.push(issue);
+    if (segments.length) for (const id of segments) group.segments.add(id);
     if ((ROUTING_ISSUE_RANK[issue.severity] ?? 3) < (ROUTING_ISSUE_RANK[group.severity] ?? 3)) group.severity = issue.severity;
     if (!group.pointMm && point) group.pointMm = point;
   }
@@ -810,7 +821,7 @@ export function electricalProjectTables(project,options={}) {
     return [[...new Set(objects)].join(" · "),w.severity[issue.severity]||issue.severity,text(issue.messageKey,issue.args)];
   });
   const rows=[
-    routingOutputTable("powerGroups",w.groups,w.groupsHeaders,groups.map(row=>[row.designation,label(row.sourceMarkId),row.consumerMarkIds.map(label).join(", "),row.knownPowerW,row.unknownCount,row.protection?.label||null,row.complete?w.statuses.verified:w.statuses.draft]),w.groupHint),
+    routingOutputTable("powerGroups",w.groups,w.groupsHeaders,groups.map(row=>[row.designation,label(row.sourceMarkId),row.consumers.map(consumer=>label(consumer.markId)+(consumer.supply?" "+text("electricalProject.through",{label:label(consumer.supply.fromMarkId)}):"")).join(", "),row.knownPowerW,row.unknownCount,row.protection?.label||null,row.complete?w.statuses.verified:w.statuses.draft]),w.groupHint),
     routingOutputTable("consumers",w.consumers,w.consumerHeaders,consumerRows),
     routingOutputTable("junctions",w.nodes,w.nodeHeaders,nodeRows),
     routingOutputTable("ioBindings",w.io,w.ioHeaders,ioRows),
