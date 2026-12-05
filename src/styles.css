@@ -1802,6 +1802,9 @@ body {
 }
 .busy-overlay.is-open { opacity: 1; }
 .busy-overlay__card {
+  /* Ширина постоянная: подсказки разной длины не должны дёргать окно. */
+  width: min(480px, calc(100vw - 32px));
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1814,8 +1817,12 @@ body {
 }
 .busy-overlay__model { width: 260px; height: 260px; display: block; }
 .busy-overlay__phrase {
-  max-width: 340px;
-  min-height: 2.6em;
+  /* Место под две строки занято всегда — высота окна тоже не скачет. */
+  width: 100%;
+  min-height: 2.8em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   color: #8b949e;
   font: 14px/1.4 var(--font-ui);
@@ -1824,5 +1831,4 @@ body {
 @media (max-width: 640px) {
   .busy-overlay__card { padding: 16px 18px 18px; }
   .busy-overlay__model { width: 190px; height: 190px; }
-  .busy-overlay__phrase { max-width: 280px; }
 }
