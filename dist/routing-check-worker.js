@@ -27843,14 +27843,35 @@ const inadequate=connected.some(c=>{const rows=c.roles.find(role=>role.lineId===
 if(inadequate)issue("networkConductorsMissing");
 }
 for(const problem of checked.problems)issues.push({...networkProblem(problem.code,"routingLines",line.id,"contacts",problem.severity),refs:problem.refs});
+if(!ethernet){
+graph.clear();
+for(const wire of contacts.graph.wires){
+if(wire.lineId!==line.id)continue;
+const length=lengths.get(wire.cableId)??null;
+for(const [from,to] of [[wire.fromRoot,wire.toRoot],[wire.toRoot,wire.fromRoot]]){
+if(!graph.has(from))graph.set(from,[]);
+graph.get(from).push({to,cableId:wire.cableId,length});
+}
+}
+} else {
 for(const [index,bridge] of routingContactPortBridges(contacts).entries()){
 const a=networkPortKey(bridge.from),b=networkPortKey(bridge.to),id="terminal:"+line.id+":"+index;
 for(const [from,to] of [[a,b],[b,a]]){if(!graph.has(from))graph.set(from,[]);graph.get(from).push({to,cableId:id,length:0,terminal:true});}
 }
 }
-const source=networkPortKey(line.source),targets=(line.members||[]).filter(end=>project.routingNodes?.find(n=>n.id===end.nodeId)?.kind!=="junction").map(networkPortKey).filter(Boolean);
-if(!source||!graph.has(source)||!targets.length){issue("networkWiringUnknown");continue;}
-const parents=new Map([[source,null]]);const pathLengths=new Map([[source,0]]);const queue=[source];let ambiguous=false;
+}
+let source=networkPortKey(line.source),targets=(line.members||[]).filter(end=>project.routingNodes?.find(n=>n.id===end.nodeId)?.kind!=="junction").map(networkPortKey).filter(Boolean);
+let sourceRoots=null,targetRoots=null;
+if(routingContactMode(project,line) && !ethernet){
+const contacts=routingLineContacts(project,line);
+const rootsOf=end=>[...new Set([...routingPortConductors(contacts,end).values()].flat().map(contact=>contacts.graph.representatives.get(routingContactKey(contact))).filter(Boolean))];
+sourceRoots=rootsOf(line.source);
+const members=(line.members||[]).filter(end=>project.routingNodes?.find(n=>n.id===end.nodeId)?.kind!=="junction");
+targetRoots=members.map(end=>rootsOf(end)[0]||null).filter(Boolean);
+}
+const starts=sourceRoots||(source?[source]:[]);
+if(!starts.length||!starts.some(root=>graph.has(root))||!(targets.length||targetRoots?.length)){issue("networkWiringUnknown");continue;}
+const parents=new Map(starts.map(root=>[root,null]));const pathLengths=new Map(starts.map(root=>[root,0]));const queue=[...starts];let ambiguous=false;
 for(const at of queue)for(const edge of graph.get(at)||[]) {
 if(edge.cableId===parents.get(at)?.cableId)continue;
 if(parents.has(edge.to)){ambiguous=true;continue;}
@@ -27860,7 +27881,7 @@ const previous=pathLengths.get(at);pathLengths.set(edge.to,previous===null||edge
 if(ambiguous){issue("networkTopologyAmbiguous");continue;}
 if(ethernet&&data.linkMode==="pointToPoint"&&(targets.length!==1||networkHasBranch(graph)))issue("networkTopologyInvalid","","error");
 const limit=data[ethernet?"maxChannelLengthMm":"maxLengthMm"];
-for(const target of targets) {
+for(const target of targetRoots||targets) {
 const length=pathLengths.get(target);
 if(length==null)issue("networkLengthUnknown");
 else if(Number.isFinite(limit)&&length>limit)issue("networkLengthExceeded","","error",{lengthMm:length,limitMm:limit});
