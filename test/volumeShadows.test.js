@@ -416,6 +416,11 @@ test("плотность холста «Объёма» — не больше д�
   assert.equal(volumeRatio(1.5), 1.5);
   assert.equal(volumeRatio(1), 1);
   for (const bad of [undefined, null, 0, -1, Number.NaN, "x"]) assert.equal(volumeRatio(bad), 1);
+  // Потолок плотности (правка 2026-12-05): «1×» дешевле, «1,5×» и «2×» —
+  // своим пределом.
+  assert.equal(volumeRatio(3, 1), 1);
+  assert.equal(volumeRatio(2.75, 1.5), 1.5);
+  assert.equal(volumeRatio(1.5, 2), 1.5);
 });
 
 test("снег — одной заливкой на кадр, дождь — одной обводкой", () => {

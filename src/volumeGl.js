@@ -75,6 +75,9 @@ export const VOLUME_GL_MODULE = "./vendor/three/three.module.min.js";
  * четырнадцати конусов вместо восьми. Раскладку считает `volumeGlShadowPlan`.
  */
 export const VOLUME_GL_SHADOW_LEVELS = Object.freeze({
+  // «Авто» — не ступень, а просьба выбрать её по замеру кадра (см. draw):
+  // первые кадры идут на умолчании, затем ступень фиксируется до перезапуска.
+  auto: { spots: 14, points: 6, total: 14, near: 2048, spot: 1024, point: 1024 },
   full: { spots: 14, points: 6, total: 14, near: 2048, spot: 1024, point: 1024 },
   normal: { spots: 12, points: 5, total: 14, near: 1024, spot: 1024, point: 512 },
   fast: { spots: 8, points: 4, total: 12, near: 1024, spot: 512, point: 512 },
@@ -201,8 +204,113 @@ export function volumeGlMake(THREE) {
   };
 
   const roomLighting = volumeGlLightingMake(THREE, mats.solid);
+  // **Туман на стекле и тюле** (правка 2026-12-05): прозрачные грани на улице
+  // тонут в тумане тем же правилом, что сплошные. Признак `aOutside` несут
+  // обе сетки; материал делит uniform'ы тумана с основным (`roomLighting`).
+  mats.clear.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, roomLighting.uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float aOutside;\nvarying vec3 vLightPoint;\nvarying float vOutside;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLightPoint = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvOutside = aOutside;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform vec3 fogColor;\nuniform float fogShare;\nuniform float fogMm;\nvarying vec3 vLightPoint;\nvarying float vOutside;")
+      .replace(
+        "#include <dithering_fragment>",
+        [
+          "if (vOutside > 0.5 && fogShare > 0.0001) {",
+          "  float fogDistance = length(cameraPosition - vLightPoint) * 1000.0;",
+          "  float fogAmount = fogShare * (1.0 - exp(-fogDistance / max(fogMm, 1.0)));",
+          "  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, clamp(fogAmount, 0.0, 1.0));",
+          "}",
+          "#include <dithering_fragment>",
+        ].join("\n"),
+      );
+  };
   let roomIndex = new Map();
   let roomBases = new Map();
+
+  // **Мягкая тень под вещью** (правка 2026-12-05): под шкафом, диваном и
+  // стойкой появляется тёмное пятно, и мебель перестаёт «висеть». Текстура
+  // рисуется в данных, а не на холсте: рисовальщик собирается и в Node, где
+  // DOM нет. Четырёхугольник лежит на полу на полтора миллиметра выше и не
+  // пишет глубину; на ходьбу, щелчок и старый рисовальщик не влияет.
+  function contactTexture() {
+    const size = 64;
+    const data = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const dx = ((x + 0.5) / size) * 2 - 1;
+        const dy = ((y + 0.5) / size) * 2 - 1;
+        const d = Math.min(1, Math.hypot(dx, dy));
+        const at = (y * size + x) * 4;
+        data[at + 3] = Math.round(255 * Math.pow(1 - d, 1.7));
+      }
+    }
+    const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.wrapS = THREE.ClampToEdgeWrapping;
+    texture.wrapT = THREE.ClampToEdgeWrapping;
+    texture.needsUpdate = true;
+    return texture;
+  }
+  const contactMaterial = new THREE.MeshBasicMaterial({
+    map: contactTexture(),
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+    opacity: 0.52,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const contact = new THREE.Mesh(new THREE.BufferGeometry(), contactMaterial);
+  contact.name = "contact";
+  contact.renderOrder = 2;
+
+  // **Ореол лампы** (правка 2026-12-05): мягкое тёплое пятно вокруг горящего
+  // источника — его видно, когда лампа светит в кадр. Один материал на все
+  // спрайты: цвет ореола тёплый, как у лампы, а сила — общая.
+  function haloTexture() {
+    const size = 64;
+    const data = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const dx = ((x + 0.5) / size) * 2 - 1;
+        const dy = ((y + 0.5) / size) * 2 - 1;
+        const d = Math.min(1, Math.hypot(dx, dy));
+        const at = (y * size + x) * 4;
+        data[at] = 255;
+        data[at + 1] = 224;
+        data[at + 2] = 176;
+        data[at + 3] = Math.round(255 * Math.pow(1 - d, 2.2));
+      }
+    }
+    const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+    return texture;
+  }
+  const haloMaterial = new THREE.SpriteMaterial({
+    map: haloTexture(),
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+    opacity: 0.38,
+    color: 0xffffff,
+  });
+  const haloGroup = new THREE.Group();
+  haloGroup.name = "halo";
+  const haloSprites = [];
+  for (let at = 0; at < VOLUME_GL_SHADOW_LEVELS.full.spots + VOLUME_GL_SHADOW_LEVELS.full.points; at += 1) {
+    const sprite = new THREE.Sprite(haloMaterial);
+    sprite.visible = false;
+    haloSprites.push(sprite);
+    haloGroup.add(sprite);
+  }
 
   const empty = () => new THREE.BufferGeometry();
   const geometry = (data, size) => {
@@ -212,6 +320,7 @@ export function volumeGlMake(THREE) {
     if (data.tag) out.setAttribute("aRoom", new THREE.BufferAttribute(data.tag, 1));
     if (data.tagOther) out.setAttribute("aRoomOther", new THREE.BufferAttribute(data.tagOther, 1));
     if (data.outside) out.setAttribute("aOutside", new THREE.BufferAttribute(data.outside, 1));
+    if (data.finish) out.setAttribute("aFinish", new THREE.BufferAttribute(data.finish, 1));
     out.setAttribute("color", new THREE.BufferAttribute(data.col, size));
     return out;
   };
@@ -229,6 +338,7 @@ export function volumeGlMake(THREE) {
   // объекты по дальности. Одна общая сетка смешивала бы два предмета друг за
   // другом в порядке записи; сетка на вещь/штору возвращает порядок.
   const glassGroup = new THREE.Group();
+  glassGroup.name = "glass";
   let glassMeshes = [];
   // Тень прозрачных вещей — отдельной невидимой сеткой (см. mats.shadowOnly).
   const clearShadow = new THREE.Mesh(empty(), mats.shadowOnly);
@@ -266,7 +376,7 @@ export function volumeGlMake(THREE) {
   const routingHaloMaterial = new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false, depthTest: false, transparent: true, opacity: .5 });
   const routingHaloLines = new THREE.LineSegments(empty(), routingHaloMaterial);
   routingHaloLines.renderOrder = 7;
-  world.add(solid, fixtures, land, glassGroup, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines, routingLines, routingFadeLines, routingHaloLines);
+  world.add(solid, fixtures, land, contact, haloGroup, glassGroup, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines, routingLines, routingFadeLines, routingHaloLines);
   let routingWas = null;
   function routingMesh(overlay) {
     if (routingWas === overlay) return;
@@ -333,6 +443,22 @@ export function volumeGlMake(THREE) {
   const spots = [];
   const points = [];
   let shadowLevel = "";
+  // **«Авто»** (правка 2026-12-05): первые кадры меряются, затем ступень
+  // фиксируется до перезапуска рисовальщика. 24 кадра — чтобы первый тяжёлый
+  // кадр со сборкой карт не решал за всех; 30/18 мс — границы «быстро» и
+  // «обычно». Ступень выбирается один раз и не скачет под человеком.
+  let autoFrames = 0;
+  let autoCost = 0;
+  let autoPicked = "";
+  const autoShadowPick = () => autoPicked || VOLUME_GL_SHADOW_DEFAULT;
+  function autoShadowMeasure(ms) {
+    if (autoPicked) return;
+    autoFrames += 1;
+    autoCost += ms;
+    if (autoFrames < 24) return;
+    const avg = autoCost / autoFrames;
+    autoPicked = avg > 30 ? "fast" : avg > 18 ? "normal" : "full";
+  }
   function shadowRig(level, plan) {
     const key = level.near + "/" + level.spot + "/" + level.point + ":" + plan.spots + "x" + plan.points;
     if (shadowLevel === key) return;
@@ -390,6 +516,13 @@ export function volumeGlMake(THREE) {
     return typeof face.alpha === "number" ? face.alpha : 1;
   }
 
+  /**
+   * Грань снаружи дома — правило то же, что у запасного рисовальщика
+   * (`volume/frame.js`). По нему топятся туманом и сплошные, и прозрачные
+   * грани (правка 2026-12-05: стекло на улице тоже должно тонуть).
+   */
+  const volumeGlOutside = (face) => !face.room && !face.sides && !face.led && face.decal === undefined && !face.lit;
+
   let windowWas = null;
   /**
    * Свет неба из окон: кольца `volumeWindowDecals` (они не зависят от часа) и
@@ -439,7 +572,7 @@ export function volumeGlMake(THREE) {
       list.push(face);
     }
     for (const faces of groups.values()) {
-      const data = volumeMeshBuild(faces, { alpha: glassAlpha });
+      const data = volumeMeshBuild(faces, { alpha: glassAlpha, outside: volumeGlOutside });
       const node = new THREE.Mesh(empty(), mats.clear);
       node.renderOrder = 2;
       node.geometry = geometry(data.clear, 4);
@@ -514,7 +647,7 @@ export function volumeGlMake(THREE) {
       sink: (face) => (!face.markId && !face.thing && face.n && Math.abs(face.n.z) < 0.5 && !String(face.doorId || "").startsWith("thing:") ? 120 : 0),
       // Туман погоды — только снаружи дома: правило то же, что у запасного
       // рисовальщика (`volume/frame.js`). Внутри дома тумана нет.
-      outside: (face) => !face.room && !face.sides && !face.led && face.decal === undefined && !face.lit,
+      outside: volumeGlOutside,
     });
     swap(solid, geometry(mesh.solid, 3));
     glassMeshBuild(scene);
@@ -538,6 +671,7 @@ export function volumeGlMake(THREE) {
     // кладёт клин в соседнюю комнату (`volumeGlLightTable`).
     lampWays = volumeLampOpenings(scene);
     triangles = mesh.triangles;
+    contactMesh(scene);
     glowKey = "";
     // Тень солнца — на весь габарит сцены.
     const b = scene.boundsMm;
@@ -546,6 +680,39 @@ export function volumeGlMake(THREE) {
       Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 140 });
       sun.shadow.camera.updateProjectionMatrix();
     }
+  }
+
+  /**
+   * Мягкие пятна под вещами: по габариту каждой вещи на полу (occluders с
+   * низом у пола) — четырёхугольник на 1,5 мм выше пола с радиальной
+   * текстурой. Сборка одна на смену сцены, в кадре — один прозрачный вызов.
+   */
+  function contactMesh(scene) {
+    const pos = [];
+    const uv = [];
+    const index = [];
+    let at = 0;
+    for (const item of (scene && scene.occluders) || []) {
+      const box = item && item.box;
+      const base = Number(item && item.bottomMm) || 0;
+      if (!box || !(box.maxX > box.minX) || !(box.maxY > box.minY) || base > 5) continue;
+      const cx = (box.minX + box.maxX) / 2;
+      const cy = (box.minY + box.maxY) / 2;
+      const hx = Math.max(70, ((box.maxX - box.minX) / 2) * 1.4);
+      const hy = Math.max(70, ((box.maxY - box.minY) / 2) * 1.4);
+      const z = base + 1.5;
+      pos.push((cx - hx) * S, z * S, (cy - hy) * S, (cx + hx) * S, z * S, (cy - hy) * S, (cx + hx) * S, z * S, (cy + hy) * S, (cx - hx) * S, z * S, (cy + hy) * S);
+      uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+      index.push(at, at + 1, at + 2, at, at + 2, at + 3);
+      at += 4;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+    geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uv), 2));
+    geo.setIndex(index);
+    contact.geometry.dispose();
+    contact.geometry = geo;
+    contact.visible = index.length > 0;
   }
 
   function glowMesh(glowMap) {
@@ -608,6 +775,13 @@ export function volumeGlMake(THREE) {
     const tint = mood && mood.tint;
     const night = Math.max(0, Math.min(1, (Number(tint && tint.share) || 0) / VOLUME_NIGHT_SHARE));
     const day = 1 - night;
+    // **Экспозиция по часу** (правка 2026-12-05): днём 0.9 вместо 1.1 — белые
+    // вещи перестают упираться в потолок яркости; ночью 1.15, чтобы комнату
+    // было видно. Кривая ACES остаётся: она держит светлые пятна.
+    renderer.toneMappingExposure = 0.9 + 0.25 * night;
+    // Затенение у пола в стопке этажей выключено: мировая высота там не
+    // говорит, где пол своего этажа.
+    roomLighting.uniforms.floorAO.value = scene && scene.stackParts ? 0 : 1;
     // Ночью без ламп комната не чёрная: планировку должно быть видно.
     hemi.intensity = 0.45 + (2.1 - 0.45) * day * day;
     // **Погода красит небо** (правка 2026-12-05): тучи, дождь и туман серят не
@@ -643,28 +817,30 @@ export function volumeGlMake(THREE) {
     const high = Math.max(0, Math.min(1, (rise - 4) / 16));
     const sunStrength = rise > 0 ? (1.6 + (3.6 - 1.6) * high) * fade : 0;
     const moonStrength = moonRise > 0 ? VOLUME_GL_MOON_GAIN * moonFade : 0;
-    if (moonStrength > sunStrength) {
-      sun.intensity = moonStrength;
-      linearRgb(sun.color, VOLUME_MOON_LIGHT_RGB);
+    // **Оба светила разом** (правка 2026-12-05): в сумерки солнце и луна могут
+    // быть на небе вместе. Второго направленного источника с картой теней не
+    // заводится — кадр стоил бы вдвое, — поэтому один источник идёт между ними:
+    // сила складывается, а цвет и направление смешиваются по вкладу. Раньше
+    // побеждало одно светило, и переход был ступенькой.
+    const total = sunStrength + moonStrength;
+    if (total > 0) {
+      const share = moonStrength / total;
       const b = scene.boundsMm || { minX: 0, maxX: 0, minY: 0, maxY: 0 };
       const cx = ((b.minX + b.maxX) / 2) * S;
       const cz = ((b.minY + b.maxY) / 2) * S;
-      const az = ((Number(moon.az) || 0) * Math.PI) / 180;
-      const up = (Math.max(moonRise, 3) * Math.PI) / 180;
+      const sunAz = ((Number(shadow && shadow.az) || 0) * Math.PI) / 180;
+      const sunUp = (Math.max(rise, 3) * Math.PI) / 180;
+      const moonAz = ((Number(moon && moon.az) || 0) * Math.PI) / 180;
+      const moonUp = (Math.max(moonRise, 3) * Math.PI) / 180;
+      const dx = (1 - share) * Math.cos(sunAz) * Math.cos(sunUp) + share * Math.cos(moonAz) * Math.cos(moonUp);
+      const dy = (1 - share) * Math.sin(sunUp) + share * Math.sin(moonUp);
+      const dz = (1 - share) * Math.sin(sunAz) * Math.cos(sunUp) + share * Math.sin(moonAz) * Math.cos(moonUp);
+      const length = Math.hypot(dx, dy, dz) || 1;
       const far = 60;
+      sun.intensity = total;
+      linearRgb(sun.color, volumeGlMix(volumeGlMix(VOLUME_GL_SUN.low, VOLUME_GL_SUN.high, high), VOLUME_MOON_LIGHT_RGB, share));
       sun.target.position.set(cx, 0, cz);
-      sun.position.set(cx + Math.cos(az) * Math.cos(up) * far, Math.sin(up) * far, cz + Math.sin(az) * Math.cos(up) * far);
-    } else if (sunStrength > 0) {
-      sun.intensity = sunStrength;
-      linearRgb(sun.color, volumeGlMix(VOLUME_GL_SUN.low, VOLUME_GL_SUN.high, high));
-      const b = scene.boundsMm || { minX: 0, maxX: 0, minY: 0, maxY: 0 };
-      const cx = ((b.minX + b.maxX) / 2) * S;
-      const cz = ((b.minY + b.maxY) / 2) * S;
-      const az = ((Number(shadow.az) || 0) * Math.PI) / 180;
-      const up = (Math.max(rise, 3) * Math.PI) / 180;
-      const far = 60;
-      sun.target.position.set(cx, 0, cz);
-      sun.position.set(cx + Math.cos(az) * Math.cos(up) * far, Math.sin(up) * far, cz + Math.sin(az) * Math.cos(up) * far);
+      sun.position.set(cx + (dx / length) * far, (dy / length) * far, cz + (dz / length) * far);
     } else {
       sun.intensity = 0;
     }
@@ -684,6 +860,16 @@ export function volumeGlMake(THREE) {
     const limits = plan || volumeGlShadowPlan(volumeGlShadowLevel(VOLUME_GL_SHADOW_DEFAULT), lamps);
     const pick = volumeMeshLampPick(lamps, eye, { spots: limits.spots, points: limits.points });
     roomLighting.update(pick, volumeMeshRibbonSegments(lamps), roomIndex, roomBases, lampWays, roomLight);
+    let haloAt = 0;
+    const halo = (shape, power) => {
+      const sprite = haloSprites[haloAt];
+      haloAt += 1;
+      if (!sprite) return;
+      sprite.visible = power > 0;
+      sprite.position.set(...shape.position);
+      const size = 0.2 + Math.min(0.35, Math.sqrt(Math.max(0, power)) * 0.18);
+      sprite.scale.set(size, size, 1);
+    };
     for (const [nodes, items] of [[spots, pick.spots], [points, pick.points]]) {
       for (let at = 0; at < nodes.length; at += 1) {
         const node = nodes[at];
@@ -693,6 +879,7 @@ export function volumeGlMake(THREE) {
         node.position.set(...shape.position);
         node.intensity = shape.gain * item.power;
         linearRgb(node.color, item.rgb);
+        halo(shape, item.power);
         if (node.isSpotLight) {
           node.target.position.set(...shape.target);
           node.angle = shape.angle;
@@ -700,6 +887,7 @@ export function volumeGlMake(THREE) {
         }
       }
     }
+    for (; haloAt < haloSprites.length; haloAt += 1) haloSprites[haloAt].visible = false;
   }
 
   /**
@@ -711,6 +899,7 @@ export function volumeGlMake(THREE) {
    */
   function draw(frame) {
     if (lost) return null;
+    const startedAt = typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
     const scene = frame.scene;
     if (!scene || scene.empty && !scene.routing?.segments.length && !scene.routing?.nodes.length) return null;
     const width = Math.max(1, Math.round(frame.box.width * frame.ratio));
@@ -736,7 +925,8 @@ export function volumeGlMake(THREE) {
     overMesh(frame.extra || null);
     look(frame.mood, scene);
     const eye = frame.eye;
-    const level = volumeGlShadowLevel(frame.shadows);
+    const requested = frame.shadows || VOLUME_GL_SHADOW_DEFAULT;
+    const level = volumeGlShadowLevel(requested === "auto" ? autoShadowPick() : requested);
     const plan = volumeGlShadowPlan(level, frame.lamps);
     shadowRig(level, plan);
     lampsPlace(frame.lamps, eye.at, frame.roomLight || null, plan);
@@ -768,6 +958,7 @@ export function volumeGlMake(THREE) {
       renderer.shadowMap.needsUpdate = true;
     }
     renderer.render(world, camera);
+    if (requested === "auto") autoShadowMeasure((typeof performance !== "undefined" && performance.now ? performance.now() : Date.now()) - startedAt);
     return canvas;
   }
 
@@ -781,6 +972,11 @@ export function volumeGlMake(THREE) {
     points.length = 0;
     shadowLevel = null;
     for (const node of [solid, fixtures, land, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines]) node.geometry.dispose();
+    contact.geometry.dispose();
+    if (contactMaterial.map) contactMaterial.map.dispose();
+    contactMaterial.dispose();
+    if (haloMaterial.map) haloMaterial.map.dispose();
+    haloMaterial.dispose();
     for (const node of glassMeshes) node.geometry.dispose();
     glassMeshes = [];
     for (const name of Object.keys(mats)) mats[name].dispose();

@@ -180,7 +180,7 @@ test("прозрачные вещи — по сетке на предмет: п�
   const glass = glQuad({ clear: "glass", alpha: 0.25 });
   try {
     harness.painter.draw({ scene: { faces: [first, second, sheer, glass], boundsMm: { minX: 0, maxX: 1000, minY: 0, maxY: 1000 } }, eye: { at: { x: 500, y: 500, z: 1600 } }, box: { width: 400, height: 400 }, ratio: 1, lamps: [] });
-    const group = harness.world().children.find((node) => node.isGroup);
+    const group = harness.world().children.find((node) => node.isGroup && node.name === "glass");
     assert.ok(group, "нет группы прозрачных сеток");
     const meshes = group.children.filter((node) => node.isMesh && node.visible);
     // Две вещи, штора и стекло — четыре самостоятельные сетки: три.js
@@ -263,12 +263,14 @@ test("ночью направленный свет — луна, днём — с
     // Оба светила погашены — источник молчит.
     harness.painter.draw(frame({ shadow: { fade: 0, rise: 0 }, moonLight: { fade: 0, az: 0, rise: 0 }, tint: { share: 0.9, rgb: [20, 22, 30] } }));
     assert.equal(light.intensity, 0);
-    // Сумерки: солнце ещё не село, но луна ярче — светит луна. Прежде
-    // направленный источник доставался солнцу до самого заката, и лунное
-    // пятно пропадало, хотя запасной рисовальщик складывает оба.
+    // Сумерки: солнце ещё не село, но луна ярче. Источник теперь **один на
+    // оба** — сила складывается, цвет и направление смешиваются по вкладу.
+    // Сравниваем с тем же закатом без луны: свет обязан стать холоднее.
+    harness.painter.draw(frame({ shadow: { fade: 0.1, rise: 8, az: 180 }, moonLight: { fade: 0, az: 0, rise: 0 }, tint: { share: 0.6, rgb: [40, 46, 70] } }));
+    const warm = { r: light.color.r, b: light.color.b };
     harness.painter.draw(frame({ shadow: { fade: 0.1, rise: 8, az: 180 }, moonLight: { fade: 1, az: 0, rise: 40 }, tint: { share: 0.6, rgb: [40, 46, 70] } }));
     assert.ok(light.intensity > 0.8, "в сумерки не зажглась луна");
-    assert.ok(light.color.b > light.color.r, "в сумерки свет должен быть лунным");
+    assert.ok(light.color.b > warm.b && light.color.r < warm.r, "в сумерки свет должен быть холоднее солнечного");
     // А ярким днём луна направленному свету не соперник.
     harness.painter.draw(frame({ shadow: { fade: 1, rise: 30, az: 180 }, moonLight: { fade: 0.5, az: 0, rise: 20 }, tint: { share: 0.2, rgb: [120, 130, 150] } }));
     assert.ok(light.color.r > light.color.b, "днём солнце должно остаться главным");
@@ -358,4 +360,48 @@ test("свет без подробной тени кладёт клин в со�
   // Закрытый проём клина не даёт.
   const shut = volumeGlLightTable(pick, [], roomIndex, new Map(), [{ ...ways[0], shut: true }]);
   assert.equal(shut.data[33], 0, "закрытая граница пропустила клин");
+});
+
+test("под вещами на полу — мягкая тень, под висящими и без вещей её нет", () => {
+  const harness = volumeGlTestRenderer();
+  const floor = glQuad({ room: "a" });
+  const frame = (occluders) => ({
+    scene: { faces: [floor], occluders, boundsMm: { minX: 0, maxX: 1000, minY: 0, maxY: 1000 } },
+    eye: { at: { x: 500, y: 500, z: 1600 } },
+    box: { width: 400, height: 400 },
+    ratio: 1,
+    lamps: [],
+  });
+  const contact = () => harness.world().children.find((node) => node.name === "contact");
+  try {
+    harness.painter.draw(frame([{ bottomMm: 0, box: { minX: 100, maxX: 900, minY: 100, maxY: 700 } }]));
+    assert.ok(contact(), "нет сетки контактных теней");
+    assert.equal(contact().visible, true);
+    // Четыре вершины на вещь: тень лежит на полу, глубину не пишет.
+    assert.equal(contact().geometry.getAttribute("position").count, 4);
+    assert.equal(contact().material.transparent, true);
+    assert.equal(contact().material.depthWrite, false);
+    assert.ok(contact().material.map, "у тени нет мягкой текстуры");
+    // Вещь на стене (низ выше пола) тени на полу не даёт.
+    harness.painter.draw(frame([{ bottomMm: 900, box: { minX: 100, maxX: 900, minY: 100, maxY: 700 } }]));
+    assert.equal(contact().visible, false, "висящая вещь отбросила тень на пол");
+  } finally {
+    harness.painter.drop();
+  }
+});
+
+test("горящая лампа получает тёплый ореол, погашенная — нет", () => {
+  const harness = volumeGlTestRenderer();
+  const scene = { faces: [glQuad({ room: "a" })], boundsMm: { minX: 0, maxX: 1000, minY: 0, maxY: 1000 } };
+  const frame = (lamps) => ({ scene, eye: { at: { x: 500, y: 500, z: 1600 } }, box: { width: 400, height: 400 }, ratio: 1, lamps });
+  const halo = () => harness.world().children.find((node) => node.isGroup && node.name === "halo");
+  try {
+    const lamp = { x: 500, y: 500, z: 2500, power: 1, down: true, room: "a", rgb: [255, 224, 176] };
+    harness.painter.draw(frame([lamp]));
+    assert.ok(halo().children.some((sprite) => sprite.visible), "у горящей лампы нет ореола");
+    harness.painter.draw(frame([]));
+    assert.ok(halo().children.every((sprite) => !sprite.visible), "ореол остался без лампы");
+  } finally {
+    harness.painter.drop();
+  }
 });
