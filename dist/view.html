@@ -7733,7 +7733,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5061779;
+    var PAGE_BYTES = 5065800;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -49075,7 +49075,11 @@ sun,
 moon,
 moonLight,
 tint,
-sky: { top: "rgb(" + sky.top.join(",") + ")", low: "rgb(" + sky.low.join(",") + ")" },
+sky: {
+top: "rgb(" + sky.top.join(",") + ")",
+mid: "rgb(" + sky.top.map((value, index) => Math.round(value * 0.55 + sky.low[index] * 0.45)).join(",") + ")",
+low: "rgb(" + sky.low.join(",") + ")",
+},
 sunColors: volumeSunColors(sun.height),
 stars: volumeShare(sun.height, -2, -7) * (weather ? 1 - volumeShare01(weather.cloud) : 1),
 cityLit: VOLUME_CITY_LIT_MAX * volumeShare(sun.height, 4, -6),
@@ -49172,8 +49176,12 @@ const glow = (hex) =>
 volumeTintCss(volumeMix(volumeHexRgb(hex), VOLUME_MEGA_WARM_RGB, Math.max(0, Math.min(1, warm)) * VOLUME_MEGA_WARM_SHARE), tint);
 const look = VOLUME_SEASON_PALETTE[season] || VOLUME_SEASON_PALETTE.summer;
 const pick = (key, fallback) => css(look[key] || fallback);
+const landRgb = look.land || VOLUME_LAND_RGB;
 return {
-land: volumeTintCss(look.land || VOLUME_LAND_RGB, tint),
+land: volumeTintCss(landRgb, tint),
+landFar: volumeTintCss(volumeMix(landRgb, volumeHexRgb(VOLUME_HILL_FAR), 0.35), tint),
+landLight: volumeTintCss(volumeMix(landRgb, [255, 255, 255], 0.1), tint),
+landDark: volumeTintCss(volumeMix(landRgb, [0, 0, 0], 0.1), tint),
 cloud: css(VOLUME_CLOUD),
 cloudDark: css(VOLUME_CLOUD_DARK),
 trunk: css(VOLUME_TRUNK),
@@ -63615,6 +63623,14 @@ ctx.fillStyle = ridge.far ? palette.hillFar : palette.hillNear;
 ctx.fill();
 }
 }
+function volumeCssAlpha(css, alpha) {
+const text = String(css || "");
+const solid = /^rgb\(([^)]+)\)$/.exec(text);
+if (solid) return "rgba(" + solid[1] + "," + Math.round(alpha * 100) / 100 + ")";
+const soft = /^rgba\(([^,]+,[^,]+,[^,]+),[^)]*\)$/.exec(text);
+if (soft) return "rgba(" + soft[1] + "," + Math.round(alpha * 100) / 100 + ")";
+return text;
+}
 function volumeDrawBackdrop(ctx, box, camera, mood = null, land = null, groundMm = 0) {
 const hour = mood || VOLUME_MOOD_NOON;
 const palette = hour.palette;
@@ -63622,6 +63638,7 @@ const horizonY = volumeHorizon(camera, box);
 const line = Math.max(-box.height, Math.min(box.height * 2, horizonY));
 const sky = ctx.createLinearGradient(0, Math.min(0, line - box.height), 0, line);
 sky.addColorStop(0, hour.sky.top);
+if (hour.sky.mid && hour.kind !== "plain") sky.addColorStop(0.62, hour.sky.mid);
 sky.addColorStop(1, hour.sky.low);
 ctx.fillStyle = sky;
 ctx.fillRect(0, 0, box.width, Math.max(0, line));
@@ -63631,10 +63648,19 @@ volumeDrawSun(ctx, above, hour);
 volumeDrawMoon(ctx, above, hour);
 if (hour.kind !== "plain") volumeDrawClouds(ctx, above, hour);
 if (line < box.height) {
+const top = Math.max(0, line);
+if (hour.kind === "plain") {
 ctx.fillStyle = palette.land;
-ctx.fillRect(0, Math.max(0, line), box.width, box.height - Math.max(0, line));
+} else {
+const ground = ctx.createLinearGradient(0, top, 0, box.height);
+ground.addColorStop(0, palette.landFar || palette.land);
+ground.addColorStop(0.28, palette.land);
+ground.addColorStop(1, palette.landLight || palette.land);
+ctx.fillStyle = ground;
 }
-if (hour.kind !== "plain") volumeDrawGround(ctx, box, camera, hour, land, false, groundMm);
+ctx.fillRect(0, top, box.width, box.height - top);
+}
+if (hour.kind !== "plain") volumeDrawGround(ctx, box, camera, hour, land, false, groundMm, line);
 volumeDrawFogBand(ctx, box, line, hour);
 return line;
 }
@@ -63643,12 +63669,12 @@ const cloud = hour.weather ? volumeShare01(hour.weather.cloud) : 0;
 const palette = hour.palette;
 if (hour.weather && hour.weather.fog >= 1) return;
 if (!(cloud > 0.3)) {
-for (const one of VOLUME_CLOUDS) volumeDrawCloud(ctx, aim, one, palette.cloud);
+for (const one of VOLUME_CLOUDS) volumeDrawCloud(ctx, aim, one, palette.cloud, palette.cloudDark);
 return;
 }
 const paint = cloud >= 1 ? palette.cloudDark : palette.cloud;
-for (const one of VOLUME_CLOUDS) volumeDrawCloud(ctx, aim, { ...one, size: one.size * 1.3 }, paint);
-for (const one of VOLUME_CLOUDS_MORE) volumeDrawCloud(ctx, aim, one, paint);
+for (const one of VOLUME_CLOUDS) volumeDrawCloud(ctx, aim, { ...one, size: one.size * 1.3 }, paint, palette.cloudDark);
+for (const one of VOLUME_CLOUDS_MORE) volumeDrawCloud(ctx, aim, one, paint, palette.cloudDark);
 }
 const VOLUME_CLOUDS_MORE = [
 { az: 0, rise: 12, size: 6 },
@@ -63681,7 +63707,7 @@ if (hour.kind === "plain") return;
 if (!(volumePlateGap(land, camera.at) > 0)) return;
 volumeDrawGround(ctx, box, camera, hour, land, true, groundMm);
 }
-function volumeDrawGround(ctx, box, camera, hour, land, near, groundMm = 0) {
+function volumeDrawGround(ctx, box, camera, hour, land, near, groundMm = 0, line = null) {
 const palette = hour.palette;
 const aim = volumeGroundAim(camera, box, groundMm);
 const places = volumeBackdropPlaces(land);
@@ -63743,6 +63769,7 @@ take(mega.greens, (spot) => volumeDrawTree(ctx, aim, spot, palette));
 } else {
 if (!near) {
 for (const peak of places.mountains) volumeDrawPeak(ctx, aim, peak, palette);
+volumeDrawFields(ctx, aim, palette);
 volumeDrawStrip(ctx, aim, places.road, (run) =>
 volumeStripFill(ctx, run, palette.roadNear, palette.roadFar),
 );
@@ -63750,12 +63777,55 @@ volumeDrawStrip(ctx, aim, places.river, (run) =>
 volumeStripFill(ctx, run, palette.riverNear, palette.riverFar),
 );
 for (const ridge of places.hills) volumeDrawRidge(ctx, aim, ridge, palette);
+volumeDrawTreeline(ctx, box, line, palette);
 }
 take(places.greens, (spot) => volumeDrawTree(ctx, aim, spot, palette));
 take(places.trees, (spot) => volumeDrawTree(ctx, aim, spot, palette));
 }
 standing.sort((one, two) => two.depth - one.depth);
 for (const item of standing) item.paint(item.spot, item.index);
+}
+const VOLUME_FIELD_SPOTS = [
+{ x: -260000, y: 180000, r: 110000, light: true },
+{ x: 240000, y: 260000, r: 130000, light: false },
+{ x: -120000, y: 420000, r: 150000, light: true },
+{ x: 380000, y: 90000, r: 90000, light: false },
+];
+function volumeDrawFields(ctx, aim, palette) {
+for (const spot of VOLUME_FIELD_SPOTS) {
+const base = volumeGroundPoint(aim, spot.x, spot.y, 0);
+if (!base) continue;
+const radius = Math.min(2200, Math.max(8, spot.r * base.scale));
+const tone = spot.light ? palette.landLight : palette.landDark;
+ctx.save();
+ctx.translate(base.x, base.y);
+ctx.scale(1, 0.34);
+const gradient = ctx.createRadialGradient(0, 0, radius * 0.15, 0, 0, radius);
+gradient.addColorStop(0, volumeCssAlpha(tone, 0.22));
+gradient.addColorStop(1, volumeCssAlpha(tone, 0));
+ctx.fillStyle = gradient;
+ctx.beginPath();
+ctx.arc(0, 0, radius, 0, Math.PI * 2);
+ctx.fill();
+ctx.restore();
+}
+}
+function volumeDrawTreeline(ctx, box, line, palette) {
+if (line === null || !(line > -box.height * 0.5 && line < box.height)) return;
+const y = Math.max(0, Math.min(box.height, line));
+if (!(y > 1)) return;
+const height = Math.max(4, box.height * 0.018);
+ctx.fillStyle = volumeCssAlpha(palette.crownFar, 0.55);
+ctx.beginPath();
+ctx.moveTo(0, y);
+const step = Math.max(10, box.width / 64);
+for (let x = 0; x <= box.width + step; x += step) {
+const bump = 0.35 + 0.65 * Math.abs(Math.sin(x * 0.017 + 1.3));
+ctx.lineTo(x, y - height * bump);
+}
+ctx.lineTo(box.width, y);
+ctx.closePath();
+ctx.fill();
 }
 function volumeDrawBlock(ctx, aim, block, index, hour) {
 const palette = hour.palette;
@@ -63949,9 +64019,17 @@ if (hour.weather && !(hour.weather.sun > 0)) return;
 const at = volumeSkyPoint(aim, hour.sun.az, hour.sun.rise);
 if (!at) return;
 const radius = Math.max(4, VOLUME_SUN_AT.size * DEG * at.scale);
+if (hour.kind !== "plain") {
+const glow = ctx.createRadialGradient(at.x, at.y, radius * 0.7, at.x, at.y, radius * 2.9);
+glow.addColorStop(0, volumeCssAlpha(hour.sunColors.halo, 0.9));
+glow.addColorStop(0.45, volumeCssAlpha(hour.sunColors.halo, 0.35));
+glow.addColorStop(1, volumeCssAlpha(hour.sunColors.halo, 0));
+ctx.fillStyle = glow;
+} else {
 ctx.fillStyle = hour.sunColors.halo;
+}
 ctx.beginPath();
-ctx.arc(at.x, at.y, radius * 2.1, 0, Math.PI * 2);
+ctx.arc(at.x, at.y, radius * (hour.kind !== "plain" ? 2.9 : 2.1), 0, Math.PI * 2);
 ctx.fill();
 ctx.fillStyle = hour.sunColors.body;
 ctx.beginPath();
@@ -63966,6 +64044,16 @@ const at = volumeSkyPoint(aim, moon.az, moon.rise);
 if (!at) return;
 const radius = Math.max(4, VOLUME_MOON_SIZE_DEG * DEG * at.scale);
 const shown = Math.max(0.35, Math.min(1, hour.stars + 0.35)) * moon.glow;
+if (hour.kind !== "plain") {
+const glow = ctx.createRadialGradient(at.x, at.y, radius * 0.7, at.x, at.y, radius * 3.4);
+glow.addColorStop(0, "rgba(226,230,238," + Math.round(shown * 0.18 * 100) / 100 + ")");
+glow.addColorStop(0.5, "rgba(226,230,238," + Math.round(shown * 0.07 * 100) / 100 + ")");
+glow.addColorStop(1, "rgba(226,230,238,0)");
+ctx.fillStyle = glow;
+ctx.beginPath();
+ctx.arc(at.x, at.y, radius * 3.4, 0, Math.PI * 2);
+ctx.fill();
+}
 ctx.fillStyle = "rgba(242,243,228," + Math.round(shown * 100) / 100 + ")";
 const edge = volumeMoonShape(radius, moon.edge, moon.tiltDeg);
 ctx.beginPath();
@@ -64004,21 +64092,39 @@ ctx.lineTo(a.x, a.y);
 ctx.closePath();
 ctx.fill();
 }
-function volumeDrawCloud(ctx, aim, cloud, paint) {
+function volumeDrawCloud(ctx, aim, cloud, paint, shadow = null) {
 const at = volumeSkyPoint(aim, cloud.az, cloud.rise);
 if (!at) return;
 const radius = Math.max(4, cloud.size * DEG * at.scale * 0.4);
-ctx.fillStyle = paint;
+const shape = (offset) => {
 ctx.beginPath();
-ctx.arc(at.x - radius, at.y, radius * 0.72, 0, Math.PI * 2);
-ctx.arc(at.x, at.y - radius * 0.3, radius, 0, Math.PI * 2);
-ctx.arc(at.x + radius, at.y, radius * 0.66, 0, Math.PI * 2);
+ctx.arc(at.x - radius, at.y + offset, radius * 0.72, 0, Math.PI * 2);
+ctx.arc(at.x, at.y - radius * 0.3 + offset, radius, 0, Math.PI * 2);
+ctx.arc(at.x + radius, at.y + offset, radius * 0.66, 0, Math.PI * 2);
+};
+if (shadow) {
+ctx.save();
+ctx.globalAlpha = 0.42;
+ctx.fillStyle = shadow;
+shape(radius * 0.22);
+ctx.fill();
+ctx.restore();
+}
+ctx.fillStyle = paint;
+shape(0);
 ctx.fill();
 }
 function volumeDrawTree(ctx, aim, tree, palette) {
 const base = volumeGroundPoint(aim, tree.x, tree.y, 0);
 if (!base) return;
 const height = Math.max(6, tree.heightMm * base.scale);
+if ((Number(tree.awayMm) || 0) < 260000) {
+const wide = height * 0.7;
+ctx.fillStyle = volumeCssAlpha(palette.landDark, 0.3);
+ctx.beginPath();
+ctx.ellipse(base.x, base.y, Math.max(2, wide * 0.5), Math.max(1, wide * 0.14), 0, 0, Math.PI * 2);
+ctx.fill();
+}
 const far = tree.awayMm > VOLUME_TREE_FAR_MM;
 if (tree.kind === "bush") {
 const radius = height * 0.5;

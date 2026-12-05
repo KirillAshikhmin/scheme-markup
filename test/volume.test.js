@@ -2788,6 +2788,8 @@ test("дом города — коробка: в кадре две стены и
     const seen = [];
     const ctx = {
       createLinearGradient: () => ({ addColorStop: () => {} }),
+      createRadialGradient: () => ({ addColorStop: () => {} }),
+      translate: () => {}, scale: () => {},
       beginPath: () => seen.push([]),
       moveTo: (x, y) => seen[seen.length - 1] && seen[seen.length - 1].push([x, y]),
       lineTo: (x, y) => seen[seen.length - 1] && seen[seen.length - 1].push([x, y]),
@@ -2867,6 +2869,8 @@ test("щиты у дорог на месте и без текста, а неон
     const seen = [];
     const ctx = {
       createLinearGradient: () => ({ addColorStop: () => {} }),
+      createRadialGradient: () => ({ addColorStop: () => {} }),
+      translate: () => {}, scale: () => {},
       beginPath: () => {}, moveTo: () => {}, lineTo: () => {}, closePath: () => {},
       fill: () => seen.push(ctx.fillStyle), fillRect: () => seen.push(ctx.fillStyle),
       arc: () => {}, ellipse: () => {}, save: () => {}, restore: () => {},
@@ -2956,6 +2960,9 @@ test("фон рисует дорогу, реку, гряды и зелень —
   const fade = { addColorStop: () => {} };
   const ctx = {
     createLinearGradient: () => (ops.fade += 1, fade),
+    createRadialGradient: () => (ops.fade += 1, fade),
+    translate: () => {},
+    scale: () => {},
     beginPath: () => {},
     moveTo: () => {},
     lineTo: () => {},
@@ -2973,12 +2980,13 @@ test("фон рисует дорогу, реку, гряды и зелень —
   // оказавшаяся за спиной, не рисуется вовсе — и это видно по счёту растяжек.
   const line = volumeDrawBackdrop(ctx, box, { at, yaw: (320 * Math.PI) / 180, pitch: -0.08 });
   assert.ok(Number.isFinite(line), "строка горизонта по-прежнему возвращается");
-  // Небо и растяжка дороги: земля залита плоским тоном (G237), а вода за
-  // спиной своей растяжки не просит.
-  assert.equal(ops.fade, 2, "растяжек не столько, сколько полос в кадре: " + ops.fade);
+  // Небо и растяжка дороги, у земли своя (правка 2026-12-05), а полей из
+  // четырёх видно два — остальные за спиной. Вода за спиной своей растяжки не
+  // просит.
+  assert.equal(ops.fade, 5, "растяжек не столько, сколько полос в кадре: " + ops.fade);
   const roadFills = ops.fill;
   volumeDrawBackdrop(ctx, box, { at, yaw: (150 * Math.PI) / 180, pitch: -0.08 });
-  assert.equal(ops.fade, 4, "у реки своя растяжка: " + ops.fade);
+  assert.equal(ops.fade, 11, "у реки своя растяжка: " + ops.fade);
   assert.ok(ops.fill - roadFills > 10, "река и зелень по берегам не нарисованы");
   assert.ok(roadFills > 8, "дорога и гряды не нарисованы: " + roadFills);
   // Сторож цены: фон — это фон. Кадр сцены в таске 146 стоил 0,1 мс на 650
@@ -3583,6 +3591,9 @@ test("три фона рисуют разное, и цена кадра у ка�
     const fade = { addColorStop: () => {} };
     const ctx = {
       createLinearGradient: () => (ops.fade += 1, fade),
+      createRadialGradient: () => (ops.fade += 1, fade),
+      translate: () => {},
+      scale: () => {},
       beginPath: () => {},
       moveTo: () => {},
       lineTo: () => {},
