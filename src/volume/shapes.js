@@ -38,13 +38,16 @@ export function volumePrismFaces(corners, bottomMm, topMm, rgb, out, options = {
   // Может ли тело светиться (таск 09 сценариев) — доезжает до каждой грани.
   const lit = options.lit === true;
   const bulb = Number.isInteger(options.bulb) ? options.bulb : null;
+  // Из чего тело модели (правка 2026-12-05): доезжает до каждой грани, чтобы
+  // видеокарта знала, что это металл, а не крашеная коробка.
+  const finish = options.finish || null;
   // **Наклонная призма** (правка 2026-11-21, лента по скату): `options.tilt` —
   // `{at, u, perMm}`: и низ, и верх поднимаются на `perMm` за миллиметр пути
   // вдоль `u` от точки `at`. Стенки остаются вертикальными, а крышка и дно
   // ложатся в наклонную плоскость — они плоские, потому что высота линейна по
   // плану. Без довода — тот же код, что был (`lift` — ноль).
   const tilt = options.tilt && Number.isFinite(options.tilt.perMm) && options.tilt.perMm !== 0 ? options.tilt : null;
-  if (tilt) return volumeTiltedPrism(corners, bottomMm, topMm, rgb, out, tilt, { markId, doorId, clear, channel, lit, bulb });
+  if (tilt) return volumeTiltedPrism(corners, bottomMm, topMm, rgb, out, tilt, { markId, doorId, clear, channel, lit, bulb, finish });
   for (let index = 0; index < corners.length; index += 1) {
     const a = corners[index];
     const b = corners[(index + 1) % corners.length];
@@ -61,6 +64,7 @@ export function volumePrismFaces(corners, bottomMm, topMm, rgb, out, options = {
         channel,
         lit,
         bulb,
+        finish,
       }),
     );
   }
@@ -68,7 +72,7 @@ export function volumePrismFaces(corners, bottomMm, topMm, rgb, out, options = {
     volumeFace(
       corners.map((point) => volumeAt(point, topMm)),
       rgb,
-      { normal: { x: 0, y: 0, z: 1 }, markId, doorId, clear, channel, lit, bulb },
+      { normal: { x: 0, y: 0, z: 1 }, markId, doorId, clear, channel, lit, bulb, finish },
     ),
   );
   // Низ лежащей на полу вещи не нужен никому, а низ висящей — нужен: на
@@ -78,7 +82,7 @@ export function volumePrismFaces(corners, bottomMm, topMm, rgb, out, options = {
       volumeFace(
         corners.map((point) => volumeAt(point, bottomMm)),
         rgb,
-        { normal: { x: 0, y: 0, z: -1 }, markId, doorId, clear, channel, lit, bulb },
+        { normal: { x: 0, y: 0, z: -1 }, markId, doorId, clear, channel, lit, bulb, finish },
       ),
     );
   }

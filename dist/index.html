@@ -7739,7 +7739,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5052385;
+    var PAGE_BYTES = 5061750;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -15029,8 +15029,18 @@ shadows: "Тени",
 shadowsHint:
 "Сколько ламп получает собственную тень. «Подробно» — у каждой лампы квартиры своя карта теней, как в прежней отрисовке; " +
 "«Обычно» и «Быстро» оставляют подробные тени ближайшим источникам и каждому помещению — кадр дешевле, память меньше. " +
+"«Авто» мерит первые кадры и выбирает ступень сам, один раз до перезапуска. " +
 "Лампы без карты всё равно светят, но тени не бросают.",
+shadowsAuto: "Авто",
 shadowsFull: "Подробно",
+dpr: "Плотность холста",
+dprHint:
+"Сколько точек экрана приходится на точку кадра. «Авто» — до двух, но не больше плотности экрана; " +
+"«1×» — вдвое дешевле по заливке, картинка мягче; «2×» — чётче, но дороже. На телефоне на ходу плотность и так снижается сама.",
+dprAuto: "Авто",
+dprOne: "1×",
+dprOneHalf: "1,5×",
+dprTwo: "2×",
 shadowsNormal: "Обычно",
 shadowsFast: "Быстро",
 physicalLight: "Физический свет",
@@ -48281,6 +48291,7 @@ lit: Boolean(options.lit),
 led: Boolean(options.led),
 art: options.art || null,
 bulb: Number.isInteger(options.bulb) ? options.bulb : null,
+finish: options.finish || null,
 room: options.room || null,
 thing: false,
 paint: null,
@@ -48497,8 +48508,9 @@ const clear = options.clear || false;
 const channel = options.channel === undefined ? null : options.channel;
 const lit = options.lit === true;
 const bulb = Number.isInteger(options.bulb) ? options.bulb : null;
+const finish = options.finish || null;
 const tilt = options.tilt && Number.isFinite(options.tilt.perMm) && options.tilt.perMm !== 0 ? options.tilt : null;
-if (tilt) return volumeTiltedPrism(corners, bottomMm, topMm, rgb, out, tilt, { markId, doorId, clear, channel, lit, bulb });
+if (tilt) return volumeTiltedPrism(corners, bottomMm, topMm, rgb, out, tilt, { markId, doorId, clear, channel, lit, bulb, finish });
 for (let index = 0; index < corners.length; index += 1) {
 const a = corners[index];
 const b = corners[(index + 1) % corners.length];
@@ -48515,6 +48527,7 @@ clear,
 channel,
 lit,
 bulb,
+finish,
 }),
 );
 }
@@ -48522,7 +48535,7 @@ out.push(
 volumeFace(
 corners.map((point) => volumeAt(point, topMm)),
 rgb,
-{ normal: { x: 0, y: 0, z: 1 }, markId, doorId, clear, channel, lit, bulb },
+{ normal: { x: 0, y: 0, z: 1 }, markId, doorId, clear, channel, lit, bulb, finish },
 ),
 );
 if (bottomMm > 0 || markId || doorId) {
@@ -48530,7 +48543,7 @@ out.push(
 volumeFace(
 corners.map((point) => volumeAt(point, bottomMm)),
 rgb,
-{ normal: { x: 0, y: 0, z: -1 }, markId, doorId, clear, channel, lit, bulb },
+{ normal: { x: 0, y: 0, z: -1 }, markId, doorId, clear, channel, lit, bulb, finish },
 ),
 );
 }
@@ -52284,6 +52297,7 @@ clear: (part && part.clear) || options.clear || false,
 channel: part && part.channel !== undefined ? part.channel : null,
 lit: Boolean(part && part.lit && !part.art),
 bulb: part && Number.isInteger(part.bulb) ? part.bulb : null,
+finish: part && part.material ? part.material : null,
 doorId: part && part.leaf && options.leafId ? options.leafId : null,
 });
 const paint = (material) => (material === "light" && options.lightRgb ? options.lightRgb : volumeModelRgb(material, rgb));
@@ -61564,6 +61578,9 @@ const outsideOf = options.outside || null;
 const tags = [];
 const otherTags = [];
 const outside = [];
+const clearOutside = [];
+const finishes = [];
+const finishCode = (name) => (name === "metal" ? 1 : name === "light" ? 2 : name === "glass" ? 3 : 0);
 const solid = { pos: [], nor: [], col: [] };
 const clear = { pos: [], nor: [], col: [] };
 const lines = { pos: [], col: [] };
@@ -61672,6 +61689,8 @@ into.nor.push(vx * sign, vz * sign, vy * sign);
 if (tagOf && into === solid) tags.push(sign < 0 ? backTag : tag);
 if (tagOtherOf && into === solid) otherTags.push(otherTag);
 if (outsideOf && into === solid) outside.push(outsideOf(face) ? 1 : 0);
+if (outsideOf && into === clear) clearOutside.push(outsideOf(face) ? 1 : 0);
+if (into === solid) finishes.push(finishCode(face.finish));
 const tone = sign < 0 ? back : c;
 if (into === clear) into.col.push(tone[0], tone[1], tone[2], alpha);
 else into.col.push(tone[0], tone[1], tone[2]);
@@ -61694,8 +61713,8 @@ if (face.both && into === solid) for (const p of [front[0], front[2], front[1]])
 }
 }
 return {
-solid: { pos: new Float32Array(solid.pos), nor: new Float32Array(solid.nor), col: new Float32Array(solid.col), ...(tagOf ? { tag: new Float32Array(tags) } : {}), ...(tagOtherOf ? { tagOther: new Float32Array(otherTags) } : {}), ...(outsideOf ? { outside: new Float32Array(outside) } : {}) },
-clear: { pos: new Float32Array(clear.pos), nor: new Float32Array(clear.nor), col: new Float32Array(clear.col) },
+solid: { pos: new Float32Array(solid.pos), nor: new Float32Array(solid.nor), col: new Float32Array(solid.col), finish: new Float32Array(finishes), ...(tagOf ? { tag: new Float32Array(tags) } : {}), ...(tagOtherOf ? { tagOther: new Float32Array(otherTags) } : {}), ...(outsideOf ? { outside: new Float32Array(outside) } : {}) },
+clear: { pos: new Float32Array(clear.pos), nor: new Float32Array(clear.nor), col: new Float32Array(clear.col), ...(outsideOf ? { outside: new Float32Array(clearOutside) } : {}) },
 lines: { pos: new Float32Array(lines.pos), col: new Float32Array(lines.col) },
 triangles: (solid.pos.length + clear.pos.length) / 9,
 };
@@ -90795,6 +90814,7 @@ roomLightRows: { value: 1 },
 fogColor: { value: new THREE.Color(0, 0, 0) },
 fogShare: { value: 0 },
 fogMm: { value: 1 },
+floorAO: { value: 1 },
 };
 let previous = null;
 function update(pick, ribbons, roomIndex, bases, ways, ambient) {
@@ -90816,10 +90836,22 @@ update({ rest: [], fills: [] }, [], new Map());
 material.onBeforeCompile = (shader) => {
 Object.assign(shader.uniforms, uniforms);
 shader.vertexShader = shader.vertexShader
-.replace("#include <common>", "#include <common>\nattribute float aRoom;\nattribute float aRoomOther;\nattribute float aOutside;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;")
-.replace("#include <begin_vertex>", "#include <begin_vertex>\nvRooms = vec2(aRoom, aRoomOther);\nvLightPoint = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvOutside = aOutside;");
+.replace("#include <common>", "#include <common>\nattribute float aRoom;\nattribute float aRoomOther;\nattribute float aOutside;\nattribute float aFinish;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;\nvarying float vFinish;")
+.replace("#include <begin_vertex>", "#include <begin_vertex>\nvRooms = vec2(aRoom, aRoomOther);\nvLightPoint = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvOutside = aOutside;\nvFinish = aFinish;");
 shader.fragmentShader = shader.fragmentShader
-.replace("#include <common>", "#include <common>\nuniform sampler2D roomLights;\nuniform float roomLightRows;\nuniform vec3 fogColor;\nuniform float fogShare;\nuniform float fogMm;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;")
+.replace("#include <common>", "#include <common>\nuniform sampler2D roomLights;\nuniform float roomLightRows;\nuniform vec3 fogColor;\nuniform float fogShare;\nuniform float fogMm;\nuniform float floorAO;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;\nvarying float vFinish;")
+.replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nif (vFinish > 0.5) roughnessFactor = vFinish > 2.5 ? 0.18 : (vFinish > 1.5 ? 0.8 : 0.34);")
+.replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nif (vFinish > 0.5) metalnessFactor = vFinish > 2.5 ? 0.2 : (vFinish > 1.5 ? 0.0 : 0.55);")
+.replace(
+"#include <tonemapping_fragment>",
+[
+"vec3 worldNormalAO = inverseTransformDirection(normal, viewMatrix);",
+"float floorWeight = 1.0 - abs(worldNormalAO.y);",
+"float floorFall = smoothstep(0.0, 0.45, vLightPoint.y);",
+"gl_FragColor.rgb *= mix(1.0, mix(0.8, 1.0, floorFall), floorWeight * floorAO);",
+"#include <tonemapping_fragment>",
+].join("\n"),
+)
 .replace("#include <lights_fragment_end>", [
 "#include <lights_fragment_end>",
 "for (int side = 0; side < 2; side++) {",
@@ -90887,6 +90919,7 @@ if (uniforms.roomLights.value) uniforms.roomLights.value.dispose();
 // src/volumeGl.js
 const VOLUME_GL_MODULE = "./vendor/three/three.module.min.js";
 const VOLUME_GL_SHADOW_LEVELS = Object.freeze({
+auto: { spots: 14, points: 6, total: 14, near: 2048, spot: 1024, point: 1024 },
 full: { spots: 14, points: 6, total: 14, near: 2048, spot: 1024, point: 1024 },
 normal: { spots: 12, points: 5, total: 14, near: 1024, spot: 1024, point: 512 },
 fast: { spots: 8, points: 4, total: 12, near: 1024, spot: 512, point: 512 },
@@ -90966,8 +90999,100 @@ overLine: new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false })
 land: new THREE.ShadowMaterial({ opacity: 0.32 }),
 };
 const roomLighting = volumeGlLightingMake(THREE, mats.solid);
+mats.clear.onBeforeCompile = (shader) => {
+Object.assign(shader.uniforms, roomLighting.uniforms);
+shader.vertexShader = shader.vertexShader
+.replace("#include <common>", "#include <common>\nattribute float aOutside;\nvarying vec3 vLightPoint;\nvarying float vOutside;")
+.replace("#include <begin_vertex>", "#include <begin_vertex>\nvLightPoint = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvOutside = aOutside;");
+shader.fragmentShader = shader.fragmentShader
+.replace("#include <common>", "#include <common>\nuniform vec3 fogColor;\nuniform float fogShare;\nuniform float fogMm;\nvarying vec3 vLightPoint;\nvarying float vOutside;")
+.replace(
+"#include <dithering_fragment>",
+[
+"if (vOutside > 0.5 && fogShare > 0.0001) {",
+"  float fogDistance = length(cameraPosition - vLightPoint) * 1000.0;",
+"  float fogAmount = fogShare * (1.0 - exp(-fogDistance / max(fogMm, 1.0)));",
+"  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, clamp(fogAmount, 0.0, 1.0));",
+"}",
+"#include <dithering_fragment>",
+].join("\n"),
+);
+};
 let roomIndex = new Map();
 let roomBases = new Map();
+function contactTexture() {
+const size = 64;
+const data = new Uint8Array(size * size * 4);
+for (let y = 0; y < size; y += 1) {
+for (let x = 0; x < size; x += 1) {
+const dx = ((x + 0.5) / size) * 2 - 1;
+const dy = ((y + 0.5) / size) * 2 - 1;
+const d = Math.min(1, Math.hypot(dx, dy));
+const at = (y * size + x) * 4;
+data[at + 3] = Math.round(255 * Math.pow(1 - d, 1.7));
+}
+}
+const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+texture.minFilter = THREE.LinearFilter;
+texture.magFilter = THREE.LinearFilter;
+texture.wrapS = THREE.ClampToEdgeWrapping;
+texture.wrapT = THREE.ClampToEdgeWrapping;
+texture.needsUpdate = true;
+return texture;
+}
+const contactMaterial = new THREE.MeshBasicMaterial({
+map: contactTexture(),
+transparent: true,
+depthWrite: false,
+side: THREE.DoubleSide,
+toneMapped: false,
+opacity: 0.52,
+polygonOffset: true,
+polygonOffsetFactor: -2,
+polygonOffsetUnits: -2,
+});
+const contact = new THREE.Mesh(new THREE.BufferGeometry(), contactMaterial);
+contact.name = "contact";
+contact.renderOrder = 2;
+function haloTexture() {
+const size = 64;
+const data = new Uint8Array(size * size * 4);
+for (let y = 0; y < size; y += 1) {
+for (let x = 0; x < size; x += 1) {
+const dx = ((x + 0.5) / size) * 2 - 1;
+const dy = ((y + 0.5) / size) * 2 - 1;
+const d = Math.min(1, Math.hypot(dx, dy));
+const at = (y * size + x) * 4;
+data[at] = 255;
+data[at + 1] = 224;
+data[at + 2] = 176;
+data[at + 3] = Math.round(255 * Math.pow(1 - d, 2.2));
+}
+}
+const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+texture.minFilter = THREE.LinearFilter;
+texture.magFilter = THREE.LinearFilter;
+texture.needsUpdate = true;
+return texture;
+}
+const haloMaterial = new THREE.SpriteMaterial({
+map: haloTexture(),
+transparent: true,
+depthWrite: false,
+blending: THREE.AdditiveBlending,
+toneMapped: false,
+opacity: 0.38,
+color: 0xffffff,
+});
+const haloGroup = new THREE.Group();
+haloGroup.name = "halo";
+const haloSprites = [];
+for (let at = 0; at < VOLUME_GL_SHADOW_LEVELS.full.spots + VOLUME_GL_SHADOW_LEVELS.full.points; at += 1) {
+const sprite = new THREE.Sprite(haloMaterial);
+sprite.visible = false;
+haloSprites.push(sprite);
+haloGroup.add(sprite);
+}
 const empty = () => new THREE.BufferGeometry();
 const geometry = (data, size) => {
 const out = new THREE.BufferGeometry();
@@ -90976,6 +91101,7 @@ if (data.nor) out.setAttribute("normal", new THREE.BufferAttribute(data.nor, 3))
 if (data.tag) out.setAttribute("aRoom", new THREE.BufferAttribute(data.tag, 1));
 if (data.tagOther) out.setAttribute("aRoomOther", new THREE.BufferAttribute(data.tagOther, 1));
 if (data.outside) out.setAttribute("aOutside", new THREE.BufferAttribute(data.outside, 1));
+if (data.finish) out.setAttribute("aFinish", new THREE.BufferAttribute(data.finish, 1));
 out.setAttribute("color", new THREE.BufferAttribute(data.col, size));
 return out;
 };
@@ -90988,6 +91114,7 @@ const solid = new THREE.Mesh(empty(), mats.solid);
 solid.castShadow = true;
 solid.receiveShadow = true;
 const glassGroup = new THREE.Group();
+glassGroup.name = "glass";
 let glassMeshes = [];
 const clearShadow = new THREE.Mesh(empty(), mats.shadowOnly);
 clearShadow.castShadow = true;
@@ -91017,7 +91144,7 @@ routingFadeLines.renderOrder = 6;
 const routingHaloMaterial = new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false, depthTest: false, transparent: true, opacity: .5 });
 const routingHaloLines = new THREE.LineSegments(empty(), routingHaloMaterial);
 routingHaloLines.renderOrder = 7;
-world.add(solid, fixtures, land, glassGroup, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines, routingLines, routingFadeLines, routingHaloLines);
+world.add(solid, fixtures, land, contact, haloGroup, glassGroup, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines, routingLines, routingFadeLines, routingHaloLines);
 let routingWas = null;
 function routingMesh(overlay) {
 if (routingWas === overlay) return;
@@ -91072,6 +91199,18 @@ world.add(hemi, sun, sun.target);
 const spots = [];
 const points = [];
 let shadowLevel = "";
+let autoFrames = 0;
+let autoCost = 0;
+let autoPicked = "";
+const autoShadowPick = () => autoPicked || VOLUME_GL_SHADOW_DEFAULT;
+function autoShadowMeasure(ms) {
+if (autoPicked) return;
+autoFrames += 1;
+autoCost += ms;
+if (autoFrames < 24) return;
+const avg = autoCost / autoFrames;
+autoPicked = avg > 30 ? "fast" : avg > 18 ? "normal" : "full";
+}
 function shadowRig(level, plan) {
 const key = level.near + "/" + level.spot + "/" + level.point + ":" + plan.spots + "x" + plan.points;
 if (shadowLevel === key) return;
@@ -91121,6 +91260,7 @@ function glassAlpha(face) {
 if (face.clear) return typeof face.alpha === "number" ? face.alpha : 0.4;
 return typeof face.alpha === "number" ? face.alpha : 1;
 }
+const volumeGlOutside = (face) => !face.room && !face.sides && !face.led && face.decal === undefined && !face.lit;
 let windowWas = null;
 function windowLightMesh(decals, windows) {
 let key = decals ? "d" + decals.size : "";
@@ -91163,7 +91303,7 @@ if (!list) groups.set(key, (list = []));
 list.push(face);
 }
 for (const faces of groups.values()) {
-const data = volumeMeshBuild(faces, { alpha: glassAlpha });
+const data = volumeMeshBuild(faces, { alpha: glassAlpha, outside: volumeGlOutside });
 const node = new THREE.Mesh(empty(), mats.clear);
 node.renderOrder = 2;
 node.geometry = geometry(data.clear, 4);
@@ -91216,7 +91356,7 @@ return 0;
 },
 shift: volumeMeshThingShift,
 sink: (face) => (!face.markId && !face.thing && face.n && Math.abs(face.n.z) < 0.5 && !String(face.doorId || "").startsWith("thing:") ? 120 : 0),
-outside: (face) => !face.room && !face.sides && !face.led && face.decal === undefined && !face.lit,
+outside: volumeGlOutside,
 });
 swap(solid, geometry(mesh.solid, 3));
 glassMeshBuild(scene);
@@ -91232,6 +91372,7 @@ swap(land, geometry(volumeMeshBuild(scene.faces, { keep: isLand, alpha: () => 1,
 litFaces = scene.faces.filter((face) => !face.line && (face.lit || isScreen(face)) && face.markId);
 lampWays = volumeLampOpenings(scene);
 triangles = mesh.triangles;
+contactMesh(scene);
 glowKey = "";
 const b = scene.boundsMm;
 if (b) {
@@ -91239,6 +91380,33 @@ const reach = Math.max(8, (Math.hypot(b.maxX - b.minX, b.maxY - b.minY) * S) / 2
 Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 140 });
 sun.shadow.camera.updateProjectionMatrix();
 }
+}
+function contactMesh(scene) {
+const pos = [];
+const uv = [];
+const index = [];
+let at = 0;
+for (const item of (scene && scene.occluders) || []) {
+const box = item && item.box;
+const base = Number(item && item.bottomMm) || 0;
+if (!box || !(box.maxX > box.minX) || !(box.maxY > box.minY) || base > 5) continue;
+const cx = (box.minX + box.maxX) / 2;
+const cy = (box.minY + box.maxY) / 2;
+const hx = Math.max(70, ((box.maxX - box.minX) / 2) * 1.4);
+const hy = Math.max(70, ((box.maxY - box.minY) / 2) * 1.4);
+const z = base + 1.5;
+pos.push((cx - hx) * S, z * S, (cy - hy) * S, (cx + hx) * S, z * S, (cy - hy) * S, (cx + hx) * S, z * S, (cy + hy) * S, (cx - hx) * S, z * S, (cy + hy) * S);
+uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+index.push(at, at + 1, at + 2, at, at + 2, at + 3);
+at += 4;
+}
+const geo = new THREE.BufferGeometry();
+geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uv), 2));
+geo.setIndex(index);
+contact.geometry.dispose();
+contact.geometry = geo;
+contact.visible = index.length > 0;
 }
 function glowMesh(glowMap) {
 let key = "";
@@ -91296,6 +91464,8 @@ function look(mood, scene) {
 const tint = mood && mood.tint;
 const night = Math.max(0, Math.min(1, (Number(tint && tint.share) || 0) / VOLUME_NIGHT_SHARE));
 const day = 1 - night;
+renderer.toneMappingExposure = 0.9 + 0.25 * night;
+roomLighting.uniforms.floorAO.value = scene && scene.stackParts ? 0 : 1;
 hemi.intensity = 0.45 + (2.1 - 0.45) * day * day;
 const weather = day * Math.max(0, Math.min(1, Number(tint && tint.share) || 0));
 const skyRgb = volumeGlDayRgb(VOLUME_GL_SKY, day);
@@ -91312,28 +91482,25 @@ const moonRise = moon ? Number(moon.rise) || 0 : 0;
 const high = Math.max(0, Math.min(1, (rise - 4) / 16));
 const sunStrength = rise > 0 ? (1.6 + (3.6 - 1.6) * high) * fade : 0;
 const moonStrength = moonRise > 0 ? VOLUME_GL_MOON_GAIN * moonFade : 0;
-if (moonStrength > sunStrength) {
-sun.intensity = moonStrength;
-linearRgb(sun.color, VOLUME_MOON_LIGHT_RGB);
+const total = sunStrength + moonStrength;
+if (total > 0) {
+const share = moonStrength / total;
 const b = scene.boundsMm || { minX: 0, maxX: 0, minY: 0, maxY: 0 };
 const cx = ((b.minX + b.maxX) / 2) * S;
 const cz = ((b.minY + b.maxY) / 2) * S;
-const az = ((Number(moon.az) || 0) * Math.PI) / 180;
-const up = (Math.max(moonRise, 3) * Math.PI) / 180;
+const sunAz = ((Number(shadow && shadow.az) || 0) * Math.PI) / 180;
+const sunUp = (Math.max(rise, 3) * Math.PI) / 180;
+const moonAz = ((Number(moon && moon.az) || 0) * Math.PI) / 180;
+const moonUp = (Math.max(moonRise, 3) * Math.PI) / 180;
+const dx = (1 - share) * Math.cos(sunAz) * Math.cos(sunUp) + share * Math.cos(moonAz) * Math.cos(moonUp);
+const dy = (1 - share) * Math.sin(sunUp) + share * Math.sin(moonUp);
+const dz = (1 - share) * Math.sin(sunAz) * Math.cos(sunUp) + share * Math.sin(moonAz) * Math.cos(moonUp);
+const length = Math.hypot(dx, dy, dz) || 1;
 const far = 60;
+sun.intensity = total;
+linearRgb(sun.color, volumeGlMix(volumeGlMix(VOLUME_GL_SUN.low, VOLUME_GL_SUN.high, high), VOLUME_MOON_LIGHT_RGB, share));
 sun.target.position.set(cx, 0, cz);
-sun.position.set(cx + Math.cos(az) * Math.cos(up) * far, Math.sin(up) * far, cz + Math.sin(az) * Math.cos(up) * far);
-} else if (sunStrength > 0) {
-sun.intensity = sunStrength;
-linearRgb(sun.color, volumeGlMix(VOLUME_GL_SUN.low, VOLUME_GL_SUN.high, high));
-const b = scene.boundsMm || { minX: 0, maxX: 0, minY: 0, maxY: 0 };
-const cx = ((b.minX + b.maxX) / 2) * S;
-const cz = ((b.minY + b.maxY) / 2) * S;
-const az = ((Number(shadow.az) || 0) * Math.PI) / 180;
-const up = (Math.max(rise, 3) * Math.PI) / 180;
-const far = 60;
-sun.target.position.set(cx, 0, cz);
-sun.position.set(cx + Math.cos(az) * Math.cos(up) * far, Math.sin(up) * far, cz + Math.sin(az) * Math.cos(up) * far);
+sun.position.set(cx + (dx / length) * far, (dy / length) * far, cz + (dz / length) * far);
 } else {
 sun.intensity = 0;
 }
@@ -91351,6 +91518,16 @@ const lamps = list || [];
 const limits = plan || volumeGlShadowPlan(volumeGlShadowLevel(VOLUME_GL_SHADOW_DEFAULT), lamps);
 const pick = volumeMeshLampPick(lamps, eye, { spots: limits.spots, points: limits.points });
 roomLighting.update(pick, volumeMeshRibbonSegments(lamps), roomIndex, roomBases, lampWays, roomLight);
+let haloAt = 0;
+const halo = (shape, power) => {
+const sprite = haloSprites[haloAt];
+haloAt += 1;
+if (!sprite) return;
+sprite.visible = power > 0;
+sprite.position.set(...shape.position);
+const size = 0.2 + Math.min(0.35, Math.sqrt(Math.max(0, power)) * 0.18);
+sprite.scale.set(size, size, 1);
+};
 for (const [nodes, items] of [[spots, pick.spots], [points, pick.points]]) {
 for (let at = 0; at < nodes.length; at += 1) {
 const node = nodes[at];
@@ -91360,6 +91537,7 @@ const shape = volumeGlLampShape(item);
 node.position.set(...shape.position);
 node.intensity = shape.gain * item.power;
 linearRgb(node.color, item.rgb);
+halo(shape, item.power);
 if (node.isSpotLight) {
 node.target.position.set(...shape.target);
 node.angle = shape.angle;
@@ -91367,9 +91545,11 @@ node.penumbra = shape.penumbra;
 }
 }
 }
+for (; haloAt < haloSprites.length; haloAt += 1) haloSprites[haloAt].visible = false;
 }
 function draw(frame) {
 if (lost) return null;
+const startedAt = typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
 const scene = frame.scene;
 if (!scene || scene.empty && !scene.routing?.segments.length && !scene.routing?.nodes.length) return null;
 const width = Math.max(1, Math.round(frame.box.width * frame.ratio));
@@ -91394,7 +91574,8 @@ windowLightMesh(frame.skyDecals || null, frame.skyWindows || null);
 overMesh(frame.extra || null);
 look(frame.mood, scene);
 const eye = frame.eye;
-const level = volumeGlShadowLevel(frame.shadows);
+const requested = frame.shadows || VOLUME_GL_SHADOW_DEFAULT;
+const level = volumeGlShadowLevel(requested === "auto" ? autoShadowPick() : requested);
 const plan = volumeGlShadowPlan(level, frame.lamps);
 shadowRig(level, plan);
 lampsPlace(frame.lamps, eye.at, frame.roomLight || null, plan);
@@ -91421,6 +91602,7 @@ shadowKey = lit;
 renderer.shadowMap.needsUpdate = true;
 }
 renderer.render(world, camera);
+if (requested === "auto") autoShadowMeasure((typeof performance !== "undefined" && performance.now ? performance.now() : Date.now()) - startedAt);
 return canvas;
 }
 function drop() {
@@ -91433,6 +91615,11 @@ spots.length = 0;
 points.length = 0;
 shadowLevel = null;
 for (const node of [solid, fixtures, land, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines]) node.geometry.dispose();
+contact.geometry.dispose();
+if (contactMaterial.map) contactMaterial.map.dispose();
+contactMaterial.dispose();
+if (haloMaterial.map) haloMaterial.map.dispose();
+haloMaterial.dispose();
 for (const node of glassMeshes) node.geometry.dispose();
 glassMeshes = [];
 for (const name of Object.keys(mats)) mats[name].dispose();
@@ -91463,6 +91650,8 @@ const VOLUME_HIDE_CARD_SETTING = "volumeHideCard";
 const VOLUME_PHYSICAL_SETTING = "volumePhysicalLight";
 const VOLUME_GL_SETTING = "volumeGl";
 const VOLUME_SHADOWS_SETTING = "volumeShadows";
+const VOLUME_DPR_SETTING = "volumeDpr";
+const VOLUME_DPR_VALUES = Object.freeze(["auto", "1", "1.5", "2"]);
 const VOLUME_LOOK_SPEED_SETTING = "volumeTouchLookSpeed";
 const VOLUME_LOOK_INVERT_SETTING = "volumeTouchLookInvert";
 const VOLUME_OBJECTS_CLEAR_SETTING = "volumeObjectsClear";
@@ -91501,6 +91690,7 @@ hideCard: false,
 physical: true,
 gl: true,
 shadows: VOLUME_GL_SHADOW_DEFAULT,
+dpr: "auto",
 lookSpeed: 1,
 lookInvert: false,
 objectsClear: true,
@@ -91581,6 +91771,15 @@ tell();
 })
 .catch(() => {}),
 );
+waits.push(
+Promise.resolve(getSetting(VOLUME_DPR_SETTING))
+.then((saved) => {
+if (!VOLUME_DPR_VALUES.includes(saved) || saved === params.dpr) return;
+params.dpr = saved;
+tell();
+})
+.catch(() => {}),
+);
 appClockWatch(() => tell());
 for (const [key, name] of [
 [VOLUME_FLOORS_SETTING, "floorsAll"],
@@ -91620,6 +91819,7 @@ hideCard: params.hideCard,
 physical: params.physical,
 gl: params.gl,
 shadows: params.shadows,
+dpr: params.dpr,
 lookSpeed: params.lookSpeed,
 lookInvert: params.lookInvert,
 objectsClear: params.objectsClear,
@@ -91643,6 +91843,13 @@ function volumeParamsShadows(name) {
 if (!VOLUME_GL_SHADOW_LEVELS[name] || name === params.shadows) return;
 params.shadows = name;
 setSetting(VOLUME_SHADOWS_SETTING, name);
+tell();
+}
+function volumeParamsDpr(value) {
+const next = String(value);
+if (!VOLUME_DPR_VALUES.includes(next) || next === params.dpr) return;
+params.dpr = next;
+setSetting(VOLUME_DPR_SETTING, next);
 tell();
 }
 function volumeParamsMinimap(shown) {
@@ -91861,6 +92068,10 @@ on: { click: () => volumeParamsShadows(level) },
 }),
 ),
 ]),
+uiEl("div", { class: "volume__paramsRow" }, [
+uiEl("span", { class: "volume__paramsName", text: strings.volume.dpr }),
+dprSelect(chosen),
+]),
 checkRow(strings.volume.objectsClear, chosen.objectsClear, strings.volume.objectsClearHint, (on) =>
 volumeParamsFlag("objectsClear", on),
 ),
@@ -92062,6 +92273,25 @@ VOLUME_LOOK_SENSITIVITIES.map((value) => uiEl("option", { value: String(value), 
 select.value = String(chosen.lookSpeed);
 return select;
 }
+function dprSelect(chosen) {
+const select = uiEl(
+"select",
+{
+class: "ui-input tools__select",
+title: strings.volume.dprHint,
+attrs: { "aria-label": strings.volume.dpr },
+on: { change: () => volumeParamsDpr(select.value) },
+},
+[
+uiEl("option", { value: "auto", text: strings.volume.dprAuto }),
+uiEl("option", { value: "1", text: strings.volume.dprOne }),
+uiEl("option", { value: "1.5", text: strings.volume.dprOneHalf }),
+uiEl("option", { value: "2", text: strings.volume.dprTwo }),
+],
+);
+select.value = chosen.dpr;
+return select;
+}
 function speedSelect(chosen) {
 const select = uiEl(
 "select",
@@ -92184,6 +92414,7 @@ if (kind === "megapolis") return strings.volume.backdropMegapolis;
 return strings.volume.backdropNature;
 }
 function shadowLabel(level) {
+if (level === "auto") return strings.volume.shadowsAuto;
 if (level === "fast") return strings.volume.shadowsFast;
 if (level === "normal") return strings.volume.shadowsNormal;
 return strings.volume.shadowsFull;
@@ -95898,9 +96129,10 @@ const VOLUME_STICK_RUN = 0.9;
 const VOLUME_STICK_EDGE_PX = 24;
 const VOLUME_TAP_SLOP_PX = 10;
 const VOLUME_RATIO_MAX = 2;
-function volumeRatio(devicePixelRatio) {
+function volumeRatio(devicePixelRatio, cap = VOLUME_RATIO_MAX) {
 const ratio = Number(devicePixelRatio);
-return ratio > 0 ? Math.min(VOLUME_RATIO_MAX, ratio) : 1;
+const limit = Number(cap);
+return ratio > 0 ? Math.min(limit > 0 ? limit : VOLUME_RATIO_MAX, ratio) : 1;
 }
 const VOLUME_MOTION_RATIO = 1;
 const VOLUME_MOTION_GAP_MS = 150;
@@ -96207,6 +96439,7 @@ let homeCard = null;
 let cardForced = null;
 let homeParams = { simulation: null, hideCard: null };
 let linkArrowsShown = null;
+let dprShown = null;
 const homeMemory = new Set();
 let stopHome = null;
 const homeOn = () => volumeParamsRead().simulation === true && simRunning();
@@ -96447,7 +96680,7 @@ fpsMeter && typeof setInterval === "function"
 ? setInterval(() => {
 if (closed || !fpsNode) return;
 const read = fpsMeter.read(performance.now());
-const ratio = backingRatio || volumeRatio(typeof window !== "undefined" ? window.devicePixelRatio : 1);
+const ratio = backingRatio || screenRatio();
 const num = (value, digits) => value.toFixed(digits).replace(".", ",");
 const said =
 read.fps === null
@@ -96927,9 +97160,14 @@ eye: { dx: around.eye.x - person.x, dy: around.eye.y - person.y, z: around.eye.z
 function viewport() {
 return { width: Math.max(1, stage.clientWidth), height: Math.max(1, stage.clientHeight) };
 }
+function screenRatio() {
+const chosen = volumeParamsRead().dpr;
+const cap = chosen === "auto" || chosen === undefined ? VOLUME_RATIO_MAX : Number(chosen);
+return volumeRatio(typeof window !== "undefined" ? window.devicePixelRatio : 1, cap > 0 ? cap : VOLUME_RATIO_MAX);
+}
 function resize() {
 if (!(stage.clientWidth > 0) || !(stage.clientHeight > 0)) return;
-const ratio = volumeRatio(typeof window !== "undefined" ? window.devicePixelRatio : 1);
+const ratio = screenRatio();
 const box = viewport();
 node.style.width = box.width + "px";
 node.style.height = box.height + "px";
@@ -97063,6 +97301,11 @@ linkArrowsShown = chosen.linkArrows;
 rebuildOverlay();
 redraw();
 }
+if (chosen.dpr !== dprShown) {
+dprShown = chosen.dpr;
+resize();
+redraw();
+}
 if (chosen.simulation !== homeParams.simulation || chosen.hideCard !== homeParams.hideCard) {
 const home = chosen.simulation !== homeParams.simulation;
 homeParams = { simulation: chosen.simulation, hideCard: chosen.hideCard };
@@ -97108,7 +97351,7 @@ paintScene();
 if (fpsMeter) fpsMeter.frame(paintFrom, performance.now(), shownStale && gl ? gl.triangles() : shown.length);
 }
 function paintRatio() {
-const full = volumeRatio(typeof window !== "undefined" ? window.devicePixelRatio : 1);
+const full = screenRatio();
 const spot = camera();
 const key = [spot.at.x, spot.at.y, spot.at.z, spot.yaw, spot.pitch].map((value) => Math.round(value * 1000)).join(",");
 const time = now();

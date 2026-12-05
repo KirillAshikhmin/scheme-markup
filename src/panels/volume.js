@@ -804,9 +804,10 @@ export const VOLUME_TAP_SLOP_PX = 10;
 export const VOLUME_RATIO_MAX = 2;
 
 /** Плотность холста по плотности экрана: `VOLUME_RATIO_MAX` сверху, единица без ответа. */
-export function volumeRatio(devicePixelRatio) {
+export function volumeRatio(devicePixelRatio, cap = VOLUME_RATIO_MAX) {
   const ratio = Number(devicePixelRatio);
-  return ratio > 0 ? Math.min(VOLUME_RATIO_MAX, ratio) : 1;
+  const limit = Number(cap);
+  return ratio > 0 ? Math.min(limit > 0 ? limit : VOLUME_RATIO_MAX, ratio) : 1;
 }
 
 // ——— плотность на ходу (правка без автопилота, 2026-10-25) ———
@@ -1530,6 +1531,7 @@ function createVolume({ api, hosts }) {
   // Последнее, что кадр знал о «Стрелках связей»: правка окна параметров
   // пересобирает накладку, только когда отметка сменилась.
   let linkArrowsShown = null;
+  let dprShown = null;
   // Открытые шторы, поднятые из памяти показа, — до того как дом их тронул.
   const homeMemory = new Set();
   // Подписка на зеркало дома; снимается вместе с поверхностью.
@@ -2170,7 +2172,7 @@ function createVolume({ api, hosts }) {
       ? setInterval(() => {
           if (closed || !fpsNode) return;
           const read = fpsMeter.read(performance.now());
-          const ratio = backingRatio || volumeRatio(typeof window !== "undefined" ? window.devicePixelRatio : 1);
+          const ratio = backingRatio || screenRatio();
           // Дробь по-русски — запятой, как во всех числах сборки.
           const num = (value, digits) => value.toFixed(digits).replace(".", ",");
           const said =
@@ -2887,9 +2889,16 @@ function createVolume({ api, hosts }) {
 
   // ——— кадр ———
 
+  /** Плотность кадра с учётом настройки «Плотность холста» (правка 2026-12-05). */
+  function screenRatio() {
+    const chosen = volumeParamsRead().dpr;
+    const cap = chosen === "auto" || chosen === undefined ? VOLUME_RATIO_MAX : Number(chosen);
+    return volumeRatio(typeof window !== "undefined" ? window.devicePixelRatio : 1, cap > 0 ? cap : VOLUME_RATIO_MAX);
+  }
+
   function resize() {
     if (!(stage.clientWidth > 0) || !(stage.clientHeight > 0)) return;
-    const ratio = volumeRatio(typeof window !== "undefined" ? window.devicePixelRatio : 1);
+    const ratio = screenRatio();
     const box = viewport();
     node.style.width = box.width + "px";
     node.style.height = box.height + "px";
@@ -3105,6 +3114,13 @@ function createVolume({ api, hosts }) {
       rebuildOverlay();
       redraw();
     }
+    // «Плотность холста» меняет размер холста: без `resize` новая настройка
+    // ждала бы следующей смены поля.
+    if (chosen.dpr !== dprShown) {
+      dprShown = chosen.dpr;
+      resize();
+      redraw();
+    }
     if (chosen.simulation !== homeParams.simulation || chosen.hideCard !== homeParams.hideCard) {
       const home = chosen.simulation !== homeParams.simulation;
       homeParams = { simulation: chosen.simulation, hideCard: chosen.hideCard };
@@ -3189,7 +3205,7 @@ function createVolume({ api, hosts }) {
   // холст под неё переразмечается; встали — чёткий кадр по таймеру. Память
   // плотности — у `touching` выше: её читает и `resize()`.
   function paintRatio() {
-    const full = volumeRatio(typeof window !== "undefined" ? window.devicePixelRatio : 1);
+    const full = screenRatio();
     const spot = camera();
     const key = [spot.at.x, spot.at.y, spot.at.z, spot.yaw, spot.pitch].map((value) => Math.round(value * 1000)).join(",");
     const time = now();

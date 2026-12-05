@@ -74,10 +74,12 @@ test("признак «снаружи дома» доезжает до верш�
   const mesh = volumeMeshBuild([face(), face("a")], { outside: (item) => !item.room });
   assert.equal(mesh.solid.outside.length, mesh.solid.pos.length / 3);
   assert.deepEqual([...mesh.solid.outside], [1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]);
-  // Прозрачная грань уходит в `clear`: своего признака у неё нет — туман в
-  // кадре видеокарты к тюлю и стеклу не применяется.
+  // Прозрачная грань уходит в `clear` и **свой признак тоже несёт** (правка
+  // 2026-12-05): стекло на улице тонет в тумане тем же правилом, что стены.
   const clear = volumeMeshBuild([{ ...face(), clear: true }], { outside: () => true });
   assert.equal(clear.solid.outside.length, 0);
+  assert.equal(clear.clear.outside.length, clear.clear.pos.length / 3);
+  assert.ok([...clear.clear.outside].every((value) => value === 1));
 });
 
 test("круглые тела — довод сборки: по умолчанию всё прежнее, с ним — 24 грани и пометка для сглаживания", () => {
@@ -185,4 +187,16 @@ test("грани в одной плоскости разводятся выно�
   const top = { p: [{ x: 0, y: 0, z: 900 }, { x: 600, y: 0, z: 900 }, { x: 600, y: 600, z: 900 }, { x: 0, y: 600, z: 900 }], n: { x: 0, y: 0, z: 1 }, rgb: [1, 1, 1] };
   const mesh = volumeMeshBuild([top], { lift: () => 2 });
   assert.ok(Math.abs(mesh.solid.pos[1] - 0.902) < 1e-6);
+});
+
+test("материал тела доезжает до сетки: металл, светлое и стекло не одним мелом", () => {
+  const floor = { p: [{ x: 0, y: 0, z: 0 }, { x: 1000, y: 0, z: 0 }, { x: 1000, y: 2000, z: 0 }, { x: 0, y: 2000, z: 0 }], n: { x: 0, y: 0, z: 1 }, rgb: [255, 255, 255] };
+  const code = (finish) => volumeMeshBuild([{ ...floor, finish }]).solid.finish[0];
+  assert.equal(code(undefined), 0);
+  assert.equal(code("body"), 0);
+  assert.equal(code("metal"), 1);
+  assert.equal(code("light"), 2);
+  assert.equal(code("glass"), 3);
+  const mesh = volumeMeshBuild([{ ...floor, finish: "metal" }]);
+  assert.equal(mesh.solid.finish.length, mesh.solid.pos.length / 3, "признак стоит на каждой вершине");
 });

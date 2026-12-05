@@ -141,6 +141,9 @@ export function volumeGlLightingMake(THREE, material) {
     fogColor: { value: new THREE.Color(0, 0, 0) },
     fogShare: { value: 0 },
     fogMm: { value: 1 },
+    // Затенение у пола (правка 2026-12-05): 1 — включено, 0 — сцена собрана
+    // стопкой этажей, и мировая высота ничего не говорит о поле своего этажа.
+    floorAO: { value: 1 },
   };
   let previous = null;
   function update(pick, ribbons, roomIndex, bases, ways, ambient) {
@@ -162,10 +165,29 @@ export function volumeGlLightingMake(THREE, material) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute float aRoom;\nattribute float aRoomOther;\nattribute float aOutside;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRooms = vec2(aRoom, aRoomOther);\nvLightPoint = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvOutside = aOutside;");
+      .replace("#include <common>", "#include <common>\nattribute float aRoom;\nattribute float aRoomOther;\nattribute float aOutside;\nattribute float aFinish;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;\nvarying float vFinish;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRooms = vec2(aRoom, aRoomOther);\nvLightPoint = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvOutside = aOutside;\nvFinish = aFinish;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D roomLights;\nuniform float roomLightRows;\nuniform vec3 fogColor;\nuniform float fogShare;\nuniform float fogMm;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;")
+      .replace("#include <common>", "#include <common>\nuniform sampler2D roomLights;\nuniform float roomLightRows;\nuniform vec3 fogColor;\nuniform float fogShare;\nuniform float fogMm;\nuniform float floorAO;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;\nvarying float vFinish;")
+      // **Металл не меловой** (правка 2026-12-05): у тела модели материал
+      // доезжает до вершины (`aFinish`), и сталь ручек, смесителей и перил
+      // получает свою шероховатость с металличностью, а не общую 0.95/0.
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nif (vFinish > 0.5) roughnessFactor = vFinish > 2.5 ? 0.18 : (vFinish > 1.5 ? 0.8 : 0.34);")
+      .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nif (vFinish > 0.5) metalnessFactor = vFinish > 2.5 ? 0.2 : (vFinish > 1.5 ? 0.0 : 0.55);")
+      // **Затенение у пола** (правка 2026-12-05): вертикальные поверхности
+      // темнее у самого пола — стены, ножки и борта мебели перестают «висеть».
+      // Пол и потолок не темнеют: у них нормаль вертикальна. В стопке этажей
+      // выключено — мировая высота там не говорит, где пол своего этажа.
+      .replace(
+        "#include <tonemapping_fragment>",
+        [
+          "vec3 worldNormalAO = inverseTransformDirection(normal, viewMatrix);",
+          "float floorWeight = 1.0 - abs(worldNormalAO.y);",
+          "float floorFall = smoothstep(0.0, 0.45, vLightPoint.y);",
+          "gl_FragColor.rgb *= mix(1.0, mix(0.8, 1.0, floorFall), floorWeight * floorAO);",
+          "#include <tonemapping_fragment>",
+        ].join("\n"),
+      )
       .replace("#include <lights_fragment_end>", [
         "#include <lights_fragment_end>",
         "for (int side = 0; side < 2; side++) {",
