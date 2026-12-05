@@ -158,26 +158,44 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
   let prevDir = null;
   let prevOffset = 0;
   let prevVertex = null;
-  const arc = (vertex, from, to, radius, z) => {
+  const arc = (vertex, from, toAngle, radiusFrom, radiusTo, z) => {
     const a1 = Math.atan2(from.y - vertex.y, from.x - vertex.x);
-    const a2 = Math.atan2(to.y - vertex.y, to.x - vertex.x);
+    const a2 = toAngle;
     let delta = (a2 - a1 + Math.PI * 2) % (Math.PI * 2);
     const direction = delta <= Math.PI ? 1 : -1;
     if (delta > Math.PI) delta = Math.PI * 2 - delta;
     const steps = Math.max(1, Math.ceil(delta / (stepDeg * Math.PI / 180)));
     for (let i = 1; i <= steps; i += 1) {
-      const angle = a1 + direction * delta * i / steps;
+      const share = i / steps;
+      const angle = a1 + direction * delta * share;
+      const radius = radiusFrom + (radiusTo - radiusFrom) * share;
       out.push({ x: vertex.x + radius * Math.cos(angle), y: vertex.y + radius * Math.sin(angle), z });
     }
   };
-  for (const [from, to, offsetMm] of edges) {
+  for (let edgeIndex = 0; edgeIndex < edges.length; edgeIndex += 1) {
+    const [from, to, offsetMm] = edges[edgeIndex];
     const length = xy(from, to);
     if (length < 1e-6) {
-      // Спуск/подъём: смещения в плане нет, кабель идёт по оси.
-      if (!prevEnd) out.push({ x: from.x, y: from.y, z: zOf(from) ?? prevEnd?.z ?? null });
-      out.push({ x: to.x, y: to.y, z: zOf(to) ?? prevEnd?.z ?? null });
-      prevEnd = { x: to.x, y: to.y, z: zOf(to) ?? prevEnd?.z ?? null };
-      prevDir = null; prevOffset = offsetMm; prevVertex = to;
+      // Спуск/подъём по стене: смещение в плане берётся от соседнего
+      // горизонтального ребра — пучок на стене идёт тем же ровным рядом, что
+      // на потолке, а не сходится в одну точку у щита.
+      let dir = prevDir;
+      if (!dir) {
+        for (let k = edgeIndex + 1; k < edges.length; k += 1) {
+          const [nextFrom, nextTo] = edges[k];
+          const nextLength = xy(nextFrom, nextTo);
+          if (nextLength > 1e-6) { dir = { x: (nextTo.x - nextFrom.x) / nextLength, y: (nextTo.y - nextFrom.y) / nextLength }; break; }
+        }
+      }
+      const nx = dir ? -dir.y : 0, ny = dir ? dir.x : 0;
+      const zFrom = zOf(from) ?? prevEnd?.z ?? null;
+      const zTo = zOf(to) ?? zFrom;
+      const a = { x: from.x + nx * offsetMm, y: from.y + ny * offsetMm, z: zFrom };
+      const b = { x: to.x + nx * offsetMm, y: to.y + ny * offsetMm, z: zTo };
+      if (!prevEnd) out.push(a);
+      else if (xy(prevEnd, a) > 1e-6) out.push(a);
+      out.push(b);
+      prevEnd = b; prevOffset = offsetMm; prevVertex = to;
       continue;
     }
     const nx = -(to.y - from.y) / length, ny = (to.x - from.x) / length;
@@ -191,11 +209,19 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
       const angle = prevDir ? prevDir.x * dir.y - prevDir.y * dir.x : 0;
       const straight = prevDir && Math.abs(angle) < 1e-9;
       const jump = xy(prevEnd, a);
-      if (!straight && jump > 1e-6 && Math.abs(prevOffset) > 1e-6 && Math.abs(offsetMm - prevOffset) < 1e-6 && prevVertex) {
-        // Поворот с тем же смещением — дуга своего радиуса вокруг вершины.
-        arc(prevVertex, prevEnd, a, Math.abs(offsetMm), z);
+      if (!straight && jump > 1e-6 && prevVertex) {
+        // Поворот: дуга со своим радиусом вокруг вершины. При смене смещения
+        // (отвод из пучка) радиус переходит от места в пучке к нулю — отвод
+        // скругляется спиралью, а не зигзагом 135° + 45°.
+        const normalOf = (edgeDir, edgeOffset) => {
+          const n = { x: -edgeDir.y, y: edgeDir.x };
+          return edgeOffset < 0 ? { x: -n.x, y: -n.y } : n;
+        };
+        const n1 = normalOf(prevDir, prevOffset);
+        const n2 = normalOf(dir, offsetMm);
+        arc(prevVertex, prevEnd, Math.atan2(n2.y, n2.x), Math.abs(prevOffset), Math.abs(offsetMm), z);
       } else if (jump > 1e-6) {
-        // Стык полос разного состава или конец спуска: короткий переход.
+        // Стык полос разного состава на прямой или конец спуска: короткий переход.
         out.push(a);
       }
     }
@@ -269,27 +295,63 @@ export function routingLaidCablePaths(project, geometry, options = {}) {
   return cached.get(key).paths;
 }
 
-/** Предложение порядка кабелей в полосе от щита: сначала те, кто заканчивается
- * на этом участке (уходят с конца), затем остальные по остатку пути. Порядок
- * только предлагается — инженер переставляет, режет на ряды и сохраняет сам. */
+/** Предложение порядка кабелей в полосе от щита. Кабели группируются по
+ * стороне ухода с участка: уходящие направо — справа, налево — слева,
+ * продолжающие прямо и заканчивающиеся на оси — по центру. Так отвод не
+ * пересекает соседей, а пучок у щита уже стоит в порядке будущих поворотов.
+ * Внутри стороны порядок — по остатку пути. Предложение можно править. */
 export function routingLayoutOrderProposal(project, segmentId, geometry = null) {
   const segment = (project.routingSegments || []).find(row => row.id === segmentId);
   if (!segment) return null;
   const cables = (project.routingCables || []).filter(cable => (cable.walk || []).some(step => step.segmentId === segmentId));
   if (!cables.length) return null;
   const segmentById = new Map((geometry?.segments || []).map(row => [row.id, row]));
+  const nodesById = new Map((project.routingNodes || []).map(row => [row.id, row]));
   const lengthOf = id => {
     const known = segmentById.get(id)?.lengthMm;
     return Number.isFinite(known) ? known : 0;
   };
-  const exits = cables.map(cable => {
-    const index = (cable.walk || []).findIndex(step => step.segmentId === segmentId);
-    const remainingMm = (cable.walk || []).slice(index + 1).reduce((sum, step) => sum + lengthOf(step.segmentId), 0);
-    return { cableId: cable.id, label: String(cable.label || cable.id), remainingMm, ends: index === (cable.walk || []).length - 1 };
-  });
-  exits.sort((left, right) => left.ends === right.ends
-    ? left.remainingMm - right.remainingMm || left.label.localeCompare(right.label, "ru")
-    : left.ends ? -1 : 1);
+  const turnOf = cable => {
+    const walk = cable.walk || [];
+    const index = walk.findIndex(step => step.segmentId === segmentId);
+    if (index < 0) return { turn: "straight", remainingMm: 0 };
+    const current = segmentById.get(walk[index].segmentId);
+    const currentPoints = current?.points?.length ? (walk[index].reverse ? [...current.points].reverse() : current.points) : [];
+    const a = currentPoints.at(-2) || currentPoints[0];
+    const b = currentPoints.at(-1);
+    const dirIn = a && b ? { x: b.x - a.x, y: b.y - a.y } : null;
+    const remainingMm = walk.slice(index + 1).reduce((sum, step) => sum + lengthOf(step.segmentId), 0);
+    let dirOut = null;
+    if (index === walk.length - 1) {
+      // Кабель заканчивается на участке: сторона — по его конечной точке.
+      const end = nodesById.get(cable.to?.nodeId);
+      const endPoint = end?.position;
+      if (endPoint && b) dirOut = { x: endPoint.xMm - b.x, y: endPoint.yMm - b.y };
+    } else {
+      const next = segmentById.get(walk[index + 1].segmentId);
+      const nextPoints = next?.points?.length ? (walk[index + 1].reverse ? [...next.points].reverse() : next.points) : [];
+      const c = nextPoints[1] || nextPoints[0];
+      if (b && c) dirOut = { x: c.x - b.x, y: c.y - b.y };
+    }
+    if (!dirIn || !dirOut) return { turn: "straight", remainingMm };
+    const lenIn = Math.hypot(dirIn.x, dirIn.y);
+    const lenOut = Math.hypot(dirOut.x, dirOut.y);
+    const sine = lenIn && lenOut ? (dirIn.x * dirOut.y - dirIn.y * dirOut.x) / (lenIn * lenOut) : 0;
+    // Порог 10°: меньшие изломы — та же сторона, пучок от них не пересекается.
+    const turn = sine > 0.17 ? "left" : sine < -0.17 ? "right" : "straight";
+    return { turn, remainingMm };
+  };
+  const exits = cables.map(cable => ({
+    cableId: cable.id,
+    label: String(cable.label || cable.id),
+    ...turnOf(cable),
+    ends: (cable.walk || []).findIndex(step => step.segmentId === segmentId) === (cable.walk || []).length - 1,
+  }));
+  // Прямые — по центру, направо и налево — по своим сторонам пучка.
+  const rank = turn => turn === "straight" ? 1 : turn === "right" ? 0 : 2;
+  exits.sort((left, right) => rank(left.turn) - rank(right.turn)
+    || right.remainingMm - left.remainingMm
+    || left.label.localeCompare(right.label, "ru"));
   const neighbors = [...new Set([segment.fromNodeId, segment.toNodeId].flatMap(nodeId =>
     (project.routingSegments || []).filter(row => row.id !== segmentId && (row.fromNodeId === nodeId || row.toNodeId === nodeId)).map(row => row.id)))];
   return { segmentId, order: exits.map(row => row.cableId), rows: [exits.map(row => row.cableId)], exits, neighbors };

@@ -54,7 +54,7 @@ test('раскладка: форма проверяет ширину, зазор
 import * as model from '../src/model.js';
 import * as geometry from '../src/routing/geometry.js';
 import * as presentation from '../src/routing/presentation.js';
-import { routingLaidCablePath, routingLayoutOrderProposal, routingAutoLayout, routingAutoLayoutMap, routingLaidCablePaths } from '../src/routing/layout.js';
+import { routingLaidCablePath, routingLayoutOrderProposal, routingAutoLayout, routingAutoLayoutMap, routingLaidCablePaths, routingOffsetPolyline } from '../src/routing/layout.js';
 import { routingEditPatch } from '../src/routing/editing.js';
 import { buildCalculationInput } from '../src/routing/calculations.js';
 
@@ -117,7 +117,7 @@ test('монтажная ведомость раскладки: кабели в 
   assert.ok(String(row[2]).includes('10'), 'занятая ширина из диаметра');
 });
 
-test('порядок от щита: сначала уходящие с участка, затем по остатку пути, соседи названы', () => {
+test('порядок от щита: по стороне ухода — направо справа, прямо по центру, налево слева', () => {
   const project = {
     routingSegments: [
       { id: '1', fromNodeId: 'n1', toNodeId: 'n2' },
@@ -125,10 +125,11 @@ test('порядок от щита: сначала уходящие с учас�
       { id: '3', fromNodeId: 'n2', toNodeId: 'n4' },
     ],
     routingCables: [
-      { id: 'a', label: 'Длинный', walk: [{ segmentId: '1' }, { segmentId: '3' }] },
-      { id: 'b', label: 'Короткий', walk: [{ segmentId: '1' }, { segmentId: '2' }] },
-      { id: 'c', label: 'Кончается', walk: [{ segmentId: '1' }] },
+      { id: 'a', label: 'Направо', walk: [{ segmentId: '1' }, { segmentId: '3' }] },
+      { id: 'b', label: 'Налево', walk: [{ segmentId: '1' }, { segmentId: '2' }] },
+      { id: 'c', label: 'Прямо', walk: [{ segmentId: '1' }] },
     ],
+    routingNodes: [],
   };
   const geometry = { segments: [
     { id: '1', lengthMm: 100, points: [{ x: 0, y: 0, z: 0 }, { x: 100, y: 0, z: 0 }] },
@@ -136,10 +137,10 @@ test('порядок от щита: сначала уходящие с учас�
     { id: '3', lengthMm: 200, points: [{ x: 100, y: 0, z: 0 }, { x: 100, y: -200, z: 0 }] },
   ] };
   const proposal = routingLayoutOrderProposal(project, '1', geometry);
-  assert.deepEqual(proposal.order, ['c', 'b', 'a'], 'сначала уходящий с участка, затем короткий остаток');
-  assert.deepEqual(proposal.rows, [['c', 'b', 'a']]);
+  assert.deepEqual(proposal.order, ['a', 'c', 'b'], 'направо — справа, прямо — центр, налево — слева');
+  assert.deepEqual(proposal.rows, [['a', 'c', 'b']]);
+  assert.deepEqual(proposal.exits.map(row => row.turn), ['right', 'straight', 'left']);
   assert.deepEqual(proposal.neighbors.sort(), ['2', '3']);
-  assert.equal(proposal.exits[0].ends, true);
 });
 
 test('типовой диаметр по типу кабеля: называется типовым, проектный и паспорт главнее', () => {
@@ -220,4 +221,19 @@ test('клик по разведённой линии выбирает ближ�
   assert.equal(hitSecond.cableIds[0], second.id, 'клик по линии второго кабеля (смещение 13 мм) выбирает его');
   const hitFirst = hitRoutingPlan(items, { x: 1500, y: 4 }, view);
   assert.equal(hitFirst.cableIds[0], first.id, 'клик по линии первого кабеля выбирает его');
+});
+
+test('спуск по стене не собирает пучок в точку: смещение продолжается с потолка', () => {
+  // Спуск от щита вниз по стене, затем горизонталь по потолку.
+  const edges = [
+    [{ x: 100, y: 100, z: 1600 }, { x: 100, y: 100, z: 1000 }, 13],
+    [{ x: 100, y: 100, z: 1000 }, { x: 400, y: 100, z: 1000 }, 13],
+  ];
+  const points = routingOffsetPolyline(edges);
+  assert.equal(points.length, 3, 'вертикаль и горизонталь одной полилинией');
+  assert.ok(Math.abs(points[0].y - 113) < 1e-6, 'смещение 13 мм и на стене: ' + JSON.stringify(points[0]));
+  assert.ok(Math.abs(points[1].y - 113) < 1e-6 && Math.abs(points[2].y - 113) < 1e-6, 'горизонталь продолжает ту же линию пучка');
+  assert.equal(points[0].z, 1600);
+  assert.equal(points[2].z, 1000);
+  assert.ok(Math.abs(points[2].x - 400) < 1e-6);
 });
