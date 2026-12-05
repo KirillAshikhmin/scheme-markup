@@ -108,8 +108,9 @@ test('индивидуальная ось: кабель режет угол по
   assert.equal(laid.laid, true);
   assert.ok(Math.abs(laid.axisLengthMm - 6000) < 1e-6, 'ось — два катета по 3000');
   assert.ok(laid.lengthMm < laid.axisLengthMm, 'линия внутри пучка короче оси: кабель не огибает осевую вершину');
-  assert.ok(Math.abs(laid.lengthMm - (2 * (3000 - 5 - 60) + Math.PI * 60 / 2)) < 0.2, 'угол срезан по своей линии и скруглён дугой 60 мм (хорды 10° дают доли миллиметра)');
-  assert.equal(Math.round(laid.points[0].y), 5, 'первый участок сдвинут в сторону пучка');
+  assert.ok(Math.abs(laid.lengthMm - (2995 - 60 + Math.PI * 60 / 2 + (3000 - 60))) < 0.2, 'угол срезан по своей линии и скруглён дугой 60 мм (хорды 10° дают доли миллиметра)');
+  assert.equal(Math.round(laid.points[0].x), 0, 'маршрут начинается в узле шкафа');
+  assert.equal(Math.round(laid.points[0].y), 0, 'первый участок идёт по оси: выход из шкафа, место в пучке — после поворота');
   assert.ok(laid.points.length > 5, 'дуга на повороте разбита на отрезки');
   const input = buildCalculationInput(project);
   assert.ok(Math.abs(input.input.cables[0].routeMm - laid.lengthMm) < 1e-6, 'расчёт длины берёт индивидуальную ось');
