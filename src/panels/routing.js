@@ -29,7 +29,7 @@ import { routingEditPatch, routingAffectedCables } from "../routing/editing.js";
 import { routingPlanItems, drawRoutingPlan, hitRoutingPlan, routingPlanLegend, routingPlanLabels, layoutRoutingLabels, drawRoutingLabels } from "../routing/render.js";
 import { ROUTING_SYSTEM_ORDER, routingSystemPaint, routingSystemList, routingSystemText } from "../routing/systemStyle.js";
 import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry, routingLedGeometry, routingLedHostGeometry, routingLedHostStamp, routingLedPoint } from "../routing/geometry.js";
-import { validateRouting } from "../routing/checks.js";
+import { routingCheckRequest, routingCheckCancel, routingCheckCached } from "../routingCheckClient.js";
 import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingRoomIndex, routingIssueRooms, routingSelectionCableIds, routingLineMarks } from "../routing/presentation.js";
 import { canvasCommit } from "../canvas.js";
 import { drawDrawing, drawMeasure, drawingUnitBridge, drawFont, draftSnap } from "../render.js";
@@ -206,6 +206,7 @@ function mountRouting(host, api) {
   const volumeKeys=new Set(),volumeTouches=new Map();
   root.dataset.display=display; root.dataset.pane="";
   let editSelection = null;
+  let routeEditCableId = null;
   let gesture = null;
   let planItems = null;
   let labelItems = [];
@@ -426,7 +427,7 @@ function mountRouting(host, api) {
     const measured=measuring() && measureEnds("drawing",measureKeyOf(state));
     if(measured?.from && measured.to)drawMeasure(ctx,bridge.toScreen(measured.from),bridge.toScreen(measured.to),measureDrawingLines(measured.from,measured.to));
     const shown = gesture?.previewData || data;
-    planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, routingSelectionCableIds(state.project, state.routingSelection));
+    planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, routingSelectionCableIds(state.project, state.routingSelection), shown.problems);
     const passageById = new Map((data.passages || []).map(passage => [passage.id, passage]));
     for (const obstacle of planItems.obstacles) if (obstacle.kind === "passage") obstacle.passageConfirmed = passageById.get(obstacle.id)?.confirmed === true;
     const legendItems=routingPlanLegend(planItems),nextLegend=JSON.stringify(legendItems.map(row=>[row.key,row.mark]));
@@ -560,11 +561,15 @@ function mountRouting(host, api) {
       if(routingTraceLinesForMark(getState().project,markId).length)actions.append(uiButton(strings.routingTerminals.traceTitle+" · "+labelOf(getState().project,markId),{attrs:{"data-routing-trace-mark":markId},on:{click:()=>routingTraceDialog(api,{markId})}}));
     }
     for (const issue of cable.path.problems) right.append(uiEl("p", { class: "routing-error", text: text(issue.messageKey, issue.args) }));
+    if (routeEditCableId && routeEditCableId !== cable.id) routeEditCableId = null;
     if (appAllows("editRouting", getState())) {
+      actions.append(uiButton(routeEditCableId === cable.id ? words.routeEditClose : words.routeEdit, { attrs: { "data-routing-route-edit": cable.id }, on: { click: () => { routeEditCableId = routeEditCableId === cable.id ? null : cable.id; revealProperties(); showProperties(); paint(); } } }));
       actions.append(uiButton(words.plannerBuild, { attrs: { "data-routing-plan-selected": "" }, on: { click: () => showPlanner([cable.id]) } }));
       actions.append(uiButton(strings.electricalProject.split,{attrs:{"data-routing-junction":cable.id},on:{click:()=>showJunctionForm(cable.id,editSelection?.kind==="segment"?editSelection.id:null)}}));
       actions.append(uiButton(strings.routingCalculation.passports,{attrs:{"data-routing-cable-passports":cable.id},on:{click:()=>openRoutingCalculation(api,{cableId:cable.id})}}));
-      showRouteEditor(cable);
+      // Редактор трассы — только по кнопке или двойному клику. Одиночный
+      // клик по кабелю оставляет выделение и карточку.
+      if (routeEditCableId === cable.id) showRouteEditor(cable);
       right.append(uiButton(words.delete, { class: "ui-btn ui-btn--danger", on: { click: () => {
         const state = getState();
         const result = applyRoutingPatch(state.project, { remove: { routingCables: [cable.id] } });
@@ -1065,26 +1070,24 @@ function mountRouting(host, api) {
   let checksCancelled = false;
   let checksToken = 0;
   function ensureChecks(project) {
+    const cached = routingCheckCached(project);
+    if (cached) { checksProject = project; checksIssues = cached; return cached; }
     if (checksProject === project) return checksIssues;
     if (checksPending) return null;
     checksProject = project; checksIssues = null; checksPending = true; checksCancelled = false;
     const token = ++checksToken;
-    // Даём браузеру нарисовать план до тяжёлой проверки: иначе первый кадр
-    // «Кабелей» ждёт полный перебор пар и участков.
-    setTimeout(() => {
-      const issues = validateRouting(project, { geometry: buildRoutingGeometry(project) });
-      if (token !== checksToken || checksCancelled || getState().project !== project) {
-        if (token === checksToken) { checksPending = false; checksCancelled = false; checksProject = null; }
-        return;
-      }
-      checksIssues = issues; checksPending = false; render();
-    }, 200);
+    routingCheckRequest(project, null, result => {
+      if (token !== checksToken || checksCancelled || getState().project !== project) return;
+      if (result.error) { checksPending = false; checksProject = null; render(); return; }
+      checksIssues = result.issues; checksPending = false; render();
+    });
     return null;
   }
   function cancelChecks() {
     // Отмена оставляет редакцию без результата: автоматически заново не
     // запускаем, пока инженер явно не нажмёт «Проверить».
     checksCancelled = true; checksToken += 1; checksPending = false;
+    routingCheckCancel();
     checksProject = getState().project; checksIssues = null;
     render();
   }
@@ -1174,6 +1177,24 @@ function mountRouting(host, api) {
     }
     return best;
   }
+  function volumeMarkAt(point){
+    const places=volumeSceneData?.marks||[];
+    if(!places.length)return null;
+    const overlay=volumeOverlayData;
+    const origin=overlay?.originMm,base=overlay?.baseMm;
+    const camera={at:freeCamera.eye,yaw:freeCamera.yaw,pitch:freeCamera.pitch};
+    const box={width:canvas.clientWidth,height:canvas.clientHeight};
+    let best=null;
+    for(const place of places){
+      if(!place?.anchor||!place.markId)continue;
+      const local=origin?{x:place.anchor.x-origin.x,y:place.anchor.y-origin.y,z:place.anchor.z-base}:place.anchor;
+      const at=volumeScreenAt(local,camera,box);
+      if(!at)continue;
+      const distance=Math.hypot(point.x-at.x,point.y-at.y);
+      if(distance<=16&&(!best||distance<best.distance))best={markId:place.markId,distance};
+    }
+    return best;
+  }
   function volumeNodeAt(point){
     const nodes=volumeOverlayData?.nodes||[];
     const camera={at:freeCamera.eye,yaw:freeCamera.yaw,pitch:freeCamera.pitch};
@@ -1189,6 +1210,8 @@ function mountRouting(host, api) {
   }
   function volumePickCable(point){
     if(!appAllows("viewRouting",getState()))return;
+    const mark=volumeMarkAt(point);
+    if(mark?.markId){setState({routingSelection:{kind:"mark",id:mark.markId}});return;}
     const node=volumeNodeAt(point);
     if(node?.node?.id){setState({routingSelection:{kind:"node",id:node.node.id}});return;}
     const hit=volumeCableAt(point);
@@ -1770,6 +1793,15 @@ function mountRouting(host, api) {
     if (!appAllows("editRouting", getState()) || form || display!=="plan") return;
     const point = pointOf(event);
     const hit = planItems && hitRoutingPlan(planItems, point, view);
+    if (hit?.kind === "segment" && hit.cableIds?.length) {
+      const state = getState();
+      const cableId = hit.cableIds.includes(state.routingSelection?.id) ? state.routingSelection.id : hit.cableIds[0];
+      routeEditCableId = cableId;
+      if (state.routingSelection?.id !== cableId) setState({ routingSelection: { kind: "cable", id: cableId } });
+      revealProperties();
+      showProperties(); paint();
+      return;
+    }
     if (hit?.kind === "node") { const error = errorNode(); right.append(error); applyEdit({ kind: "removeBend", nodeId: hit.id }, error); return; }
     const label = routingLabelAt(point);
     if (label?.kind === "mark" && label.markIds?.length) { routingTraceDialog(api, { markId: label.markIds[0] }); return; }

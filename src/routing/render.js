@@ -9,7 +9,7 @@ function routingSegmentSystems(cables) {
   return routingSystemList(cables.flatMap(cable => cable?.systems?.length ? cable.systems : cable?.system ? [cable.system] : []));
 }
 
-export function routingPlanItems(geometry, cables, schemeId, selectedCableId = null) {
+export function routingPlanItems(geometry, cables, schemeId, selectedCableId = null, issues = null) {
   const floor = geometry.floors.find(item => item.schemeId === schemeId);
   const origin = floor?.originMm || { x: 0, y: 0 };
   const nodes = new Map(geometry.nodes.map(node => [node.id, node]));
@@ -29,7 +29,7 @@ export function routingPlanItems(geometry, cables, schemeId, selectedCableId = n
     ownersBySegment.get(step.segmentId).push(cable);
   }
   const issuesBySegment = new Map();
-  for (const issue of geometry.problems || []) for (const ref of issue.refs || []) if (ref.collection === "routingSegments") {
+  for (const issue of issues || geometry.problems || []) for (const ref of issue.refs || []) if (ref.collection === "routingSegments") {
     if (!issuesBySegment.has(ref.id)) issuesBySegment.set(ref.id, []);
     issuesBySegment.get(ref.id).push(issue);
   }
