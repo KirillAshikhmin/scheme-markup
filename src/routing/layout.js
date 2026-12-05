@@ -166,6 +166,27 @@ export function routingSegmentLayout(project, segmentId) {
   };
 }
 
+/** Первый вывод из шкафа — вертикально: наклонный первый участок
+ * заменяется прямым углом, первая нога идёт вдоль стены шкафа. Остальные
+ * участки остаются маршрутом объекта. */
+export function routingFirstLegPath(points) {
+  const out = [];
+  const push = point => {
+    const last = out[out.length - 1];
+    if (!last || Math.hypot(point.x - last.x, point.y - last.y) > 1e-6 || Math.abs((point.z ?? 0) - (last.z ?? 0)) > 1e-6) out.push(point);
+  };
+  if (points.length) out.push(points[0]);
+  for (let index = 1; index < points.length; index += 1) {
+    const from = points[index - 1], to = points[index];
+    const dx = to.x - from.x, dy = to.y - from.y;
+    if (Math.abs(dx) < 1e-6 || Math.abs(dy) < 1e-6) { push(to); continue; }
+    const elbow = { x: from.x, y: to.y, z: from.z };
+    push(elbow);
+    push(to);
+  }
+  return out;
+}
+
 /** Смещённая полилиния с дугами на углах. Каждое ребро несёт своё смещение
  * (место в пучке). Кабель идёт по своей линии: на повороте две смещённые
  * линии пересекаются, и угол скругляется дугой радиуса изгиба — кабель не
@@ -431,8 +452,10 @@ export function routingLaidCablePath(project, cableId, geometry, options = {}) {
     const step = walk[walkIndex];
     const segment = segmentById.get(step.segmentId);
     if (!segment?.points?.length) return remember(null);
-    const source = step.reverse ? [...segment.points].reverse() : segment.points;
-    axisLengthMm += Number.isFinite(segment.lengthMm) ? segment.lengthMm : source.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - source[index].x, point.y - source[index].y, point.z - source[index].z), 0);
+    const raw = step.reverse ? [...segment.points].reverse() : segment.points;
+    // Первый вывод из шкафа — вертикально вдоль его стены.
+    const source = walkIndex === 0 ? routingFirstLegPath(raw) : raw;
+    axisLengthMm += source.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - source[index].x, point.y - source[index].y, point.z - source[index].z), 0);
     const layout = layoutOf(segment.id);
     // Без заданной или автоматической раскладки старый объект остаётся на
     // общей оси: показанные смещения — ещё не принятая раскладка.
@@ -447,7 +470,7 @@ export function routingLaidCablePath(project, cableId, geometry, options = {}) {
     // начинается в самом узле: провода выходят из шкафа, а не сбоку от
     // него; своё место в пучке кабель занимает на длинном участке.
     const firstPlanarLength = source.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - source[index].x, point.y - source[index].y), 0);
-    if (walkIndex === 0 && place && firstPlanarLength < 300) offsetMm = 0;
+    if (walkIndex === 0 && place && walk.length > 1) offsetMm = 0;
     // Короткий участок не вмещает своё место в пучке: смещение на нём
     // заставило бы кабель вернуться назад. Он проходит стык по оси, а место
     // занимает на длинном участке.
