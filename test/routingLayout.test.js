@@ -50,3 +50,93 @@ test('раскладка: форма проверяет ширину, зазор
   assert.equal(routingSegmentLayoutValid({ side: 'up' }), false);
   assert.equal(routingSegmentLayoutValid({ rows: [['1'], '2'] }), false);
 });
+
+import * as model from '../src/model.js';
+import * as geometry from '../src/routing/geometry.js';
+import * as presentation from '../src/routing/presentation.js';
+import { routingLaidCablePath, routingLayoutOrderProposal } from '../src/routing/layout.js';
+import { routingEditPatch } from '../src/routing/editing.js';
+import { buildCalculationInput } from '../src/routing/calculations.js';
+
+function bentCable(layout) {
+  const made = model.addScheme(model.createProject(), { name: 'Этаж', width: 1000, height: 500 });
+  const schemeId = made.scheme.id;
+  const pos = (x, y) => ({ xMm: x, yMm: y, zRef: 'floor', offsetMm: 1000 });
+  let project = model.createRoutingLine(made.project, { label: 'Сила', system: 'power',
+    source: { label: 'Щит', schemeId, position: pos(0, 0) },
+    recipients: [{ label: 'Нагрузка', schemeId, position: pos(3000, 3000) }] }).project;
+  const bend = routingEditPatch(project, { kind: 'insertBend', segmentId: project.routingSegments[0].id, position: pos(3000, 0) });
+  project = model.applyRoutingPatch(project, bend.patch).project;
+  const cable = project.routingCables[0];
+  return model.applyRoutingPatch(project, { put: {
+    routingCables: [{ ...cable, layout: { diameterMm: 10 } }],
+    routingSegments: project.routingSegments.map(segment => ({ ...segment, layout: { widthMm: 40, side: 'left' } })),
+  } }).project;
+}
+
+test('индивидуальная ось: на повороте кабель в пучке идёт длиннее общей оси', () => {
+  const project = bentCable();
+  const laid = routingLaidCablePath(project, project.routingCables[0].id, geometry.buildRoutingGeometry(project));
+  assert.equal(laid.laid, true);
+  assert.ok(Math.abs(laid.axisLengthMm - 6000) < 1e-6, 'ось — два катета по 3000');
+  assert.ok(laid.lengthMm > laid.axisLengthMm, 'переход между смещёнными концами длиннее вершины');
+  assert.ok(Math.abs(laid.lengthMm - (6000 + 5 * Math.sqrt(2))) < 1e-6, 'смещение 5 мм на каждом участке даёт диагональ 5√2');
+  assert.equal(Math.round(laid.points[0].y), 5, 'первый участок сдвинут в сторону пучка');
+  const input = buildCalculationInput(project);
+  assert.ok(Math.abs(input.input.cables[0].routeMm - laid.lengthMm) < 1e-6, 'расчёт длины берёт индивидуальную ось');
+  assert.equal(input.input.cables[0].laidPath.laid, true);
+});
+
+test('без раскладки остаётся общая ось, состояние названо', () => {
+  const made = model.addScheme(model.createProject(), { name: 'Этаж', width: 1000, height: 500 });
+  const schemeId = made.scheme.id;
+  const pos = (x, y) => ({ xMm: x, yMm: y, zRef: 'floor', offsetMm: 1000 });
+  let project = model.createRoutingLine(made.project, { label: 'Сила', system: 'power',
+    source: { label: 'Щит', schemeId, position: pos(0, 0) },
+    recipients: [{ label: 'Нагрузка', schemeId, position: pos(3000, 0) }] }).project;
+  const laid = routingLaidCablePath(project, project.routingCables[0].id, geometry.buildRoutingGeometry(project));
+  assert.equal(laid.laid, false);
+  assert.equal(laid.lengthMm, laid.axisLengthMm);
+  const view = presentation.buildRoutingView(project);
+  const pages = presentation.buildRoutingSheets(view, null, { schemes: project.schemes, schemeIds: [schemeId] });
+  const table = pages.find(page => page.kind === 'segmentLayouts');
+  assert.ok(table);
+  assert.ok(table.rows[0].some(cell => String(cell).includes('Раскладка не задана')));
+});
+
+test('монтажная ведомость раскладки: кабели в физическом порядке и ширина полосы', () => {
+  const project = bentCable();
+  const view = presentation.buildRoutingView(project);
+  const pages = presentation.buildRoutingSheets(view, null, { schemes: project.schemes, schemeIds: [project.schemes[0].id] });
+  const table = pages.find(page => page.kind === 'segmentLayouts');
+  assert.ok(table, 'ведомость раскладки есть в комплекте');
+  const row = table.rows[0];
+  assert.ok(String(row[1]).includes('Сила'), 'кабель назван в порядке укладки');
+  assert.ok(String(row[1]).includes('Ø10'));
+  assert.ok(String(row[2]).includes('10'), 'занятая ширина из диаметра');
+});
+
+test('порядок от щита: сначала уходящие с участка, затем по остатку пути, соседи названы', () => {
+  const project = {
+    routingSegments: [
+      { id: '1', fromNodeId: 'n1', toNodeId: 'n2' },
+      { id: '2', fromNodeId: 'n2', toNodeId: 'n3' },
+      { id: '3', fromNodeId: 'n2', toNodeId: 'n4' },
+    ],
+    routingCables: [
+      { id: 'a', label: 'Длинный', walk: [{ segmentId: '1' }, { segmentId: '3' }] },
+      { id: 'b', label: 'Короткий', walk: [{ segmentId: '1' }, { segmentId: '2' }] },
+      { id: 'c', label: 'Кончается', walk: [{ segmentId: '1' }] },
+    ],
+  };
+  const geometry = { segments: [
+    { id: '1', lengthMm: 100, points: [{ x: 0, y: 0, z: 0 }, { x: 100, y: 0, z: 0 }] },
+    { id: '2', lengthMm: 50, points: [{ x: 100, y: 0, z: 0 }, { x: 100, y: 50, z: 0 }] },
+    { id: '3', lengthMm: 200, points: [{ x: 100, y: 0, z: 0 }, { x: 100, y: -200, z: 0 }] },
+  ] };
+  const proposal = routingLayoutOrderProposal(project, '1', geometry);
+  assert.deepEqual(proposal.order, ['c', 'b', 'a'], 'сначала уходящий с участка, затем короткий остаток');
+  assert.deepEqual(proposal.rows, [['c', 'b', 'a']]);
+  assert.deepEqual(proposal.neighbors.sort(), ['2', '3']);
+  assert.equal(proposal.exits[0].ends, true);
+});

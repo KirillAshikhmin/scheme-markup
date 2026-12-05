@@ -6,6 +6,7 @@ import { routingContactKey } from "./terminals.js";
 import { electricalNodeLoad } from "./electricalProject.js";
 import { pointInOutline } from "../model.js";
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry, routingPointWorld } from "./geometry.js";
+import { routingLaidCablePath } from "./layout.js";
 import { routingInputStamp, routingIssue, ROUTING_PROFILE_FIELDS, ROUTING_ELECTRICAL_FIELDS, routingConstraintValid, registerRoutingPlacementValidator } from "./model.js";
 import { routingRuleSet, lookupRoutingTable, routingCalculationCheck } from "./rules.js";
 
@@ -56,7 +57,11 @@ export function buildCalculationInput(project,selection={}) {
   const selected=c=>(!chosen.cableIds?.length||chosen.cableIds.includes(c.id))&&(!chosen.lineIds?.length||c.roles.some(r=>chosen.lineIds.includes(r.lineId)));
   const cables=(project.routingCables||[]).filter(selected).map(cable=>{
     const path=routingCablePath(project,cable.id,geometry);problems.push(...path.problems);
-    return {...structuredClone(cable),routeMm:path.lengthMm,path:structuredClone(path),allowanceResolved:allowanceFor(project,cable)};
+    // Заданная раскладка даёт каждому кабелю свою ось: на поворотах она
+    // длиннее общей оси. Старый проект без раскладки остаётся на оси.
+    const laid=project.routingSegments?.some(segment=>segment.layout&&cable.walk.some(step=>step.segmentId===segment.id))
+      ? routingLaidCablePath(project,cable.id,geometry):null;
+    return {...structuredClone(cable),routeMm:laid?.laid?laid.lengthMm:path.lengthMm,path:structuredClone(path),laidPath:laid?{lengthMm:laid.lengthMm,axisLengthMm:laid.axisLengthMm,laid:laid.laid}:null,allowanceResolved:allowanceFor(project,cable)};
   });
   const lineIds=new Set(cables.flatMap(c=>c.roles.map(r=>r.lineId)));
   const lines=(project.routingLines||[]).filter(line=>!chosen.cableIds?.length&&!chosen.lineIds?.length||lineIds.has(line.id)||chosen.lineIds?.includes(line.id)).map(line=>({...structuredClone(line),load:calculationLoad(project,line)}));

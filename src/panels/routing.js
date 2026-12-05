@@ -31,7 +31,7 @@ import { routingPlanItems, drawRoutingPlan, hitRoutingPlan, routingPlanLegend, r
 import { ROUTING_SYSTEM_ORDER, routingSystemPaint, routingSystemList, routingSystemText } from "../routing/systemStyle.js";
 import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry, routingLedGeometry, routingLedHostGeometry, routingLedHostStamp, routingLedPoint } from "../routing/geometry.js";
 import { routingCheckRequest, routingCheckCancel, routingCheckCached } from "../routingCheckClient.js";
-import { routingSegmentLayout } from "../routing/layout.js";
+import { routingSegmentLayout, routingLayoutOrderProposal } from "../routing/layout.js";
 import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingRoomIndex, routingIssueRooms, routingSelectionCableIds, routingLineMarks } from "../routing/presentation.js";
 import { canvasCommit } from "../canvas.js";
 import { drawDrawing, drawMeasure, drawingUnitBridge, drawFont, draftSnap } from "../render.js";
@@ -536,7 +536,8 @@ function mountRouting(host, api) {
     const cable = data?.selection?.kind==="cable" ? data.selected : null;
     if (!cable) { right.append(uiEl("p", { text: words.select })); return; }
     const systemsLabel = routingSystemText(cable.systems?.length ? cable.systems : cable.system ? [cable.system] : [], words.systems);
-    right.append(uiEl("h3", { text: cable.label }), uiEl("p", { text: (cable.fromLabel || words.missing) + " → " + (cable.toLabel || words.missing) }), uiEl("p", { text: cable.path.lengthMm === null ? words.missing : text("routing.length", { value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(cable.path.lengthMm / 1000) }) }), uiEl("p", { text: words[cable.status] }));
+    const pathLengthMm = cable.laidLengthMm ?? cable.path.lengthMm;
+    right.append(uiEl("h3", { text: cable.label }), uiEl("p", { text: (cable.fromLabel || words.missing) + " → " + (cable.toLabel || words.missing) }), uiEl("p", { text: pathLengthMm === null ? words.missing : text("routing.length", { value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(pathLengthMm / 1000) }) }), uiEl("p", { text: words[cable.status] }));
     if (systemsLabel) right.append(uiEl("p", { attrs: { "data-routing-cable-systems": cable.id }, text: text("routing.systemLine", { systems: systemsLabel }) }));
     // Общий путь: перечень физических кабелей этого пути. Группировка картинки
     // кабели не объединяет — выбрать можно каждый.
@@ -793,8 +794,23 @@ function mountRouting(host, api) {
       const height = numberInput(layout.heightMm, "layoutHeightMm", false); height.min = "0";
       const side = routingSelectControl(Object.entries(words.layoutSides), layout.side || "left");
       side.name = "layoutSide";
+      // Ряды и порядок: одна строка — один ряд, кабели через запятую. Полный
+      // порядок можно предложить от щита, но применяет его инженер.
+      const segmentCables = (project.routingCables || []).filter(cable => (cable.walk || []).some(step => step.segmentId === layoutSegment.id));
+      const cableLabelOf = id => segmentCables.find(cable => cable.id === id)?.label || id;
+      const rowsInput = uiEl("textarea", { class: "ui-input", value: (layout.rows?.length ? layout.rows : [segmentCables.map(cable => cable.id)]).map(row => row.map(cableLabelOf).join(", ")).join("\n"), attrs: { name: "layoutRows", rows: "3" } });
+      const rowsNote = uiEl("p", { class: "routing-note" });
+      const segmentNumbers = new Map((project.routingSegments || []).map((row, index) => [row.id, index + 1]));
+      const propose = uiButton(words.layoutOrderPropose, { attrs: { "data-routing-layout-order": "" }, on: { click: () => {
+        const proposal = routingLayoutOrderProposal(project, layoutSegment.id, buildRoutingGeometry(project, { constraints: false }));
+        if (!proposal) return;
+        rowsInput.value = proposal.rows.map(row => row.map(cableLabelOf).join(", ")).join("\n");
+        rowsNote.textContent = words.layoutOrderPreview + (proposal.neighbors.length
+          ? " " + text("routing.layoutOrderNeighbors", { list: proposal.neighbors.map(id => text("routingOutput.routeMark", { number: segmentNumbers.get(id) || id })).join(", ") }) : "");
+      } } });
       const layoutError = errorNode();
-      layoutForm.append(uiField(words.layoutWidth, width), uiField(words.layoutGap, gap), uiField(words.layoutHeight, height), uiField(words.layoutSide, side), layoutError, submitButton());
+      layoutForm.append(uiField(words.layoutWidth, width), uiField(words.layoutGap, gap), uiField(words.layoutHeight, height), uiField(words.layoutSide, side),
+        uiField(words.layoutRows, rowsInput), uiEl("p", { class: "routing-note", text: words.layoutRowsHint }), propose, rowsNote, layoutError, submitButton());
       layoutForm.addEventListener("submit", event => {
         event.preventDefault();
         if (!layoutForm.reportValidity()) return;
@@ -803,6 +819,14 @@ function mountRouting(host, api) {
           const value = numberValue(input);
           if (value == null) delete next[key]; else next[key] = value;
         }
+        const byLabel = new Map(segmentCables.map(cable => [String(cable.label || cable.id), cable.id]));
+        const validIds = new Set(segmentCables.map(cable => cable.id));
+        const rows = rowsInput.value.split(/\n/).map(line => line.split(",").map(value => value.trim()).filter(Boolean)).filter(row => row.length);
+        const mapped = rows.map(row => row.map(value => byLabel.get(value) || (validIds.has(value) ? value : null)));
+        if (mapped.some(row => row.some(id => !id))) { layoutError.textContent = words.layoutRowsUnknown; return; }
+        const flat = mapped.flat();
+        if (new Set(flat).size !== flat.length) { layoutError.textContent = words.layoutRowsDuplicate; return; }
+        if (mapped.length) next.rows = mapped; else delete next.rows;
         commitPatch({ put: { routingSegments: [{ ...layoutSegment, layout: next }] } }, words.layoutSave, layoutError);
       });
       box.append(layoutForm);
