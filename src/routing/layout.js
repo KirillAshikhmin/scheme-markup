@@ -103,13 +103,17 @@ export function routingSegmentLayout(project, segmentId) {
     .filter(row => row.length);
   const placed = new Set(rows.flat());
   const gap = layoutNumber(layout?.gapMm) ? layout.gapMm : 0;
+  // Диаметр неизвестен — кабель всё равно занимает место по догадке 8 мм,
+  // иначе он схлопывается на общую ось и на углах сходится в точку. Догадка
+  // не выдаётся за паспорт: замечание «диаметр не задан» остаётся.
+  const displayDiameter = info => Number.isFinite(info?.diameterMm) ? info.diameterMm : ROUTING_GUESS_DIAMETER_MM;
   const rowWidths = rows.map(row => {
     let width = 0;
     const unknown = [];
     for (const id of row) {
       const info = infos.get(id);
-      if (info.diameterMm == null) { unknown.push(id); continue; }
-      width += info.diameterMm + (width > 0 ? gap : 0);
+      if (info.diameterMm == null) unknown.push(id);
+      width += displayDiameter(info) + (width > 0 ? gap : 0);
     }
     return { width, unknown };
   });
@@ -120,9 +124,9 @@ export function routingSegmentLayout(project, segmentId) {
     let at = 0;
     for (const id of row) {
       const info = infos.get(id);
-      if (info.diameterMm == null) continue;
-      offsets.set(id, { row: rows.indexOf(row), offsetMm: at + info.diameterMm / 2, diameterMm: info.diameterMm });
-      at += info.diameterMm + gap;
+      const diameter = displayDiameter(info);
+      offsets.set(id, { row: rows.indexOf(row), offsetMm: at + diameter / 2, diameterMm: diameter, guessed: info.diameterMm == null });
+      at += diameter + gap;
     }
   }
   const unknown = [...new Set(rowWidths.flatMap(row => row.unknown))];
@@ -157,95 +161,141 @@ export function routingSegmentLayout(project, segmentId) {
 }
 
 /** Смещённая полилиния с дугами на углах. Каждое ребро несёт своё смещение
- * (место в пучке): на углу с одинаковым смещением вставляется дуга радиуса
- * |смещение| вокруг вершины — внутренние кабели получают малый радиус,
- * наружные — большой, линия идёт ровно и прослеживается от щита до прибора.
- * Стык с другим смещением (сосед ушёл из полосы) — короткий прямой переход.
- * Вертикальные рёбра (спуск) в плане не смещаются: пучок сходится в штробе. */
+ * (место в пучке). Кабель идёт по своей линии: на повороте две смещённые
+ * линии пересекаются, и угол скругляется дугой радиуса изгиба — кабель не
+ * обходит осевую вершину петлёй и не разворачивается назад. Смена места в
+ * пучке на прямой — короткий переход. Вертикальные рёбра (спуск) в плане не
+ * смещаются: пучок на стене идёт тем же ровным рядом, что и на потолке. */
 export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
-  const out = [];
   const xy = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
   const zOf = point => Number.isFinite(point.z) ? point.z : null;
-  let prevEnd = null;
-  let prevDir = null;
-  let prevOffset = 0;
-  let prevBend = 0;
-  let prevVertex = null;
-  const arc = (vertex, from, toAngle, radiusFrom, radiusTo, z) => {
-    const a1 = Math.atan2(from.y - vertex.y, from.x - vertex.x);
-    const a2 = toAngle;
-    let delta = (a2 - a1 + Math.PI * 2) % (Math.PI * 2);
-    const direction = delta <= Math.PI ? 1 : -1;
-    if (delta > Math.PI) delta = Math.PI * 2 - delta;
-    const steps = Math.max(1, Math.ceil(delta / (stepDeg * Math.PI / 180)));
-    for (let i = 1; i <= steps; i += 1) {
-      const share = i / steps;
-      const angle = a1 + direction * delta * share;
-      const radius = radiusFrom + (radiusTo - radiusFrom) * share;
-      out.push({ x: vertex.x + radius * Math.cos(angle), y: vertex.y + radius * Math.sin(angle), z });
+  // Радиус скругления — паспортный радиус изгиба кабеля, но не меньше
+  // наглядного: тонкая линия без дуги читается как излом. Ограничитель —
+  // половина свободного прямого участка до соседнего угла.
+  const visualBendMm = 60;
+  const joinLimitMm = 4000;
+  // Прямые куски одного коридора с общим местом в пучке — одно ребро. Без
+  // склейки короткий участок заканчивается раньше, чем кабель доходит до
+  // пересечения со своей следующей линией, и путь делает крюк назад.
+  const merged = [];
+  for (const edge of edges) {
+    const [from, to, offsetMm, bendMm = 0] = edge;
+    const previous = merged.at(-1);
+    if (previous) {
+      const [prevFrom, prevTo, prevOffset, prevBend = 0] = previous;
+      const prevLength = xy(prevFrom, prevTo);
+      const nextLength = xy(from, to);
+      if (prevLength > 1e-6 && nextLength > 1e-6 && Math.abs(prevOffset - offsetMm) < 1e-6 && xy(prevTo, from) < 1e-6) {
+        const prevDir = { x: (prevTo.x - prevFrom.x) / prevLength, y: (prevTo.y - prevFrom.y) / prevLength };
+        const nextDir = { x: (to.x - from.x) / nextLength, y: (to.y - from.y) / nextLength };
+        if (prevDir.x * nextDir.x + prevDir.y * nextDir.y > 0.999999) {
+          merged[merged.length - 1] = [prevFrom, to, prevOffset, Math.max(prevBend, bendMm)];
+          continue;
+        }
+      }
     }
-  };
-  for (let edgeIndex = 0; edgeIndex < edges.length; edgeIndex += 1) {
-    const [from, to, offsetMm, bendMm = 0] = edges[edgeIndex];
+    merged.push([from, to, offsetMm, bendMm]);
+  }
+  const parts = [];
+  let prevDir = null;
+  for (let edgeIndex = 0; edgeIndex < merged.length; edgeIndex += 1) {
+    const [from, to, offsetMm, bendMm = 0] = merged[edgeIndex];
     const length = xy(from, to);
     if (length < 1e-6) {
-      // Спуск/подъём по стене: смещение в плане берётся от соседнего
-      // горизонтального ребра — пучок на стене идёт тем же ровным рядом, что
-      // на потолке, а не сходится в одну точку у щита.
+      // Спуск/подъём по стене: направление в плане берётся у соседнего
+      // горизонтального ребра, смещение — тем же рядом.
       let dir = prevDir;
       if (!dir) {
-        for (let k = edgeIndex + 1; k < edges.length; k += 1) {
-          const [nextFrom, nextTo] = edges[k];
+        for (let next = edgeIndex + 1; next < merged.length; next += 1) {
+          const [nextFrom, nextTo] = merged[next];
           const nextLength = xy(nextFrom, nextTo);
           if (nextLength > 1e-6) { dir = { x: (nextTo.x - nextFrom.x) / nextLength, y: (nextTo.y - nextFrom.y) / nextLength }; break; }
         }
       }
       const nx = dir ? -dir.y : 0, ny = dir ? dir.x : 0;
-      const zFrom = zOf(from) ?? prevEnd?.z ?? null;
+      const previousZ = parts.at(-1)?.b.z;
+      const zFrom = zOf(from) ?? previousZ ?? null;
       const zTo = zOf(to) ?? zFrom;
-      const a = { x: from.x + nx * offsetMm, y: from.y + ny * offsetMm, z: zFrom };
-      const b = { x: to.x + nx * offsetMm, y: to.y + ny * offsetMm, z: zTo };
-      if (!prevEnd) out.push(a);
-      else if (xy(prevEnd, a) > 1e-6) out.push(a);
-      out.push(b);
-      prevEnd = b; prevOffset = offsetMm; prevBend = bendMm; prevVertex = to;
+      parts.push({ a: { x: from.x + nx * offsetMm, y: from.y + ny * offsetMm, z: zFrom },
+        b: { x: to.x + nx * offsetMm, y: to.y + ny * offsetMm, z: zTo },
+        dir: null, bend: bendMm, vertical: true });
       continue;
     }
     const nx = -(to.y - from.y) / length, ny = (to.x - from.x) / length;
-    const z = zOf(to) ?? zOf(from) ?? prevEnd?.z ?? null;
-    const a = { x: from.x + nx * offsetMm, y: from.y + ny * offsetMm, z: zOf(from) ?? z };
-    const b = { x: to.x + nx * offsetMm, y: to.y + ny * offsetMm, z };
+    const previousZ = parts.at(-1)?.b.z;
+    const z = zOf(to) ?? zOf(from) ?? previousZ ?? null;
     const dir = { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
-    if (!prevEnd) {
-      out.push(a);
-    } else {
-      const angle = prevDir ? prevDir.x * dir.y - prevDir.y * dir.x : 0;
-      const straight = prevDir && Math.abs(angle) < 1e-9;
-      const jump = xy(prevEnd, a);
-      // После спуска по стене горизонтального направления ещё нет: дугу
-      // вокруг вершины строить не из чего, стык идёт коротким переходом.
-      if (prevDir && !straight && jump > 1e-6 && prevVertex) {
-        // Поворот: дуга со своим радиусом вокруг вершины. Радиус — не меньше
-        // паспортного минимального радиуса изгиба кабеля: дуга не может быть
-        // круче, чем кабель способен согнуться. При смене смещения (отвод из
-        // пучка) радиус переходит от места в пучке к радиусу изгиба — отвод
-        // скругляется спиралью, а не зигзагом 135° + 45°.
-        const normalOf = (edgeDir, edgeOffset) => {
-          const n = { x: -edgeDir.y, y: edgeDir.x };
-          return edgeOffset < 0 ? { x: -n.x, y: -n.y } : n;
-        };
-        const n1 = normalOf(prevDir, prevOffset);
-        const n2 = normalOf(dir, offsetMm);
-        arc(prevVertex, prevEnd, Math.atan2(n2.y, n2.x), Math.max(Math.abs(prevOffset), prevBend || 0), Math.max(Math.abs(offsetMm), bendMm || 0), z);
-      } else if (jump > 1e-6) {
-        // Стык полос разного состава на прямой или конец спуска: короткий переход.
-        out.push(a);
+    parts.push({ a: { x: from.x + nx * offsetMm, y: from.y + ny * offsetMm, z: zOf(from) ?? z },
+      b: { x: to.x + nx * offsetMm, y: to.y + ny * offsetMm, z },
+      dir, bend: bendMm, vertical: false });
+    prevDir = dir;
+  }
+  // Стык смещённых линий: митер — последняя точка предыдущего ребра
+  // продлевается до пересечения двух смещённых линий. Кабель проходит угол
+  // по своей линии, а не огибает ось. Если пересечение далеко или позади,
+  // остаётся короткий прямой переход.
+  const points = [];
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index];
+    if (index === 0) { points.push({ ...part.a, bend: part.bend }, { ...part.b, bend: part.bend }); continue; }
+    const previous = parts[index - 1];
+    const last = points[points.length - 1];
+    let mitred = false;
+    if (!part.vertical && !previous.vertical && part.dir && previous.dir) {
+      const denominator = previous.dir.x * part.dir.y - previous.dir.y * part.dir.x;
+      if (Math.abs(denominator) > 1e-9) {
+        const qx = part.a.x - previous.a.x;
+        const qy = part.a.y - previous.a.y;
+        const along = (qx * part.dir.y - qy * part.dir.x) / denominator;
+        const at = { x: previous.a.x + previous.dir.x * along, y: previous.a.y + previous.dir.y * along };
+        if (Number.isFinite(at.x) && Number.isFinite(at.y) && along > -1e-6 && xy(last, at) <= joinLimitMm) {
+          points[points.length - 1] = { x: at.x, y: at.y, z: part.a.z ?? last.z, bend: Math.max(previous.bend || 0, part.bend || 0) };
+          mitred = true;
+        }
       }
     }
-    out.push(b);
-    prevEnd = b; prevDir = dir; prevOffset = offsetMm; prevBend = bendMm; prevVertex = to;
+    if (!mitred && xy(last, part.a) > 1e-6) points.push({ ...part.a, bend: part.bend });
+    points.push({ ...part.b, bend: part.bend });
   }
-  return out;
+  // Скругление вершин: дуга радиуса изгиба между точками касания на двух
+  // сторонах угла. Разворот (180°) дугой не скругляется — там своя петля.
+  const rounded = [];
+  for (let index = 0; index < points.length; index += 1) {
+    if (index === 0 || index === points.length - 1) { rounded.push(points[index]); continue; }
+    const previous = points[index - 1], vertex = points[index], next = points[index + 1];
+    const lengthIn = xy(previous, vertex);
+    const lengthOut = xy(vertex, next);
+    if (lengthIn < 1e-6 || lengthOut < 1e-6) { rounded.push(vertex); continue; }
+    const inDir = { x: (vertex.x - previous.x) / lengthIn, y: (vertex.y - previous.y) / lengthIn };
+    const outDir = { x: (next.x - vertex.x) / lengthOut, y: (next.y - vertex.y) / lengthOut };
+    const dot = inDir.x * outDir.x + inDir.y * outDir.y;
+    const cross = inDir.x * outDir.y - inDir.y * outDir.x;
+    if (dot > 1 - 1e-9 || Math.abs(cross) < 1e-9) { rounded.push(vertex); continue; }
+    const turn = Math.acos(Math.max(-1, Math.min(1, dot)));
+    const halfTurn = Math.tan(turn / 2);
+    let radius = Math.max(vertex.bend || 0, visualBendMm);
+    let tangent = radius * halfTurn;
+    const limit = 0.45 * Math.min(lengthIn, lengthOut);
+    if (tangent > limit) { tangent = limit; radius = tangent / Math.max(halfTurn, 1e-6); }
+    if (!(tangent > 0.5) || !(radius > 0.5)) { rounded.push(vertex); continue; }
+    const from = { x: vertex.x - inDir.x * tangent, y: vertex.y - inDir.y * tangent, z: vertex.z };
+    const to = { x: vertex.x + outDir.x * tangent, y: vertex.y + outDir.y * tangent, z: vertex.z };
+    const side = cross > 0 ? 1 : -1;
+    const center = { x: from.x - inDir.y * radius * side, y: from.y + inDir.x * radius * side };
+    const startAngle = Math.atan2(from.y - center.y, from.x - center.x);
+    const endAngle = Math.atan2(to.y - center.y, to.x - center.x);
+    let delta = (endAngle - startAngle + Math.PI * 2) % (Math.PI * 2);
+    let direction = 1;
+    if (delta > Math.PI) { delta = Math.PI * 2 - delta; direction = -1; }
+    const steps = Math.max(1, Math.ceil(delta / (stepDeg * Math.PI / 180)));
+    rounded.push(from);
+    for (let step = 1; step < steps; step += 1) {
+      const angle = startAngle + direction * delta * step / steps;
+      rounded.push({ x: center.x + radius * Math.cos(angle), y: center.y + radius * Math.sin(angle), z: vertex.z });
+    }
+    rounded.push(to);
+  }
+  return rounded.map(point => ({ x: point.x, y: point.y, z: point.z }));
 }
 
 /** Индивидуальная ось кабеля по раскладке: каждое ребро смещено на своё место
@@ -277,9 +327,15 @@ export function routingLaidCablePath(project, cableId, geometry, options = {}) {
     const source = step.reverse ? [...segment.points].reverse() : segment.points;
     axisLengthMm += Number.isFinite(segment.lengthMm) ? segment.lengthMm : source.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - source[index].x, point.y - source[index].y, point.z - source[index].z), 0);
     const layout = layoutOf(segment.id);
-    const place = layout?.offsets?.get(cable.id);
+    // Без заданной или автоматической раскладки старый объект остаётся на
+    // общей оси: показанные смещения — ещё не принятая раскладка.
+    const place = layout?.configured || layout?.auto ? layout.offsets?.get(cable.id) : null;
     const side = layout?.side === "right" ? -1 : 1;
-    const offsetMm = place ? side * place.offsetMm : 0;
+    // Место в пучке — физическая линия коридора, а не «слева по ходу».
+    // При движении по участку в обратную сторону нормаль тоже меняется,
+    // поэтому знак смещения переворачивается: иначе кабель перескочил бы на
+    // противоположную сторону полосы и на угле развернулся бы назад.
+    const offsetMm = place ? side * place.offsetMm * (step.reverse ? -1 : 1) : 0;
     if (place) laid = true;
     if (!current) current = { schemeId: step.reverse ? segment.toSchemeId : segment.schemeId, toSchemeId: step.reverse ? segment.schemeId : segment.toSchemeId, edges: [], segmentIds: [] };
     current.segmentIds.push(segment.id);
@@ -375,6 +431,86 @@ export function routingLayoutOrderProposal(project, segmentId, geometry = null) 
   return { segmentId, order: exits.map(row => row.cableId), rows: [exits.map(row => row.cableId)], exits, neighbors };
 }
 
+// Диаметр для показа, когда паспорт и тип неизвестны: кабель всё равно должен
+// занять своё место в полосе, а не идти по общей оси и сходиться в точку на
+// углах. Догадка называется в проверке «диаметр не задан» и не выдаётся за
+// паспорт; расчёт длины от неё не зависит.
+const ROUTING_GUESS_DIAMETER_MM = 8;
+
+const routingChainCache = new WeakMap();
+/** Места кабелей, общие для прямого коридора: соседние коллинеарные участки
+ * получают один порядок и одно смещение. Иначе на каждом стыке кабель менял
+ * бы место в пучке и рисовал зигзаг, хотя коридор прямой. */
+function routingChainPlacements(project, geometry) {
+  let byGeometry = routingChainCache.get(project);
+  if (!byGeometry) { byGeometry = new WeakMap(); routingChainCache.set(project, byGeometry); }
+  if (byGeometry.has(geometry)) return byGeometry.get(geometry);
+  const segments = geometry.segments || [];
+  const byId = new Map(segments.map(segment => [segment.id, segment]));
+  const directionOf = segment => {
+    const points = segment.points;
+    if (!points || points.length < 2) return null;
+    const from = points[0], to = points[points.length - 1];
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    return length > 1e-6 ? { x: (to.x - from.x) / length, y: (to.y - from.y) / length } : null;
+  };
+  const cableIdsOf = new Map();
+  for (const cable of project.routingCables || []) for (const step of cable.walk || []) {
+    if (!cableIdsOf.has(step.segmentId)) cableIdsOf.set(step.segmentId, new Set());
+    cableIdsOf.get(step.segmentId).add(cable.id);
+  }
+  const cableById = new Map((project.routingCables || []).map(cable => [cable.id, cable]));
+  const placements = new Map();
+  const chained = new Set();
+  for (const seed of segments) {
+    if (chained.has(seed.id) || !cableIdsOf.get(seed.id)?.size) continue;
+    const direction = directionOf(seed);
+    if (!direction) continue;
+    const chain = [seed.id];
+    const inChain = new Set(chain);
+    let grown = true;
+    while (grown) {
+      grown = false;
+      for (const id of [...chain]) {
+        const segment = byId.get(id);
+        const dir = directionOf(segment);
+        if (!dir) continue;
+        for (const nodeId of [segment.fromNodeId, segment.toNodeId]) {
+          for (const other of segments) {
+            if (inChain.has(other.id) || other.schemeId !== segment.schemeId) continue;
+            const otherDir = directionOf(other);
+            if (!otherDir || dir.x * otherDir.x + dir.y * otherDir.y < 0.9995) continue;
+            const continues = (segment.toNodeId === nodeId && other.fromNodeId === nodeId)
+              || (segment.fromNodeId === nodeId && other.toNodeId === nodeId);
+            if (!continues) continue;
+            inChain.add(other.id); chain.push(other.id); grown = true;
+          }
+        }
+      }
+    }
+    for (const id of chain) chained.add(id);
+    const union = [...new Set(chain.flatMap(id => [...(cableIdsOf.get(id) || [])]))];
+    if (!union.length) continue;
+    const representative = chain.map(id => ({ id, count: cableIdsOf.get(id)?.size || 0 })).sort((a, b) => b.count - a.count)[0].id;
+    const proposal = routingLayoutOrderProposal(project, representative, geometry);
+    const base = (proposal?.order || []).filter(id => union.includes(id));
+    const order = [...base, ...union.filter(id => !base.includes(id)).sort((a, b) => String(a).localeCompare(String(b), "ru", { numeric: true }))];
+    const offsets = new Map();
+    const unknown = [];
+    let at = 0;
+    for (const id of order) {
+      const info = routingCableLayoutInfo(cableById.get(id));
+      const diameter = Number.isFinite(info.diameterMm) ? info.diameterMm : ROUTING_GUESS_DIAMETER_MM;
+      if (!Number.isFinite(info.diameterMm)) unknown.push(id);
+      offsets.set(id, { row: 0, offsetMm: at + diameter / 2, diameterMm: diameter, guessed: !Number.isFinite(info.diameterMm) });
+      at += diameter + 5;
+    }
+    for (const id of chain) placements.set(id, { offsets, unknown });
+  }
+  byGeometry.set(geometry, placements);
+  return placements;
+}
+
 /** Автоматическая раскладка участка: если инженер ещё не задал свою, кабели
  * раскладываются сами — в порядке от щита, с типовым просветом 5 мм и
  * диаметрами проекта/паспорта/типовыми. Это показ и черновик: сохранённая
@@ -385,22 +521,36 @@ export function routingAutoLayout(project, segmentId, geometry = null) {
   if (segment.layout) return routingSegmentLayout(project, segmentId);
   const cables = (project.routingCables || []).filter(cable => (cable.walk || []).some(step => step.segmentId === segmentId));
   if (!cables.length) return null;
+  // Прямой коридор раскладывается целиком: место кабеля не меняется на стыках.
+  const chain = geometry ? routingChainPlacements(project, geometry).get(segmentId) : null;
+  if (chain) {
+    const placed = cables.filter(cable => chain.offsets.has(cable.id))
+      .map(cable => ({ id: cable.id, ...chain.offsets.get(cable.id) }))
+      .sort((a, b) => a.offsetMm - b.offsetMm);
+    const offsets = new Map(placed.map(place => [place.id, { row: 0, offsetMm: place.offsetMm, diameterMm: place.diameterMm, guessed: place.guessed }]));
+    const usedWidth = placed.length ? Math.max(...placed.map(place => place.offsetMm + place.diameterMm / 2)) : 0;
+    const unknown = chain.unknown.filter(id => cables.some(cable => cable.id === id));
+    return { segmentId, layout: null, auto: true, rows: [placed.map(place => place.id)], rowWidths: [{ width: usedWidth, unknown }], usedWidth, availableWidth: null,
+      deficitMm: null, offsets, unplaced: [], unknown, configured: false,
+      problems: [], side: "left", gapMm: 5, heightMm: null };
+  }
   const proposal = routingLayoutOrderProposal(project, segmentId, geometry);
   const order = proposal?.order?.length ? proposal.order : cables.map(cable => cable.id).sort();
   const infos = new Map(cables.map(cable => [cable.id, routingCableLayoutInfo(cable)]));
   const gap = 5;
-  const placed = order.filter(id => Number.isFinite(infos.get(id)?.diameterMm));
+  const placed = [...order];
   const unknown = order.filter(id => !Number.isFinite(infos.get(id)?.diameterMm));
   let at = 0;
   const offsets = new Map();
   for (const id of placed) {
-    const diameter = infos.get(id).diameterMm;
-    offsets.set(id, { row: 0, offsetMm: at + diameter / 2, diameterMm: diameter });
+    const info = infos.get(id);
+    const diameter = Number.isFinite(info?.diameterMm) ? info.diameterMm : ROUTING_GUESS_DIAMETER_MM;
+    offsets.set(id, { row: 0, offsetMm: at + diameter / 2, diameterMm: diameter, guessed: !Number.isFinite(info?.diameterMm) });
     at += diameter + gap;
   }
   const usedWidth = placed.length ? at - gap : 0;
   return { segmentId, layout: null, auto: true, rows: [placed], rowWidths: [{ width: usedWidth, unknown }], usedWidth, availableWidth: null,
-    deficitMm: null, offsets, unplaced: unknown.map(id => ({ cableId: id, reason: "diameterMissing" })), unknown, configured: false,
+    deficitMm: null, offsets, unplaced: [], unknown, configured: false,
     problems: [], side: "left", gapMm: gap, heightMm: null };
 }
 

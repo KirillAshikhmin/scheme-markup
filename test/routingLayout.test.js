@@ -18,10 +18,11 @@ test('раскладка: три кабеля Ø10 и два просвета п
   assert.deepEqual([...layout.offsets.values()].map(row => row.offsetMm), [5, 20, 35]);
 });
 
-test('раскладка: без паспортного диаметра кабель не выдумывается', () => {
+test('раскладка: без паспортного диаметра кабель занимает место по догадке, но замечание остаётся', () => {
   const layout = routingSegmentLayout(project({ widthMm: 100, gapMm: 5 }, [cable('1'), cable('2', null)]), '1');
-  assert.equal(layout.usedWidth, 10, 'известен только один диаметр');
+  assert.equal(layout.usedWidth, 23, 'кабель без диаметра не схлопывается на ось: 10 + 5 + 8');
   assert.deepEqual(layout.unknown, ['2']);
+  assert.equal(layout.offsets.get('2').guessed, true, 'догадка названа, а не выдана за паспорт');
   assert.ok(layout.problems.some(problem => problem.code === 'layoutDiameterMissing'));
 });
 
@@ -101,13 +102,13 @@ function bentCable(layout) {
   } }).project;
 }
 
-test('индивидуальная ось: на повороте кабель в пучке идёт длиннее общей оси', () => {
+test('индивидуальная ось: кабель режет угол по своей линии, а не обходит вершину', () => {
   const project = bentCable();
   const laid = routingLaidCablePath(project, project.routingCables[0].id, geometry.buildRoutingGeometry(project));
   assert.equal(laid.laid, true);
   assert.ok(Math.abs(laid.axisLengthMm - 6000) < 1e-6, 'ось — два катета по 3000');
-  assert.ok(laid.lengthMm > laid.axisLengthMm, 'переход на повороте длиннее вершины');
-  assert.ok(Math.abs(laid.lengthMm - (6000 + Math.PI * 5 / 2)) < 0.05, 'угол скруглён дугой радиуса смещения: π·5/2 (хорды 10° дают доли миллиметра)');
+  assert.ok(laid.lengthMm < laid.axisLengthMm, 'линия внутри пучка короче оси: кабель не огибает осевую вершину');
+  assert.ok(Math.abs(laid.lengthMm - (2 * (3000 - 5 - 60) + Math.PI * 60 / 2)) < 0.2, 'угол срезан по своей линии и скруглён дугой 60 мм (хорды 10° дают доли миллиметра)');
   assert.equal(Math.round(laid.points[0].y), 5, 'первый участок сдвинут в сторону пучка');
   assert.ok(laid.points.length > 5, 'дуга на повороте разбита на отрезки');
   const input = buildCalculationInput(project);
@@ -276,6 +277,55 @@ test('после спуска смена места в пучке не стро�
   assert.ok(points.length >= 3);
   for (const point of points) assert.ok(Number.isFinite(point.x) && Number.isFinite(point.y), 'координата без NaN: ' + JSON.stringify(point));
   assert.ok(Math.abs(points.at(-1).y - 126) < 1e-6);
+});
+
+test('разворот участка сохраняет физическую сторону полосы', () => {
+  const geometry = { segments: [{ id: '1', schemeId: '1', toSchemeId: '1', fromNodeId: 'a', toNodeId: 'b',
+    points: [{ x: 0, y: 0, z: 1000 }, { x: 1000, y: 0, z: 1000 }], lengthMm: 1000 }] };
+  const project = reverse => ({ routingSegments: [{ id: '1', fromNodeId: 'a', toNodeId: 'b', layout: { rows: [['1']], gapMm: 0, side: 'left' } }],
+    routingCables: [{ id: '1', walk: [{ segmentId: '1', ...(reverse ? { reverse: true } : {}) }], profileSnapshot: { data: { diameterMm: 10 } } }] });
+  const forward = routingLaidCablePath(project(false), '1', geometry);
+  const backward = routingLaidCablePath(project(true), '1', geometry);
+  assert.equal(Math.round(forward.points[0].y), 5, 'прямой ход — слева от оси');
+  assert.equal(Math.round(backward.points.at(-1).y), 5, 'обратный ход по тому же участку — та же физическая сторона, а не зеркальная');
+});
+
+test('прямой коридор держит место кабеля на всех участках', () => {
+  const geometry = { segments: [
+    { id: '1', schemeId: '1', toSchemeId: '1', fromNodeId: 'a', toNodeId: 'b', points: [{ x: 0, y: 0, z: 1000 }, { x: 1000, y: 0, z: 1000 }], lengthMm: 1000 },
+    { id: '2', schemeId: '1', toSchemeId: '1', fromNodeId: 'b', toNodeId: 'c', points: [{ x: 1000, y: 0, z: 1000 }, { x: 2000, y: 0, z: 1000 }], lengthMm: 1000 },
+  ] };
+  const project = { routingSegments: [
+      { id: '1', fromNodeId: 'a', toNodeId: 'b' },
+      { id: '2', fromNodeId: 'b', toNodeId: 'c' },
+    ], routingCables: [
+      { id: '1', label: 'К-1', walk: [{ segmentId: '1' }, { segmentId: '2' }], profileSnapshot: { data: { diameterMm: 10 } } },
+      { id: '2', label: 'К-2', walk: [{ segmentId: '1' }], profileSnapshot: { data: { diameterMm: 10 } } },
+    ] };
+  const first = routingAutoLayout(project, '1', geometry);
+  const second = routingAutoLayout(project, '2', geometry);
+  assert.equal(first.offsets.get('1').offsetMm, second.offsets.get('1').offsetMm, 'на прямом продолжении кабель не меняет место в пучке');
+  assert.equal(second.offsets.size, 1, 'второй участок раскладывает только свой кабель');
+});
+
+test('поворот по своей линии не заворачивает кабель назад на коротком участке', () => {
+  const edges = [
+    [{ x: 4650, y: 200, z: 2770 }, { x: 4650, y: -1200, z: 2770 }, 471],
+    [{ x: 4650, y: -1200, z: 2770 }, { x: 4750, y: -1200, z: 2770 }, -99],
+    [{ x: 4750, y: -1200, z: 2770 }, { x: 5150, y: -1200, z: 2770 }, -99],
+    [{ x: 5150, y: -1200, z: 2770 }, { x: 5150, y: -2020, z: 2770 }, -99],
+  ];
+  const points = routingOffsetPolyline(edges);
+  for (let i = 2; i < points.length; i += 1) {
+    const a = points[i - 2], b = points[i - 1], c = points[i];
+    const u = { x: b.x - a.x, y: b.y - a.y }, v = { x: c.x - b.x, y: c.y - b.y };
+    const lu = Math.hypot(u.x, u.y), lv = Math.hypot(v.x, v.y);
+    if (lu < 1e-6 || lv < 1e-6) continue;
+    const dot = (u.x * v.x + u.y * v.y) / (lu * lv);
+    assert.ok(dot > -0.5, 'путь не разворачивается назад: ' + i + ' ' + JSON.stringify([a, b, c]));
+  }
+  const end = points.at(-1);
+  assert.ok(Math.abs(end.x - 5051) < 1 && Math.abs(end.y - (-2020)) < 1, 'кабель выходит на свою линию и идёт вниз');
 });
 
 test('радиус изгиба кабеля не даёт дуге быть круче паспорта', () => {
