@@ -13,6 +13,7 @@ import {
   GRID_SNAP_SETTING,
   GUIDES_SETTING,
   MARKS_HIGHLIGHT_SETTING,
+  MARK_LABELS_SETTING,
   OBJECTS_SETTING,
   PLAN_SETTING,
   SCHEME_FONT_SETTING,
@@ -809,6 +810,7 @@ export function createSizesFields(api) {
           })
         : null,
       layerRow(state, "drawingShown", DRAWING_SETTING, strings.tools.drawingLayer, strings.tools.drawingLayerHint),
+      layerRow(state, "markLabelsShown", MARK_LABELS_SETTING, strings.tools.markLabelsLayer, strings.tools.markLabelsLayerHint),
       // Сетка — на обоих плоских полях, и шаг у неё один (он в объекте, G258).
       // Отдельной отметки показа нет: «Без сетки» — первый пункт этого списка.
       uiEl("label", { class: "tools__field", title: gridNoBridge ? strings.tools.gridNoBridge : strings.tools.gridStepHint }, [

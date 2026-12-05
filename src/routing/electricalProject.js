@@ -183,7 +183,7 @@ function electricalConsumerLoad(project,markId,line) {
 export function electricalPointRow(project,markId) {
   const mark=project.marks?.find(m=>m.id===markId);if(!mark)return null;
   const data=mark.electrical||{},load=electricalConsumerLoad(project,markId,null);
-  return {...data,markId,nature:electricalMarkIsPhysical(project,mark)?"physical":"virtual",inputPowerW:load.powerW,loadVoltageV:load.snapshot?.data?.voltageV??null,loadNetwork:load.snapshot?.data?.network??null,loadStatus:load.snapshot?.source?.status||(load.verified?"verified":null),loadOrigin:load.origin,dataVerified:load.verified,loadMissing:load.missing||[],modelName:data.modelName||project.equipment?.find(item=>item.id===data.modelEquipmentId)?.name||null};
+  return {...data,markId,nature:electricalMarkIsPhysical(project,mark)?"physical":"virtual",inputPowerW:load.powerW,passportPowerW:load.snapshot?.data?.powerW??data.powerW??null,loadVoltageV:load.snapshot?.data?.voltageV??null,loadNetwork:load.snapshot?.data?.network??null,loadStatus:load.snapshot?.source?.status||(load.verified?"verified":null),loadOrigin:load.origin,dataVerified:load.verified,loadMissing:load.missing||[],modelName:data.modelName||project.equipment?.find(item=>item.id===data.modelEquipmentId)?.name||null};
 }
 // Строки QF пересчитываются только на новый объект: панель предупреждений и
 // монтажные листы спрашивают их повторно, а расчёт нагрузок на контрольном

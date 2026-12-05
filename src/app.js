@@ -176,6 +176,7 @@ const appState = {
   // чертёж, а человек без чертежа не увидит никакой разницы (G68).
   planShown: true,
   drawingShown: true,
+  markLabelsShown: true,
   // Сетка чертежа и притяжка к её узлам (таск 187, G281). Жили они отдельной
   // парой отметок в колонке чертежа, и в «Интерфейсе» их не было вовсе —
   // заказчик попросил свести все переключатели показа в один раздел. Природа
@@ -300,6 +301,8 @@ export const GUIDES_SETTING = "schemeGuidesShown";
 // Подложка и чертёж: что видно на холсте и что уходит в выгрузку.
 export const PLAN_SETTING = "schemePlanShown";
 export const DRAWING_SETTING = "schemeDrawingShown";
+// Подписи меток на плане — отдельный слой: точки остаются, плашки можно убрать.
+export const MARK_LABELS_SETTING = "schemeMarkLabelsShown";
 // Сетка чертежа и притяжка к её узлам (таск 187): такие же личные настройки
 // браузера, как подложка. До переезда в «Интерфейс» они не помнились вовсе —
 // жили в памяти страницы и слетали с перезагрузкой.
@@ -1420,6 +1423,11 @@ function wireSections() {
   Promise.resolve(getSetting(DRAWING_SETTING))
     .then((saved) => {
       if (saved === false) setState({ drawingShown: false });
+    })
+    .catch(() => {});
+  Promise.resolve(getSetting(MARK_LABELS_SETTING))
+    .then((saved) => {
+      if (saved === false) setState({ markLabelsShown: false });
     })
     .catch(() => {});
   Promise.resolve(getSetting(ELEVATION_SETTING))

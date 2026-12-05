@@ -1565,14 +1565,18 @@ body {
 /* Замечания: серьёзность — полосой у строки, а не красным текстом всего списка. */
 .routing-issue-counts { margin:0 0 6px; font-weight:600; }
 .routing-issue-groups { display:grid; gap:4px; }
-.routing-issue-group { border:1px solid var(--panel-line); border-left-width:4px; border-radius:6px; background:#fff; }
+.routing-issue-group { border:1px solid var(--panel-line); border-left-width:4px; border-radius:6px; background:#fff; color:#172e46; }
+.routing-issue-group .ui-btn { background:#eef3f8; color:#172e46; border-color:#cbd5e1; }
+.routing-issue-group .ui-btn:hover { background:#e2eaf3; }
 .routing-issue-group--error { border-left-color:#b42330; }
 .routing-issue-group--incomplete { border-left-color:#b45309; }
 .routing-issue-group--warning { border-left-color:#64748b; }
-.routing-issue-group summary { display:flex; gap:8px; align-items:baseline; padding:6px 8px; cursor:pointer; }
+.routing-issue-group summary { display:flex; gap:8px; align-items:baseline; padding:6px 8px; cursor:pointer; flex-wrap:wrap; }
 .routing-issue-state { flex:none; font-size:11px; text-transform:uppercase; letter-spacing:.02em; color:#475569; }
-.routing-issue-title { flex:1; min-width:0; overflow-wrap:anywhere; }
-.routing-issue-count { flex:none; font-weight:650; color:#475569; }
+/* В узкой колонке заголовок занимает свою строку целиком: иначе слова рвутся
+   по буквам между серьёзностью и числом пар. */
+.routing-issue-title { order:2; flex:1 0 100%; min-width:0; overflow-wrap:break-word; }
+.routing-issue-count { order:1; flex:none; font-weight:650; color:#475569; margin-left:auto; }
 .routing-issue-pairs { display:grid; gap:4px; padding:0 8px 8px 12px; }
 .routing-issue-card { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:2px 10px; margin:6px 0; font-size:12px; }
 .routing-issue-card dt { color:#64748b; }

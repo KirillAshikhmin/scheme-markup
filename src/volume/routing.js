@@ -32,6 +32,7 @@ export function volumeRoutingOverlay(project, schemeId, options = {}) {
   const origin = floor?.originMm;
   const local = p => ({x:p.x-origin.x,y:p.y-origin.y,z:p.z-baseMm});
   const visible = view.visibleCables || view.cables;
+  const highlight = options.highlightCableIds instanceof Set ? options.highlightCableIds : new Set(options.highlightCableIds || []);
   const focusRoom = options.focusRoom ?? null;
   const stack = volumeRoutingFloorPlan(project,schemeId,view.geometry);
   const floors = new Set(stack ? stack.floors.map(f=>f.schemeId) : [schemeId]);
@@ -41,7 +42,7 @@ export function volumeRoutingOverlay(project, schemeId, options = {}) {
     const points=s.points.map(local);
     const room=options.rooms ? volumeRoomKeyAt(options.rooms,routingSegmentMiddle(points)) : null;
     return {id:s.id,points,systems:routingSystemList(cables.flatMap(c=>c.systems?.length?c.systems:c.system?[c.system]:[])),
-      selected:cables.some(c=>c.selected),reserve:cables.every(c=>c.status === "reserve"),cableIds:cables.map(c=>c.id),
+      selected:cables.some(c=>c.selected || highlight.has(c.id)),reserve:cables.every(c=>c.status === "reserve"),cableIds:cables.map(c=>c.id),
       issues:issues.map(issue=>issue.severity),room,foreign:focusRoom!=null && room!==focusRoom};
   });
   const nodeKinds=["junction","powerSupply","controller","ledFeed"];

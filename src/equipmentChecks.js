@@ -12,6 +12,17 @@ export function equipmentProjectChecks(project) {
  const context=equipmentLoadContext(project);
  const drivers=(project.equipmentUnits||[]).filter(unit=>unit.electrical?.driverSnapshot||(project.equipmentFunctions||[]).some(fn=>fn.kind==='output'&&fn.unitId===unit.id));
  const all=[...equipmentSchedule(project).problems,...equipmentConnectionProblems(project,context),...drivers.flatMap(unit=>equipmentDriverReport(project,unit.id,context).problems),...equipmentBoardProblems(project,equipmentBoardReadContext(project))];
+ // Противоречие источников — не ошибка одного числа: оба значения остаются
+ // в карточке и таблице, решение принимает инженер. Здесь сравниваются
+ // значения самой метки: полный паспортный расчёт для каждой точки на
+ // открытии объекта стоил бы секунд и живёт в таблице параметров.
+ all.push(...(project.marks || []).flatMap(mark => {
+   const design = mark.electrical?.designPowerW, passport = mark.electrical?.powerW;
+   if (!Number.isFinite(design) || !Number.isFinite(passport) || Math.abs(design - passport) <= Math.max(1, Math.abs(passport) * .01)) return [];
+   return [{ key: "equipment:parameterConflict:marks:" + mark.id + ":powerW", code: "parameterConflict", severity: "incomplete", scope: "equipment",
+     refs: [{ collection: "marks", id: mark.id }], field: "electrical.powerW",
+     messageKey: "equipmentProject.problems.parameterConflict", args: { design, passport } }];
+ }));
  const byKey=new Map();
  for(const issue of all){const prior=byKey.get(issue.key);byKey.set(issue.key,prior?{...issue,refs:[...new Map([...prior.refs,...issue.refs].map(ref=>[ref.collection+':'+ref.id,ref])).values()]}:issue);}
  return [...byKey.values()];
