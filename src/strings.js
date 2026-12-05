@@ -2409,7 +2409,7 @@ export const strings = {
 
     planHelp: "Подсказка", linesAndSearch: "Линии / поиск",
     plan: "План", properties: "Свойства", close: "Закрыть", mm: "мм", measure: "Линейка",
-    allFloors: "Все этажи", filterFloor: "Фильтр этажа", group: "Группа", allGroups: "Все группы", groupSaved: "Изменить группу линии",
+    allFloors: "Все этажи", filterFloor: "Фильтр этажа", roomFilter: "Помещение", allRooms: "Все помещения", group: "Группа", allGroups: "Все группы", groupSaved: "Изменить группу линии",
     reserveFilter: "Подключение", checkStatus: "Статус проверки", allChecks: "Все статусы", noResults: "По этим условиям линий нет.",
     check: "Проверить трассы", checkTitle: "Проверки кабелей", checkKinds: { geometry: "Геометрия", topology: "Соединения и шины", electrical: "Электрический расчёт" },
     checkStates: { idle: "Не запускалась", current: "Актуальна", stale: "Устарела" }, checkStatuses: { checked: "Проверено", draft: "Черновик", stale: "Устарело" },

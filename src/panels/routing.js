@@ -32,7 +32,7 @@ import { ROUTING_SYSTEM_ORDER, routingSystemPaint, routingSystemList, routingSys
 import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry, routingLedGeometry, routingLedHostGeometry, routingLedHostStamp, routingLedPoint } from "../routing/geometry.js";
 import { routingCheckRequest, routingCheckCancel, routingCheckCached } from "../routingCheckClient.js";
 import { routingSegmentLayout, routingLayoutOrderProposal, routingAutoLayout, routingAutoLayoutMap, routingLaidCablePaths } from "../routing/layout.js";
-import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingRoomIndex, routingIssueRooms, routingSelectionCableIds, routingLineMarks } from "../routing/presentation.js";
+import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingRoomIndex, routingCableInRoom, routingIssueRooms, routingSelectionCableIds, routingLineMarks } from "../routing/presentation.js";
 import { canvasCommit } from "../canvas.js";
 import { drawDrawing, drawMeasure, drawingUnitBridge, drawFont, draftSnap } from "../render.js";
 import { createPlanNav } from "../planNav.js";
@@ -187,6 +187,8 @@ function mountRouting(host, api) {
   let group = "";
   let checkStatus = "";
   let floorFilter = "";
+  let roomFilter = "";
+  let roomIndexCache = { project: null, index: null };
   let display="plan";
   const measuring = () => getState().measuring === true;
   let volumeRenderer=null;
@@ -247,7 +249,20 @@ function mountRouting(host, api) {
     const y = Math.max(8, Math.min(point.y + 16, box.height - hoverTip.offsetHeight - 8));
     hoverTip.style.left = x + "px"; hoverTip.style.top = y + "px";
   }
-  const filtered = (source = data) => (source?.cables || []).filter(c => (!system || c.systems.includes(system)) && (!status || c.status === status) && (!group || c.groups.includes(group)) && (!checkStatus || c.checkStatus === checkStatus) && (!floorFilter || c.schemeIds.includes(floorFilter)) && [c.label,c.fromLabel,c.toLabel,...c.groups].join(" ").toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  // Комнаты кабеля — по меткам его концов и узлов участков (тот же индекс,
+  // что у замечаний): фильтр не пересчитывает геометрию на каждую строку.
+  const roomIndexFor = project => {
+    if (roomIndexCache.project !== project) {
+      roomIndexCache = { project, index: routingRoomIndex(project) };
+      // Помещение исчезло из объекта — фильтр снимается сам, иначе список
+      // молча пустел бы навсегда.
+      if (roomFilter && !(project.rooms || []).some(room => room.id === roomFilter)) roomFilter = "";
+    }
+    return roomIndexCache.index;
+  };
+  const filtered = (source = data) => (source?.cables || []).filter(c => (!system || c.systems.includes(system)) && (!status || c.status === status) && (!group || c.groups.includes(group)) && (!checkStatus || c.checkStatus === checkStatus) && (!floorFilter || c.schemeIds.includes(floorFilter))
+    && routingCableInRoom(roomIndexFor(getState().project), c.id, roomFilter)
+    && [c.label,c.fromLabel,c.toLabel,...c.groups].join(" ").toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
 
   function stopPlanning() {
     if (planJob) planJob.controller.abort();
@@ -634,10 +649,11 @@ function mountRouting(host, api) {
     if(appAllows("editRouting",state))for(const page of ["groups","consumers","nodes"])actions.append(uiButton(strings.electricalProject[page],{attrs:{"data-electrical-open":page},on:{click:()=>openElectricalProject(api,{page,onRouteGroup:showGroupRoutes,onNode:id=>{const node=getState().project.routingNodes?.find(n=>n.id===id);if(node){cancelForm(false);revealProperties();setState({routingSelection:{kind:"node",id},schemeId:node.schemeId});}},onBranch:showJunctionBranch})}}));
     left.append(actions);
     const floorChoice=routingSelectControl([["",words.allFloors],...schemesInOrder(state.project).map(s=>[s.id,s.name])],floorFilter,event=>{floorFilter=event.target.value;showRows();paint();});floorChoice.name="floorFilter";
+    const roomChoice=routingSelectControl([["",words.allRooms],...(state.project.rooms||[]).map(room=>[room.id,room.name]).sort((a,b)=>String(a[1]).localeCompare(String(b[1]),"ru"))],roomFilter,event=>{roomFilter=event.target.value;showRows();paint();});roomChoice.name="roomFilter";
     const groups=routingSelectControl([["",words.allGroups],...data.groups.map(g=>[g,g])],group,event=>{group=event.target.value;showRows();paint();});groups.name="groupFilter";
     const checked=routingSelectControl([["",words.allChecks],...Object.entries(words.checkStatuses)],checkStatus,event=>{checkStatus=event.target.value;showRows();paint();});checked.name="checkFilter";
     systems.name="systemFilter";statuses.name="reserveFilter";
-    left.append(uiField(words.floor,schemes),search,uiEl("div",{class:"routing-filters"},[uiField(words.filterFloor,floorChoice),uiField(words.system,systems),uiField(words.group,groups),uiField(words.reserveFilter,statuses),uiField(words.checkStatus,checked)]));
+    left.append(uiField(words.floor,schemes),search,uiEl("div",{class:"routing-filters"},[uiField(words.filterFloor,floorChoice),uiField(words.roomFilter,roomChoice),uiField(words.system,systems),uiField(words.group,groups),uiField(words.reserveFilter,statuses),uiField(words.checkStatus,checked)]));
     // Быстрые фильтры систем — тем же выбором, что и в списке: кнопка
     // ставит фильтр, повторный щелчок снимает. Селект остаётся для привычки.
     const systemChips=uiEl("div",{class:"routing-system-chips",attrs:{role:"group","aria-label":words.system}});
@@ -1493,7 +1509,7 @@ function mountRouting(host, api) {
     // фильтра, выбора или помещения камеры: движение камеры внутри комнаты
     // кадр не пересчитывает.
     const focusRoom=volumeRoomKeyAt(volumeSceneData,freeCamera.eye);
-    const overlayKey=[state.project.id,state.project.updatedAt,state.schemeId,system,status,group,checkStatus,floorFilter,query,state.routingSelection?.kind||"",state.routingSelection?.id||"",routingLayoutShown,focusRoom].join("|");
+    const overlayKey=[state.project.id,state.project.updatedAt,state.schemeId,system,status,group,checkStatus,floorFilter,roomFilter,query,state.routingSelection?.kind||"",state.routingSelection?.id||"",routingLayoutShown,focusRoom].join("|");
     if(volumeOverlayKey!==overlayKey){
       volumeOverlayKey=overlayKey;
       const layoutBySegment = routingLayoutShown ? routingAutoLayoutMap(state.project, data.geometry) : null;
