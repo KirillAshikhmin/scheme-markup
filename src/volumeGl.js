@@ -398,6 +398,18 @@ export function volumeGlMake(THREE) {
       const parts=Math.max(4,Math.min(24,Math.round(Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)/250)));
       for(let i=0;i<parts;i++)if(i%3!==2)edge(along(a,b,i/parts),along(a,b,(i+1)/parts),color,list);
     };
+    // Выделенная линия — не вторая тонкая рядом, а сама полоса: пучок
+    // параллельных линий вокруг оси сегмента делает её в несколько раз толще.
+    const thick = (a,b,color,list) => {
+      const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;
+      const px=-dy/len,py=dx/len,step=35;
+      for(const side of [-2,-1,0,1,2])for(const up of [-1,0,1]) {
+        const ox=px*side*step;
+        const oy=py*side*step;
+        const oz=up*step;
+        edge({x:a.x+ox,y:a.y+oy,z:a.z+oz},{x:b.x+ox,y:b.y+oy,z:b.z+oz},color,list);
+      }
+    };
     for (const segment of overlay?.segments || []) {
       const systems=routingSystemList(segment.systems || []);
       const colors=(systems.length?systems:[null]).map(system=>routingSystemRgb(routingSystemPaint(system),"glow"));
@@ -410,7 +422,7 @@ export function volumeGlMake(THREE) {
         else if(colors.length>1)striped(a,b,colors,list);
         else edge(a,b,colors[0],list);
         // Ореол: низко над линией, чтобы не спорить с самим путём.
-        if(segment.selected)edge({...a,y:a.y+18},{...b,y:b.y+18},[1,.72,.1],{pos:haloPos,col:haloCol});
+        if(segment.selected)thick(a,b,[1,.72,.1],{pos:haloPos,col:haloCol});
         else if(errors)edge({...a,y:a.y+18},{...b,y:b.y+18},[.85,.1,.12],{pos:haloPos,col:haloCol});
       }
     }

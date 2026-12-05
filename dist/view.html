@@ -7733,7 +7733,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5061750;
+    var PAGE_BYTES = 5065680;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -91012,6 +91012,16 @@ const dashed = (a,b,color,list) => {
 const parts=Math.max(4,Math.min(24,Math.round(Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)/250)));
 for(let i=0;i<parts;i++)if(i%3!==2)edge(along(a,b,i/parts),along(a,b,(i+1)/parts),color,list);
 };
+const thick = (a,b,color,list) => {
+const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;
+const px=-dy/len,py=dx/len,step=35;
+for(const side of [-2,-1,0,1,2])for(const up of [-1,0,1]) {
+const ox=px*side*step;
+const oy=py*side*step;
+const oz=up*step;
+edge({x:a.x+ox,y:a.y+oy,z:a.z+oz},{x:b.x+ox,y:b.y+oy,z:b.z+oz},color,list);
+}
+};
 for (const segment of overlay?.segments || []) {
 const systems=routingSystemList(segment.systems || []);
 const colors=(systems.length?systems:[null]).map(system=>routingSystemRgb(routingSystemPaint(system),"glow"));
@@ -91023,7 +91033,7 @@ const a=segment.points[i-1],b=segment.points[i];
 if(reserve){for(const color of colors)dashed(a,b,color.map(value=>value*.6),list);}
 else if(colors.length>1)striped(a,b,colors,list);
 else edge(a,b,colors[0],list);
-if(segment.selected)edge({...a,y:a.y+18},{...b,y:b.y+18},[1,.72,.1],{pos:haloPos,col:haloCol});
+if(segment.selected)thick(a,b,[1,.72,.1],{pos:haloPos,col:haloCol});
 else if(errors)edge({...a,y:a.y+18},{...b,y:b.y+18},[.85,.1,.12],{pos:haloPos,col:haloCol});
 }
 }
@@ -99327,6 +99337,72 @@ const problems = ["lock", "detach"].includes(command.kind) ? [] : buildRoutingGe
 return { patch: problems.length ? null : patch, problems, affectedCableIds, selection, sourceStamp: routingInputStamp(project) };
 }
 
+// src/routingCheckClient.js
+let worker = null;
+let broken = false;
+let seq = 0;
+let cache = null;
+function fail() {
+broken = true;
+worker = null;
+if (cache && !cache.done) {
+const callbacks = cache.callbacks.slice();
+cache.callbacks = [];
+for (const callback of callbacks) callback({ error: "worker" });
+}
+cache = null;
+}
+function ensure() {
+if (broken) return null;
+if (worker) return worker;
+try {
+const WorkerClass = globalThis.Worker;
+if (typeof WorkerClass !== "function") return null;
+worker = new WorkerClass("routing-check-worker.js");
+worker.onmessage = event => {
+const data = event && event.data;
+if (!data || !cache || data.token !== cache.token) return;
+if (data.error) { fail(); return; }
+cache.done = true;
+cache.issues = data.issues || [];
+const callbacks = cache.callbacks.slice();
+cache.callbacks = [];
+for (const callback of callbacks) callback({ issues: cache.issues });
+};
+worker.onerror = fail;
+return worker;
+} catch {
+broken = true;
+worker = null;
+return null;
+}
+}
+function routingCheckBroken() {
+return broken;
+}
+function routingCheckCached(project) {
+return cache && cache.project === project && cache.done ? cache.issues : null;
+}
+function routingCheckRequest(project, geometry, callback) {
+if (!project) { callback({ issues: [] }); return null; }
+if (cache && cache.project === project) {
+if (cache.done) { callback({ issues: cache.issues }); return cache.token; }
+cache.callbacks.push(callback);
+return cache.token;
+}
+if (worker) { worker.terminate(); worker = null; }
+const instance = ensure();
+if (!instance) { callback({ error: "worker" }); return null; }
+const token = ++seq;
+cache = { project, token, done: false, issues: null, callbacks: [callback] };
+instance.postMessage({ token, project, geometry: geometry || null });
+return token;
+}
+function routingCheckCancel() {
+if (worker) { worker.terminate(); worker = null; }
+cache = null;
+}
+
 // src/panels/routing.js
 function routingSelectControl(options, value, change) {
 const select = uiEl("select", { class: "ui-select", on: change ? { change } : {} });
@@ -100299,22 +100375,22 @@ let checksPending = false;
 let checksCancelled = false;
 let checksToken = 0;
 function ensureChecks(project) {
+const cached = routingCheckCached(project);
+if (cached) { checksProject = project; checksIssues = cached; return cached; }
 if (checksProject === project) return checksIssues;
 if (checksPending) return null;
 checksProject = project; checksIssues = null; checksPending = true; checksCancelled = false;
 const token = ++checksToken;
-setTimeout(() => {
-const issues = validateRouting(project, { geometry: buildRoutingGeometry(project) });
-if (token !== checksToken || checksCancelled || getState().project !== project) {
-if (token === checksToken) { checksPending = false; checksCancelled = false; checksProject = null; }
-return;
-}
-checksIssues = issues; checksPending = false; render();
-}, 200);
+routingCheckRequest(project, data?.geometry, result => {
+if (token !== checksToken || checksCancelled || getState().project !== project) return;
+if (result.error) { checksPending = false; checksProject = null; render(); return; }
+checksIssues = result.issues; checksPending = false; render();
+});
 return null;
 }
 function cancelChecks() {
 checksCancelled = true; checksToken += 1; checksPending = false;
+routingCheckCancel();
 checksProject = getState().project; checksIssues = null;
 render();
 }
@@ -100400,6 +100476,24 @@ if(distance<=9&&(!best||distance<best.distance))best={segment,distance};
 }
 return best;
 }
+function volumeMarkAt(point){
+const places=volumeSceneData?.marks||[];
+if(!places.length)return null;
+const overlay=volumeOverlayData;
+const origin=overlay?.originMm,base=overlay?.baseMm;
+const camera={at:freeCamera.eye,yaw:freeCamera.yaw,pitch:freeCamera.pitch};
+const box={width:canvas.clientWidth,height:canvas.clientHeight};
+let best=null;
+for(const place of places){
+if(!place?.anchor||!place.markId)continue;
+const local=origin?{x:place.anchor.x-origin.x,y:place.anchor.y-origin.y,z:place.anchor.z-base}:place.anchor;
+const at=volumeScreenAt(local,camera,box);
+if(!at)continue;
+const distance=Math.hypot(point.x-at.x,point.y-at.y);
+if(distance<=16&&(!best||distance<best.distance))best={markId:place.markId,distance};
+}
+return best;
+}
 function volumeNodeAt(point){
 const nodes=volumeOverlayData?.nodes||[];
 const camera={at:freeCamera.eye,yaw:freeCamera.yaw,pitch:freeCamera.pitch};
@@ -100415,6 +100509,8 @@ return best;
 }
 function volumePickCable(point){
 if(!appAllows("viewRouting",getState()))return;
+const mark=volumeMarkAt(point);
+if(mark?.markId){setState({routingSelection:{kind:"mark",id:mark.markId}});return;}
 const node=volumeNodeAt(point);
 if(node?.node?.id){setState({routingSelection:{kind:"node",id:node.node.id}});return;}
 const hit=volumeCableAt(point);
@@ -108220,7 +108316,7 @@ if (room) parts.push(room.name);
 if (scheme && project.schemes.length > 1) parts.push(scheme.name);
 return parts.join(" · ");
 }
-function warningsModel(project, recommendations = []) {
+function warningsModel(project, recommendations = [], checkedRoutingIssues = null) {
 if (!project) return { total: 0, level: "ok", groups: [], accepted: [] };
 const byCode = new Map();
 const offers = new Map(typeViewReview(project).map((row) => [row.typeId, row]));
@@ -108270,7 +108366,7 @@ place: warningTypePlace(project, row.typeId, "typeKind"),
 })),
 });
 }
-const routingIssues = project.routingVersion ? [...new Map(validateRouting(project).map(issue=>[issue.key,issue])).values()] : [];
+const routingIssues = checkedRoutingIssues ?? (project.routingVersion ? [...new Map(validateRouting(project).map(issue=>[issue.key,issue])).values()] : []);
 const total = groups.reduce((sum, group) => sum + group.count, 0) + routingIssues.length;
 const accepted = acceptedProblems(project).map((record) => ({
 ...record,
@@ -108689,7 +108785,13 @@ schedule(() => {
 if (token !== refreshToken || getState().project !== project) return;
 if (modelProject !== project) {
 modelProject = project;
-model = warningsModel(project, checks.issues(project));
+routingCheckRequest(project, null, result => {
+if (token !== refreshToken || getState().project !== project) return;
+model = warningsModel(project, checks.issues(project), result.error ? [] : result.issues || []);
+renderToggle();
+if (open) renderDrop();
+});
+return;
 }
 renderToggle();
 if (open) renderDrop();
@@ -108824,6 +108926,21 @@ if (["project", "schemeId", "screen", "layout", "selectedMarkIds", "selectedOutl
 render();
 }
 registerPanel(PANEL_IDS.workspace, mountWorkspace);
+
+// src/routing/checkWorker.js
+function routingCheckWorkerMain(scope) {
+scope.onmessage = (event) => {
+const data = event && event.data;
+if (!data || typeof data !== "object" || typeof data.token !== "number" || !data.project) return;
+try {
+const geometry = data.geometry || buildRoutingGeometry(data.project);
+const issues = validateRouting(data.project, { geometry });
+scope.postMessage({ token: data.token, issues });
+} catch (error) {
+scope.postMessage({ token: data.token, error: String(error && error.message ? error.message : error) });
+}
+};
+}
 })();
     </script>
 </body>
