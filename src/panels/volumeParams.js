@@ -1323,8 +1323,7 @@ function dayOf(at) {
 
 function backdropLabel(kind) {
   if (kind === "plain") return strings.volume.backdropPlain;
-  if (kind === "city") return strings.volume.backdropCity;
-  if (kind === "megapolis") return strings.volume.backdropMegapolis;
+  if (kind === "megapolis") return strings.volume.backdropCity;
   return strings.volume.backdropNature;
 }
 
@@ -1338,8 +1337,7 @@ function shadowLabel(level) {
 
 function backdropHint(kind) {
   if (kind === "plain") return strings.volume.backdropPlainHint;
-  if (kind === "city") return strings.volume.backdropCityHint;
-  if (kind === "megapolis") return strings.volume.backdropMegapolisHint;
+  if (kind === "megapolis") return strings.volume.backdropCityHint;
   return strings.volume.backdropNatureHint;
 }
 

@@ -189,6 +189,7 @@ test("сводки заголовков: этажи, час и фон с пог�
   assert.equal(volumeParamsClockShort({ fixed: true, speed: 60 }, 21 * 60 + 34), "21:34 · стоит");
   assert.equal(volumeParamsClockShort({ fixed: false, speed: 1 }, 9 * 60 + 5), "09:05 · идёт");
   assert.equal(volumeParamsClockShort({ fixed: false, speed: 60 }, 0), "00:00 · ×60");
-  assert.equal(volumeParamsSceneShort("city", null), strings.volume.backdropCity);
+  assert.equal(volumeParamsSceneShort("megapolis", null), strings.volume.backdropCity);
+  assert.equal(volumeParamsSceneShort("city", null), strings.volume.backdropNature);
   assert.equal(volumeParamsSceneShort("nature", { sky: "snow", tempC: -3 }), "Природа · снег, −3 °C");
 });

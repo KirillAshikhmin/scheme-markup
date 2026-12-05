@@ -121,7 +121,6 @@ import {
   VOLUME_BACKDROP_KINDS,
   VOLUME_BACKDROP_DEFAULT,
   VOLUME_MOOD_NOON,
-  VOLUME_CITY,
   VOLUME_MARKER_RGB,
   VOLUME_RIVER,
   VOLUME_RIVER_GREENS,
@@ -190,14 +189,7 @@ import {
   volumeBackdropPush,
   volumeBackdropPlaces,
   VOLUME_BACKDROP_NEAR_MM,
-  VOLUME_CITY_FLOOR_MM,
-  VOLUME_CITY_BAY_MM,
-  VOLUME_CITY_BANNER_PLACES,
   VOLUME_MOUNTAIN_AWAY_M,
-  VOLUME_CITY_PARK,
-  VOLUME_CITY_GREENS,
-  VOLUME_CITY_STREETS,
-  VOLUME_CITY_MARKS,
   VOLUME_TREES,
   VOLUME_LAND_OUT_MM,
   volumeSunSpotFaces,
@@ -1328,12 +1320,14 @@ test("обрезка выпуклым отсекателем режет и не�
 const away199 = (spot) => Math.hypot(spot.x, spot.y) / 1000;
 
 test("у каждой вещи фона есть место на земле и высота в миллиметрах", () => {
+  const places = volumeBackdropPlaces(null);
   const all = [
     ...VOLUME_TREES,
     ...VOLUME_RIVER_GREENS,
-    ...VOLUME_CITY,
-    ...VOLUME_CITY_PARK,
-    ...VOLUME_CITY_GREENS,
+    ...places.mega.blocks,
+    ...places.mega.cars,
+    ...places.mega.greens,
+    ...places.mega.towers,
     ...VOLUME_MOUNTAINS,
     ...VOLUME_HILLS.flatMap((ridge) => ridge.nodes),
   ];
@@ -1344,7 +1338,12 @@ test("у каждой вещи фона есть место на земле и �
     assert.ok(away199(spot) * 1000 >= VOLUME_BACKDROP_NEAR_MM - 1, "вещь залезла на участок: " + away199(spot));
   }
   // Полосы — те же места: у каждого узла два края на земле.
-  for (const band of [VOLUME_ROAD, VOLUME_RIVER, ...VOLUME_CITY_STREETS, ...VOLUME_CITY_MARKS]) {
+  const bands = [VOLUME_ROAD, VOLUME_RIVER];
+  for (const street of places.mega.streets) {
+    bands.push(street.nodes);
+    if (street.marks) bands.push(street.marks);
+  }
+  for (const band of bands) {
     for (const node of band) {
       assert.ok(Number.isFinite(node.left.x) && Number.isFinite(node.right.y), "у узла нет краёв");
       assert.ok(away199(node) > 30, "полоса подошла к дому ближе тридцати метров: " + away199(node));
@@ -1381,14 +1380,6 @@ test("дальности названы числами: куст у кромки
       assert.ok(node.heightMm < 120 * 1000, "холм выше «небольшого ландшафта»");
     }
   }
-  // Город: ближний ряд домов ближе и выше дальнего.
-  const nearBlocks = VOLUME_CITY.filter((block) => !block.far);
-  const farBlocks = VOLUME_CITY.filter((block) => block.far);
-  assert.ok(Math.max(...nearBlocks.map(away199)) < Math.min(...farBlocks.map(away199)), "ряды домов перемешались");
-  assert.ok(
-    Math.min(...nearBlocks.map((block) => block.heightMm)) > Math.max(...farBlocks.map((block) => block.heightMm)),
-    "ближний ряд не выше дальнего",
-  );
 });
 
 test("вещь фона ведёт себя как предмет: дальше — мельче, выше глаз — та же", () => {
@@ -2640,7 +2631,6 @@ test("полоса уходит вдаль числами: дальность, �
   for (const [name, band, widthM] of [
     ["дорога", VOLUME_ROAD, 9],
     ["река", VOLUME_RIVER, 60],
-    ["улица", VOLUME_CITY_STREETS[0], 16],
   ]) {
     const far = band.map((node) => Math.hypot(node.x, node.y) / 1000);
     for (let index = 1; index < band.length; index += 1) {
@@ -2665,7 +2655,7 @@ test("полоса уходит вдаль числами: дальность, �
 test("фон разведён с домом: полосы не подползают к ногам", () => {
   // Ближний конец полосы — за кромкой участка: ближе и дорога полезла бы в
   // окно, а дорога под окном хуже, чем её отсутствие.
-  for (const band of [VOLUME_ROAD, VOLUME_RIVER, ...VOLUME_CITY_STREETS]) {
+  for (const band of [VOLUME_ROAD, VOLUME_RIVER]) {
     const near = Math.min(...band.map((node) => Math.hypot(node.x, node.y)));
     assert.ok(near > VOLUME_BACKDROP_NEAR_MM, "полоса подошла слишком близко: " + near / 1000);
     assert.ok(near < 150000, "полоса висит у горизонта и не читается как уходящая: " + near / 1000);
@@ -2758,90 +2748,6 @@ test("горы стоят напротив солнца и дальше всег
   assert.ok(hills < Math.min(...VOLUME_MOUNTAINS.map((peak) => Math.hypot(peak.x, peak.y))));
 });
 
-// ——— таск 206: город становится городом ————————————————————————————————————
-//
-// Слова заказчика после таска 199: «город стал плохим. Плоские дома (о чем и
-// говорил), по вертикали дома сплюснытые и всё очень далеко от камеры
-// где-то. И добавь туда рекламные баннеры и неоновые вывески».
-
-test("сетка окон считается из метров, и ячейка выходит почти квадратной (D57)", () => {
-  // Беда была не в высоте и не в дальности, а в сетке: `floors` и `bays`
-  // писались руками, и ячейка окна выходила вчетверо шире себя. Теперь этаж и
-  // секция — мерки в миллиметрах, а число строк и столбцов выходит делением.
-  for (const block of VOLUME_CITY) {
-    const cellH = block.heightMm / block.floors;
-    const cellW = (block.halfMm * 2) / block.bays;
-    assert.ok(Math.abs(cellH - VOLUME_CITY_FLOOR_MM) < 400, "этаж уехал: " + cellH);
-    assert.ok(Math.abs(cellW - VOLUME_CITY_BAY_MM) < 500, "секция уехала: " + cellW);
-    assert.ok(cellW / cellH < 1.4 && cellW / cellH > 0.7, "ячейка окна снова не квадратная: " + cellW / cellH);
-    // И у дома есть глубина: он коробка, а не щит.
-    assert.ok(block.deepMm > 0, "у дома нет глубины");
-    assert.ok(block.deepMm >= block.halfMm * 0.6, "глубина вдвое меньше половины лица — это всё ещё щит");
-  }
-});
-
-test("дом города — коробка: в кадре две стены и крыша, и при облёте он не плоский", () => {
-  const box = { x: 0, y: 0, width: 1072, height: 952 };
-  const mood = volumeMood({ minutes: 900, times: DAY_TIMES, kind: "city" });
-  const block = VOLUME_CITY.find((item) => !item.far);
-  const walls = (yaw) => {
-    const seen = [];
-    const ctx = {
-      createLinearGradient: () => ({ addColorStop: () => {} }),
-      createRadialGradient: () => ({ addColorStop: () => {} }),
-      translate: () => {}, scale: () => {},
-      beginPath: () => seen.push([]),
-      moveTo: (x, y) => seen[seen.length - 1] && seen[seen.length - 1].push([x, y]),
-      lineTo: (x, y) => seen[seen.length - 1] && seen[seen.length - 1].push([x, y]),
-      closePath: () => {},
-      fill: () => {},
-      fillRect: () => {},
-      arc: () => {},
-      ellipse: () => {},
-      save: () => {},
-      restore: () => {},
-      fillStyle: "",
-    };
-    // Камера смотрит на дом с его же стороны, с высоты человека.
-    const at = { x: block.x * 0.35, y: block.y * 0.35, z: VOLUME_EYE_MM };
-    volumeDrawBackdrop(ctx, box, { at, yaw, pitch: 0 }, mood, null);
-    return seen.filter((path) => path.length === 4);
-  };
-  const straight = Math.atan2(block.y, block.x);
-  const faces = walls(straight);
-  assert.ok(faces.length > 2, "дом не нарисован: " + faces.length);
-  // Площадь четырёхугольников дома: у коробки их видно две-три (стена, стена,
-  // крыша), у щита — одна.
-  const area = (path) => {
-    let sum = 0;
-    for (let i = 0, j = path.length - 1; i < path.length; j = i, i += 1) {
-      sum += path[j][0] * path[i][1] - path[i][0] * path[j][1];
-    }
-    return Math.abs(sum) / 2;
-  };
-  const big = faces.filter((path) => area(path) > 400);
-  assert.ok(big.length >= 2, "у дома в кадре одна стена — он снова щит");
-  // Повернулись вокруг дома: он остаётся коробкой, а не схлопывается.
-  for (const turn of [0.4, 0.9, 1.4]) {
-    const around = walls(straight + turn).filter((path) => area(path) > 400);
-    assert.ok(around.length >= 1, "при облёте дом пропал на повороте " + turn);
-  }
-});
-
-test("город придвинут: ближний ряд в сотне метров, а не в трёх (D57)", () => {
-  const away = (block) => Math.hypot(block.x, block.y) / 1000;
-  const near = VOLUME_CITY.filter((block) => !block.far);
-  const far = VOLUME_CITY.filter((block) => block.far);
-  assert.ok(Math.max(...near.map(away)) < 160, "ближний ряд далеко: " + Math.max(...near.map(away)));
-  assert.ok(Math.min(...near.map(away)) > 90, "ближний ряд въехал во двор: " + Math.min(...near.map(away)));
-  assert.ok(Math.min(...far.map(away)) > Math.max(...near.map(away)), "ряды перемешались");
-  // Угловая высота: дом через дорогу занимает больше десяти градусов.
-  for (const block of near) {
-    const deg = (Math.atan(block.heightMm / Math.hypot(block.x, block.y)) * 180) / Math.PI;
-    assert.ok(deg > 12 && deg < 30, "ближний дом даёт " + deg.toFixed(1) + "°");
-  }
-});
-
 test("река видна рекой: ближе и шире прежнего (D56)", () => {
   const away = (node) => Math.hypot(node.x, node.y) / 1000;
   const wide = Math.hypot(VOLUME_RIVER[0].left.x - VOLUME_RIVER[0].right.x, VOLUME_RIVER[0].left.y - VOLUME_RIVER[0].right.y) / 1000;
@@ -2851,62 +2757,6 @@ test("река видна рекой: ближе и шире прежнего (D
   // градусов — такую реку видно, а не угадывают по полоске у горизонта.
   const deg = (2 * Math.atan(wide / 2 / away(VOLUME_RIVER[0])) * 180) / Math.PI;
   assert.ok(deg > 20, "река в кадре занимает " + deg.toFixed(1) + "°");
-});
-
-// ——— таск 226: неон с домов снят (G337) ————————————————————————————————————
-//
-// Слова заказчика: «неон с домов убери». Вывески завёл таск 206 по его же
-// требованию G310, он посмотрел город в объёме и решил их снять. Щиты у дорог
-// остались — про них речи не было, и ночью они по-прежнему не светятся.
-//
-// Тест стоит сторожем в обе стороны: щиты на месте и без текста, а ни одного
-// неонового цвета в кадре нет ни днём, ни ночью. Покраснел он на цвете неона —
-// значит вывеска вернулась на дом, а снял её заказчик.
-
-test("щиты у дорог на месте и без текста, а неона на домах нет вовсе (G337)", () => {
-  const box = { x: 0, y: 0, width: 1072, height: 952 };
-  const colours = (minutes) => {
-    const seen = [];
-    const ctx = {
-      createLinearGradient: () => ({ addColorStop: () => {} }),
-      createRadialGradient: () => ({ addColorStop: () => {} }),
-      translate: () => {}, scale: () => {},
-      beginPath: () => {}, moveTo: () => {}, lineTo: () => {}, closePath: () => {},
-      fill: () => seen.push(ctx.fillStyle), fillRect: () => seen.push(ctx.fillStyle),
-      arc: () => {}, ellipse: () => {}, save: () => {}, restore: () => {},
-      fillText: () => { throw new Error("на щите написан текст"); },
-      strokeText: () => { throw new Error("на щите написан текст"); },
-      fillStyle: "",
-    };
-    const mood = volumeMood({ minutes, times: DAY_TIMES, kind: "city" });
-    for (const yaw of [0, 1.2, 2.4, 3.6, 4.8]) {
-      volumeDrawBackdrop(ctx, box, { at: { x: 0, y: 0, z: VOLUME_EYE_MM }, yaw, pitch: 0 }, mood, null);
-    }
-    return seen;
-  };
-  const day = colours(900);
-  const night = colours(60);
-  // Цвета снятых вывесок: ни светящихся, ни выключенных, ни полос на них.
-  const neon = [
-    "#ff5fa2", "#53e5ff", "#ffd34d", "#7bff8a",
-    "#c2748f", "#6fa8b5", "#bda868", "#7fae85",
-    "#7a2348", "#15616e", "#7a5c11", "#1f6a2a",
-  ];
-  for (const paint of [...day, ...night]) {
-    assert.ok(!neon.includes(paint), "на доме снова неон: " + paint);
-  }
-  // Светится в ночном городе одно — окна, и стенд это видит: иначе тест выше
-  // был бы зелен и на пустом кадре.
-  assert.ok(night.includes("#ffe6a3"), "ночью не горят окна — стенд пуст");
-  assert.ok(!day.includes("#ffe6a3"), "днём горят окна");
-  // Щиты стоят у дорог и читаются полосами: их краска есть и днём, и ночью.
-  assert.equal(VOLUME_CITY_BANNER_PLACES.length >= 4, true, "щитов меньше четырёх");
-  for (const banner of VOLUME_CITY_BANNER_PLACES) {
-    const away = Math.hypot(banner.x, banner.y) / 1000;
-    assert.ok(away > VOLUME_BACKDROP_NEAR_MM / 1000 && away < 120, "щит стоит не у дороги: " + away);
-    assert.ok(banner.bottomMm > 2000 && banner.bottomMm < 6000, "полотно висит не на ногах: " + banner.bottomMm);
-    assert.ok(banner.heightMm > 2000, "полотно ниже двух метров");
-  }
 });
 
 test("земля у дома и земля за ним — один тон (G237)", () => {
@@ -3586,15 +3436,17 @@ test("небо меняется плавно и в полдень остаётс
 });
 
 test("в городе к ночи загораются окна — и не мигают", () => {
-  const night = volumeMood({ minutes: 0, times: DAY_TIMES, kind: "city" });
-  const day = volumeMood({ minutes: 900, times: DAY_TIMES, kind: "city" });
+  const night = volumeMood({ minutes: 0, times: DAY_TIMES, kind: "megapolis" });
+  const day = volumeMood({ minutes: 900, times: DAY_TIMES, kind: "megapolis" });
   assert.equal(day.cityLit, 0, "днём свет в окнах погашен");
   assert.ok(night.cityLit > 0.5, "ночью город живой: " + night.cityLit);
+  // Сетка окон проверяется на неподвижных номерах, а не на таблице домов:
+  // правило одно на все дома «Города», и таблица ему больше не нужна.
   const litCount = (share) => {
     let count = 0;
-    for (let block = 0; block < VOLUME_CITY.length; block += 1) {
-      for (let floor = 0; floor < VOLUME_CITY[block].floors; floor += 1) {
-        for (let bay = 0; bay < VOLUME_CITY[block].bays; bay += 1) {
+    for (let block = 0; block < 16; block += 1) {
+      for (let floor = 0; floor < 12; floor += 1) {
+        for (let bay = 0; bay < 8; bay += 1) {
           if (volumeCityWindowLit(block, floor, bay, share)) count += 1;
         }
       }
@@ -3653,25 +3505,23 @@ test("три фона рисуют разное, и цена кадра у ка�
   };
   const plain = count("plain", 900);
   const nature = count("nature", 900);
-  const city = count("city", 900);
+  const mega = count("megapolis", 900);
   // «Простой» — земля, небо и светило. Больше ничего: ни дороги, ни гор, ни
   // деревьев, и это видно по счёту — у него одна растяжка на кадр (небо).
   assert.equal(plain.fade, 6, "у простого фона лишние растяжки: " + plain.fade);
   assert.ok(plain.fill + plain.arc < 20, "на простом фоне что-то нарисовалось: " + (plain.fill + plain.arc));
   assert.ok(nature.fill > plain.fill * 8, "природа не богаче простого фона");
-  assert.ok(city.fill + city.rect > plain.fill * 8, "город не богаче простого фона");
-  // Город узнаётся прямоугольниками окон, природа — пятнами крон: счёт заливок
-  // у них разной природы, и это не придирка, а проверка, что фоны разные.
-  assert.ok(city.rect > 100, "окон в городе не нарисовано: " + city.rect);
-  assert.ok(nature.arc > city.arc, "у природы круглых крон больше, чем у города");
-  // Сторож цены: фон — это фон. Замер таска 206 на объекте заказчика: «природа»
-  // 20 мкс на кадр, «город» 50 мкс, «простой» 1 мкс — при кадре сцены 0,7 мс и
-  // бюджете 16 мс. Город подорожал вчетверо нарочно: дома стали коробками с
-  // двумя стенами окон и придвинулись втрое (D57), и это ровно то, что заказчик
-  // просил увидеть. Дальние дома при этом рисуются **этажами, а не окнами**
-  // (`VOLUME_CITY_WINDOW_PX`), иначе счёт был бы ещё вдвое больше.
+  assert.ok(mega.fill + mega.rect > plain.fill * 8, "город не богаче простого фона");
+  // Город узнаётся прямоугольниками окон и плотной застройкой, природа —
+  // пятнами крон: счёт заливок у них разной природы, и это не придирка, а
+  // проверка, что фоны разные.
+  assert.ok(mega.rect > 100, "окон в городе не нарисовано: " + mega.rect);
+  assert.ok(nature.arc > mega.arc, "у природы круглых крон больше, чем у города");
+  // Сторож цены: фон — это фон. «Природа» 20 мкс на кадр, «город» 50 мкс,
+  // «простой» 1 мкс — при кадре сцены 0,7 мс и бюджете 16 мс. Город дороже
+  // нарочно: застройка вокруг дома плотная, окна считаются по метрам.
   // Счёт здесь за шесть кадров (полный оборот), поэтому и мера шестикратная.
-  for (const [name, ops, limit] of [["простой", plain, 300], ["природа", nature, 2400], ["город", city, 7000]]) {
+  for (const [name, ops, limit] of [["простой", plain, 300], ["природа", nature, 2400], ["город", mega, 7000]]) {
     const total = ops.fill + ops.arc + ops.rect + ops.fade;
     assert.ok(total < limit, "фон «" + name + "» разросся: операций на шесть кадров " + total);
   }
@@ -3690,13 +3540,15 @@ test("кадр берёт час готовым, а не считает его �
   // Снимок часа — единственное место, где время превращается в цвета. Кадр о
   // времени не знает ничего: ему дают `mood`, и при стоячем времени это один и
   // тот же объект на все кадры.
-  const mood = volumeMood({ minutes: 1200, times: DAY_TIMES, kind: "city" });
-  assert.deepEqual(volumeMood({ minutes: 1200, times: DAY_TIMES, kind: "city" }), mood, "снимок часа чист");
-  assert.equal(mood.kind, "city");
+  const mood = volumeMood({ minutes: 1200, times: DAY_TIMES, kind: "megapolis" });
+  assert.deepEqual(volumeMood({ minutes: 1200, times: DAY_TIMES, kind: "megapolis" }), mood, "снимок часа чист");
+  assert.equal(mood.kind, "megapolis");
   assert.equal(volumeMood({ minutes: 1200, kind: "ничего такого" }).kind, VOLUME_BACKDROP_DEFAULT);
-  assert.deepEqual(VOLUME_BACKDROP_KINDS, ["plain", "nature", "city", "megapolis"]);
+  assert.deepEqual(VOLUME_BACKDROP_KINDS, ["plain", "nature", "megapolis"]);
   assert.equal(volumeBackdropKindOf(undefined), "nature");
-  assert.equal(volumeBackdropKindOf("city"), "city");
+  // Снятый «Город» больше не вид: старый выбор человека читается «Природой».
+  assert.equal(volumeBackdropKindOf("city"), "nature");
+  assert.equal(volumeBackdropKindOf("megapolis"), "megapolis");
   // Полдень по умолчанию — тот фон, что был до таска 181.
   assert.equal(VOLUME_MOOD_NOON.tint.share, 0);
   assert.equal(VOLUME_MOOD_NOON.kind, "nature");

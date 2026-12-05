@@ -11,7 +11,6 @@ import { volumeShare01, volumeTintCss } from "./faces.js";
 import { volumeBasis, volumeFocal, volumeHorizon } from "./camera.js";
 import {
   VOLUME_BACKDROP_DEFAULT,
-  VOLUME_CITY_LIGHT,
   VOLUME_HILL_FAR,
   VOLUME_HILL_NEAR,
   VOLUME_MOUNTAIN_FAR_ROCK,
@@ -528,12 +527,6 @@ export function volumeBackdropPlaces(land) {
           greens: VOLUME_RIVER_GREENS,
           hills: VOLUME_HILLS,
           mountains: VOLUME_MOUNTAINS,
-          city: VOLUME_CITY,
-          streets: VOLUME_CITY_STREETS,
-          marks: VOLUME_CITY_MARKS,
-          park: VOLUME_CITY_PARK,
-          banners: VOLUME_CITY_BANNER_PLACES,
-          cityGreens: VOLUME_CITY_GREENS,
           mega: VOLUME_MEGA_PLACES,
         }
       : {
@@ -550,19 +543,6 @@ export function volumeBackdropPlaces(land) {
             ...volumePushSpot(peak, push),
             halfMm: peak.halfMm * push,
           })),
-          city: VOLUME_CITY.map((block) => ({
-            ...volumePushSpot(block, push),
-            halfMm: block.halfMm * push,
-            deepMm: block.deepMm * push,
-          })),
-          streets: VOLUME_CITY_STREETS.map((street) => volumePushBand(street, push)),
-          marks: VOLUME_CITY_MARKS.map((street) => volumePushBand(street, push)),
-          park: VOLUME_CITY_PARK.map((car) => volumePushSpot(car, push)),
-          banners: VOLUME_CITY_BANNER_PLACES.map((banner) => ({
-            ...volumePushSpot(banner, push),
-            halfMm: banner.halfMm * push,
-          })),
-          cityGreens: VOLUME_CITY_GREENS.map((green) => volumePushSpot(green, push)),
           mega: {
             towers: VOLUME_MEGA_PLACES.towers.map((tower) => ({ ...volumePushSpot(tower, push), halfMm: tower.halfMm * push })),
             blocks: VOLUME_MEGA_PLACES.blocks.map((block) => ({
@@ -916,21 +896,8 @@ function volumeDrawGround(ctx, box, camera, hour, land, near, groundMm = 0, line
       standing.push({ depth: Math.hypot(spot.x - at.x, spot.y - at.y), spot, index, paint });
     }
   };
-  if (hour.kind === "city") {
-    if (!near) {
-      for (let index = 0; index < places.streets.length; index += 1) {
-        volumeDrawStrip(ctx, aim, places.streets[index], (run) =>
-          volumeStripFill(ctx, run, palette.asphalt, palette.asphaltFar),
-        );
-        volumeDrawStrip(ctx, aim, places.marks[index], () => palette.mark);
-      }
-    }
-    take(places.city, (spot, index) => volumeDrawBlock(ctx, aim, spot, index, hour));
-    take(places.park, (spot) => volumeDrawCar(ctx, aim, spot, palette));
-    take(places.banners, (spot) => volumeDrawBanner(ctx, aim, spot, hour));
-    take(places.cityGreens, (spot) => volumeDrawTree(ctx, aim, spot, palette));
-  } else if (hour.kind === "megapolis") {
-    // «Мегаполис» (правка 2026-11-20): кисти и таблицы — `megapolis.js`, проекция
+  if (hour.kind === "megapolis") {
+    // «Город» (бывший «Мегаполис», правка 2026-11-20): кисти и таблицы — `megapolis.js`, проекция
     // и порядок — здешние. Дальнее раньше ближнего: башни кластера, гряды
     // крыш, потом всё лежащее на земле, потом дома по дальности.
     const mega = places.mega;
@@ -1081,237 +1048,11 @@ function volumeDrawTreeline(ctx, aim, box, line, palette, push = 1) {
   }
 }
 
-// ——— город (G273) ————————————————————————————————————————————————————————
-//
-// Улицы, парковка, дома, окна. Порядок тот же по смыслу, что у природы: улицы
-// лежат на земле и уходят к горизонту, дома стоят на них, машины — перед
-// ближними домами, зелень вдоль улиц. Дальний ряд домов рисуется раньше
-// ближнего — он за ним.
-//
-// **Неоновых вывесок на домах нет** — требование G337 (таск 226) сняло их:
-// заказчик завёл их в таске 206 словами «добавь туда рекламные баннеры и
-// неоновые вывески», посмотрел город в объёме и решил убрать. Снято начисто:
-// ни цвета неона в палитре, ни ветки «если вывеска», ни поля у дома. Щиты у
-// дорог остались и ночью по-прежнему не светятся — про них речи не было.
-// Светится ночью одно — окна.
 /**
- * Дом города — **коробка** (дефект D57): лицо, бок и крыша.
- *
- * Долг таска 199 назывался так: «бок у дома города пропал, дом читается щитом».
- * Заказчик увидел это первым же взглядом — «плоские дома (о чем и говорил)».
- * Теперь у дома есть глубина, и в кадр идут **две стены из четырёх** — те, что
- * повёрнуты к камере; какие именно, решает сама камера, поэтому при облёте дом
- * поворачивается, а не схлопывается.
- *
- * Окна рисуются **на каждой видимой стене** своей сеткой, посчитанной из метров
- * (`VOLUME_CITY_FLOOR_MM`, `VOLUME_CITY_BAY_MM`), — у бока секций меньше, чем у
- * лица, ровно во столько раз, во сколько он у́же.
- *
- * Светящееся окно **не красится часом** (светит — значит не темнеет).
+ * Машина: кузов и крыша двумя прямоугольниками — силуэт, а не модель.
+ * Кисть осталась от снятого фона «Город» и работает в «Городе» (он же бывший
+ * «Мегаполис»): парковка вокруг дома ставит машины той же кистью.
  */
-function volumeDrawBlock(ctx, aim, block, index, hour) {
-  const palette = hour.palette;
-  // Лицо дома стоит поперёк взгляда на него, глубина уходит от середины
-  // чертежа: `u` — вдоль лица, `f` — в глубину.
-  const len = Math.hypot(block.x, block.y) || 1;
-  const fx = block.x / len;
-  const fy = block.y / len;
-  const ux = -fy;
-  const uy = fx;
-  const deep = block.deepMm / 2;
-  const corner = (alongSign, deepSign) => ({
-    x: block.x + ux * block.halfMm * alongSign + fx * deep * deepSign,
-    y: block.y + uy * block.halfMm * alongSign + fy * deep * deepSign,
-  });
-  // Четыре угла коробки в плане: лицо смотрит на дом (к середине чертежа).
-  const plan = {
-    faceLeft: corner(1, -1),
-    faceRight: corner(-1, -1),
-    backLeft: corner(1, 1),
-    backRight: corner(-1, 1),
-  };
-  const walls = [
-    { from: plan.faceLeft, to: plan.faceRight, wide: block.halfMm * 2, face: true },
-    { from: plan.faceRight, to: plan.backRight, wide: block.deepMm, face: false },
-    { from: plan.backRight, to: plan.backLeft, wide: block.halfMm * 2, face: false },
-    { from: plan.backLeft, to: plan.faceLeft, wide: block.deepMm, face: false },
-  ];
-  const at = aim.at;
-  const shown = [];
-  for (const wall of walls) {
-    // Стена видна, если её наружная нормаль смотрит на камеру. Обход коробки
-    // задан по кругу (лицо → правый бок → зад → левый бок), и при этом обходе
-    // наружу смотрит **правый** перпендикуляр ребра: у лица он уходит к
-    // середине чертежа, то есть к дому, как и положено лицу.
-    const ex = wall.to.x - wall.from.x;
-    const ey = wall.to.y - wall.from.y;
-    const nx = ey;
-    const ny = -ex;
-    const mx = (wall.from.x + wall.to.x) / 2;
-    const my = (wall.from.y + wall.to.y) / 2;
-    if (nx * (at.x - mx) + ny * (at.y - my) <= 0) continue;
-    const left = volumeGroundPoint(aim, wall.from.x, wall.from.y, block.heightMm);
-    const right = volumeGroundPoint(aim, wall.to.x, wall.to.y, block.heightMm);
-    const footLeft = volumeGroundPoint(aim, wall.from.x, wall.from.y, 0);
-    const footRight = volumeGroundPoint(aim, wall.to.x, wall.to.y, 0);
-    if (!left || !right || !footLeft || !footRight) continue;
-    shown.push({ ...wall, left, right, footLeft, footRight, depth: Math.hypot(mx - at.x, my - at.y) });
-  }
-  if (shown.length === 0) return;
-  // Дальняя стена ложится первой: у коробки их видно самое большее две, и
-  // спорить им не о чем, кроме порядка.
-  shown.sort((one, two) => two.depth - one.depth);
-  const lit = hour.cityLit;
-  for (let wallIndex = 0; wallIndex < shown.length; wallIndex += 1) {
-    const wall = shown[wallIndex];
-    const { left, right, footLeft, footRight } = wall;
-    // Бок темнее лица: та же мера, что у боковых стен города до таска 206.
-    const flat = wall.face || shown.length === 1;
-    ctx.fillStyle = flat
-      ? block.far
-        ? palette.wallFar
-        : palette.wall
-      : block.far
-        ? palette.wallSideFar
-        : palette.wallSide;
-    ctx.beginPath();
-    ctx.moveTo(left.x, left.y);
-    ctx.lineTo(right.x, right.y);
-    ctx.lineTo(footRight.x, footRight.y);
-    ctx.lineTo(footLeft.x, footLeft.y);
-    ctx.closePath();
-    ctx.fill();
-    // Окна: сетка по этажам и секциям, с полями по краям стены. Точки
-    // считаются по самой стене (`volumeCitySpot`), поэтому сетка едет вместе с
-    // перспективой.
-    const bays = Math.max(2, Math.round(wall.wide / VOLUME_CITY_BAY_MM));
-    const pad = 0.14;
-    const cellX = (1 - pad * 2) / bays;
-    const cellY = (1 - pad * 2) / block.floors;
-    const seed = index * 4 + wallIndex;
-    // Сколько точек занимает окно на этой стене. От этого зависит, рисовать ли
-    // каждое окно своим прямоугольником или целым этажом сразу (см. ниже).
-    const across = Math.hypot(right.x - left.x, right.y - left.y) / Math.max(1, bays);
-    // **Дальний дом рисуется этажами, а не окнами** (цена кадра, таск 206).
-    // Окно в полторы точки и так сливается с соседним в полосу, и полоса эта
-    // рисуется одной заливкой вместо `bays`; поимённо дорисовываются только
-    // **светящиеся** окна — ночью их доля не больше `VOLUME_CITY_LIT_MAX`, а
-    // днём нет вовсе. Вблизи (окно шире трёх точек) всё как было: каждое своим.
-    const rows = across < VOLUME_CITY_WINDOW_PX;
-    for (let floor = 0; floor < block.floors; floor += 1) {
-      const sy = pad + cellY * (floor + 0.14);
-      if (rows) {
-        const a = volumeCitySpot(left, right, footLeft, footRight, pad + cellX * 0.12, sy);
-        const b = volumeCitySpot(
-          left,
-          right,
-          footLeft,
-          footRight,
-          pad + cellX * (bays - 1 + 0.88),
-          sy + cellY * 0.72,
-        );
-        const width = b.x - a.x;
-        const height = b.y - a.y;
-        if (!(Math.abs(width) > 0.6) || !(Math.abs(height) > 0.6)) continue;
-        ctx.fillStyle = palette.glass;
-        ctx.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(width), Math.abs(height));
-      }
-      for (let bay = 0; bay < bays; bay += 1) {
-        const alight = volumeCityWindowLit(seed, floor, bay, lit);
-        if (rows && !alight) continue;
-        const sx = pad + cellX * (bay + 0.12);
-        const a = volumeCitySpot(left, right, footLeft, footRight, sx, sy);
-        const b = volumeCitySpot(left, right, footLeft, footRight, sx + cellX * 0.76, sy + cellY * 0.72);
-        const width = b.x - a.x;
-        const height = b.y - a.y;
-        if (!(Math.abs(width) > 0.6) || !(Math.abs(height) > 0.6)) continue;
-        ctx.fillStyle = alight ? VOLUME_CITY_LIGHT : palette.glass;
-        ctx.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(width), Math.abs(height));
-      }
-    }
-  }
-  // Крыша: четырёхугольник по верху коробки. Видна она сверху, а снизу
-  // вырождается в черту — и это та самая черта парапета, которой дом отличался
-  // от коробки до таска 206.
-  const top = [plan.faceLeft, plan.faceRight, plan.backRight, plan.backLeft].map((spot) =>
-    volumeGroundPoint(aim, spot.x, spot.y, block.heightMm),
-  );
-  if (top.every(Boolean)) {
-    ctx.fillStyle = block.far ? palette.roof : palette.roof;
-    ctx.beginPath();
-    ctx.moveTo(top[0].x, top[0].y);
-    for (let index2 = 1; index2 < top.length; index2 += 1) ctx.lineTo(top[index2].x, top[index2].y);
-    ctx.closePath();
-    ctx.fill();
-  }
-}
-
-/**
- * Рекламный щит у дороги (G310): полотно на двух ногах, поперёк взгляда.
- *
- * Полотно — цветные полосы, и всё: текста на нём нет нарочно, писать на щите
- * значило бы придумывать чужую рекламу. Ночью щит **не светится** — подсветка
- * билборда это отдельная история, и так было с первого дня: заказчик снял с
- * домов неон (G337), а щиты оставил как есть.
- */
-function volumeDrawBanner(ctx, aim, banner, hour) {
-  const palette = hour.palette;
-  const len = Math.hypot(banner.x, banner.y) || 1;
-  const ux = -banner.y / len;
-  const uy = banner.x / len;
-  const edge = (sign, zMm) =>
-    volumeGroundPoint(aim, banner.x + ux * banner.halfMm * sign, banner.y + uy * banner.halfMm * sign, zMm);
-  const top = banner.bottomMm + banner.heightMm;
-  const left = edge(1, top);
-  const right = edge(-1, top);
-  const footLeft = edge(1, banner.bottomMm);
-  const footRight = edge(-1, banner.bottomMm);
-  const legLeft = edge(0.62, 0);
-  const legRight = edge(-0.62, 0);
-  if (!left || !right || !footLeft || !footRight || !legLeft || !legRight) return;
-  // Ноги — две черты до земли, толщиной в сотую ширины щита.
-  ctx.fillStyle = palette.wallSide;
-  const leg = Math.max(1, Math.abs(right.x - left.x) * 0.04);
-  for (const [atTop, atFoot] of [
-    [footLeft, legLeft],
-    [footRight, legRight],
-  ]) {
-    ctx.fillRect(Math.min(atTop.x, atFoot.x) - leg / 2, Math.min(atTop.y, atFoot.y), leg, Math.abs(atFoot.y - atTop.y));
-  }
-  const paint = VOLUME_CITY_BANNERS[banner.paint % VOLUME_CITY_BANNERS.length];
-  ctx.fillStyle = volumeTintCss(volumeHexRgb(paint.back), hour.tint);
-  ctx.beginPath();
-  ctx.moveTo(left.x, left.y);
-  ctx.lineTo(right.x, right.y);
-  ctx.lineTo(footRight.x, footRight.y);
-  ctx.lineTo(footLeft.x, footLeft.y);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = volumeTintCss(volumeHexRgb(paint.mark), hour.tint);
-  for (const [from, to, thick] of [
-    [0.1, 0.66, 0.2],
-    [0.1, 0.44, 0.52],
-    [0.1, 0.78, 0.74],
-  ]) {
-    const a = volumeCitySpot(left, right, footLeft, footRight, from, thick);
-    const b = volumeCitySpot(left, right, footLeft, footRight, to, thick + 0.14);
-    const wide = b.x - a.x;
-    const high = b.y - a.y;
-    if (!(Math.abs(wide) > 1) || !(Math.abs(high) > 0.8)) continue;
-    ctx.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(wide), Math.abs(high));
-  }
-}
-
-/** Точка на лице дома по долям: верх-низ и лево-право, с перспективой. */
-function volumeCitySpot(left, right, footLeft, footRight, fx, fy) {
-  const topX = left.x + (right.x - left.x) * fx;
-  const topY = left.y + (right.y - left.y) * fx;
-  const lowX = footLeft.x + (footRight.x - footLeft.x) * fx;
-  const lowY = footLeft.y + (footRight.y - footLeft.y) * fx;
-  return { x: topX + (lowX - topX) * fy, y: topY + (lowY - topY) * fy };
-}
-
-/** Машина: кузов и крыша двумя прямоугольниками — силуэт, а не модель. */
 function volumeDrawCar(ctx, aim, spot, palette) {
   const base = volumeGroundPoint(aim, spot.x, spot.y, 0);
   if (!base) return;
@@ -1702,106 +1443,6 @@ function volumeDrawBareTree(ctx, base, height, trunk, tree, palette) {
 
 
 /**
- * Рекламные щиты у дороги (G310): полотно и краска полос. Текста нет — писать
- * на щите значило бы придумывать чужую рекламу.
- */
-const VOLUME_CITY_BANNERS = [
-  { back: "#d94f3d", mark: "#ffe8c8" },
-  { back: "#2f6fb5", mark: "#eaf3ff" },
-  { back: "#f0b429", mark: "#5b3a00" },
-  { back: "#3b8f57", mark: "#eafbe8" },
-];
-
-/**
- * Многоэтажки по кругу: место на земле, половина ширины лица, половина глубины,
- * высота — и **сетка окон, посчитанная из метров**.
- *
- * ——— отчего дома выглядели сплюснутыми (дефект D57) ———————————————————————
- *
- * Слова заказчика: «по вертикали дома сплюснытые». Беда была **не в высоте и не
- * в дальности**, а в сетке окон: `floors` и `bays` писались руками, порознь от
- * настоящих метров. Замер прежних чисел: высота этажа выходила 3,2…3,8 м (это
- * верно, так и строят), а ширина секции — **8,4…17,3 м**, то есть ячейка окна
- * была вчетверо-впятеро шире себя (отношение 4,0…5,0 у дальнего ряда, 2,5…2,9 у
- * ближнего). Глаз читает масштаб дома по окнам, и дом в ровную горизонтальную
- * полоску читается приплюснутым — хоть ты сделай его вдвое выше.
- *
- * Поэтому сетка больше не пишется руками: **этаж 3,2 м, секция 3,5 м**, и число
- * строк со столбцами выходит делением. Ячейка получается 3,5 × 3,2 — почти
- * квадратной, как в настоящем доме, и пропорции сходятся сами на любой высоте и
- * ширине.
- */
-export const VOLUME_CITY_FLOOR_MM = 3200;
-export const VOLUME_CITY_BAY_MM = 3500;
-
-/**
- * Ширина окна в экранных точках, ниже которой дом рисуется **этажами, а не
- * окнами**: три точки. Окно у́же трёх точек сливается с соседним в полосу и
- * нарисованное поимённо стоит ровно столько же, сколько нарисованное полосой, —
- * а полоса это одна заливка вместо шести-девяти. Светящиеся окна дорисовываются
- * поверх полосы и тогда: их доля ночью не больше `VOLUME_CITY_LIT_MAX`.
- */
-const VOLUME_CITY_WINDOW_PX = 3;
-
-/**
- * Дом — **коробка, а не щит** (дефект D57, долг таска 199). Кроме лица у него
- * есть глубина, и в кадр попадают две стены и крыша: какая из боковых видна,
- * решает сама камера. При облёте дом поворачивается, а не схлопывается.
- *
- * Своего на лице у дома больше ничего нет: вывеску (G310) снял G337, и поля
- * `sign` у записи не стало вовсе — дом описывается местом, габаритом и сеткой
- * окон.
- */
-function volumeBlock(az, away, halfM, deepM, heightM, far) {
-  const spot = volumeAway(az, away);
-  const halfMm = halfM * VOLUME_M;
-  const heightMm = heightM * VOLUME_M;
-  return {
-    x: spot.x,
-    y: spot.y,
-    awayMm: away * VOLUME_M,
-    halfMm,
-    deepMm: deepM * VOLUME_M,
-    heightMm,
-    floors: Math.max(2, Math.round(heightMm / VOLUME_CITY_FLOOR_MM)),
-    bays: Math.max(2, Math.round((halfMm * 2) / VOLUME_CITY_BAY_MM)),
-    far: Boolean(far),
-  };
-}
-
-/**
- * Два ряда домов. Ближний стоит в **95…150 м** — это дом через дорогу: сорок
- * метров высоты с уровня глаз дают 23°, и дом занимает треть неба, а не
- * полоску у горизонта (до таска 206 он стоял в 220…300 м и давал 5…10°).
- * Дальний ряд — 260…430 м, он заслоняется ближним и держит горизонт
- * застроенным.
- *
- * Дома **у́же, чем были**: лицо 18…30 м вместо прежних 34…68. Широкая плита в
- * полсотни метров сама по себе читается приземистой, сколько ни добавляй ей
- * высоты.
- */
-export const VOLUME_CITY = [
-  // дальний ряд — за улицей, бледный
-  volumeBlock(8, 330, 13, 11, 30, true),
-  volumeBlock(24, 410, 11, 9, 26, true),
-  volumeBlock(58, 285, 15, 12, 32, true),
-  volumeBlock(96, 370, 12, 10, 28, true),
-  volumeBlock(131, 310, 14, 11, 32, true),
-  volumeBlock(168, 395, 11, 9, 25, true),
-  volumeBlock(205, 265, 16, 12, 33, true),
-  volumeBlock(241, 380, 12, 10, 27, true),
-  volumeBlock(278, 320, 14, 11, 31, true),
-  volumeBlock(316, 425, 11, 9, 24, true),
-  volumeBlock(344, 295, 13, 11, 33, true),
-  // ближний ряд — высокие, тёмнее и шире
-  volumeBlock(40, 120, 11, 14, 40, false),
-  volumeBlock(112, 98, 9, 12, 44, false),
-  volumeBlock(186, 145, 15, 16, 36, false),
-  volumeBlock(258, 110, 10, 13, 46, false),
-  volumeBlock(330, 132, 12, 15, 38, false),
-];
-
-/**
  * Светится ли это окно при такой доле зажжённых.
  *
  * Чистая и постоянная: номер дома, этаж и секция дают одно и то же число
@@ -1815,118 +1456,6 @@ export function volumeCityWindowLit(block, floor, bay, share) {
   const mixed = ((block + 1) * 73856093) ^ ((floor + 1) * 19349663) ^ ((bay + 1) * 83492791);
   return ((mixed >>> 8) % 1000) / 1000 < share;
 }
-
-/**
- * Машины на парковке: место на земле, высота и цвет из палитры. Стоят рядком у
- * ближнего дома — после таска 206 в 45…70 м, а не в сотне: полтора метра
- * высоты дают оттуда 1,2…1,9°, и видно, что это машины, а не точки.
- */
-function volumeCar(az, away, heightM, car) {
-  const spot = volumeAway(az, away);
-  return { x: spot.x, y: spot.y, awayMm: away * VOLUME_M, heightMm: heightM * VOLUME_M, car };
-}
-
-export const VOLUME_CITY_PARK = [
-  volumeCar(150, 62, 1.5, 0),
-  volumeCar(154, 58, 1.5, 1),
-  volumeCar(158, 54, 1.6, 2),
-  volumeCar(162, 50, 1.6, 3),
-  volumeCar(166, 47, 1.7, 4),
-  volumeCar(170, 45, 1.7, 1),
-  volumeCar(290, 60, 1.5, 2),
-  volumeCar(294, 56, 1.6, 0),
-  volumeCar(298, 52, 1.6, 4),
-  volumeCar(302, 48, 1.7, 3),
-];
-
-/**
- * Рекламные щиты у дороги (G310): место, половина ширины полотна, высота
- * полотна и высота его низа над землёй.
- *
- * Стоят они **вдоль улиц**, по которым и расставлены: шесть метров полотна в
- * полусотне метров дают 7°, то есть щит читается щитом, а не пятном. Ноги
- * поднимают полотно на три-четыре метра — так их и ставят, чтобы не мешали
- * тротуару.
- */
-function volumeBanner(az, away, halfM, heightM, bottomM, paint) {
-  const spot = volumeAway(az, away);
-  return {
-    x: spot.x,
-    y: spot.y,
-    awayMm: away * VOLUME_M,
-    halfMm: halfM * VOLUME_M,
-    heightMm: heightM * VOLUME_M,
-    bottomMm: bottomM * VOLUME_M,
-    paint,
-  };
-}
-
-export const VOLUME_CITY_BANNER_PLACES = [
-  volumeBanner(140, 52, 3.2, 3.6, 3.4, 0),
-  volumeBanner(196, 68, 3.6, 4, 3.8, 1),
-  volumeBanner(268, 58, 3, 3.4, 3.2, 2),
-  volumeBanner(322, 75, 3.8, 4.2, 4, 3),
-  volumeBanner(64, 88, 3.4, 3.8, 3.6, 1),
-];
-
-/**
- * Улицы города: те же полосы, что дорога «Природы», только шире и с разметкой.
- * После таска 206 ближнее колено в 55…60 м вместо 120: улица должна лежать
- * перед домами, а не теряться за ними.
- */
-export const VOLUME_CITY_STREETS = [
-  volumeBandNodes(
-    [
-      [134, 58],
-      [148, 95],
-      [163, 150],
-      [178, 230],
-      [193, 340],
-      [208, 480],
-    ],
-    16,
-  ),
-  volumeBandNodes(
-    [
-      [274, 62],
-      [288, 100],
-      [303, 160],
-      [318, 250],
-      [333, 370],
-      [348, 520],
-    ],
-    16,
-  ),
-];
-
-/** Разметка по середине улицы: та же полоса, только в полметра шириной. */
-function volumeStreetMarks(street) {
-  return street.map((node) => {
-    const dx = node.left.x - node.right.x;
-    const dy = node.left.y - node.right.y;
-    const len = Math.hypot(dx, dy) || 1;
-    const half = (0.25 * VOLUME_M) / len;
-    return {
-      x: node.x,
-      y: node.y,
-      awayMm: node.awayMm,
-      left: { x: node.x + dx * half, y: node.y + dy * half },
-      right: { x: node.x - dx * half, y: node.y - dy * half },
-    };
-  });
-}
-
-export const VOLUME_CITY_MARKS = VOLUME_CITY_STREETS.map((street) => volumeStreetMarks(street));
-
-/** Деревья вдоль улиц: город не бетонная коробка, но и не лес. */
-export const VOLUME_CITY_GREENS = [
-  volumeStanding(143, 66, 9, "tree"),
-  volumeStanding(176, 105, 7, "tree"),
-  volumeStanding(199, 150, 2.4, "bush"),
-  volumeStanding(283, 70, 8.5, "tree"),
-  volumeStanding(311, 112, 7.5, "tree"),
-  volumeStanding(341, 145, 2.6, "bush"),
-];
 
 /** Звёзды: раскиданы по небу раз и навсегда, своей яркости у каждой нет. */
 export const VOLUME_STARS = (() => {
@@ -1949,6 +1478,33 @@ export const VOLUME_MOOD_NOON = volumeMood({
   minutes: (VOLUME_SUNRISE_MIN + VOLUME_SUNSET_MIN) / 2,
   kind: VOLUME_BACKDROP_DEFAULT,
 });
+
+/**
+ * Разметка по середине улицы: та же полоса, только в полметра шириной.
+ * Помощник остался от снятого фона «Город» и работает в «Городе» (бывший
+ * «Мегаполис»): проспекты вокруг дома несут ту же разметку.
+ */
+function volumeStreetMarks(street) {
+  return street.map((node) => {
+    const dx = node.left.x - node.right.x;
+    const dy = node.left.y - node.right.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const half = (0.25 * VOLUME_M) / len;
+    return {
+      x: node.x,
+      y: node.y,
+      awayMm: node.awayMm,
+      left: { x: node.x + dx * half, y: node.y + dy * half },
+      right: { x: node.x - dx * half, y: node.y - dy * half },
+    };
+  });
+}
+
+/** Машина на земле: место по стороне света, дальность и высота в метрах. */
+function volumeCar(az, away, heightM, car) {
+  const spot = volumeAway(az, away);
+  return { x: spot.x, y: spot.y, awayMm: away * VOLUME_M, heightMm: heightM * VOLUME_M, car };
+}
 
 // ——— мегаполис: таблицы в места (правка 2026-11-20) ———————————————————————
 //
@@ -1997,7 +1553,7 @@ const VOLUME_MEGA_PLACES = {
   greens: VOLUME_MEGA_GREENS.map(([az, away, height]) => volumeStanding(az, away, height, "tree")),
 };
 
-/** Места «Мегаполиса» без отодвигания — для тестов и оценки цены кадра. */
+/** Места «Города» (бывшего «Мегаполиса») без отодвигания — для тестов и оценки цены кадра. */
 export function volumeMegaPlaces() {
   return VOLUME_MEGA_PLACES;
 }

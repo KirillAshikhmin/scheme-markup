@@ -49,9 +49,10 @@ function counter() {
   return { ctx, ops };
 }
 
-test("«Мегаполис» — четвёртый вид фона; незнакомый вид по-прежнему читается «Природой»", () => {
-  assert.deepEqual(VOLUME_BACKDROP_KINDS, ["plain", "nature", "city", "megapolis"]);
+test("«Город» (бывший «Мегаполис») — третий вид фона; снятый «Город» читается «Природой»", () => {
+  assert.deepEqual(VOLUME_BACKDROP_KINDS, ["plain", "nature", "megapolis"]);
   assert.equal(volumeBackdropKindOf("megapolis"), "megapolis");
+  assert.equal(volumeBackdropKindOf("city"), "nature");
   assert.equal(volumeBackdropKindOf("такого нет"), "nature");
   assert.equal(volumeMood({ minutes: 900, times: DAY_TIMES, kind: "megapolis" }).kind, "megapolis");
 });

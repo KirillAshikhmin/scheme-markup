@@ -2979,7 +2979,7 @@ const VOLUME_MOUNTAIN_FAR_ROCK = "#9dabbf";
 const VOLUME_MOUNTAIN_FAR_SNOW = "#e7eef7";
 const VOLUME_MOUNTAIN_ROCK = "#8491a7";
 const VOLUME_MOUNTAIN_SNOW = "#f1f6fc";
-const VOLUME_BACKDROP_KINDS = ["plain", "nature", "city", "megapolis"];
+const VOLUME_BACKDROP_KINDS = ["plain", "nature", "megapolis"];
 const VOLUME_BACKDROP_DEFAULT = "nature";
 function volumeBackdropKindOf(kind) {
 return VOLUME_BACKDROP_KINDS.includes(kind) ? kind : VOLUME_BACKDROP_DEFAULT;
@@ -6699,9 +6699,7 @@ backdropPlainHint: "Зелёная земля, голубое небо и све
 backdropNature: "Природа",
 backdropNatureHint: "Дорога, река, холмы, заснеженные горы, лес и берёзовая роща",
 backdropCity: "Город",
-backdropCityHint: "Многоэтажки, улицы и парковка с машинами; к ночи в окнах загорается свет",
-backdropMegapolis: "Мегаполис",
-backdropMegapolisHint: "Небоскрёбы вдали, плотная застройка, проспекты и река; на закате стекло башен загорается, ночью светятся окна",
+backdropCityHint: "Небоскрёбы вдали, плотная застройка, проспекты и река; на закате стекло башен загорается, ночью светятся окна",
 clockDate: "Дата",
 clockDateHint: "Дата, на которую считается небо: от неё зависят высота солнца, рассвет, закат и фаза луны",
 clockOwn: "Своё время",
