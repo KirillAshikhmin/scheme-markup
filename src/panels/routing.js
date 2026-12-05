@@ -793,6 +793,10 @@ function mountRouting(host, api) {
       const info = routingSegmentLayout(project, layoutSegment.id);
       if (auto) box.append(uiEl("p", { class: "routing-note", text: words.layoutAuto }));
       if (info?.configured && info.availableWidth != null) box.append(uiEl("p", { text: text("routing.layoutUsed", { used: Math.round(info.usedWidth), available: Math.round(info.availableWidth), deficit: Math.round(info.deficitMm || 0) }) }));
+      if (info?.configured && info.fasteningWidth != null) {
+        box.append(uiEl("p", { class: info.fasteningDeficitMm > 0 ? "routing-error" : "", text: text("routing.layoutFasteningUsed", { label: layout.fastening?.label || words.layoutFastening, used: Math.round(info.usedWidth), available: Math.round(info.fasteningWidth) }) }));
+        if (info.fasteningDeficitMm > 0) box.append(uiEl("p", { class: "routing-error", text: text("routing.problems.fasteningWidthExceeded", { used: Math.round(info.usedWidth), available: Math.round(info.fasteningWidth), deficit: Math.round(info.fasteningDeficitMm) }) }));
+      }
       const shownInfo = auto || info;
       if (shownInfo) box.append(uiEl("p", { text: text("routing.layoutOffsets", { placed: shownInfo.offsets.size, total: shownInfo.offsets.size + shownInfo.unplaced.length }) }));
       if (shownInfo?.unknown.length) box.append(uiEl("p", { class: "routing-error", text: text("routing.layoutUnknown", { count: shownInfo.unknown.length }) }));
@@ -802,24 +806,42 @@ function mountRouting(host, api) {
       const height = numberInput(layout.heightMm, "layoutHeightMm", false); height.min = "0";
       const side = routingSelectControl(Object.entries(words.layoutSides), layout.side || "left");
       side.name = "layoutSide";
-      // Ряды и порядок: одна строка — один ряд, кабели через запятую. Полный
-      // порядок можно предложить от щита, но применяет его инженер.
+      // Крепёж участка: изделие, монтажный габарит, допустимая нагрузка и шаг.
+      // Поля свёрнуты — на частом пути раскладки они не нужны, а габарит сразу
+      // проверяется в замечаниях; нагрузку инженер сверяет с массой кабеля.
+      const fastening = layout.fastening || {};
+      const fasteningLabel = uiEl("input", { class: "ui-input", value: fastening.label || "", attrs: { name: "layoutFasteningLabel" } });
+      const fasteningSource = uiEl("input", { class: "ui-input", value: fastening.source || "", attrs: { name: "layoutFasteningSource" } });
+      const fasteningWidth = numberInput(fastening.widthMm, "layoutFasteningWidth", false); fasteningWidth.min = "0";
+      const fasteningLoad = numberInput(fastening.loadKg, "layoutFasteningLoad", false); fasteningLoad.min = "0";
+      const fasteningSpacing = numberInput(fastening.spacingMm, "layoutFasteningSpacing", false); fasteningSpacing.min = "0";
+      const fasteningBox = uiEl("details", {}, [
+        uiEl("summary", { text: words.layoutFastening }),
+        uiEl("p", { class: "routing-note", text: words.layoutFasteningHint }),
+        uiField(words.layoutFasteningLabel, fasteningLabel), uiField(words.layoutFasteningSource, fasteningSource),
+        uiField(words.layoutFasteningWidth, fasteningWidth), uiField(words.layoutFasteningLoad, fasteningLoad),
+        uiField(words.layoutFasteningSpacing, fasteningSpacing),
+      ]);
+      // Ряды и порядок: один кабель — одна строка, пустая строка разделяет
+      // ряды. Запятая не годится: обозначение кабеля само содержит запятые
+      // («Свет кухни, туалета и лоджии»), и разбор по ней рвал названия.
       const segmentCables = (project.routingCables || []).filter(cable => (cable.walk || []).some(step => step.segmentId === layoutSegment.id));
       const cableLabelOf = id => segmentCables.find(cable => cable.id === id)?.label || id;
+      const rowsValue = rows => rows.map(row => row.map(cableLabelOf).join("\n")).join("\n\n");
       const initialRows = layout.rows?.length ? layout.rows : auto?.rows?.length ? auto.rows : [segmentCables.map(cable => cable.id)];
-      const rowsInput = uiEl("textarea", { class: "ui-input", value: initialRows.map(row => row.map(cableLabelOf).join(", ")).join("\n"), attrs: { name: "layoutRows", rows: "3" } });
+      const rowsInput = uiEl("textarea", { class: "ui-input", value: rowsValue(initialRows), attrs: { name: "layoutRows", rows: "6" } });
       const rowsNote = uiEl("p", { class: "routing-note" });
       const segmentNumbers = new Map((project.routingSegments || []).map((row, index) => [row.id, index + 1]));
       const propose = uiButton(words.layoutOrderPropose, { attrs: { "data-routing-layout-order": "" }, on: { click: () => {
         const proposal = routingLayoutOrderProposal(project, layoutSegment.id, buildRoutingGeometry(project, { constraints: false }));
         if (!proposal) return;
-        rowsInput.value = proposal.rows.map(row => row.map(cableLabelOf).join(", ")).join("\n");
+        rowsInput.value = rowsValue(proposal.rows);
         rowsNote.textContent = words.layoutOrderPreview + (proposal.neighbors.length
           ? " " + text("routing.layoutOrderNeighbors", { list: proposal.neighbors.map(id => text("routingOutput.routeMark", { number: segmentNumbers.get(id) || id })).join(", ") }) : "");
       } } });
       const layoutError = errorNode();
       layoutForm.append(uiField(words.layoutWidth, width), uiField(words.layoutGap, gap), uiField(words.layoutHeight, height), uiField(words.layoutSide, side),
-        uiField(words.layoutRows, rowsInput), uiEl("p", { class: "routing-note", text: words.layoutRowsHint }), propose, rowsNote, layoutError, submitButton());
+        fasteningBox, uiField(words.layoutRows, rowsInput), uiEl("p", { class: "routing-note", text: words.layoutRowsHint }), propose, rowsNote, layoutError, submitButton());
       layoutForm.addEventListener("submit", event => {
         event.preventDefault();
         if (!layoutForm.reportValidity()) return;
@@ -828,9 +850,19 @@ function mountRouting(host, api) {
           const value = numberValue(input);
           if (value == null) delete next[key]; else next[key] = value;
         }
+        const fasteningNext = {};
+        for (const [key, input] of [["label", fasteningLabel], ["source", fasteningSource]]) {
+          const value = input.value.trim();
+          if (value) fasteningNext[key] = value;
+        }
+        for (const [key, input] of [["widthMm", fasteningWidth], ["loadKg", fasteningLoad], ["spacingMm", fasteningSpacing]]) {
+          const value = numberValue(input);
+          if (value != null) fasteningNext[key] = value;
+        }
+        if (Object.keys(fasteningNext).length) next.fastening = fasteningNext; else delete next.fastening;
         const byLabel = new Map(segmentCables.map(cable => [String(cable.label || cable.id), cable.id]));
         const validIds = new Set(segmentCables.map(cable => cable.id));
-        const rows = rowsInput.value.split(/\n/).map(line => line.split(",").map(value => value.trim()).filter(Boolean)).filter(row => row.length);
+        const rows = rowsInput.value.split(/\n\s*\n/).map(block => block.split(/\n/).map(value => value.trim()).filter(Boolean)).filter(row => row.length);
         const mapped = rows.map(row => row.map(value => byLabel.get(value) || (validIds.has(value) ? value : null)));
         if (mapped.some(row => row.some(id => !id))) { layoutError.textContent = words.layoutRowsUnknown; return; }
         const flat = mapped.flat();

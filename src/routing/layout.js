@@ -127,11 +127,20 @@ export function routingSegmentLayout(project, segmentId) {
   }
   const unknown = [...new Set(rowWidths.flatMap(row => row.unknown))];
   const unplaced = cables.filter(cable => !placed.has(cable.id)).map(cable => ({ cableId: cable.id, reason: "notInRows" }));
+  // Крепёж: монтажный габарит выбранного изделия ограничивает полосу сверху —
+  // то же заполнение, что и доступная ширина участка, но названное изделием.
+  // Загрузку (loadKg) сверить не с чем: масса кабеля в объекте не хранится,
+  // поэтому она показывается в ведомости и остаётся ручной проверкой.
+  const fastening = layout?.fastening || null;
+  const fasteningWidth = layoutNumber(fastening?.widthMm) ? fastening.widthMm : null;
   const problems = [];
   if (!layout) problems.push({ code: "layoutMissing", segmentId: segment.id });
   if (unknown.length) problems.push({ code: "layoutDiameterMissing", segmentId: segment.id, cableIds: unknown });
   if (availableWidth != null && usedWidth > availableWidth + 1e-9) problems.push({
     code: "layoutWidthExceeded", segmentId: segment.id, usedMm: usedWidth, availableMm: availableWidth, deficitMm: usedWidth - availableWidth,
+  });
+  if (fasteningWidth != null && usedWidth > fasteningWidth + 1e-9) problems.push({
+    code: "fasteningWidthExceeded", segmentId: segment.id, usedMm: usedWidth, availableMm: fasteningWidth, deficitMm: usedWidth - fasteningWidth,
   });
   if (unplaced.length) problems.push({ code: "layoutCablesUnplaced", segmentId: segment.id, cableIds: unplaced.map(row => row.cableId) });
   return {
@@ -141,6 +150,9 @@ export function routingSegmentLayout(project, segmentId) {
     side: layout?.side === "right" ? "right" : "left",
     gapMm: gap,
     heightMm: layoutNumber(layout?.heightMm) ? layout.heightMm : null,
+    fastening,
+    fasteningWidth,
+    fasteningDeficitMm: fasteningWidth != null ? Math.max(0, usedWidth - fasteningWidth) : null,
   };
 }
 
@@ -210,7 +222,9 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
       const angle = prevDir ? prevDir.x * dir.y - prevDir.y * dir.x : 0;
       const straight = prevDir && Math.abs(angle) < 1e-9;
       const jump = xy(prevEnd, a);
-      if (!straight && jump > 1e-6 && prevVertex) {
+      // После спуска по стене горизонтального направления ещё нет: дугу
+      // вокруг вершины строить не из чего, стык идёт коротким переходом.
+      if (prevDir && !straight && jump > 1e-6 && prevVertex) {
         // Поворот: дуга со своим радиусом вокруг вершины. Радиус — не меньше
         // паспортного минимального радиуса изгиба кабеля: дуга не может быть
         // круче, чем кабель способен согнуться. При смене смещения (отвод из

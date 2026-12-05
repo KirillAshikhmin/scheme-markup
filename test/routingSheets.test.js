@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as presentation from "../src/routing/presentation.js";
+import { strings } from "../src/strings.js";
 
 test("монтажные листы используют те же XYZ, показывают неполноту и повторяют шапку таблицы", () => {
   const routePoints = [{x:10,y:20,z:300},{x:4010,y:3020,z:300}];
@@ -87,6 +88,44 @@ test('раскладка добавляет разрез полосы и укр�
   const detail = pages.find(page => page.kind === 'plan' && page.viewBox);
   assert.ok(detail, 'укрупнённый лист выхода из щита есть');
   assert.ok(detail.viewBox.minX <= 0 && detail.viewBox.maxX >= 1000, 'окно накрывает пучок');
+});
+
+test('плотный поворот и загруженный проход получают укрупнённые листы', () => {
+  const cable = (id, walk) => ({ id, label: 'К-' + id, status: 'connected', systems: ['power'], schemeIds: ['1'],
+    roles: [{ lineId: '1', coreMap: [] }], fromLabel: 'Щит', toLabel: 'Нагрузка', walk,
+    from: { nodeId: '10' }, to: { nodeId: '20' },
+    path: { lengthMm: 2000, spans: [{ schemeId: '1', toSchemeId: '1', points: [{ x: 0, y: 0, z: 0 }, { x: 1000, y: 1000, z: 0 }] }] } });
+  const six = Array.from({ length: 6 }, (_, i) => cable(String(i + 1), [{ segmentId: '1' }, { segmentId: '2' }]));
+  const turnView = { status: 'draft', checks: { geometry: { state: 'idle' }, topology: { state: 'idle' } },
+    cables: six, nodes: [{ id: '30', label: 'Поворот', kind: 'waypoint', schemeId: '1', position: { xMm: 1000, yMm: 0, zRef: 'floor', offsetMm: 1000 } }],
+    lines: [{ id: '1', label: 'Сила', system: 'power', source: { nodeId: '10' }, members: [] }],
+    geometry: { floors: [{ schemeId: '1', originMm: { x: 0, y: 0 }, datum: { baseMm: 0 } }], nodes: [],
+      segments: [
+        { id: '1', schemeId: '1', toSchemeId: '1', fromNodeId: '10', toNodeId: '30', points: [{ x: 0, y: 0, z: 1000 }, { x: 1000, y: 0, z: 1000 }] },
+        { id: '2', schemeId: '1', toSchemeId: '1', fromNodeId: '30', toNodeId: '20', points: [{ x: 1000, y: 0, z: 1000 }, { x: 1000, y: 1000, z: 1000 }] },
+      ] },
+    problems: [] };
+  const turnPages = presentation.buildRoutingSheets(turnView, null, { schemes: [{ id: '1', name: 'Этаж' }] });
+  const turn = turnPages.find(page => page.kind === 'plan' && page.title === strings.routingOutput.turnDetail);
+  assert.ok(turn, 'поворот пучка вынесен отдельным листом');
+  assert.ok(turn.viewBox.minX < 0 && turn.viewBox.maxX > 2200, 'окно накрывает подходящий и уходящий участки');
+  assert.match(turn.subtitle, /Кабелей: 6/);
+  // Четыре кабеля через проход — порог листа прохода; три — уже нет.
+  const passage = { id: 'p1', mark: 'ПР-1', label: 'Проход 1', schemeId: '1', toSchemeId: '1',
+    entry: { x: 500, y: 500, z: 300 }, exit: { x: 560, y: 500, z: 300 }, wallId: 'w1', widthMm: 60, heightMm: 40,
+    confirmed: false, state: 'projected' };
+  const passageView = (count) => ({ ...turnView,
+    cables: Array.from({ length: count }, (_, i) => cable(String(i + 1), [{ segmentId: '3' }])),
+    passages: [passage],
+    geometry: { ...turnView.geometry, segments: [{ id: '3', schemeId: '1', toSchemeId: '1', fromNodeId: '10', toNodeId: '20', passageId: 'p1',
+      points: [{ x: 0, y: 500, z: 1000 }, { x: 1000, y: 500, z: 1000 }] }] } });
+  const four = presentation.buildRoutingSheets(passageView(4), null, { schemes: [{ id: '1', name: 'Этаж' }] });
+  const sheet = four.find(page => page.kind === 'plan' && page.title === strings.routingOutput.passageDetail);
+  assert.ok(sheet, 'загруженный проход вынесен отдельным листом');
+  assert.ok(sheet.viewBox.minX <= 500 && sheet.viewBox.maxX >= 560, 'окно накрывает вход и выход прохода');
+  assert.match(sheet.subtitle, /П1/);
+  const three = presentation.buildRoutingSheets(passageView(3), null, { schemes: [{ id: '1', name: 'Этаж' }] });
+  assert.ok(!three.some(page => page.kind === 'plan' && page.title === strings.routingOutput.passageDetail), 'три кабеля — ещё не плотный проход');
 });
 
 test('разрез полосы рисуется в PDF без падения и с марками кабелей', async () => {

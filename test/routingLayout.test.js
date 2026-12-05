@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { routingSegmentLayout, routingCableLayoutInfo, routingBendArcLength, routingSegmentLayoutValid } from '../src/routing/layout.js';
+import { routingSegmentLayout, routingCableLayoutInfo, routingBendArcLength, routingSegmentLayoutValid, routingLayoutProblems } from '../src/routing/layout.js';
 
 const cable = (id, diameter = 10, extra = {}) => ({
   id, walk: [{ segmentId: '1' }],
@@ -30,6 +30,33 @@ test('раскладка: кабель вне рядов явно неразме
   assert.deepEqual(layout.rows, [['1']]);
   assert.deepEqual(layout.unplaced.map(row => row.cableId), ['2']);
   assert.ok(layout.problems.some(problem => problem.code === 'layoutCablesUnplaced'));
+});
+
+test('крепёж: полоса шире монтажного габарита изделия — нехватка по изделию', () => {
+  const layout = routingSegmentLayout(project({ widthMm: 100, gapMm: 5, fastening: { label: 'Скоба 30', widthMm: 30 } }, [cable('1'), cable('2'), cable('3')]), '1');
+  assert.equal(layout.usedWidth, 40);
+  assert.equal(layout.fasteningWidth, 30);
+  assert.equal(layout.fasteningDeficitMm, 10);
+  assert.ok(layout.problems.some(problem => problem.code === 'fasteningWidthExceeded' && problem.deficitMm === 10));
+  assert.ok(!layout.problems.some(problem => problem.code === 'layoutWidthExceeded'), 'ширина участка 100 мм достаточна');
+});
+
+test('крепёж: полоса в габарите изделия и без габарита не даёт замечания', () => {
+  const fits = routingSegmentLayout(project({ widthMm: 100, gapMm: 5, fastening: { label: 'Скоба 50', widthMm: 50, loadKg: 5, spacingMm: 600 } }, [cable('1'), cable('2'), cable('3')]), '1');
+  assert.equal(fits.fasteningDeficitMm, 0);
+  assert.ok(!fits.problems.some(problem => problem.code === 'fasteningWidthExceeded'));
+  assert.equal(fits.fastening.loadKg, 5, 'нагрузка и шаг сохраняются для ведомости');
+  const noGauge = routingSegmentLayout(project({ widthMm: 100, gapMm: 5, fastening: { label: 'Лента' } }, [cable('1'), cable('2')]), '1');
+  assert.equal(noGauge.fasteningWidth, null);
+  assert.ok(!noGauge.problems.some(problem => problem.code === 'fasteningWidthExceeded'));
+});
+
+test('крепёж: валидатор получает замечание с участком и без кабелей', () => {
+  const problems = routingLayoutProblems(project({ widthMm: 100, gapMm: 5, fastening: { label: 'Скоба 30', widthMm: 30 } }, [cable('1'), cable('2'), cable('3')]));
+  const fastening = problems.find(problem => problem.code === 'fasteningWidthExceeded');
+  assert.ok(fastening);
+  assert.deepEqual(fastening.refs, [{ collection: 'routingSegments', id: '1' }]);
+  assert.equal(fastening.deficitMm, 10);
 });
 
 test('раскладка: проектный диаметр называется проектным, паспорт — паспортным', () => {
@@ -236,6 +263,19 @@ test('спуск по стене не собирает пучок в точку:
   assert.equal(points[0].z, 1600);
   assert.equal(points[2].z, 1000);
   assert.ok(Math.abs(points[2].x - 400) < 1e-6);
+});
+
+test('после спуска смена места в пучке не строит дугу без направления', () => {
+  // Первое ребро — спуск по стене (в плане нулевой длины), у следующего
+  // ребра другое место в пучке: дугу вокруг вершины строить не из чего.
+  const edges = [
+    [{ x: 100, y: 100, z: 1600 }, { x: 100, y: 100, z: 1000 }, 13],
+    [{ x: 100, y: 100, z: 1000 }, { x: 400, y: 100, z: 1000 }, 26],
+  ];
+  const points = routingOffsetPolyline(edges);
+  assert.ok(points.length >= 3);
+  for (const point of points) assert.ok(Number.isFinite(point.x) && Number.isFinite(point.y), 'координата без NaN: ' + JSON.stringify(point));
+  assert.ok(Math.abs(points.at(-1).y - 126) < 1e-6);
 });
 
 test('радиус изгиба кабеля не даёт дуге быть круче паспорта', () => {
