@@ -4,7 +4,8 @@ import {equipmentEngineeringTables} from "../equipmentReports.js";
 import { electricalPointRow, electricalMarkIsPhysical, electricalGroupRows, electricalAccessOf, electricalProjectIssues } from "./electricalProject.js";
 import { buildCalculationInput, calculateCableQuantities, routingElectricalReportState, routingLedReportState } from "./calculations.js";
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry, routingPassageStamp, routingPointWorld } from "./geometry.js";
-import { routingState } from "./model.js";
+import { routingLaidCablePath, routingSegmentLayout } from "./layout.js";
+import { routingState, routingDecisionValid, routingDecisionStamp } from "./model.js";
 import { validateRouting, routingIssueState } from "./checks.js";
 
 import { labelOf, findScheme, planPixelsPerMeter, schemeWidthPx, schemeHeightPx, schemeAnchorOriginMm } from "../model.js";
@@ -186,7 +187,17 @@ export function routingIssueGroups(issues) {
     const point = evidence.pointMm && Number.isFinite(evidence.pointMm.x) ? evidence.pointMm : null;
     let key = issue.key || issue.code || "issue";
     let kind = "row";
-    if (ROUTING_PLACE_CODES.has(issue.code) && (segments.length || point)) {
+    if (issue.code === "passportMissing") {
+      // Паспортные проверки прибора — один открытый пункт: недостающие поля
+      // перечисляются парами внутри, а не отдельным пунктом на каждое поле.
+      const unit = (issue.refs || []).find(ref => ref.collection === "equipmentUnits")?.id;
+      if (unit) key = "passport|unit:" + unit;
+    } else if (issue.code === "passage" && evidence.wallId) {
+      // Проход — один открытый пункт на стену: состояние прохода и все
+      // участки, которые на него опираются.
+      key = "passage|wall:" + evidence.wallId;
+      kind = "place";
+    } else if (ROUTING_PLACE_CODES.has(issue.code) && (segments.length || point)) {
       const place = point
         ? [Math.round(point.x / 500), Math.round(point.y / 500), Math.round((point.z || 0) / 500)].join(",")
         : segments.slice().sort().join(":");
@@ -195,10 +206,11 @@ export function routingIssueGroups(issues) {
     }
     let group = groups.get(key);
     if (!group) {
-      group = { key, code: issue.code, severity: issue.severity || "incomplete", kind, pointMm: point, issues: [] };
+      group = { key, code: issue.code, severity: issue.severity || "incomplete", kind, pointMm: point, issues: [], segments: new Set() };
       groups.set(key, group);
     }
     group.issues.push(issue);
+    if (segments.length) for (const id of segments) group.segments.add(id);
     if ((ROUTING_ISSUE_RANK[issue.severity] ?? 3) < (ROUTING_ISSUE_RANK[group.severity] ?? 3)) group.severity = issue.severity;
     if (!group.pointMm && point) group.pointMm = point;
   }
@@ -306,15 +318,26 @@ export function buildRoutingView(project, selection = null, context = {}) {
     const routingEndpointLabel = (end,node) => !node || end.portId && !node.ports?.some(port=>port.id===end.portId)
       || cable.status!=="reserve" && !end.portId ? null : routingNodeLabel(project,node);
     const path = routingCablePath(project,cable.id,geometry);
+    // Заданная раскладка — своя ось кабеля; на поворотах её длина отличается
+    // от общей осевой. Показывается и считается та, которую прокладывают.
+    const laid = cable.walk.some(step => (project.routingSegments || []).some(segment => segment.id === step.segmentId && segment.layout))
+      ? routingLaidCablePath(project, cable.id, geometry) : null;
     const cableChecks = deferred ? {geometry:pendingCheck,topology:pendingCheck,electrical:pendingCheck} : {geometry:check("geometry",cable),topology:check("topology",cable),electrical:routingElectricalOverview(project,reports,cable,reportState)};
     return {...cable,system:lines[0]?.system || null,systems:lines.map(l=>l.system),groups:lines.map(l=>l.settings.group).filter(Boolean),
       fromLabel:routingEndpointLabel(cable.from,from),toLabel:routingEndpointLabel(cable.to,to),fromMarkId:from?.host?.markId,toMarkId:to?.host?.markId,schemeId:from?.schemeId,
       schemeIds:[...new Set([from?.schemeId,to?.schemeId,...path.spans.flatMap(s=>[s.schemeId,s.toSchemeId])].filter(Boolean))],
-      path,checks:cableChecks,checkStatus:cableChecks.geometry.ready && cableChecks.topology.ready && (cableChecks.electrical.ready || cableChecks.electrical.outputState==="notRun") ? "checked" : cableChecks.geometry.state === "stale" || cableChecks.topology.state === "stale" || cableChecks.electrical.state === "stale" ? "stale" : "draft",
+      path, laidLengthMm: laid?.laid ? laid.lengthMm : null,
+      checks:cableChecks,checkStatus:cableChecks.geometry.ready && cableChecks.topology.ready && (cableChecks.electrical.ready || cableChecks.electrical.outputState==="notRun") ? "checked" : cableChecks.geometry.state === "stale" || cableChecks.topology.state === "stale" || cableChecks.electrical.state === "stale" ? "stale" : "draft",
       selected:selection?.kind === "cable" && selection.id === cable.id};
   });
-  const filters = context.filters || {}, query = (filters.query || "").trim().toLocaleLowerCase();
-  const visibleCables = cables.filter(c => (!filters.schemeId || c.schemeIds.includes(filters.schemeId)) && (!filters.system || c.systems.includes(filters.system))
+  // Локальные решения по общему пути: показываются в карточке и на
+  // монтажном листе. Устаревшее решение видно, но ничего не закрывает.
+  const decisions = state.routingDecisions.map(decision => ({
+    ...decision,
+    state: !routingDecisionValid(decision) ? "invalid" : routingDecisionStamp(project, decision) === decision.geometryStamp ? "current" : "stale",
+    cableRows: decision.cableIds.map(id => cables.find(cable => cable.id === id) || null),
+  }));
+  const filters = context.filters || {}, query = (filters.query || "").trim().toLocaleLowerCase();  const visibleCables = cables.filter(c => (!filters.schemeId || c.schemeIds.includes(filters.schemeId)) && (!filters.system || c.systems.includes(filters.system))
     && (!filters.group || c.groups.includes(filters.group)) && (!filters.reserve || c.status === filters.reserve) && (!filters.status || c.checkStatus === filters.status)
     && [c.label,c.fromLabel,c.toLabel,...c.groups,...state.routingLines.filter(l=>c.roles.some(r=>r.lineId===l.id)).map(l=>l.label)].join(" ").toLocaleLowerCase().includes(query));
   const segmentIds = new Set(visibleCables.flatMap(c=>c.walk.map(s=>s.segmentId)));
@@ -330,7 +353,7 @@ export function buildRoutingView(project, selection = null, context = {}) {
       state:c.confirmation?.status || "projected", source:c.confirmation?.source || null};
   });
   const endpoints = nodes.map(node=>({...node,label:routingNodeLabel(project,node),hostLabel:node.host?.markId ? labelOf(project,node.host.markId) : null}));
-  return {geometry,cables,visibleCables,lines:state.routingLines,nodes:endpoints,ledSections,passages,segmentPointsWorld,groups:[...new Set(cables.flatMap(c=>c.groups))],
+  return {geometry,cables,visibleCables,lines:state.routingLines,nodes:endpoints,ledSections,passages,decisions,segmentPointsWorld,groups:[...new Set(cables.flatMap(c=>c.groups))],
     empty:cables.length===0 && !ledSections.length,selected:selected || null,selection,problems,checks,status:checks.geometry.ready && checks.topology.ready && (checks.electrical.ready || checks.electrical.outputState==="notRun") ? "checked":"draft"};
 }
 
@@ -490,6 +513,98 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
       routingSheetXYZ(p.exit),[p.widthMm,p.heightMm].map(routingSheetNumber).join(" × "),
       (strings.routing.passageStates[p.state] || strings.routing.passageStates.projected)+(p.confirmed ? "" : " · "+words.unconfirmed)]);
     tabulate("passages",words.passages,words.passageHeaders,passageRows,subtitle);
+    // Укрупнённые листы выхода из щитов и коробок: окно вокруг узла-источника,
+    // чтобы пучок кабелей читался по отдельности на своём масштабе.
+    const sourceCables = new Map();
+    for (const cable of view.cables) {
+      const end = cable.from?.nodeId !== cable.to?.nodeId ? cable.from?.nodeId : null;
+      if (end) sourceCables.set(end, (sourceCables.get(end) || 0) + 1);
+    }
+    for (const node of floorNodes.filter(node => ["junction","powerSupply","controller"].includes(node.kind) && (sourceCables.get(node.id) || 0) >= 6)) {
+      const atLocal = { x: node.position.xMm, y: node.position.yMm };
+      const near = [];
+      for (const segment of view.geometry.segments || []) {
+        if (segment.schemeId !== schemeId || !segment.points.length || !(segment.fromNodeId === node.id || segment.toNodeId === node.id)) continue;
+        for (const point of segment.points) {
+          const at = { x: point.x - originMm.x, y: point.y - originMm.y };
+          if (Math.hypot(at.x - atLocal.x, at.y - atLocal.y) <= 1800) near.push(at);
+        }
+      }
+      if (near.length < 4) continue;
+      const pad = 250;
+      pages.push({ ...metadata, kind: "plan", title: words.panelDetail,
+        subtitle: (node.label || node.hostLabel || words.unnamed) + " · " + subtitle,
+        floor, routes, routePoints, passages, markIds,
+        viewBox: { minX: Math.min(...near.map(p => p.x)) - pad, minY: Math.min(...near.map(p => p.y)) - pad,
+          maxX: Math.max(...near.map(p => p.x)) + pad, maxY: Math.max(...near.map(p => p.y)) + pad } });
+    }
+  }
+  // Локальные решения по общему пути — рядом с участками: монтажник видит,
+  // что два физических подвода разделены проектным решением, кем и когда оно
+  // принято, и что монтаж с оборудованием этим не подтверждены.
+  const decisionWords = strings.routing.decisions;
+  const decisionRows = (view.decisions || []).filter(decision => !selected || decision.cableRows.some(cable => cable?.schemeIds?.some(id => selected.has(id)))).map(decision => [
+    decision.cableRows.map(cable => cable ? cableLabel(cable) : words.unnamed).join("\n"),
+    decision.segmentIds.map(id => text("routingOutput.routeMark", { number: view.geometry.segments.findIndex(segment => segment.id === id) + 1 })).join(", "),
+    decision.runs.map(run => text("routingOutput.decisionRuns", { value: text("routing.decisions.run", { length: routingSheetNumber(run.lengthMm / 1000), from: routingSheetXYZ(run.fromMm), to: routingSheetXYZ(run.toMm) }) })).join("\n"),
+    decisionWords.methods[decision.method] || decision.method,
+    decision.separationMm == null ? "—" : routingSheetNumber(decision.separationMm),
+    decision.author,
+    routingOutputDateTime(decision.project?.at),
+    text("routingOutput.decisionInstallation", { installation: decisionWords.installationStates[decision.installation?.status] || "—", equipment: decisionWords.equipmentStates[decision.equipment?.status] || "—" }),
+    decisionWords.states[decision.state] || decision.state,
+  ]);
+  if (decisionRows.length) tabulate("routeDecisions", words.routeDecisions, words.routeDecisionHeaders, decisionRows);
+  // Монтажная ведомость раскладки: кабели в физическом порядке укладки,
+  // ширина полосы, просвет, высота, сторона и крепёж. Старый проект без
+  // раскладки не получает сотню пустых строк — одна строка состояния.
+  const layoutSegments = view.geometry?.segments || [];
+  const layoutProject = { routingSegments: layoutSegments, routingCables: view.cables || [] };
+  const layoutRows = [];
+  for (const segment of layoutSegments) {
+    if (!segment.layout) continue;
+    if (selected && ![segment.schemeId, segment.toSchemeId].some(id => selected.has(id))) continue;
+    const layout = routingSegmentLayout(layoutProject, segment.id);
+    if (!layout) continue;
+    const order = layout.rows.flat().map(id => {
+      const cable = (view.cables || []).find(row => row.id === id);
+      const place = layout.offsets.get(id);
+      return (cable ? cableLabel(cable) : id) + (place ? " · Ø" + routingSheetNumber(place.diameterMm) + " · " + routingSheetNumber(place.offsetMm) : "");
+    });
+    const problems = layout.problems.filter(problem => problem.code !== "layoutMissing");
+    layoutRows.push([
+      text("routingOutput.routeMark", { number: layoutSegments.indexOf(segment) + 1 }),
+      order.join("\n") || "—",
+      routingSheetNumber(layout.usedWidth) + " / " + (layout.availableWidth != null ? routingSheetNumber(layout.availableWidth) : "—"),
+      [routingSheetNumber(layout.gapMm), layout.heightMm != null ? routingSheetNumber(layout.heightMm) : "—", strings.routing.layoutSides[layout.side] || layout.side].join(" · "),
+      layout.layout?.fastening?.label || "—",
+      layout.deficitMm > 0 ? text("routing.layoutUsed", { used: Math.round(layout.usedWidth), available: Math.round(layout.availableWidth), deficit: Math.round(layout.deficitMm) })
+        : problems.length ? problems.map(problem => strings.routing.problems[problem.code] || problem.code).join(", ") : "—",
+    ]);
+  }
+  if (layoutRows.length) tabulate("segmentLayouts", words.segmentLayouts, words.segmentLayoutHeaders, layoutRows);
+  else if ((view.cables || []).length) tabulate("segmentLayouts", words.segmentLayouts, words.segmentLayoutHeaders, [["—", strings.routing.layoutNotSet, "—", "—", "—", strings.routing.layoutNotSet]]);
+  // Поперечные разрезы полос: кабели в рядах с марками, ширина и просвет.
+  // Разрез нужен там, где полоса реально задана и в ней больше одного кабеля.
+  const cableById = new Map((view.cables || []).map(cable => [cable.id, cable]));
+  for (const segment of layoutSegments) {
+    if (!segment.layout) continue;
+    if (selected && ![segment.schemeId, segment.toSchemeId].some(id => selected.has(id))) continue;
+    const layout = routingSegmentLayout(layoutProject, segment.id);
+    if (!layout || layout.offsets.size < 2) continue;
+    const number = layoutSegments.indexOf(segment) + 1;
+    const floorRow = view.geometry.floors?.find(f => f.schemeId === segment.schemeId);
+    const rows = layout.rows.map(row => row.map(id => {
+      const place = layout.offsets.get(id);
+      const cable = cableById.get(id);
+      return { id, label: cable ? cableLabel(cable) : id, system: cable?.systems?.[0] || cable?.system || null,
+        diameterMm: place?.diameterMm ?? null, offsetMm: place?.offsetMm ?? null };
+    }));
+    pages.push({ ...metadata, kind: "layoutSection", title: words.layoutSectionTitle,
+      subtitle: text("routingOutput.routeMark", { number }) + " · " + schemeTitle(segment.schemeId),
+      floor: floorRow ? { schemeId: floorRow.schemeId, originMm: floorRow.originMm, baseMm: floorRow.datum?.baseMm ?? 0 } : null,
+      section: { number, rows, gapMm: layout.gapMm, side: layout.side,
+        availableWidth: layout.availableWidth, usedWidth: layout.usedWidth, deficitMm: layout.deficitMm, heightMm: layout.heightMm } });
   }
   const outputCables = view.cables.filter(cable=>!selected || cable.schemeIds.some(id=>selected.has(id)));
   const lineIds = new Set(outputCables.flatMap(cable=>cable.roles.map(role=>role.lineId)));
@@ -514,7 +629,7 @@ export function buildRoutingSheets(view, schedule = null, options = {}) {
   }
   tabulate("connections",words.terminations,words.connectionHeaders,connectionRows);
   const supplied = schedule || outputCables.map(cable=>({label:cableLabel(cable),system:systems(cable),from:cable.fromLabel || endpointLabel(cable.from),
-    to:cable.toLabel || endpointLabel(cable.to),status:status(cable),length:routingOutputCell(cable.path.lengthMm==null ? null : cable.path.lengthMm/1000)}));
+    to:cable.toLabel || endpointLabel(cable.to),status:status(cable),length:routingOutputCell((cable.laidLengthMm ?? cable.path.lengthMm)==null ? null : (cable.laidLengthMm ?? cable.path.lengthMm)/1000)}));
   tabulate("schedule",words.schedule,words.scheduleHeaders,supplied.map(row=>[row.label,row.system,row.from,row.to,row.status,row.length]));
   for (const table of options.outputTables || []) tabulate(table.kind,table.title,table.headers,table.rows,table.note);
   const bad = (view.problems || []).filter(issue=>["error","incomplete","warning"].includes(issue.severity));
@@ -788,7 +903,7 @@ export function electricalProjectTables(project,options={}) {
     return [[...new Set(objects)].join(" · "),w.severity[issue.severity]||issue.severity,text(issue.messageKey,issue.args)];
   });
   const rows=[
-    routingOutputTable("powerGroups",w.groups,w.groupsHeaders,groups.map(row=>[row.designation,label(row.sourceMarkId),row.consumerMarkIds.map(label).join(", "),row.knownPowerW,row.unknownCount,row.protection?.label||null,row.complete?w.statuses.verified:w.statuses.draft]),w.groupHint),
+    routingOutputTable("powerGroups",w.groups,w.groupsHeaders,groups.map(row=>[row.designation,label(row.sourceMarkId),row.consumers.map(consumer=>label(consumer.markId)+(consumer.supply?" "+text("electricalProject.through",{label:label(consumer.supply.fromMarkId)}):"")).join(", "),row.knownPowerW,row.unknownCount,row.protection?.label||null,row.complete?w.statuses.verified:w.statuses.draft]),w.groupHint),
     routingOutputTable("consumers",w.consumers,w.consumerHeaders,consumerRows),
     routingOutputTable("junctions",w.nodes,w.nodeHeaders,nodeRows),
     routingOutputTable("ioBindings",w.io,w.ioHeaders,ioRows),

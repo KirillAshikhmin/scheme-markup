@@ -6,6 +6,7 @@ import { routingContactKey } from "./terminals.js";
 import { electricalNodeLoad } from "./electricalProject.js";
 import { pointInOutline } from "../model.js";
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry, routingPointWorld } from "./geometry.js";
+import { routingLaidCablePath } from "./layout.js";
 import { routingInputStamp, routingIssue, ROUTING_PROFILE_FIELDS, ROUTING_ELECTRICAL_FIELDS, routingConstraintValid, registerRoutingPlacementValidator } from "./model.js";
 import { routingRuleSet, lookupRoutingTable, routingCalculationCheck } from "./rules.js";
 
@@ -56,7 +57,11 @@ export function buildCalculationInput(project,selection={}) {
   const selected=c=>(!chosen.cableIds?.length||chosen.cableIds.includes(c.id))&&(!chosen.lineIds?.length||c.roles.some(r=>chosen.lineIds.includes(r.lineId)));
   const cables=(project.routingCables||[]).filter(selected).map(cable=>{
     const path=routingCablePath(project,cable.id,geometry);problems.push(...path.problems);
-    return {...structuredClone(cable),routeMm:path.lengthMm,path:structuredClone(path),allowanceResolved:allowanceFor(project,cable)};
+    // Заданная раскладка даёт каждому кабелю свою ось: на поворотах она
+    // длиннее общей оси. Старый проект без раскладки остаётся на оси.
+    const laid=project.routingSegments?.some(segment=>segment.layout&&cable.walk.some(step=>step.segmentId===segment.id))
+      ? routingLaidCablePath(project,cable.id,geometry):null;
+    return {...structuredClone(cable),routeMm:laid?.laid?laid.lengthMm:path.lengthMm,path:structuredClone(path),laidPath:laid?{lengthMm:laid.lengthMm,axisLengthMm:laid.axisLengthMm,laid:laid.laid}:null,allowanceResolved:allowanceFor(project,cable)};
   });
   const lineIds=new Set(cables.flatMap(c=>c.roles.map(r=>r.lineId)));
   const lines=(project.routingLines||[]).filter(line=>!chosen.cableIds?.length&&!chosen.lineIds?.length||lineIds.has(line.id)||chosen.lineIds?.includes(line.id)).map(line=>({...structuredClone(line),load:calculationLoad(project,line)}));
@@ -974,9 +979,13 @@ function supplyPlacementCalculationInput(project,sectionIds,pendingPassageIds=[]
   for(const line of selectedLines)for(const end of [line.source,...line.members])nodes.add(end.nodeId);
   const segmentIds=new Set(selectedCables.flatMap(c=>c.walk.map(step=>step.segmentId)));
   for(const segment of raw.segments)if(segmentIds.has(segment.id)){nodes.add(segment.fromNodeId);nodes.add(segment.toNodeId);}
-  const relevant=p=>p.refs?.some(r=>r.collection==='routingCables'&&cableIds.includes(r.id)||r.collection==='routingNodes'&&nodes.has(r.id)||r.collection==='routingSegments'&&segmentIds.has(r.id));
+  const relevant=p=>p.refs?.some(r=>r.collection==='routingCables'&&cableIds.includes(r.id)||r.collection==='routingNodes'&&nodes.has(r.id)||r.collection==='routingSegments'&&segmentIds.has(r.id)||r.collection==='routingConstraints'&&pendingPassageIds.includes(r.id));
   const allProblems=[...raw.geometryProblems,...buildRoutingGeometry(project).problems].filter(relevant);
-  const pendingGeometryProblems=allProblems.filter(p=>p.code==='passage'&&p.refs?.some(r=>r.collection==='routingSegments'&&raw.segments.some(s=>s.id===r.id&&pendingPassageIds.includes(s.passageId))));
+  // Ожидающий проход назван своим открытым пунктом (refs — ограничение) и
+  // участками в evidence; отдельного замечания на каждый участок больше нет.
+  const pendingGeometryProblems=allProblems.filter(p=>p.code==='passage'&&(
+    p.refs?.some(r=>r.collection==='routingConstraints'&&pendingPassageIds.includes(r.id))
+    || p.refs?.some(r=>r.collection==='routingSegments'&&raw.segments.some(s=>s.id===r.id&&pendingPassageIds.includes(s.passageId)))));
   const geometryProblems=allProblems.filter(p=>!pendingGeometryProblems.includes(p)).filter((p,index,all)=>all.findIndex(other=>routingInputStamp(other)===routingInputStamp(p))===index);
   return {input:{...raw,sections:raw.sections.filter(s=>sections.some(row=>row.id===s.id)),cables:selectedCables,lines:selectedLines,nodes:raw.nodes.filter(n=>nodes.has(n.id)),segments:raw.segments.filter(s=>segmentIds.has(s.id)),geometryProblems},pendingGeometryProblems};
 }

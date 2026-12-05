@@ -2,6 +2,7 @@ import {openEquipmentNodeUnit} from "./equipmentElectrical.js";
 import { openEquipmentWindow } from "./equipment.js";
 import { routingCableCoreDialog, routingTerminalDialog, routingPortSignalsDialog, routingTraceDialog, routingTraceLinesForMark } from "./routingTerminals.js";
 import { routingNetworkDialog, routingSeparationDialog, routingZoneDialog } from "./routingNetwork.js";
+import { routingDecisionDialog } from "./routingDecisions.js";
 import { routingJunctionPatch, splitCableAtJunction } from "../routing/junctions.js";
 import { openElectricalProject } from "./electricalProject.js";
 import { electricalAccessOf, electricalMarkIsPhysical, electricalGroupRows } from "../routing/electricalProject.js";
@@ -30,6 +31,7 @@ import { routingPlanItems, drawRoutingPlan, hitRoutingPlan, routingPlanLegend, r
 import { ROUTING_SYSTEM_ORDER, routingSystemPaint, routingSystemList, routingSystemText } from "../routing/systemStyle.js";
 import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry, routingLedGeometry, routingLedHostGeometry, routingLedHostStamp, routingLedPoint } from "../routing/geometry.js";
 import { routingCheckRequest, routingCheckCancel, routingCheckCached } from "../routingCheckClient.js";
+import { routingSegmentLayout, routingLayoutOrderProposal, routingAutoLayout, routingAutoLayoutMap, routingLaidCablePaths } from "../routing/layout.js";
 import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingRoomIndex, routingIssueRooms, routingSelectionCableIds, routingLineMarks } from "../routing/presentation.js";
 import { canvasCommit } from "../canvas.js";
 import { drawDrawing, drawMeasure, drawingUnitBridge, drawFont, draftSnap } from "../render.js";
@@ -207,6 +209,7 @@ function mountRouting(host, api) {
   root.dataset.display=display; root.dataset.pane="";
   let editSelection = null;
   let routeEditCableId = null;
+  let routingLayoutShown = false;
   let gesture = null;
   let planItems = null;
   let labelItems = [];
@@ -216,6 +219,7 @@ function mountRouting(host, api) {
   let notice = "";
   let issueSeverity = "";
   let issueRoom = "";
+  let issueKind = "";
   let issuePoint = null;
   let issueScheme = null;
   let planJob = null;
@@ -427,7 +431,12 @@ function mountRouting(host, api) {
     const measured=measuring() && measureEnds("drawing",measureKeyOf(state));
     if(measured?.from && measured.to)drawMeasure(ctx,bridge.toScreen(measured.from),bridge.toScreen(measured.to),measureDrawingLines(measured.from,measured.to));
     const shown = gesture?.previewData || data;
-    planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, routingSelectionCableIds(state.project, state.routingSelection), shown.problems);
+    // Режим «Раскладка» показывает каждый кабель отдельно: сохранённая
+    // раскладка главнее, остальные участки раскладываются автоматически.
+    // Карта берётся готовой редакции и не пересчитывается на каждый кадр жеста.
+    const layoutBySegment = routingLayoutShown ? routingAutoLayoutMap(state.project, data.geometry) : null;
+    const cablePaths = routingLayoutShown ? routingLaidCablePaths(state.project, data.geometry, { auto: true }) : null;
+    planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, routingSelectionCableIds(state.project, state.routingSelection), shown.problems, layoutBySegment, cablePaths);
     const passageById = new Map((data.passages || []).map(passage => [passage.id, passage]));
     for (const obstacle of planItems.obstacles) if (obstacle.kind === "passage") obstacle.passageConfirmed = passageById.get(obstacle.id)?.confirmed === true;
     const legendItems=routingPlanLegend(planItems),nextLegend=JSON.stringify(legendItems.map(row=>[row.key,row.mark]));
@@ -529,7 +538,8 @@ function mountRouting(host, api) {
     const cable = data?.selection?.kind==="cable" ? data.selected : null;
     if (!cable) { right.append(uiEl("p", { text: words.select })); return; }
     const systemsLabel = routingSystemText(cable.systems?.length ? cable.systems : cable.system ? [cable.system] : [], words.systems);
-    right.append(uiEl("h3", { text: cable.label }), uiEl("p", { text: (cable.fromLabel || words.missing) + " → " + (cable.toLabel || words.missing) }), uiEl("p", { text: cable.path.lengthMm === null ? words.missing : text("routing.length", { value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(cable.path.lengthMm / 1000) }) }), uiEl("p", { text: words[cable.status] }));
+    const pathLengthMm = cable.laidLengthMm ?? cable.path.lengthMm;
+    right.append(uiEl("h3", { text: cable.label }), uiEl("p", { text: (cable.fromLabel || words.missing) + " → " + (cable.toLabel || words.missing) }), uiEl("p", { text: pathLengthMm === null ? words.missing : text("routing.length", { value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(pathLengthMm / 1000) }) }), uiEl("p", { text: words[cable.status] }));
     if (systemsLabel) right.append(uiEl("p", { attrs: { "data-routing-cable-systems": cable.id }, text: text("routing.systemLine", { systems: systemsLabel }) }));
     // Общий путь: перечень физических кабелей этого пути. Группировка картинки
     // кабели не объединяет — выбрать можно каждый.
@@ -539,6 +549,31 @@ function mountRouting(host, api) {
       const box = uiEl("div", { class: "routing-shared-path", attrs: { "data-routing-shared-path": cable.id } });
       box.append(uiEl("p", { text: text("routing.sharedPath", { count: owners.length + 1 }) }));
       for (const item of owners) box.append(uiButton(item.label + " · " + words[item.status], { class: "ui-btn routing-cable", attrs: { "data-routing-shared-cable": item.id }, on: { click: () => { cancelForm(false); editSelection = null; revealProperties(); setState({ routingSelection: { kind: "cable", id: item.id }, ...(item.schemeId && item.schemeId !== "0" ? { schemeId: item.schemeId } : {}) }); } } }));
+      right.append(box);
+    }
+    // Решения по общему пути: действующее решение видно своей ступенью, а для
+    // пары из замечания предлагается принять новое. Правило «общий участок
+    // запрещён» закрывает именно решение, а не общий узел само по себе.
+    const cableDecisions = (data?.decisions || []).filter(decision => decision.cableIds.includes(cable.id));
+    const partners = new Map();
+    for (const issue of data?.problems || []) {
+      if (!["sharedPathForbidden", "sharedPathUnknown"].includes(issue.code)) continue;
+      const pair = [...new Set((issue.refs || []).filter(ref => ref.collection === "routingCables").map(ref => ref.id))];
+      if (!pair.includes(cable.id)) continue;
+      const partner = pair.find(id => id !== cable.id);
+      if (partner && !cableDecisions.some(decision => decision.cableIds.includes(partner))) partners.set(partner, issue);
+    }
+    if (cableDecisions.length || partners.size) {
+      const box = uiEl("div", { class: "routing-decisions", attrs: { "data-routing-decisions": cable.id } });
+      box.append(uiEl("p", { text: words.decisions.title }));
+      for (const decision of cableDecisions) {
+        const otherLabel = decision.cableIds.filter(id => id !== cable.id).map(id => data.cables.find(row => row.id === id)?.label || "К-" + id).join(", ");
+        box.append(uiButton((words.decisions.states[decision.state] || decision.state) + " · " + otherLabel, { class: "ui-btn routing-cable" + (decision.state === "current" ? "" : " is-stale"), attrs: { "data-routing-decision": decision.id }, on: { click: () => routingDecisionDialog(api, { decisionId: decision.id }) } }));
+      }
+      for (const [partner] of partners) {
+        const partnerLabel = data.cables.find(row => row.id === partner)?.label || "К-" + partner;
+        box.append(uiButton(words.decisions.create + " · " + partnerLabel, { class: "ui-btn", attrs: { "data-routing-decision-create": partner }, on: { click: () => routingDecisionDialog(api, { cableIds: [cable.id, partner] }) } }));
+      }
       right.append(box);
     }
     const contacts = routingCableContacts(api, cable);
@@ -713,6 +748,99 @@ function mountRouting(host, api) {
       groupForm.addEventListener("submit",event=>{event.preventDefault();commitPatch({put:{routingLines:[{...line,settings:{...line.settings,group:groupInput.value}}]}},words.groupSaved,error);});right.append(groupForm);
       heightFields(right, line.settings.mount, words.groupHeight, { lineId: line.id });
     }
+    // Физическая раскладка выбранного участка: ширина, просвет, высота и
+    // сторона. Ряды и порядок кабелей — следующие шаги; здесь показывается
+    // фактическая занятая ширина и нехватка.
+    // Данные кабеля для раскладки: проектный диаметр и радиус изгиба с
+    // источником. Пустое значение не подменяет паспорт.
+    if (appAllows("editRouting", getState())) {
+      const cableLayout = cable.layout || {};
+      const cableForm = uiEl("form", { class: "routing-form" });
+      const diameter = numberInput(cableLayout.diameterMm, "cableDiameterMm", false); diameter.min = "0";
+      const diameterSource = uiEl("input", { class: "ui-input", value: cableLayout.source || "", attrs: { name: "cableDiameterSource" } });
+      const bend = numberInput(cableLayout.bendRadiusMm, "cableBendMm", false); bend.min = "0";
+      const bendBasis = routingSelectControl(Object.entries(words.bendBases), cableLayout.bendBasis || "axis");
+      bendBasis.name = "cableBendBasis";
+      const bendSource = uiEl("input", { class: "ui-input", value: cableLayout.bendSource || "", attrs: { name: "cableBendSource" } });
+      const cableError = errorNode();
+      cableForm.append(uiEl("p", { text: words.cableDiameterHint }), uiField(words.cableDiameter, diameter), uiField(words.cableDiameterSource, diameterSource),
+        uiField(words.bendRadius, bend), uiField(words.bendBasis, bendBasis), uiField(words.bendSource, bendSource), cableError, submitButton());
+      cableForm.addEventListener("submit", event => {
+        event.preventDefault();
+        if (!cableForm.reportValidity()) return;
+        const next = { ...cableLayout };
+        for (const [key, input] of [["diameterMm", diameter], ["bendRadiusMm", bend]]) {
+          const value = numberValue(input);
+          if (value == null) delete next[key]; else next[key] = value;
+        }
+        for (const [key, input] of [["source", diameterSource], ["bendSource", bendSource]]) {
+          const value = input.value.trim();
+          if (value) next[key] = value; else delete next[key];
+        }
+        next.bendBasis = bendBasis.value;
+        commitPatch({ put: { routingCables: [{ ...cable, layout: next }] } }, words.layoutSave, cableError);
+      });
+      right.append(cableForm);
+    }
+    const layoutSegment = segment || segments[0];
+    if (layoutSegment) {
+      const layout = layoutSegment.layout || {};
+      // Сохранённой раскладки ещё нет — форма показывает автоматическую:
+      // кабели уже разложены по типовым диаметрам, инженеру остаётся поправить
+      // и сохранить. Сохранённая раскладка всегда главнее.
+      const auto = layoutSegment.layout ? null : routingAutoLayout(project, layoutSegment.id, buildRoutingGeometry(project, { constraints: false }));
+      const box = uiEl("fieldset", {}, [uiEl("legend", { text: words.layoutTitle })]);
+      const info = routingSegmentLayout(project, layoutSegment.id);
+      if (auto) box.append(uiEl("p", { class: "routing-note", text: words.layoutAuto }));
+      if (info?.configured && info.availableWidth != null) box.append(uiEl("p", { text: text("routing.layoutUsed", { used: Math.round(info.usedWidth), available: Math.round(info.availableWidth), deficit: Math.round(info.deficitMm || 0) }) }));
+      const shownInfo = auto || info;
+      if (shownInfo) box.append(uiEl("p", { text: text("routing.layoutOffsets", { placed: shownInfo.offsets.size, total: shownInfo.offsets.size + shownInfo.unplaced.length }) }));
+      if (shownInfo?.unknown.length) box.append(uiEl("p", { class: "routing-error", text: text("routing.layoutUnknown", { count: shownInfo.unknown.length }) }));
+      const layoutForm = uiEl("form", { class: "routing-form" });
+      const width = numberInput(layout.widthMm ?? (auto?.usedWidth ? Math.ceil(auto.usedWidth) : undefined), "layoutWidthMm", false); width.min = "0";
+      const gap = numberInput(layout.gapMm ?? auto?.gapMm, "layoutGapMm", false); gap.min = "0";
+      const height = numberInput(layout.heightMm, "layoutHeightMm", false); height.min = "0";
+      const side = routingSelectControl(Object.entries(words.layoutSides), layout.side || "left");
+      side.name = "layoutSide";
+      // Ряды и порядок: одна строка — один ряд, кабели через запятую. Полный
+      // порядок можно предложить от щита, но применяет его инженер.
+      const segmentCables = (project.routingCables || []).filter(cable => (cable.walk || []).some(step => step.segmentId === layoutSegment.id));
+      const cableLabelOf = id => segmentCables.find(cable => cable.id === id)?.label || id;
+      const initialRows = layout.rows?.length ? layout.rows : auto?.rows?.length ? auto.rows : [segmentCables.map(cable => cable.id)];
+      const rowsInput = uiEl("textarea", { class: "ui-input", value: initialRows.map(row => row.map(cableLabelOf).join(", ")).join("\n"), attrs: { name: "layoutRows", rows: "3" } });
+      const rowsNote = uiEl("p", { class: "routing-note" });
+      const segmentNumbers = new Map((project.routingSegments || []).map((row, index) => [row.id, index + 1]));
+      const propose = uiButton(words.layoutOrderPropose, { attrs: { "data-routing-layout-order": "" }, on: { click: () => {
+        const proposal = routingLayoutOrderProposal(project, layoutSegment.id, buildRoutingGeometry(project, { constraints: false }));
+        if (!proposal) return;
+        rowsInput.value = proposal.rows.map(row => row.map(cableLabelOf).join(", ")).join("\n");
+        rowsNote.textContent = words.layoutOrderPreview + (proposal.neighbors.length
+          ? " " + text("routing.layoutOrderNeighbors", { list: proposal.neighbors.map(id => text("routingOutput.routeMark", { number: segmentNumbers.get(id) || id })).join(", ") }) : "");
+      } } });
+      const layoutError = errorNode();
+      layoutForm.append(uiField(words.layoutWidth, width), uiField(words.layoutGap, gap), uiField(words.layoutHeight, height), uiField(words.layoutSide, side),
+        uiField(words.layoutRows, rowsInput), uiEl("p", { class: "routing-note", text: words.layoutRowsHint }), propose, rowsNote, layoutError, submitButton());
+      layoutForm.addEventListener("submit", event => {
+        event.preventDefault();
+        if (!layoutForm.reportValidity()) return;
+        const next = { ...layout, side: side.value };
+        for (const [key, input] of [["widthMm", width], ["gapMm", gap], ["heightMm", height]]) {
+          const value = numberValue(input);
+          if (value == null) delete next[key]; else next[key] = value;
+        }
+        const byLabel = new Map(segmentCables.map(cable => [String(cable.label || cable.id), cable.id]));
+        const validIds = new Set(segmentCables.map(cable => cable.id));
+        const rows = rowsInput.value.split(/\n/).map(line => line.split(",").map(value => value.trim()).filter(Boolean)).filter(row => row.length);
+        const mapped = rows.map(row => row.map(value => byLabel.get(value) || (validIds.has(value) ? value : null)));
+        if (mapped.some(row => row.some(id => !id))) { layoutError.textContent = words.layoutRowsUnknown; return; }
+        const flat = mapped.flat();
+        if (new Set(flat).size !== flat.length) { layoutError.textContent = words.layoutRowsDuplicate; return; }
+        if (mapped.length) next.rows = mapped; else delete next.rows;
+        commitPatch({ put: { routingSegments: [{ ...layoutSegment, layout: next }] } }, words.layoutSave, layoutError);
+      });
+      box.append(layoutForm);
+      right.append(box);
+    }
     const choose = routingSelectControl([["", words.noSelection], ...segments.map((s, i) => [s.id, words.segment + " " + (i + 1)])], segment?.id || "", event => { editSelection = event.target.value ? { kind: "segment", id: event.target.value } : null; showProperties(); paint(); });
     right.append(uiField(words.segment, choose));
     if (node?.position) {
@@ -792,20 +920,26 @@ function mountRouting(host, api) {
     const roomChoice = routingSelectControl([["", words.issueRoomsAll], ...[...roomIds].sort((a, b) => roomName(a).localeCompare(roomName(b), "ru")).map(id => [id, roomName(id)]), ["__none", words.issueRoomNone]], issueRoom, event => { issueRoom = event.target.value; drawIssues(); });
     roomChoice.name = "issueRoom";
     roomChoice.setAttribute("aria-label", words.issueRoom);
+    // Отдельный фильтр по совпадению осей: параллельный ход, пересечение или
+    // косое сближение. Замечания о расстоянии называют свой вид в evidence.
+    const kindChoice = routingSelectControl([["", words.issueAll], ...Object.entries(words.distanceKinds)], issueKind, event => { issueKind = event.target.value; drawIssues(); });
+    kindChoice.name = "issueKind";
+    kindChoice.setAttribute("aria-label", words.axisFilter);
     const groupList = uiEl("div", { class: "routing-issue-groups" });
-    const issueCard = (issue, target) => {
+    const issueCard = (issue, target, group = null) => {
       const evidence = issue.evidence || {};
       const rows = [];
       const push = (label, value) => { if (value != null && String(value).trim() !== "") rows.push([label, String(value)]); };
       push(words.issueReason, issueText(issue));
       const scheme = target?.schemeId ? findScheme(project, target.schemeId) : null;
       const point = evidence.pointMm;
-      const segments = (evidence.segments || []).filter(Boolean);
+      const segments = [...new Set([...(evidence.segments || []), ...(group?.segments ? [...group.segments] : [])].filter(Boolean))];
       push(words.issuePlace, [
         scheme?.name || target?.schemeId,
         point && Number.isFinite(point.x) ? text("routing.issuePointValue", { x: Math.round(point.x), y: Math.round(point.y) }) : null,
         segments.length ? words.issueSegments + ": " + segments.join(", ") : null,
       ].filter(Boolean).join(" · "));
+      if (evidence.passageState) push(words.passageStateLabel, words.passageStates[evidence.passageState] || evidence.passageState);
       if (evidence.distanceMm != null) {
         const kind = evidence.kind ? " · " + (words.distanceKinds[evidence.kind] || evidence.kind) : "";
         const angle = Number.isFinite(evidence.angleDeg) ? " · " + text("routing.issueAngleValue", { value: Math.round(evidence.angleDeg) }) : "";
@@ -813,6 +947,12 @@ function mountRouting(host, api) {
         push(words.issueActual, text("routing.issueDistanceValue", { value: Math.round(evidence.distanceMm) }) + kind + angle + parallel);
       }
       if (evidence.limitMm != null) push(words.issueLimit, text("routing.issueDistanceValue", { value: Math.round(evidence.limitMm) }));
+      // Физический зазор по диаметрам и месту в пучке: ось — не поверхность
+      // кабеля, и монтажнику нужен именно просвет между оболочками.
+      if (evidence.clearanceMm != null) push(words.issueClearance, text("routing.issueDistanceValue", { value: Math.round(evidence.clearanceMm) }));
+      if (Array.isArray(evidence.cableDiametersMm)) push(words.issueDiameters, evidence.cableDiametersMm.map(value => Number.isFinite(value) ? Math.round(value) + " " + words.mm : words.unknown).join(" / "));
+      if (Array.isArray(evidence.bundleOffsetMm)) push(words.issueBundleOffset, evidence.bundleOffsetMm.map(value => Number.isFinite(value) ? Math.round(value) + " " + words.mm : words.unknown).join(" / "));
+      if (Array.isArray(evidence.fastening)) push(words.issueFastening, evidence.fastening.map(value => value || words.unknown).join(" / "));
       push(words.issueRule, evidence.rule || null);
       push(words.issueSource, evidence.sourceHidden ? words.sourceHidden : evidence.source || words.issueRuleLegacy);
       push(words.issueRuleStatus, strings.equipmentProject?.evidenceKinds?.[evidence.ruleStatus] || evidence.ruleStatus || null);
@@ -828,6 +968,7 @@ function mountRouting(host, api) {
       const cableIds = new Set(filtered().map(cable => cable.id));
       const visible = data.problems.filter(issue => {
         if (issueSeverity && issue.severity !== issueSeverity) return false;
+        if (issueKind && issue.evidence?.kind !== issueKind) return false;
         const target = issue.target || routingIssueTarget(project, issue);
         if (target?.cableId && !cableIds.has(target.cableId)) return false;
         if (issueRoom) {
@@ -851,7 +992,12 @@ function mountRouting(host, api) {
         const actions = uiEl("div", { class: "routing-panel-actions" });
         actions.append(uiButton(words.issueShowPlan, { class: "ui-btn", attrs: { "data-routing-issue-plan": group.key }, on: { click: () => focusIssue(first, "plan") } }));
         if (typeof volumeRoutingOverlay === "function") actions.append(uiButton(words.issueShowVolume, { class: "ui-btn", attrs: { "data-routing-issue-volume": group.key }, on: { click: () => focusIssue(first, "volume") } }));
-        inner.append(actions, issueCard(first, target));
+        // Общий путь закрывается локальным решением пары кабелей — дверь стоит
+        // прямо у замечания, но само замечание остаётся, пока решения нет.
+        const sharedIssue = group.issues.find(issue => ["sharedPathForbidden", "sharedPathUnknown"].includes(issue.code));
+        const sharedPair = sharedIssue ? [...new Set((sharedIssue.refs || []).filter(ref => ref.collection === "routingCables").map(ref => ref.id))] : [];
+        if (sharedPair.length >= 2 && appAllows("editRouting", state)) actions.append(uiButton(words.decisions.create, { class: "ui-btn", attrs: { "data-routing-decision-pair": sharedPair.join(":") }, on: { click: () => routingDecisionDialog(api, { cableIds: sharedPair }) } }));
+        inner.append(actions, issueCard(first, target, group));
         if (group.kind === "place") inner.append(uiButton(words.issueShowPlace, { attrs: { "data-routing-issue-place": group.key }, on: { click: () => focusIssue(first) } }));
         const pairRows = group.issues.slice(0, 40);
         for (const issue of pairRows) inner.append(uiButton(issueText(issue), { class: "ui-btn routing-issue-pair", on: { click: () => focusIssue(issue) } }));
@@ -863,7 +1009,7 @@ function mountRouting(host, api) {
       if (!visible.length) groupList.append(uiEl("p", { text: words.noIssues }));
     };
     drawIssues();
-    issuesBox.append(checkSummary, ...(cancelChecksButton ? [cancelChecksButton] : []), counts, severityChoice, roomChoice, groupList);
+    issuesBox.append(checkSummary, ...(cancelChecksButton ? [cancelChecksButton] : []), counts, severityChoice, kindChoice, roomChoice, groupList);
     target.append(issuesBox);
     const editable = appAllows("editRouting", state);
     const constraints = detailBox(words.constraints);
@@ -1315,10 +1461,11 @@ function mountRouting(host, api) {
     // фильтра, выбора или помещения камеры: движение камеры внутри комнаты
     // кадр не пересчитывает.
     const focusRoom=volumeRoomKeyAt(volumeSceneData,freeCamera.eye);
-    const overlayKey=[state.project.id,state.project.updatedAt,state.schemeId,system,status,group,checkStatus,floorFilter,query,state.routingSelection?.kind||"",state.routingSelection?.id||"",focusRoom].join("|");
+    const overlayKey=[state.project.id,state.project.updatedAt,state.schemeId,system,status,group,checkStatus,floorFilter,query,state.routingSelection?.kind||"",state.routingSelection?.id||"",routingLayoutShown,focusRoom].join("|");
     if(volumeOverlayKey!==overlayKey){
       volumeOverlayKey=overlayKey;
-      volumeOverlayData=volumeRoutingOverlay(state.project,state.schemeId,{view:{...data,visibleCables:filtered()},rooms:volumeSceneData,focusRoom,highlightCableIds:routingSelectionCableIds(state.project,state.routingSelection)});
+      const layoutBySegment = routingLayoutShown ? routingAutoLayoutMap(state.project, data.geometry) : null;
+      volumeOverlayData=volumeRoutingOverlay(state.project,state.schemeId,{view:{...data,visibleCables:filtered()},rooms:volumeSceneData,focusRoom,highlightCableIds:routingSelectionCableIds(state.project,state.routingSelection),layoutBySegment});
     }
     const overlay=volumeOverlayData;
     const scene=volumeSceneData;
@@ -1644,6 +1791,7 @@ function mountRouting(host, api) {
     dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("minus", { title: strings.routing.zoomOut, on: { click: () => changeZoom(1 / 1.2) } }), uiIconButton("plus", { title: strings.routing.zoomIn, on: { click: () => changeZoom(1.2) } }), ...(state.layout !== "desktop" ? [uiButton(root.classList.contains("is-plan-only") ? words.panels : words.planOnly, { on: { click: () => { if (getState().layout === "desktop") document.querySelector("#workspace-focus button")?.click(); else root.classList.toggle("is-plan-only"); if(compact())root.dataset.pane=root.classList.contains("is-plan-only")?"":"lines"; render(); } } })] : []));
     if (appAllows("editRouting", state)) dock.append(uiButton(words.create, { class: "ui-btn ui-btn--primary", on: { click: showForm } }), uiButton(words.plannerTitle, { attrs: { "data-routing-plan": "" }, on: { click: () => showPlanner() } }));
     dock.prepend(uiButton(words.plan,{attrs:{"data-routing-display":"plan","aria-pressed":String(display==="plan")},on:{click:()=>{if(compact())root.dataset.pane="";switchDisplay("plan");}}}),uiButton("3D",{attrs:{"data-routing-display":"volume","aria-pressed":String(display==="volume")},on:{click:()=>{switchDisplay("volume");fitVolume();}}}));
+    dock.append(uiButton(words.layoutMode,{class:"ui-btn"+(routingLayoutShown?" is-on":""),title:words.layoutHint,attrs:{"data-routing-layout-mode":"","aria-pressed":String(routingLayoutShown)},on:{click:()=>{routingLayoutShown=!routingLayoutShown;render();paint();}}}));
     if (appAllows("checkRouting",state)) dock.append(uiButton(words.check,{attrs:{"data-routing-check":""},on:{click:runChecks}}));
     if(display==="volume"){
       const params=volumeParamsRead();
