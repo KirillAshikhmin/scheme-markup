@@ -2319,6 +2319,17 @@ font-size: 12px;
 white-space: normal;
 text-align: left;
 }
+#panel-marks.is-docked .mark-row__toggle { display: none; }
+#panel-marks.is-docked .mark-row { padding-left: 4px; }
+#panel-marks .mark-row:not(.is-open) .mark-row__head { flex-wrap: nowrap; }
+#panel-marks .mark-row:not(.is-open) .mark-row__label { flex: 0 1 auto; }
+#panel-marks .mark-row:not(.is-open) .mark-row__type {
+flex: 1 1 auto;
+min-width: 0;
+padding-left: 6px;
+font-size: 11px;
+opacity: 0.75;
+}
 .picker--objects {
 width: min(calc(96vw - 40px), calc(var(--picker-columns, 1) * 290px));
 min-width: min(calc(96vw - 40px), 300px);
@@ -7944,7 +7955,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5125774;
+    var PAGE_BYTES = 5126372;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -89153,8 +89164,13 @@ uiEl("span", { class: "mark-row__type", text: view.typeName, title: view.typeNam
 ])
 : uiEl("div", { class: "mark-row__head" }, [
 uiEl("span", { class: "mark-row__toggle" }),
-uiSignCell(typeIcon(state.project, mark.typeId, UI_SIGN.size, UI_SIGN.length)),
+uiSignCell(typeIcon(state.project, mark.typeId, UI_SIGN.size, UI_SIGN_SMALL.length), {
+length: UI_SIGN_SMALL.length,
+}),
 uiEl("span", { class: "mark-row__label", text: view.label }),
+view.typeName
+? uiEl("span", { class: "mark-row__type", text: view.typeName, title: view.typeName })
+: null,
 badge,
 ]);
 const equipmentButton = view.fields
@@ -89384,6 +89400,7 @@ const context = workspaceContext(state);
 const docked = Boolean(inspector) && context.kind !== "hidden";
 if (inspector) inspector.replaceChildren();
 host.hidden = !appAllows("markList", state);
+host.classList.toggle("is-docked", docked);
 syncCompact(state);
 if (!state.project || !state.schemeId) {
 syncFilters(state, 0, 0);

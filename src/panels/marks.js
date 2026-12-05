@@ -80,7 +80,7 @@ import {
 } from "../model.js";
 import { planToScreen, typeIcon, visibleMark } from "../render.js";
 import { canvasCommit } from "../canvas.js";
-import { UI_SIGN, uiButton, uiCheckRow, uiEl, uiIconButton, uiModal, uiPrompt, uiSignCell } from "./ui.js";
+import { UI_SIGN, UI_SIGN_SMALL, uiButton, uiCheckRow, uiEl, uiIconButton, uiModal, uiPrompt, uiSignCell } from "./ui.js";
 // Прокрутка колонки одна на всю колонку (таск 194), и низ кадра закрывает не
 // только кнопка смыкания, но и рейка заголовков. Кто прокручивается, сколько
 // закрыто накладкой и какова рейка — общий счёт, свой у списка быть не должен.
@@ -1352,8 +1352,18 @@ function mountMarksPanel(host, api) {
         ])
       : uiEl("div", { class: "mark-row__head" }, [
           uiEl("span", { class: "mark-row__toggle" }),
-          uiSignCell(typeIcon(state.project, mark.typeId, UI_SIGN.size, UI_SIGN.length)),
+          // Клетка знака в списке уже обычной: строка не раскрывается, и
+          // пустого поля слева от значка ей больше не нужно.
+          uiSignCell(typeIcon(state.project, mark.typeId, UI_SIGN.size, UI_SIGN_SMALL.length), {
+            length: UI_SIGN_SMALL.length,
+          }),
           uiEl("span", { class: "mark-row__label", text: view.label }),
+          // Тип — справа от обозначения, мелко и приглушённо (слова
+          // заказчика): по одному «Т1» не видно, что это за прибор, но и
+          // второй строкой высоту списка растить нельзя.
+          view.typeName
+            ? uiEl("span", { class: "mark-row__type", text: view.typeName, title: view.typeName })
+            : null,
           badge,
         ]);
     // Оборудование на этой метке: своё окно планирования, открытое сразу на ней.
@@ -1647,6 +1657,9 @@ function mountMarksPanel(host, api) {
     // Сам список — тоже умение (`markList`): страница, где его не спрашивают,
     // показала бы его и там, где смотреть не на что.
     host.hidden = !appAllows("markList", state);
+    // В настольном списке строки не раскрываются: свойства переехали в нижний
+    // лист, и треугольник раскрытия больше ничего не обещает.
+    host.classList.toggle("is-docked", docked);
     syncCompact(state);
     if (!state.project || !state.schemeId) {
       syncFilters(state, 0, 0);
