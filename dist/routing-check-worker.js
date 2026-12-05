@@ -462,7 +462,7 @@ const nextLength = xy(from, to);
 if (prevLength > 1e-6 && nextLength > 1e-6 && Math.abs(prevOffset - offsetMm) < 1e-6 && xy(prevTo, from) < 1e-6) {
 const prevDir = { x: (prevTo.x - prevFrom.x) / prevLength, y: (prevTo.y - prevFrom.y) / prevLength };
 const nextDir = { x: (to.x - from.x) / nextLength, y: (to.y - from.y) / nextLength };
-if (prevDir.x * nextDir.x + prevDir.y * nextDir.y > 0.999999) {
+if (prevDir.x * nextDir.x + prevDir.y * nextDir.y > 0.998) {
 merged[merged.length - 1] = [prevFrom, to, prevOffset, Math.max(prevBend, bendMm)];
 continue;
 }
@@ -543,6 +543,20 @@ points.push({ ...part.b, bend: part.bend });
 points.push({ ...part.b, bend: part.bend });
 }
 }
+const cleaned = [];
+for (const point of points) {
+while (cleaned.length >= 2) {
+const first = cleaned[cleaned.length - 2], middle = cleaned[cleaned.length - 1];
+const lengthIn = xy(first, middle), lengthOut = xy(middle, point);
+if (lengthIn < 1e-6 || lengthOut < 1e-6) break;
+const inDir = { x: (middle.x - first.x) / lengthIn, y: (middle.y - first.y) / lengthIn };
+const outDir = { x: (point.x - middle.x) / lengthOut, y: (point.y - middle.y) / lengthOut };
+if (inDir.x * outDir.x + inDir.y * outDir.y >= -0.9 || Math.min(lengthIn, lengthOut) >= 250) break;
+cleaned.pop();
+}
+const last = cleaned[cleaned.length - 1];
+if (!last || xy(last, point) > 0.5 || Math.abs((last.z ?? 0) - (point.z ?? 0)) > 0.5) cleaned.push(point);
+}
 const orthogonal = [];
 const axisAligned = (a, b) => Math.abs(a.x - b.x) < 1e-6 || Math.abs(a.y - b.y) < 1e-6;
 for (let index = 0; index < points.length; index += 1) {
@@ -564,10 +578,24 @@ orthogonal.push(previousHorizontal
 }
 orthogonal.push(point);
 }
+const straight = [];
+for (const point of orthogonal) {
+while (straight.length >= 2) {
+const first = straight[straight.length - 2], middle = straight[straight.length - 1];
+const lengthIn = xy(first, middle), lengthOut = xy(middle, point);
+if (lengthIn < 1e-6 || lengthOut < 1e-6) break;
+const inDir = { x: (middle.x - first.x) / lengthIn, y: (middle.y - first.y) / lengthIn };
+const outDir = { x: (point.x - middle.x) / lengthOut, y: (point.y - middle.y) / lengthOut };
+if (inDir.x * outDir.x + inDir.y * outDir.y >= -0.9 || Math.min(lengthIn, lengthOut) >= 250) break;
+straight.pop();
+}
+const last = straight[straight.length - 1];
+if (!last || xy(last, point) > 0.5 || Math.abs((last.z ?? 0) - (point.z ?? 0)) > 0.5) straight.push(point);
+}
 const rounded = [];
-for (let index = 0; index < orthogonal.length; index += 1) {
-if (index === 0 || index === orthogonal.length - 1) { rounded.push(orthogonal[index]); continue; }
-const previous = orthogonal[index - 1], vertex = orthogonal[index], next = orthogonal[index + 1];
+for (let index = 0; index < straight.length; index += 1) {
+if (index === 0 || index === straight.length - 1) { rounded.push(straight[index]); continue; }
+const previous = straight[index - 1], vertex = straight[index], next = straight[index + 1];
 const lengthIn = xy(previous, vertex);
 const lengthOut = xy(vertex, next);
 if (lengthIn < 1e-6 || lengthOut < 1e-6) { rounded.push(vertex); continue; }
@@ -575,7 +603,7 @@ const inDir = { x: (vertex.x - previous.x) / lengthIn, y: (vertex.y - previous.y
 const outDir = { x: (next.x - vertex.x) / lengthOut, y: (next.y - vertex.y) / lengthOut };
 const dot = inDir.x * outDir.x + inDir.y * outDir.y;
 const cross = inDir.x * outDir.y - inDir.y * outDir.x;
-if (dot > 1 - 1e-9 || Math.abs(cross) < 1e-9) { rounded.push(vertex); continue; }
+if (dot > 1 - 1e-9 || dot < -0.99 || Math.abs(cross) < 1e-9) { rounded.push(vertex); continue; }
 const turn = Math.acos(Math.max(-1, Math.min(1, dot)));
 const halfTurn = Math.tan(turn / 2);
 let radius = Math.max(vertex.bend || 0, visualBendMm);
@@ -646,6 +674,7 @@ const side = layout?.side === "right" ? -1 : 1;
 let offsetMm = place ? side * place.offsetMm * (step.reverse ? -1 : 1) : 0;
 const firstPlanarLength = source.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - source[index].x, point.y - source[index].y), 0);
 if (walkIndex === 0 && place && firstPlanarLength < 300) offsetMm = 0;
+if (firstPlanarLength > 0 && firstPlanarLength < Math.abs(offsetMm)) offsetMm = 0;
 if (place) laid = true;
 if (!current) current = { schemeId: step.reverse ? segment.toSchemeId : segment.schemeId, toSchemeId: step.reverse ? segment.schemeId : segment.toSchemeId, edges: [], segmentIds: [] };
 current.segmentIds.push(segment.id);

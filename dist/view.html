@@ -7733,7 +7733,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5132961;
+    var PAGE_BYTES = 5139442;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -9113,7 +9113,7 @@ const nextLength = xy(from, to);
 if (prevLength > 1e-6 && nextLength > 1e-6 && Math.abs(prevOffset - offsetMm) < 1e-6 && xy(prevTo, from) < 1e-6) {
 const prevDir = { x: (prevTo.x - prevFrom.x) / prevLength, y: (prevTo.y - prevFrom.y) / prevLength };
 const nextDir = { x: (to.x - from.x) / nextLength, y: (to.y - from.y) / nextLength };
-if (prevDir.x * nextDir.x + prevDir.y * nextDir.y > 0.999999) {
+if (prevDir.x * nextDir.x + prevDir.y * nextDir.y > 0.998) {
 merged[merged.length - 1] = [prevFrom, to, prevOffset, Math.max(prevBend, bendMm)];
 continue;
 }
@@ -9194,6 +9194,20 @@ points.push({ ...part.b, bend: part.bend });
 points.push({ ...part.b, bend: part.bend });
 }
 }
+const cleaned = [];
+for (const point of points) {
+while (cleaned.length >= 2) {
+const first = cleaned[cleaned.length - 2], middle = cleaned[cleaned.length - 1];
+const lengthIn = xy(first, middle), lengthOut = xy(middle, point);
+if (lengthIn < 1e-6 || lengthOut < 1e-6) break;
+const inDir = { x: (middle.x - first.x) / lengthIn, y: (middle.y - first.y) / lengthIn };
+const outDir = { x: (point.x - middle.x) / lengthOut, y: (point.y - middle.y) / lengthOut };
+if (inDir.x * outDir.x + inDir.y * outDir.y >= -0.9 || Math.min(lengthIn, lengthOut) >= 250) break;
+cleaned.pop();
+}
+const last = cleaned[cleaned.length - 1];
+if (!last || xy(last, point) > 0.5 || Math.abs((last.z ?? 0) - (point.z ?? 0)) > 0.5) cleaned.push(point);
+}
 const orthogonal = [];
 const axisAligned = (a, b) => Math.abs(a.x - b.x) < 1e-6 || Math.abs(a.y - b.y) < 1e-6;
 for (let index = 0; index < points.length; index += 1) {
@@ -9215,10 +9229,24 @@ orthogonal.push(previousHorizontal
 }
 orthogonal.push(point);
 }
+const straight = [];
+for (const point of orthogonal) {
+while (straight.length >= 2) {
+const first = straight[straight.length - 2], middle = straight[straight.length - 1];
+const lengthIn = xy(first, middle), lengthOut = xy(middle, point);
+if (lengthIn < 1e-6 || lengthOut < 1e-6) break;
+const inDir = { x: (middle.x - first.x) / lengthIn, y: (middle.y - first.y) / lengthIn };
+const outDir = { x: (point.x - middle.x) / lengthOut, y: (point.y - middle.y) / lengthOut };
+if (inDir.x * outDir.x + inDir.y * outDir.y >= -0.9 || Math.min(lengthIn, lengthOut) >= 250) break;
+straight.pop();
+}
+const last = straight[straight.length - 1];
+if (!last || xy(last, point) > 0.5 || Math.abs((last.z ?? 0) - (point.z ?? 0)) > 0.5) straight.push(point);
+}
 const rounded = [];
-for (let index = 0; index < orthogonal.length; index += 1) {
-if (index === 0 || index === orthogonal.length - 1) { rounded.push(orthogonal[index]); continue; }
-const previous = orthogonal[index - 1], vertex = orthogonal[index], next = orthogonal[index + 1];
+for (let index = 0; index < straight.length; index += 1) {
+if (index === 0 || index === straight.length - 1) { rounded.push(straight[index]); continue; }
+const previous = straight[index - 1], vertex = straight[index], next = straight[index + 1];
 const lengthIn = xy(previous, vertex);
 const lengthOut = xy(vertex, next);
 if (lengthIn < 1e-6 || lengthOut < 1e-6) { rounded.push(vertex); continue; }
@@ -9226,7 +9254,7 @@ const inDir = { x: (vertex.x - previous.x) / lengthIn, y: (vertex.y - previous.y
 const outDir = { x: (next.x - vertex.x) / lengthOut, y: (next.y - vertex.y) / lengthOut };
 const dot = inDir.x * outDir.x + inDir.y * outDir.y;
 const cross = inDir.x * outDir.y - inDir.y * outDir.x;
-if (dot > 1 - 1e-9 || Math.abs(cross) < 1e-9) { rounded.push(vertex); continue; }
+if (dot > 1 - 1e-9 || dot < -0.99 || Math.abs(cross) < 1e-9) { rounded.push(vertex); continue; }
 const turn = Math.acos(Math.max(-1, Math.min(1, dot)));
 const halfTurn = Math.tan(turn / 2);
 let radius = Math.max(vertex.bend || 0, visualBendMm);
@@ -9297,6 +9325,7 @@ const side = layout?.side === "right" ? -1 : 1;
 let offsetMm = place ? side * place.offsetMm * (step.reverse ? -1 : 1) : 0;
 const firstPlanarLength = source.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - source[index].x, point.y - source[index].y), 0);
 if (walkIndex === 0 && place && firstPlanarLength < 300) offsetMm = 0;
+if (firstPlanarLength > 0 && firstPlanarLength < Math.abs(offsetMm)) offsetMm = 0;
 if (place) laid = true;
 if (!current) current = { schemeId: step.reverse ? segment.toSchemeId : segment.schemeId, toSchemeId: step.reverse ? segment.schemeId : segment.toSchemeId, edges: [], segmentIds: [] };
 current.segmentIds.push(segment.id);
@@ -59126,9 +59155,37 @@ const sourceMarkId = project.routingNodes?.find(node => node.id === line.source?
 const memberMarks = new Set((line.members || []).map(end => project.routingNodes?.find(node => node.id === end.nodeId)?.host?.markId));
 return [...new Set((assigned?.length ? assigned : ends.map(end => project.routingNodes?.find(node => node.id === end?.nodeId)?.host?.markId)).filter(id => id && (id !== sourceMarkId || memberMarks.has(id)) && project.marks?.some(mark => mark.id === id)))];
 }
+function routingCircuitCableIds(project, seedId) {
+const cables = project.routingCables || [];
+const nodes = new Map((project.routingNodes || []).map(node => [node.id, node]));
+const ids = new Set([seedId]);
+const lineIds = new Set((cables.find(cable => cable.id === seedId)?.roles || []).map(role => role.lineId));
+for (const cable of cables) if ((cable.roles || []).some(role => lineIds.has(role.lineId))) ids.add(cable.id);
+const controlledBy = new Map();
+for (const mark of project.marks || []) for (const target of mark.electrical?.controlledMarkIds || []) {
+if (!controlledBy.has(target)) controlledBy.set(target, new Set());
+controlledBy.get(target).add(mark.id);
+}
+const switchMarks = new Set();
+for (const cable of cables) {
+if (!ids.has(cable.id)) continue;
+for (const end of [cable.from, cable.to]) {
+const markId = nodes.get(end?.nodeId)?.host?.markId;
+for (const controlling of controlledBy.get(markId) || []) switchMarks.add(controlling);
+}
+}
+const switchLines = new Set();
+for (const cable of cables) for (const end of [cable.from, cable.to]) {
+if (!switchMarks.has(nodes.get(end?.nodeId)?.host?.markId)) continue;
+ids.add(cable.id);
+for (const role of cable.roles || []) switchLines.add(role.lineId);
+}
+for (const cable of cables) if ((cable.roles || []).some(role => switchLines.has(role.lineId))) ids.add(cable.id);
+return [...ids];
+}
 function routingSelectionCableIds(project, selection) {
 if (!selection) return [];
-if (selection.kind === "cable") return [selection.id];
+if (selection.kind === "cable") return routingCircuitCableIds(project, selection.id);
 const cableIds = new Set();
 const lineIds = new Set();
 if (selection.kind === "line") lineIds.add(selection.id);
@@ -59986,6 +60043,27 @@ function routingSystemText(systems, dictionary) {
 return routingSystemList(systems).map(system => dictionary[system] || system).join(" + ");
 }
 
+// src/routing/boxes.js
+const routingBoxSize = /(\d+)\s*[×xх]\s*(\d+)\s*[×xх]\s*(\d+)/iu;
+function routingCeilingBoxes(project) {
+const nodes = new Map((project.routingNodes || []).map(node => [node.id, node]));
+const equipment = new Map((project.equipment || []).map(item => [item.id, item]));
+const boxes = [];
+for (const unit of project.equipmentUnits || []) {
+if (unit.kind !== "enclosure") continue;
+const nodeId = unit.location?.routingNodeId;
+const node = nodeId ? nodes.get(nodeId) : null;
+if (!node) continue;
+const item = equipment.get(unit.equipmentId);
+const match = [item?.name, unit.evidence?.source, unit.label].filter(Boolean).join(" ").match(routingBoxSize);
+const [widthMm, depthMm, heightMm] = match ? [Number(match[1]), Number(match[2]), Number(match[3])] : [200, 150, 80];
+const label = String(unit.label || node.label || "").split(" · ")[0].trim();
+if (!(widthMm > 0) || !(depthMm > 0) || !(heightMm > 0)) continue;
+boxes.push({ nodeId: node.id, label: label || null, widthMm, depthMm, heightMm });
+}
+return boxes;
+}
+
 // src/volume/routing.js
 function routingSegmentMiddle(points) {
 if (!points.length) return null;
@@ -60062,7 +60140,7 @@ return [segmentOf(points, null)];
 });
 const nodeKinds=["junction","powerSupply","controller","ledFeed"];
 const nodes = !origin || !Number.isFinite(baseMm) ? [] : view.geometry.nodes.filter(n=>n.xyzMm && floors.has(n.schemeId) && view.nodes.some(raw=>raw.id===n.id && nodeKinds.includes(raw.kind))).map(n=>({id:n.id,point:local(n.xyzMm),kind:view.nodes.find(raw=>raw.id===n.id).kind}));
-return {readonly:true,segmentPoints:view.segmentPointsWorld,segments:[...segments,...laidSegments],nodes,baseMm,originMm:origin,problems:view.problems,focusRoom};
+return {readonly:true,segmentPoints:view.segmentPointsWorld,segments:[...segments,...laidSegments],nodes,boxes:routingCeilingBoxes(project),baseMm,originMm:origin,problems:view.problems,focusRoom};
 }
 function volumeRoutingFloorPlan(project, schemeId, geometry) {
 const current = geometry.floors.find(f=>f.schemeId===schemeId);
@@ -96108,6 +96186,63 @@ routingPicked.renderOrder = 8;
 routingPicked.frustumCulled = false;
 routingPicked.visible = false;
 world.add(solid, fixtures, land, glassGroup, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines, routingLines, routingFadeLines, routingHaloLines, routingPicked);
+const routingBoxGroup = new THREE.Group();
+routingBoxGroup.renderOrder = 5;
+world.add(routingBoxGroup);
+const routingBoxTextures = new Map();
+function routingBoxTexture(label) {
+if (routingBoxTextures.has(label)) return routingBoxTextures.get(label);
+const canvas = document.createElement("canvas");
+canvas.width = 512; canvas.height = 128;
+const ctx = canvas.getContext("2d");
+ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+ctx.fillRect(6, 18, 500, 92);
+ctx.fillStyle = "#f8fafc";
+ctx.font = drawFont(64, 700);
+ctx.textAlign = "center"; ctx.textBaseline = "middle";
+ctx.fillText(label, 256, 66, 470);
+const texture = new THREE.CanvasTexture(canvas);
+routingBoxTextures.set(label, texture);
+return texture;
+}
+let routingBoxesWas = null;
+function routingBoxesMesh(overlay) {
+if (routingBoxesWas === overlay) return;
+routingBoxesWas = overlay;
+for (const child of [...routingBoxGroup.children]) {
+routingBoxGroup.remove(child);
+if (child.geometry) child.geometry.dispose();
+if (child.material) child.material.dispose();
+}
+const nodes = new Map((overlay?.nodes || []).map(node => [node.id, node]));
+for (const box of overlay?.boxes || []) {
+const node = nodes.get(box.nodeId);
+if (!node?.point) continue;
+const point = node.point;
+const topMm = point.z + 30;
+const lidHeightMm = box.heightMm * 0.18;
+const bodyHeightMm = box.heightMm - lidHeightMm;
+const center = (routingX, routingY, routingZ) => new THREE.Vector3(routingX * S, routingZ * S, routingY * S);
+const body = new THREE.Mesh(new THREE.BoxGeometry(box.widthMm * S, bodyHeightMm * S, box.depthMm * S),
+new THREE.MeshBasicMaterial({ color: 0xf1efe9 }));
+body.position.copy(center(point.x, point.y, topMm - bodyHeightMm / 2));
+const lid = new THREE.Mesh(new THREE.BoxGeometry(box.widthMm * 1.05 * S, lidHeightMm * S, box.depthMm * 1.05 * S),
+new THREE.MeshBasicMaterial({ color: 0xc9c3b7 }));
+lid.position.copy(center(point.x, point.y, topMm - bodyHeightMm - lidHeightMm / 2));
+const outline = new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry),
+new THREE.LineBasicMaterial({ color: 0x56677d }));
+outline.position.copy(body.position);
+routingBoxGroup.add(body, lid, outline);
+if (box.label) {
+const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+map: routingBoxTexture(box.label), transparent: true, depthTest: false, depthWrite: false,
+}));
+sprite.position.copy(center(point.x, point.y, topMm + 160));
+sprite.scale.set(600 * S, 150 * S, 1);
+routingBoxGroup.add(sprite);
+}
+}
+}
 let routingWas = null;
 function routingPickedMesh(points) {
 const scenePoints = points.map(p => ({ x: p.x * S, y: p.z * S, z: p.y * S }));
@@ -96149,6 +96284,7 @@ return { geometry, empty: !indices.length };
 function routingMesh(overlay) {
 if (routingWas === overlay) return;
 routingWas = overlay;
+routingBoxesMesh(overlay);
 const near = { pos: [], col: [] };
 const fade = { pos: [], col: [] };
 const haloPos = [];

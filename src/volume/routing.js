@@ -2,6 +2,7 @@ import { buildRoutingView } from "../routing/presentation.js";
 import { routingFloorStamp } from "../routing/geometry.js";
 import { routingSystemList } from "../routing/systemStyle.js";
 import { routingLaidCablePaths } from "../routing/layout.js";
+import { routingCeilingBoxes } from "../routing/boxes.js";
 import { schemeAnchorOf } from "../model.js";
 import { volumeRoomKeyAt } from "./shapes.js";
 
@@ -88,7 +89,7 @@ export function volumeRoutingOverlay(project, schemeId, options = {}) {
   });
   const nodeKinds=["junction","powerSupply","controller","ledFeed"];
   const nodes = !origin || !Number.isFinite(baseMm) ? [] : view.geometry.nodes.filter(n=>n.xyzMm && floors.has(n.schemeId) && view.nodes.some(raw=>raw.id===n.id && nodeKinds.includes(raw.kind))).map(n=>({id:n.id,point:local(n.xyzMm),kind:view.nodes.find(raw=>raw.id===n.id).kind}));
-  return {readonly:true,segmentPoints:view.segmentPointsWorld,segments:[...segments,...laidSegments],nodes,baseMm,originMm:origin,problems:view.problems,focusRoom};
+  return {readonly:true,segmentPoints:view.segmentPointsWorld,segments:[...segments,...laidSegments],nodes,boxes:routingCeilingBoxes(project),baseMm,originMm:origin,problems:view.problems,focusRoom};
 }
 
 /** Physical stack; unmeasured floors are omitted, never positioned by the visual
