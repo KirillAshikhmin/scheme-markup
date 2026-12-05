@@ -284,6 +284,12 @@ function routingIdGraph(project, scene) {
   put("routingLedSections", [{ markId: project.marks[0].id, start: { alongMm: 0, hostGeometryStamp: "s" }, end: { alongMm: 1000, hostGeometryStamp: "s" }, feedNodeIds: [nodes[0].id], profileSnapshot: { equipmentId }, powerSupplyNodeId: nodes[0].id, controllerNodeId: nodes[1].id, channelMap: [{ nodeId: nodes[1].id, portId: nodes[1].ports[0].id }] }]);
   put("routingReports", [{ createdAt: "2026-12-03T00:00:00Z", kind: "publicSummary", inputStamp: "s", issuedState: "draft", results: { lineStates: [{ lineId: line.id }], tables: [{ cableId: cable.id, lineId: line.id }], issues: [] } }]);
   project = applyRoutingPatch(project, { settings: { floorDatums: [{ schemeId: scene.schemeId, baseMm: 0, slabMm: null, alignmentConfirmed: false, geometryStamp: "s" }] }, presets: [{ typeId: project.markTypes[0].id, preset: { profileId: profile.id } }] }).project;
+  // Пара кабелей для локального решения по общему пути: каждая запись вида
+  // получает свой номер, и решение — не исключение.
+  project = createRoutingLine(project, { label: "Сигнал", system: "signal", source: point(0, 1000), recipients: [point(3000, 5000)] }).project;
+  const pairCables = project.routingCables.slice(-2);
+  const pairSegments = project.routingSegments.slice(-2);
+  put("routingDecisions", [{ kind: "sharedRoute", cableIds: pairCables.map(cable => cable.id), segmentIds: pairSegments.map(segment => segment.id), method: "separateConduit", separationMm: 20, author: "Инженер", createdAt: "2026-12-05T00:00:00Z", project: { status: "accepted", at: "2026-12-05T00:00:00Z" }, installation: { status: "unknown" }, equipment: { status: "unknown" }, runs: [{ first: pairSegments[0].id, second: pairSegments[1].id, lengthMm: 1000, fromMm: { x: 0, y: 0, z: 0 }, toMm: { x: 1000, y: 0, z: 0 } }], geometryStamp: "s" }]);
   return project;
 }
 
@@ -322,9 +328,9 @@ const ID_DOORS = [
     drop(project,id) { return applyEquipmentPatch(project,{remove:{[kind]:[id]}}).project; },
   })),
 
-  ...["routingNodes", "routingPorts", "routingSegments", "routingLines", "routingCables", "routingConstraints", "routingProfiles", "routingLedSections", "routingReports", "routingTerminals"].map(kind => ({
+  ...["routingNodes", "routingPorts", "routingSegments", "routingLines", "routingCables", "routingConstraints", "routingProfiles", "routingLedSections", "routingReports", "routingTerminals", "routingDecisions"].map(kind => ({
     what: kind,
-    cost: kind === "routingNodes" || kind === "routingPorts" ? 2 : 1,
+    cost: kind === "routingNodes" || kind === "routingPorts" ? 4 : kind === "routingSegments" || kind === "routingLines" || kind === "routingCables" ? 2 : 1,
     make(project, scene) { const next = routingIdGraph(project, scene); return { project: next, id: listOf(next, kind).at(-1).id }; },
     drop(project, id) {
       if (kind === "routingPorts") {

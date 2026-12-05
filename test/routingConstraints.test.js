@@ -57,6 +57,33 @@ test('ограничения: запрет, обязательная точка,
   assert.equal(model.applyRoutingPatch(mixed, { settings: { systemDistanceMm: -1 } }).changed, false);
 });
 
+test('касание на вводе: подходы к одному прибору с противоположных сторон не дают параллельного соседства', () => {
+  const made = model.addScheme(model.createProject(), { name: 'Этаж', width: 1000, height: 500 });
+  const schemeId = made.scheme.id;
+  let project = model.createRoutingLine(made.project, { label: 'Питание', system: 'power',
+    source: { label: 'Щит', schemeId, position: pos(0, 1000) },
+    recipients: [{ label: 'Термостат', schemeId, position: pos(3000, 1000) }] }).project;
+  const thermostat = project.routingNodes.find(node => node.label === 'Термостат');
+  project = model.createRoutingLine(project, { label: 'NTC', system: 'signal',
+    source: { label: 'Модуль', schemeId, position: pos(6000, 1000) },
+    recipients: [{ nodeId: thermostat.id, portId: thermostat.ports[0].id }] }).project;
+  project = model.applyRoutingPatch(project, { settings: { systemDistanceMm: 300 } }).project;
+  const touching = geometry.buildRoutingGeometry(project).problems;
+  assert.equal(touching.some(issue => ['systemDistance', 'distanceCrossing'].includes(issue.code)), false,
+    'касание в общем приборе — не параллельный ход и не пересечение');
+  // Без общего прибора то же касание — локальное сближение, а не молчание.
+  const apart = model.createRoutingLine(made.project, { label: 'Питание', system: 'power',
+    source: { label: 'Щит', schemeId, position: pos(0, 1000) },
+    recipients: [{ label: 'Нагрузка', schemeId, position: pos(3000, 1000) }] }).project;
+  const loose = model.createRoutingLine(apart, { label: 'NTC', system: 'signal',
+    source: { label: 'Модуль', schemeId, position: pos(6000, 1000) },
+    recipients: [{ label: 'Датчик', schemeId, position: pos(3000, 1000) }] }).project;
+  const crossed = geometry.buildRoutingGeometry(model.applyRoutingPatch(loose, { settings: { systemDistanceMm: 300 } }).project).problems
+    .filter(issue => issue.code === 'distanceCrossing');
+  assert.equal(crossed.some(issue => issue.evidence.parallelLengthMm === 0), true,
+    'локальное касание без общего прибора остаётся предметом проверки');
+});
+
 test('межэтажный сегмент не скрывает пересечение стены до перекрытия', () => {
   let { project, schemeId } = fixture();
   project = model.addWall(project, { schemeId, aMm: { x: 1500, y: 0 }, bMm: { x: 1500, y: 3000 }, thicknessMm: 200 }).project;
