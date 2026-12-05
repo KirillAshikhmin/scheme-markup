@@ -21,6 +21,7 @@ import {
   volumeParamsFlag,
   volumeParamsRead,
   volumeParamsShadows,
+  volumeParamsDpr,
   volumeParamsSpeed,
   volumeParamsWatch,
 } from "../src/panels/volumeParams.js";
@@ -164,5 +165,23 @@ test("ступень «Тени» по умолчанию «подробно», 
   await fresh.volumeParamsReady();
   assert.equal(fresh.volumeParamsRead().shadows, "fast", "ступень забыта после перезагрузки");
   volumeParamsShadows("full");
+  await settled();
+});
+
+// ——— «Плотность холста» (правка 2026-12-05) ————————————————————————————————
+
+test("плотность холста по умолчанию «авто», помнится и не принимает чужое", async () => {
+  assert.equal(volumeParamsRead().dpr, "auto", "умолчание — по экрану, но не выше двух");
+  volumeParamsDpr("1");
+  assert.equal(volumeParamsRead().dpr, "1");
+  await settled();
+  assert.equal(await getSetting("volumeDpr"), "1", "плотность не записана в настройки браузера");
+  volumeParamsDpr("3");
+  assert.equal(volumeParamsRead().dpr, "1");
+  const fresh = await import("../src/panels/volumeParams.js?tdpr");
+  fresh.volumeParamsLoad();
+  await fresh.volumeParamsReady();
+  assert.equal(fresh.volumeParamsRead().dpr, "1", "плотность забыта после перезагрузки");
+  volumeParamsDpr("auto");
   await settled();
 });

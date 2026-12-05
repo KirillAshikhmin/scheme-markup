@@ -163,6 +163,14 @@ export const VOLUME_GL_SETTING = "volumeGl";
 // теней (`VOLUME_GL_SHADOW_LEVELS`), и живёт в настройках браузера: это цена
 // кадра, а не свойство дома (G68).
 export const VOLUME_SHADOWS_SETTING = "volumeShadows";
+// ——— «Плотность холста» (правка 2026-12-05) ————————————————————————————————
+//
+// Слова заказчика из разбора: на слабом экране плотность не настроить. Это
+// вид, а не свойство дома (G68), поэтому живёт в настройках браузера. «Авто» —
+// прежнее правило `volumeRatio`: до двух точек экрана на точку кадра; числа —
+// потолок плотности, чтобы на слабой машине кадр оставался дешёвым.
+export const VOLUME_DPR_SETTING = "volumeDpr";
+export const VOLUME_DPR_VALUES = Object.freeze(["auto", "1", "1.5", "2"]);
 
 // Взгляд пальцем (правка после сборки сценариев, «как стандарт в отрасли»):
 // чувствительность свайпа и «Инвертировать вертикаль». Прежняя отметка
@@ -252,6 +260,8 @@ const params = {
   gl: true,
   // Подробность теней видеокарты: ступень по умолчанию — «подробно».
   shadows: VOLUME_GL_SHADOW_DEFAULT,
+  // Плотность холста: «авто» — по экрану, но не выше двух.
+  dpr: "auto",
   // Взгляд пальцем: множитель чувствительности (`VOLUME_LOOK_SENSITIVITIES`)
   // и инверсия вертикали — умолчания «средняя» и «нет».
   lookSpeed: 1,
@@ -351,6 +361,16 @@ export function volumeParamsLoad() {
       })
       .catch(() => {}),
   );
+  // Плотность холста: незнакомое значение — «авто».
+  waits.push(
+    Promise.resolve(getSetting(VOLUME_DPR_SETTING))
+      .then((saved) => {
+        if (!VOLUME_DPR_VALUES.includes(saved) || saved === params.dpr) return;
+        params.dpr = saved;
+        tell();
+      })
+      .catch(() => {}),
+  );
   // Ускорение поднимают часы приложения, а «Объём» слышит каждый их перевод —
   // и свой, и сделанный шагом в «Схеме»: поле перерисовывает час тем же путём,
   // каким принимает правку в окне параметров.
@@ -403,6 +423,7 @@ export function volumeParamsRead() {
     physical: params.physical,
     gl: params.gl,
     shadows: params.shadows,
+    dpr: params.dpr,
     lookSpeed: params.lookSpeed,
     lookInvert: params.lookInvert,
     objectsClear: params.objectsClear,
@@ -444,6 +465,15 @@ export function volumeParamsShadows(name) {
   if (!VOLUME_GL_SHADOW_LEVELS[name] || name === params.shadows) return;
   params.shadows = name;
   setSetting(VOLUME_SHADOWS_SETTING, name);
+  tell();
+}
+
+/** Плотность холста: «авто», «1», «1.5» или «2». */
+export function volumeParamsDpr(value) {
+  const next = String(value);
+  if (!VOLUME_DPR_VALUES.includes(next) || next === params.dpr) return;
+  params.dpr = next;
+  setSetting(VOLUME_DPR_SETTING, next);
   tell();
 }
 
@@ -839,6 +869,12 @@ export function createVolumeParamsFields(options) {
             }),
           ),
         ]),
+        // Плотность холста (правка 2026-12-05): на слабом экране кадр дешевле
+        // считается в одной точке на точку экрана, а не в двух.
+        uiEl("div", { class: "volume__paramsRow" }, [
+          uiEl("span", { class: "volume__paramsName", text: strings.volume.dpr }),
+          dprSelect(chosen),
+        ]),
         checkRow(strings.volume.objectsClear, chosen.objectsClear, strings.volume.objectsClearHint, (on) =>
           volumeParamsFlag("objectsClear", on),
         ),
@@ -1105,6 +1141,27 @@ export function createVolumeParamsFields(options) {
     return select;
   }
 
+  /** Плотность холста: «Авто», «1×», «1,5×», «2×». */
+  function dprSelect(chosen) {
+    const select = uiEl(
+      "select",
+      {
+        class: "ui-input tools__select",
+        title: strings.volume.dprHint,
+        attrs: { "aria-label": strings.volume.dpr },
+        on: { change: () => volumeParamsDpr(select.value) },
+      },
+      [
+        uiEl("option", { value: "auto", text: strings.volume.dprAuto }),
+        uiEl("option", { value: "1", text: strings.volume.dprOne }),
+        uiEl("option", { value: "1.5", text: strings.volume.dprOneHalf }),
+        uiEl("option", { value: "2", text: strings.volume.dprTwo }),
+      ],
+    );
+    select.value = chosen.dpr;
+    return select;
+  }
+
   /** Ускорение списком. Подписи — те же `volumeSpeedLabel`, что были у кнопок. */
   function speedSelect(chosen) {
     const select = uiEl(
@@ -1273,6 +1330,7 @@ function backdropLabel(kind) {
 
 /** Подпись ступени теней — порядок в `VOLUME_GL_SHADOW_LEVELS`. */
 function shadowLabel(level) {
+  if (level === "auto") return strings.volume.shadowsAuto;
   if (level === "fast") return strings.volume.shadowsFast;
   if (level === "normal") return strings.volume.shadowsNormal;
   return strings.volume.shadowsFull;

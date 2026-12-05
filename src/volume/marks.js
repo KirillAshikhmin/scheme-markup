@@ -2234,6 +2234,8 @@ export function volumeModelFaces(frame, model, rgb, out = [], options = {}) {
     // стало бы видно вовсе: светилось бы всё лицо, как до этого таска.
     lit: Boolean(part && part.lit && !part.art),
     bulb: part && Number.isInteger(part.bulb) ? part.bulb : null,
+    // Из чего тело (правка 2026-12-05): металл блестит, светлое — матовое.
+    finish: part && part.material ? part.material : null,
     // Створка шкафа (правка 2026-11-20): её грани — «дверь» со своим хозяином,
     // и открывает её то же, что открывает двери: щелчок, E и касание.
     doorId: part && part.leaf && options.leafId ? options.leafId : null,

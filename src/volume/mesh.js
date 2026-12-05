@@ -159,6 +159,14 @@ export function volumeMeshBuild(faces, options = {}) {
   const tags = [];
   const otherTags = [];
   const outside = [];
+  // Туман погоды на стекле и тюле (правка 2026-12-05): признак «снаружи дома»
+  // нужен и прозрачной сетке — стеклянная стена на улице иначе не тонет в
+  // тумане, как всё вокруг.
+  const clearOutside = [];
+  // Из чего тело (правка 2026-12-05): 0 — тело, 1 — металл, 2 — светлое,
+  // 3 — стекло. Видеокарта по числу делает металл блестящим, а не меловым.
+  const finishes = [];
+  const finishCode = (name) => (name === "metal" ? 1 : name === "light" ? 2 : name === "glass" ? 3 : 0);
   const solid = { pos: [], nor: [], col: [] };
   const clear = { pos: [], nor: [], col: [] };
   const lines = { pos: [], col: [] };
@@ -272,6 +280,8 @@ export function volumeMeshBuild(faces, options = {}) {
       if (tagOf && into === solid) tags.push(sign < 0 ? backTag : tag);
       if (tagOtherOf && into === solid) otherTags.push(otherTag);
       if (outsideOf && into === solid) outside.push(outsideOf(face) ? 1 : 0);
+      if (outsideOf && into === clear) clearOutside.push(outsideOf(face) ? 1 : 0);
+      if (into === solid) finishes.push(finishCode(face.finish));
       const tone = sign < 0 ? back : c;
       if (into === clear) into.col.push(tone[0], tone[1], tone[2], alpha);
       else into.col.push(tone[0], tone[1], tone[2]);
@@ -301,8 +311,8 @@ export function volumeMeshBuild(faces, options = {}) {
   }
   return {
     // `tag(face, sign)` различает лица двери; `tagOther(face)` — второе помещение откоса.
-    solid: { pos: new Float32Array(solid.pos), nor: new Float32Array(solid.nor), col: new Float32Array(solid.col), ...(tagOf ? { tag: new Float32Array(tags) } : {}), ...(tagOtherOf ? { tagOther: new Float32Array(otherTags) } : {}), ...(outsideOf ? { outside: new Float32Array(outside) } : {}) },
-    clear: { pos: new Float32Array(clear.pos), nor: new Float32Array(clear.nor), col: new Float32Array(clear.col) },
+    solid: { pos: new Float32Array(solid.pos), nor: new Float32Array(solid.nor), col: new Float32Array(solid.col), finish: new Float32Array(finishes), ...(tagOf ? { tag: new Float32Array(tags) } : {}), ...(tagOtherOf ? { tagOther: new Float32Array(otherTags) } : {}), ...(outsideOf ? { outside: new Float32Array(outside) } : {}) },
+    clear: { pos: new Float32Array(clear.pos), nor: new Float32Array(clear.nor), col: new Float32Array(clear.col), ...(outsideOf ? { outside: new Float32Array(clearOutside) } : {}) },
     lines: { pos: new Float32Array(lines.pos), col: new Float32Array(lines.col) },
     triangles: (solid.pos.length + clear.pos.length) / 9,
   };
