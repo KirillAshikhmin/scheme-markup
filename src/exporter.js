@@ -272,7 +272,13 @@ function routingPdfView(project, sheet, image, width, height) {
   if (imageCorners.every(Boolean)) points.push(...imageCorners);
   if (!points.length) points.push({x:0,y:0},{x:1000,y:1000});
   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
-  for (const {x,y} of points) { minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y); }
+  // Укрупнённый лист: окно названо в миллиметрах чертежа и не раздвигается
+  // остальным содержимым этажа — это и есть смысл крупного масштаба.
+  if (sheet.viewBox) {
+    ({minX,minY,maxX,maxY}=sheet.viewBox);
+  } else {
+    for (const {x,y} of points) { minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y); }
+  }
   const box={x:ROUTING_PAGE_MARGIN+22,y:191,width:width-2*(ROUTING_PAGE_MARGIN+22),height:height-366};
   const zoom=Math.min(box.width/Math.max(1,maxX-minX),box.height/Math.max(1,maxY-minY));
   const view={zoom,offsetX:box.x+(box.width-(maxX-minX)*zoom)/2-minX*zoom,offsetY:box.y+(box.height-(maxY-minY)*zoom)/2-minY*zoom};
@@ -297,7 +303,17 @@ function exportRoutingPlan(ctx, project, sheet, image, width, height) {
   // Осмысленные обозначения: электроточки и узлы трасс. Участки «У…» на
   // плане не печатаются — они живут в диагностической ведомости.
   const planNodes=(project.routingNodes||[]).filter(node=>node.schemeId===sheet.floor.schemeId);
-  const annotations=routingPlanLabels(project,sheet.floor.schemeId,planNodes).map(entry=>({...entry,point:bridge.toScreen(entry.point)}));
+  let annotations=routingPlanLabels(project,sheet.floor.schemeId,planNodes);
+  // На укрупнённом листе подписи чужих узлов не заезжают в окно.
+  if (sheet.viewBox) {
+    const {minX,minY,maxX,maxY}=sheet.viewBox;
+    annotations=annotations.filter(entry=>{
+      const at=entry.point;
+      if (!at || !Number.isFinite(at.x)) return true;
+      return at.x>=minX-400&&at.x<=maxX+400&&at.y>=minY-400&&at.y<=maxY+400;
+    });
+  }
+  annotations=annotations.map(entry=>({...entry,point:bridge.toScreen(entry.point)}));
   const systems = new Set();
   for (const route of sheet.routes) {
     if (route.points.length<2) continue;
@@ -357,6 +373,62 @@ function exportRoutingPlan(ctx, project, sheet, image, width, height) {
   ctx.fillStyle="#172e46";
   ctx.fillText(strings.routingOutput.legend,legendX,height-121,width-margin-legendX);
   ctx.fillText(strings.routingOutput.scale,margin,height-97,width-margin*2);
+}
+
+/** Поперечный разрез полосы: кабели кругами своих диаметров в рядах, марки,
+ * ширина и просвет. Масштаб по ширине листа, диаметр не искажается. */
+function exportRoutingSection(ctx, sheet, width, height) {
+  const margin=ROUTING_PAGE_MARGIN;
+  const section=sheet.section||{};
+  const printNumber = value => Number.isFinite(value) ? new Intl.NumberFormat("ru-RU",{maximumFractionDigits:1}).format(value) : "—";
+  const totalWidth=section.availableWidth ?? section.usedWidth ?? 0;
+  const scale=Math.min(5,Math.max(.5,(width-margin*2-80)/Math.max(1,totalWidth)));
+  const rowHeight=52;
+  const rows=Array.isArray(section.rows)?section.rows:[];
+  const baseY=height/2+rowHeight*(rows.length-1)/2;
+  const left=margin+40+(width-margin*2-80-totalWidth*scale)/2;
+  // База полосы: доступная ширина и ось участка.
+  ctx.fillStyle="#607086";ctx.font=routingPrintFont(15);
+  const yTop=baseY-rows.length*rowHeight+8;
+  const yBottom=baseY+rowHeight;
+  ctx.strokeStyle="#94a3b8";ctx.lineWidth=1;ctx.setLineDash([4,4]);
+  ctx.beginPath();ctx.moveTo(left-24,yTop-24);ctx.lineTo(left+totalWidth*scale+24,yTop-24);ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.strokeStyle="#14263c";
+  for(const edge of [[left-24,yTop-24],[left+totalWidth*scale+24,yTop-24]]){
+    ctx.beginPath();ctx.moveTo(edge[0]-6,edge[1]-10);ctx.lineTo(edge[0],edge[1]);ctx.lineTo(edge[0]+6,edge[1]-10);ctx.stroke();
+  }
+  ctx.fillStyle="#14263c";
+  ctx.fillText(text("routingOutput.sectionWidth",{value:Math.round(totalWidth)}),left,yTop-36,width-margin*2);
+  const axisX=left+(section.availableWidth??section.usedWidth??0)*scale/2;
+  ctx.strokeStyle="#94a3b8";ctx.setLineDash([2,3]);
+  ctx.beginPath();ctx.moveTo(axisX,yTop+10);ctx.lineTo(axisX,yBottom+26);ctx.stroke();ctx.setLineDash([]);
+  const cableById=new Map();
+  rows.forEach((row,rowIndex)=>row.forEach(item=>cableById.set(item.id,{...item,row:rowIndex})));
+  const sorted=[...cableById.values()].sort((a,b)=>a.offsetMm-b.offsetMm||a.row-b.row);
+  for(const item of sorted){
+    if(item.diameterMm==null)continue;
+    const x=left+item.offsetMm*scale;
+    const y=baseY-item.row*rowHeight;
+    const r=item.diameterMm*scale/2;
+    const ink=routingSystemPaint(item.system||"power").ink;
+    ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.fillStyle=ink+"18";ctx.fill();
+    ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.stroke();
+    ctx.fillStyle="#14263c";ctx.font=routingPrintFont(13);
+    const label=[item.label,"Ø"+printNumber(item.diameterMm)].join(" · ");
+    const textWidth=ctx.measureText(label).width;
+    ctx.fillText(label,x-textWidth/2,y+r+22,Math.max(textWidth+8,60));
+  }
+  // Занято и дефицит — под рядом; сторона укладки — отдельной строкой.
+  const notes=[];
+  if(section.usedWidth!=null)notes.push(text("routingOutput.sectionUsed",{value:printNumber(section.usedWidth)}));
+  if(section.deficitMm>0)notes.push(text("routing.layoutUsed",{used:Math.round(section.usedWidth||0),available:Math.round(section.availableWidth||0),deficit:Math.round(section.deficitMm)}));
+  if(section.gapMm!=null)notes.push(text("routingOutput.sectionGap",{value:printNumber(section.gapMm)}));
+  if(section.heightMm!=null)notes.push(text("routingOutput.sectionHeight",{value:printNumber(section.heightMm)}));
+  notes.push((strings.routing.layoutSides[section.side]||section.side||"")+ " · "+(strings.routingOutput.sectionViewLine||""));
+  ctx.fillStyle="#172e46";ctx.font=routingPrintFont(15);
+  ctx.fillText(notes.join("     •     "),margin,yBottom+58,width-margin*2);
 }
 
 function exportRoutingDiagram(ctx, sheet, width, height) {
@@ -546,6 +618,7 @@ export async function exportRoutingPdf(project, sheets, options = {}) {
     exportRoutingHeader(ctx,px.width,px.height,sheet,project,index,physical.length);
     if (sheet.kind==="plan") exportRoutingPlan(ctx,project,sheet,options.images?.get(sheet.floor.schemeId)?.image,px.width,px.height);
     else if (sheet.kind==="diagram") exportRoutingDiagram(ctx,sheet,px.width,px.height);
+    else if (sheet.kind==="layoutSection") exportRoutingSection(ctx,sheet,px.width,px.height);
     else exportRoutingTable(ctx,sheet);
     pages.push(await exportPage(canvas,ROUTING_PAGE_MM));
   }
