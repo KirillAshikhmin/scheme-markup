@@ -1551,6 +1551,15 @@ body {
 .routing-procurement-table { min-width:840px; }
 .routing-procurement-table th:first-child { width:16rem; min-width:14rem; max-width:16rem; }
 .routing-procurement-table tbody td { white-space:nowrap; text-align:right; }
+/* Сводка «Сколько кабеля»: семь колонок должны умещаться в окно без
+   горизонтальной прокрутки. Подпись типа и назначение переносятся. */
+.routing-cable-summary-table { width:100%; min-width:0; table-layout:fixed; }
+.routing-cable-summary-table th:first-child,
+.routing-cable-summary-table td:first-child { width:26%; min-width:0; max-width:none; white-space:normal; overflow-wrap:anywhere; }
+.routing-cable-summary-table :is(th,td):nth-child(2) { width:24%; min-width:0; white-space:normal; overflow-wrap:anywhere; }
+.routing-cable-summary-table thead th { white-space:normal; }
+.routing-cable-summary-table tbody td:not(:nth-child(2)) { white-space:nowrap; }
+.routing-cable-summary-table tbody th { white-space:normal; overflow-wrap:anywhere; vertical-align:top; }
 .routing-procurement-table thead th { min-width:3.5rem; overflow-wrap:normal; }
 .routing-procurement-table thead th:last-child { min-width:7rem; }
 .routing-plan-note { width:max-content; max-width:calc(100% - 24px); right:auto; pointer-events:auto; border:1px solid #cbd5e1; border-radius:6px; }
