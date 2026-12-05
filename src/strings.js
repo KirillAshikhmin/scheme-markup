@@ -2312,6 +2312,8 @@ export const strings = {
 },
   routing: {
     "zoneButton": "Зона прокладки · {line}",
+    "routeEdit": "Редактировать трассу",
+    "routeEditClose": "Свернуть редактор",
     "lineCard": "Линия и цепь",
     "lineCardCables": "Кабели цепи",
     "lineCardQf": "Группа QF",
