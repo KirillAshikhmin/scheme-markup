@@ -236,6 +236,10 @@ function mountRoomsPanel(host, api) {
     try {
       const created = addRoom(state.project, action.name);
       input.value = "";
+      // Завели и обводим — значит идём на план: контур живёт там. Раздел
+      // «Помещения» теперь стоит только в «Чертеже», и без этой строки
+      // обводка начиналась бы за кадром.
+      setScreen(SCREEN_DEFAULT);
       canvasCommit(state.project, created.project, strings.history.addRoom, {
         patch: drawPatch(created.room.id),
       });
