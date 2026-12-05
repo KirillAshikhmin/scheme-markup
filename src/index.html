@@ -188,6 +188,11 @@
              Верхние углы заняты подсказкой и полным экраном, и драться с ними
              ей незачем. -->
         <div id="canvas-card" class="mount"></div>
+        <!-- Окно свойств выделенной метки (2026-12-05): снизу по центру поверх
+             поля и не на весь экран — щёлкать по списку меток и по плану оно
+             не мешает. Содержимое — тот же инспектор свойств, что раньше стоял
+             в правой колонке; колонка теперь остаётся списком. -->
+        <div id="mark-window" class="mark-window" hidden></div>
         <!-- Имитация умного дома (таск 08): полоса запуска и часов сверху
              плана, журнал в нижнем углу. Видны только в «Схеме». -->
         <div id="sim-journal" class="mount"></div>
@@ -203,8 +208,10 @@
           <h2 class="workspace__title" data-text="workspace.properties"></h2>
           <p class="workspace__empty" data-text="workspace.empty"></p>
           <div id="workspace-room-properties"></div>
-          <div id="workspace-mark-actions"></div>
           <div id="workspace-mark-properties"></div>
+          <!-- «Сменить тип» — после полей метки: в окне свойств кнопка стоит
+               под группами, а не над головой метки. -->
+          <div id="workspace-mark-actions"></div>
           <div id="workspace-card"></div>
         </section>
         <!-- Правая колонка своя в каждом режиме (таск 153): в Чертеже — три

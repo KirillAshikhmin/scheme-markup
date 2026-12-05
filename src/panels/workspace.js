@@ -2,7 +2,7 @@ import { LAYOUT_NARROW_WIDTH, PANEL_IDS, PANEL_SIDES, panelHidden, setPanelHidde
 import { workspaceContext, workspaceToolDock, workspaceFocusTransition } from "../workspace.js";
 import { markIsComment } from "../model.js";
 import { strings } from "../strings.js";
-import { uiIconButton } from "./ui.js";
+import { uiEl, uiIconButton } from "./ui.js";
 
 // Карточка остаётся той же: на телефоне и в 3D она принадлежит полю,
 // на настольной схеме — единой колонке свойств.
@@ -11,12 +11,53 @@ function mountWorkspace(host, api) {
   const card = document.getElementById(PANEL_IDS.canvasCard);
   const canvas = document.getElementById("canvas-area");
   const dock = document.getElementById("workspace-card");
+  const rightPanel = document.getElementById("panel-right");
   const empty = host.querySelector(".workspace__empty");
   const rooms = document.getElementById("workspace-room-properties");
   const marks = document.getElementById("workspace-mark-properties");
   const tools = document.getElementById("workspace-dock-tools");
   const toolbar = document.getElementById("workspace-tool-dock");
   const nav = document.getElementById("workspace-nav");
+  // Окно свойств снизу по центру. Оно не модальное: под ним и вокруг него поле
+  // живёт своей жизнью — список меток листается, план выбирается и правится.
+  // Поэтому у окна нет затемнения, а `pointer-events` снят с оболочки и
+  // возвращён самой коробке (стили — `marks.css`).
+  const windowHost = document.getElementById(PANEL_IDS.markWindow);
+  const windowBody = uiEl("div", { class: "mark-window__body" });
+  // Крестик закрывает и метку, и помещение: свойства живут в одном листе.
+  const closeInspector = () =>
+    api.setState({ selectedMarkIds: [], inspectorRoomId: null, selectedOutlineId: null });
+  const windowTitle = uiEl("h2", { class: "mark-window__title", text: strings.markCard.properties });
+  // Голова метки (значок, код, номер, тип) переезжает сюда из полей: она и
+  // есть заголовок окна, а не отдельная колонка в теле.
+  const windowIdentity = uiEl("div", { class: "mark-window__identity", attrs: { id: "mark-window-identity" } });
+  const windowBox = uiEl("div", { class: "mark-window__box" }, [
+    uiEl("div", { class: "mark-window__head" }, [
+      windowIdentity,
+      windowTitle,
+      uiIconButton("close", {
+        class: "ui-btn mark-window__close",
+        label: strings.markCard.closeProperties,
+        on: { click: closeInspector },
+      }),
+    ]),
+    windowBody,
+  ]);
+  if (windowHost) windowHost.append(windowBox);
+  // Инспектор свойств — тот же узел, что и раньше, и стоит он в правой колонке
+  // для помещения. У выделенной метки он переезжает в окно: правый столбец
+  // остаётся списком, и быстрый перебор меток больше не дёргает прокрутку.
+  const rightAnchor = rightPanel ? rightPanel.querySelector(".panel__section") : null;
+  function placeInspector(inWindow) {
+    if (!windowHost) return;
+    if (inWindow) {
+      if (host.parentNode !== windowBody) windowBody.append(host);
+      windowHost.hidden = false;
+      return;
+    }
+    windowHost.hidden = true;
+    if (rightPanel && host.parentNode !== rightPanel) rightPanel.insertBefore(host, rightAnchor);
+  }
   // Переносим сами узлы с обработчиками; на телефоне возвращаем точно на место.
   const moves = [
     ["panel-tools", tools, "scheme"], ["panel-draw-tools", tools, "drawing"],
@@ -101,16 +142,33 @@ function mountWorkspace(host, api) {
     }
     syncFocus();
     const context = workspaceContext(state);
-    host.hidden = context.kind === "hidden";
+    // Свойства — и метки, и помещения — в нижнем листе. Правая колонка теперь
+    // только список: пустая плашка «Свойства — выберите метку» больше не
+    // занимает место над ним.
+    const inWindow = context.kind === "mark" || context.kind === "room" || context.kind === "group";
+    placeInspector(inWindow);
+    host.hidden = !inWindow;
     host.classList.toggle("is-empty", context.kind === "empty");
     empty.hidden = context.kind !== "empty";
     rooms.hidden = context.kind !== "room";
     marks.hidden = context.kind !== "mark";
+    windowTitle.textContent =
+      context.kind === "room"
+        ? strings.workspace.propertiesRoom
+        : context.kind === "group"
+          ? api.text("selection.count", { count: context.ids.length })
+          : strings.markCard.properties;
+    windowTitle.hidden = context.kind === "mark" || context.kind === "group";
+    windowIdentity.hidden = context.kind !== "mark";
+    if (context.kind !== "mark") windowIdentity.replaceChildren();
     const selected = context.kind === "mark" ? state.project.marks.find((mark) => mark.id === context.ids[0]) : null;
     dock.hidden = context.kind === "empty" || context.kind === "room";
     dock.classList.toggle("is-details", Boolean(selected) && !markIsComment(selected) && !state.simRunning);
     dock.classList.toggle("is-live-details", Boolean(selected) && !markIsComment(selected) && state.simRunning);
     if (card) {
+      // Одиночная метка — карточка внутри окна свойств (инспектор переехал
+      // туда целиком); выборка из нескольких — прямо на поле, потому что
+      // правый столбец теперь список и свойств не держит.
       const parent = context.kind === "hidden" ? canvas : dock;
       if (parent && card.parentNode !== parent) parent.append(card);
     }
