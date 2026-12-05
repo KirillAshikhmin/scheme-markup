@@ -7782,7 +7782,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5172239;
+    var PAGE_BYTES = 5172528;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -13048,6 +13048,7 @@ ruleNames: {ampacity:"Допустимый ток",installation:"Монтаж",g
 "summaryHeaders": ["Кабель", "Кабелей, шт.", "Из них резерв", "Монтаж, м", "Запас, м", "К закупке, м", "Округлено, м"],
 "emptySummary": "Типов кабеля пока нет: назначьте паспорта кабелям — сводка соберётся сама.",
 "summaryStatus": "Типов: {types} · кабелей: {cables} · к закупке: {purchase} м",
+"summaryMethodWhole": "Сумма по точному исполнению. Длина показана в целых метрах, к закупке округляется вверх до целого метра.",
 "method": "Методика",
 "close": "Закрыть",
 "back": "К списку",
@@ -85013,21 +85014,23 @@ const schedule=snapshot.schedule;
 body.append(uiEl("p",{class:"routing-note",text:w.summaryHint}));
 if(!schedule?.cables?.length){body.append(uiEl("p",{attrs:{"data-cable-summary-empty":""},text:w.emptySummary}));return;}
 const rows=routingCableTypeSummary(schedule.cables);
+const wholeM=value=>value==null?routingOutputCell(value):routingOutputCell(Math.round(value));
+const purchaseWholeM=row=>row.purchaseM==null?null:Math.ceil(row.purchaseM);
 const head=uiEl("thead",{},[uiEl("tr",{},w.summaryHeaders.map(label=>uiEl("th",{text:label,attrs:{scope:"col"}})))]);
 const tbody=uiEl("tbody");
 for(const row of rows){
-const cells=[row.label,row.cableIds.length,row.reserveCableIds.length,routingOutputCell(row.installedM),routingOutputCell(row.purchaseExtraM),routingOutputCell(row.purchaseM),routingOutputCell(row.purchaseRoundedM)];
+const cells=[row.label,row.cableIds.length,row.reserveCableIds.length,wholeM(row.installedM),wholeM(row.purchaseExtraM),wholeM(row.purchaseM),routingOutputCell(purchaseWholeM(row))];
 const tr=uiEl("tr",{attrs:{"data-cable-type":row.key}});
 cells.forEach((value,index)=>tr.append(uiEl(index?"td":"th",{text:String(value),attrs:index?{}:{scope:"row"}})));
 tbody.append(tr);
 }
 const table=uiEl("table",{class:"routing-led-table routing-output-table routing-procurement-table"},[head,tbody]);
 body.append(uiEl("div",{class:"routing-led-table-wrap",attrs:{tabindex:"0",role:"region","aria-label":w.summary}},[table]));
-const allPurchasesKnown=rows.every(row=>row.purchaseRoundedM!=null);
-const purchase=allPurchasesKnown?rows.reduce((sum,row)=>sum+row.purchaseRoundedM,0):null;
+const allPurchasesKnown=rows.every(row=>purchaseWholeM(row)!=null);
+const purchase=allPurchasesKnown?rows.reduce((sum,row)=>sum+purchaseWholeM(row),0):null;
 const cables=rows.reduce((sum,row)=>sum+row.cableIds.length,0);
 body.append(uiEl("p",{class:"routing-note",attrs:{"data-cable-summary-total":""},text:text("routingCalculation.summaryStatus",{types:rows.length,cables,purchase:routingOutputCell(purchase)})}));
-if(schedule.report)body.append(uiEl("p",{class:"routing-note",text:strings.routingOutput.quantityMethod+" · "+schedule.report.methodVersion}));
+if(schedule.report)body.append(uiEl("p",{class:"routing-note",attrs:{"data-cable-summary-method":""},text:w.summaryMethodWhole+" · "+schedule.report.methodVersion}));
 }
 function journal(){
 const words=strings.routingOutput;
