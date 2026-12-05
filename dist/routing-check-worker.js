@@ -329,10 +329,41 @@ for (const key of ["widthMm", "loadKg", "spacingMm"]) if (fastening[key] != null
 }
 return true;
 }
+const ROUTING_TYPICAL_DIAMETERS = Object.freeze({
+vvg: { "2x0.5": 6, "3x0.5": 7, "4x0.5": 8, "8x0.2": 9, "2x1.5": 9, "3x1.5": 10.5, "3x2.5": 12, "4x1.5": 11.5, "4x2.5": 13, "5x1.5": 13, "5x2.5": 15, "3x4": 14, "5x4": 17, "3x6": 16, "5x6": 19, "3x10": 20 },
+nym: { "3x1.5": 11, "3x2.5": 12.5, "5x1.5": 13.5, "5x2.5": 16 },
+kspv: { default: 5, "2x0.5": 4.5, "4x0.5": 5.5, "8x0.5": 7, "10x0.5": 8 },
+utp: { default: 6 },
+coax: { default: 7 },
+shvvp: { default: 6.5, "2x0.75": 6.5, "2x1.5": 8 },
+});
+function routingTypicalDiameter(cable) {
+const data = cable?.profileSnapshot?.data || {};
+const execution = String(data.execution || "").toUpperCase();
+const cores = Array.isArray(data.cores) ? data.cores : [];
+if (!cores.length) return null;
+const section = Math.max(...cores.map(core => Number(core.sectionMm2) || 0), 0);
+const family = /NETLAN|UTP|FTP|ВИТАЯ\s*ПАРА/.test(execution) ? "utp"
+: /КВК|COAX|RG-?6|RG-?11/.test(execution) ? "coax"
+: /КСПВ|KSPV|КСВ|KSV|ГЕРКОН|ОТВОД/.test(execution) ? "kspv"
+: /ШВВП|SHVVP/.test(execution) ? "shvvp"
+: /NYM/.test(execution) ? "nym"
+: /ВВГ|VVG|НГ\(А\)-LS/.test(execution) ? "vvg" : null;
+if (!family) return null;
+const table = ROUTING_TYPICAL_DIAMETERS[family];
+let key = null;
+if (section > 0) {
+const parts = String(section).replace(",", ".").replace(/\.0+$/, "").split(".");
+key = cores.length + "x" + (parts[1] ? parts[0] + "." + parts[1] : parts[0]);
+}
+const value = key != null && table[key] != null ? table[key] : table.default;
+return Number.isFinite(value) ? { value, family, key, document: "Типовая таблица наружных диаметров; уточните по паспорту" } : null;
+}
 function routingCableLayoutInfo(cable) {
 const project = Number.isFinite(cable?.layout?.diameterMm) ? { value: cable.layout.diameterMm, source: "project", document: cable.layout.source || null } : null;
 const passport = Number.isFinite(cable?.profileSnapshot?.data?.diameterMm) ? { value: cable.profileSnapshot.data.diameterMm, source: "passport", document: cable.profileSnapshot?.source?.document || null } : null;
-const diameter = project || passport;
+const typical = routingTypicalDiameter(cable);
+const diameter = project || passport || (typical ? { value: typical.value, source: "typical", document: typical.document } : null);
 const bend = Number.isFinite(cable?.layout?.bendRadiusMm)
 ? { value: cable.layout.bendRadiusMm, basis: ROUTING_BEND_BASES.includes(cable.layout.bendBasis) ? cable.layout.bendBasis : "axis", source: "project", document: cable.layout.bendSource || null }
 : null;
@@ -458,6 +489,38 @@ exits.sort((left, right) => left.ends === right.ends
 const neighbors = [...new Set([segment.fromNodeId, segment.toNodeId].flatMap(nodeId =>
 (project.routingSegments || []).filter(row => row.id !== segmentId && (row.fromNodeId === nodeId || row.toNodeId === nodeId)).map(row => row.id)))];
 return { segmentId, order: exits.map(row => row.cableId), rows: [exits.map(row => row.cableId)], exits, neighbors };
+}
+function routingAutoLayout(project, segmentId, geometry = null) {
+const segment = (project.routingSegments || []).find(row => row.id === segmentId);
+if (!segment) return null;
+if (segment.layout) return routingSegmentLayout(project, segmentId);
+const cables = (project.routingCables || []).filter(cable => (cable.walk || []).some(step => step.segmentId === segmentId));
+if (!cables.length) return null;
+const proposal = routingLayoutOrderProposal(project, segmentId, geometry);
+const order = proposal?.order?.length ? proposal.order : cables.map(cable => cable.id).sort();
+const infos = new Map(cables.map(cable => [cable.id, routingCableLayoutInfo(cable)]));
+const gap = 5;
+const placed = order.filter(id => Number.isFinite(infos.get(id)?.diameterMm));
+const unknown = order.filter(id => !Number.isFinite(infos.get(id)?.diameterMm));
+let at = 0;
+const offsets = new Map();
+for (const id of placed) {
+const diameter = infos.get(id).diameterMm;
+offsets.set(id, { row: 0, offsetMm: at + diameter / 2, diameterMm: diameter });
+at += diameter + gap;
+}
+const usedWidth = placed.length ? at - gap : 0;
+return { segmentId, layout: null, auto: true, rows: [placed], rowWidths: [{ width: usedWidth, unknown }], usedWidth, availableWidth: null,
+deficitMm: null, offsets, unplaced: unknown.map(id => ({ cableId: id, reason: "diameterMissing" })), unknown, configured: false,
+problems: [], side: "left", gapMm: gap, heightMm: null };
+}
+const routingAutoLayoutCache = new WeakMap();
+function routingAutoLayoutMap(project, geometry = null) {
+let byProject = routingAutoLayoutCache.get(project);
+if (!byProject) { byProject = new Map(); routingAutoLayoutCache.set(project, byProject); }
+const key = geometry || "no-geometry";
+if (!byProject.has(key)) byProject.set(key, new Map((project.routingSegments || []).map(segment => [segment.id, routingAutoLayout(project, segment.id, geometry)])));
+return byProject.get(key);
 }
 function routingLayoutProblems(project) {
 const out = [];
@@ -5420,8 +5483,9 @@ routing: {
 "routeEdit": "Редактировать трассу",
 "routeEditClose": "Свернуть редактор",
 "layoutMode": "Раскладка",
-"layoutHint": "Показать каждый физический кабель на своём месте в полосе. Участки без раскладки остаются осевой линией.",
+"layoutHint": "Показать каждый физический кабель на своём месте. Сохранённая раскладка главнее; остальные участки раскладываются автоматически по типовым диаметрам и порядку от щита.",
 "layoutTitle": "Раскладка полосы",
+"layoutAuto": "Раскладка рассчитана автоматически по типовым диаметрам и порядку от щита. Поправьте и сохраните, чтобы закрепить.",
 "layoutWidth": "Доступная ширина, мм",
 "layoutGap": "Просвет между кабелями, мм",
 "layoutHeight": "Высота полосы, мм",
@@ -5436,7 +5500,7 @@ routing: {
 "layoutRowsUnknown": "В рядах назван кабель, которого нет на участке. Используйте обозначения из списка кабелей участка.",
 "layoutRowsDuplicate": "Кабель указан в рядах дважды. Каждый кабель занимает одно место.",
 "cableDiameter": "Наружный диаметр, мм",
-"cableDiameterHint": "Пусто — берётся паспортный диаметр кабеля. Проектное значение не выдаётся за паспорт.",
+"cableDiameterHint": "Пусто — паспортный, затем типовой диаметр по типу кабеля; источник называется. Сечение жилы диаметром не считается.",
 "cableDiameterSource": "Источник диаметра",
 "bendRadius": "Минимальный радиус изгиба, мм",
 "bendBasis": "База радиуса",

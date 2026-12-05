@@ -54,7 +54,7 @@ test('раскладка: форма проверяет ширину, зазор
 import * as model from '../src/model.js';
 import * as geometry from '../src/routing/geometry.js';
 import * as presentation from '../src/routing/presentation.js';
-import { routingLaidCablePath, routingLayoutOrderProposal } from '../src/routing/layout.js';
+import { routingLaidCablePath, routingLayoutOrderProposal, routingAutoLayout, routingAutoLayoutMap } from '../src/routing/layout.js';
 import { routingEditPatch } from '../src/routing/editing.js';
 import { buildCalculationInput } from '../src/routing/calculations.js';
 
@@ -139,4 +139,38 @@ test('порядок от щита: сначала уходящие с учас�
   assert.deepEqual(proposal.rows, [['c', 'b', 'a']]);
   assert.deepEqual(proposal.neighbors.sort(), ['2', '3']);
   assert.equal(proposal.exits[0].ends, true);
+});
+
+test('типовой диаметр по типу кабеля: называется типовым, проектный и паспорт главнее', () => {
+  const typ = routingCableLayoutInfo(cable('1', null, { profileSnapshot: { data: { execution: 'ВВГнг(А)-LS', cores: [{ sectionMm2: 1.5 }, { sectionMm2: 1.5 }] } } }));
+  assert.deepEqual([typ.diameterMm, typ.diameterSource], [9, 'typical']);
+  const own = routingCableLayoutInfo(cable('1', null, { layout: { diameterMm: 11 }, profileSnapshot: { data: { execution: 'ВВГнг(А)-LS', cores: [{ sectionMm2: 1.5 }, { sectionMm2: 1.5 }] } } }));
+  assert.deepEqual([own.diameterMm, own.diameterSource], [11, 'project']);
+  const signal = routingCableLayoutInfo(cable('1', null, { profileSnapshot: { data: { execution: 'UTP cat5e', cores: [{ sectionMm2: 0.5 }] } } }));
+  assert.deepEqual([signal.diameterMm, signal.diameterSource], [6, 'typical']);
+  const unknown = routingCableLayoutInfo(cable('1', null, { profileSnapshot: { data: { execution: 'Неизвестный', cores: [{ sectionMm2: 1.5 }] } } }));
+  assert.equal(unknown.diameterMm, null, 'незнакомый тип не получает догадку');
+});
+
+test('автоматическая раскладка: участок без сохранённой раскладки раскладывается сам', () => {
+  const project = {
+    routingSegments: [{ id: '1', fromNodeId: 'n1', toNodeId: 'n2' }],
+    routingCables: [
+      { id: 'a', label: 'A', walk: [{ segmentId: '1' }], profileSnapshot: { data: { diameterMm: 10, cores: [{ sectionMm2: 1.5 }] } } },
+      { id: 'b', label: 'B', walk: [{ segmentId: '1' }], profileSnapshot: { data: { diameterMm: 6, cores: [{ sectionMm2: 1.5 }] } } },
+    ],
+  };
+  const auto = routingAutoLayout(project, '1');
+  assert.equal(auto.auto, true);
+  assert.equal(auto.configured, false);
+  assert.equal(auto.offsets.size, 2);
+  assert.equal(auto.usedWidth, 21, '10 + просвет 5 + 6');
+  assert.deepEqual([...auto.offsets.values()].map(row => row.offsetMm), [5, 18]);
+  const map = routingAutoLayoutMap(project);
+  assert.equal(map.get('1').auto, true, 'карта показа знает и участки без сохранённой раскладки');
+  const stored = { ...project, routingSegments: [{ ...project.routingSegments[0], layout: { widthMm: 40, gapMm: 2, rows: [['b', 'a']] } }] };
+  const saved = routingAutoLayout(stored, '1');
+  assert.equal(saved.auto, undefined, 'сохранённая раскладка главнее');
+  assert.equal(saved.configured, true);
+  assert.deepEqual([...saved.offsets.values()].map(row => row.offsetMm), [3, 13]);
 });
