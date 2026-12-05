@@ -79,6 +79,23 @@ export function hitRoutingPlan(items, point, view, { handles = true } = {}) {
     if (Math.hypot(point.x - p.x, point.y - p.y) <= 12) return { kind: "constraint", id: obstacle.id, obstacleKind: obstacle.kind };
   }
   let best = null;
+  // В режиме раскладки линии кабелей разведены: клик достаётся ближайшей
+  // линии, а не первому кабелю общего осевого сегмента — иначе на общей
+  // магистрали выбирается не та система и направление.
+  for (const cable of items.cablePaths || []) {
+    for (const piece of cable.pieces) {
+      for (let i = 1; i < piece.points.length; i++) {
+        const a = screen(piece.points[i - 1]); const b = screen(piece.points[i]);
+        const dx = b.x - a.x; const dy = b.y - a.y; const den = dx * dx + dy * dy;
+        const t = den ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / den)) : 0;
+        const distance = Math.hypot(point.x - a.x - dx * t, point.y - a.y - dy * t);
+        if (distance <= 9 && (!best || distance < best.distance)) {
+          best = { kind: "segment", id: piece.segmentIds?.[0] || null, cableIds: [cable.cableId], selected: false, systems: cable.systems || [], distance, laid: true };
+        }
+      }
+    }
+  }
+  if (best) return best;
   for (const segment of items.segments) for (let i = 1; i < segment.points.length; i++) {
     const a = screen(segment.points[i - 1]); const b = screen(segment.points[i]);
     const dx = b.x - a.x; const dy = b.y - a.y; const den = dx * dx + dy * dy;

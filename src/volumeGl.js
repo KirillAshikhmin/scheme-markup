@@ -260,26 +260,44 @@ export function volumeGlMake(THREE) {
   routingPicked.visible = false;
   world.add(solid, fixtures, land, glassGroup, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines, routingLines, routingFadeLines, routingHaloLines, routingPicked);
   let routingWas = null;
-  // Лента выделенной линии: на каждый отрезок четырёхугольник, расширяемый в
-  // вершинном шейдере на полширины в точках экрана. Точки приходят в
-  // миллиметрах и раскладываются в оси сцены так же, как обычные линии трасс:
-  // (x, z вверх, y).
-  function routingPickedMesh(spans) {
+  // Лента выделенной линии: вершины несут направление (other) и сторону,
+  // ширина задаётся в шейдере в точках экрана. На стыке рёбер вставляется
+  // веер из двух треугольников — угол закругляется митером, а не сходится
+  // клином к вершине. Точки приходят в миллиметрах и раскладываются в оси
+  // сцены так же, как обычные линии трасс: (x, z вверх, y).
+  function routingPickedMesh(points) {
+    const scenePoints = points.map(p => ({ x: p.x * S, y: p.z * S, z: p.y * S }));
     const positions = [];
     const others = [];
     const sides = [];
     const indices = [];
-    const scenePoint = p => ({ x: p.x * S, y: p.z * S, z: p.y * S });
-    for (const [from, to] of spans) {
-      const a = scenePoint(from), b = scenePoint(to);
-      if (Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) === 0) continue;
-      const base = positions.length / 3;
-      for (const [point, other, side] of [[a, b, -1], [a, b, 1], [b, a, -1], [b, a, 1]]) {
-        positions.push(point.x, point.y, point.z);
-        others.push(other.x, other.y, other.z);
-        sides.push(side);
+    // Пара «вход» (other = предыдущая) и «выход» (other = следующая): сторона
+    // подобрана так, что смещение от ребра совпадает у обоих его концов.
+    const vertex = (point, other, side) => {
+      positions.push(point.x, point.y, point.z);
+      others.push(other.x, other.y, other.z);
+      sides.push(side);
+      return positions.length / 3 - 1;
+    };
+    const entry = []; // индексы пар «вход» каждой точки
+    const exit = []; // индексы пар «выход» каждой точки
+    for (let i = 0; i < scenePoints.length; i += 1) {
+      const point = scenePoints[i];
+      const previous = i > 0 ? scenePoints[i - 1] : null;
+      const next = i < scenePoints.length - 1 ? scenePoints[i + 1] : null;
+      entry.push(previous ? [vertex(point, previous, -1), vertex(point, previous, 1)] : null);
+      exit.push(next ? [vertex(point, next, 1), vertex(point, next, -1)] : null);
+      if (previous && next) {
+        // Веер на повороте: заполняет угол между кромками, на прямой он
+        // вырождается — лента остаётся ровной полосой.
+        const [inA, inB] = entry[i], [outA, outB] = exit[i];
+        indices.push(inA, inB, outA, outB, outA, inB);
       }
-      indices.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+    }
+    for (let i = 0; i < scenePoints.length - 1; i += 1) {
+      if (!exit[i] || !entry[i + 1]) continue;
+      const [outA, outB] = exit[i], [inA, inB] = entry[i + 1];
+      indices.push(outA, outB, inA, outB, inB, inA);
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
@@ -308,9 +326,11 @@ export function volumeGlMake(THREE) {
       const parts=Math.max(4,Math.min(24,Math.round(Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)/250)));
       for(let i=0;i<parts;i++)if(i%3!==2)edge(along(a,b,i/parts),along(a,b,(i+1)/parts),color,list);
     };
-    // Выделенная линия не рисуется вторым слоем линий: её тело — труба
-    // (routingPicked), собранная из отрезков ниже.
-    const pickedSpans = [];
+    // Выделенная линия не рисуется вторым слоем линий: её тело — лента
+    // (routingPicked), собранная из точек выбранных сегментов. Цвет — самой
+    // линии: выделение делает её толще, а не подменяет системой цвет.
+    const pickedPoints = [];
+    let pickedRgb = null;
     for (const segment of overlay?.segments || []) {
       const systems=routingSystemList(segment.systems || []);
       const colors=(systems.length?systems:[null]).map(system=>routingSystemRgb(routingSystemPaint(system),"glow"));
@@ -323,7 +343,12 @@ export function volumeGlMake(THREE) {
         else if(colors.length>1)striped(a,b,colors,list);
         else edge(a,b,colors[0],list);
         // Ореол ошибки — низко над линией, чтобы не спорить с самим путём.
-        if(segment.selected)pickedSpans.push([a,b]);
+        if(segment.selected){
+          if (!pickedRgb && colors[0]) pickedRgb = colors[0];
+          const last = pickedPoints.at(-1);
+          if (!last || Math.hypot(last.x-a.x,last.y-a.y,last.z-a.z) > 1e-6) pickedPoints.push(a);
+          pickedPoints.push(b);
+        }
         else if(errors)edge({...a,y:a.y+18},{...b,y:b.y+18},[.85,.1,.12],{pos:haloPos,col:haloCol});
       }
     }
@@ -337,10 +362,11 @@ export function volumeGlMake(THREE) {
     swap(routingLines,geometry({pos:new Float32Array(near.pos),col:new Float32Array(near.col)},3));
     swap(routingFadeLines,geometry({pos:new Float32Array(fade.pos),col:new Float32Array(fade.col)},3));
     swap(routingHaloLines,geometry({pos:new Float32Array(haloPos),col:new Float32Array(haloCol)},3));
-    const picked = routingPickedMesh(pickedSpans);
+    const picked = routingPickedMesh(pickedPoints);
     routingPicked.geometry.dispose();
     routingPicked.geometry = picked.geometry;
     routingPicked.visible = !picked.empty;
+    if (pickedRgb) routingPickedMaterial.uniforms.color.value.setRGB(pickedRgb[0], pickedRgb[1], pickedRgb[2]);
   }
 
   const hemi = new THREE.HemisphereLight(0xdfe9f5, 0x8b8577, 1);

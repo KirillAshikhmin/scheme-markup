@@ -7733,7 +7733,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5103178;
+    var PAGE_BYTES = 5104723;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -9161,7 +9161,8 @@ const place = layout?.offsets?.get(cable.id);
 const side = layout?.side === "right" ? -1 : 1;
 const offsetMm = place ? side * place.offsetMm : 0;
 if (place) laid = true;
-if (!current) current = { schemeId: step.reverse ? segment.toSchemeId : segment.schemeId, toSchemeId: step.reverse ? segment.schemeId : segment.toSchemeId, edges: [] };
+if (!current) current = { schemeId: step.reverse ? segment.toSchemeId : segment.schemeId, toSchemeId: step.reverse ? segment.schemeId : segment.toSchemeId, edges: [], segmentIds: [] };
+current.segmentIds.push(segment.id);
 for (let i = 1; i < source.length; i += 1) current.edges.push([source[i - 1], source[i], offsetMm]);
 const next = step.reverse ? segment.schemeId : segment.toSchemeId;
 if (next !== current.schemeId || step === cable.walk.at(-1)) {
@@ -68814,6 +68815,20 @@ const p = screen({ x: at.xMm, y: at.yMm });
 if (Math.hypot(point.x - p.x, point.y - p.y) <= 12) return { kind: "constraint", id: obstacle.id, obstacleKind: obstacle.kind };
 }
 let best = null;
+for (const cable of items.cablePaths || []) {
+for (const piece of cable.pieces) {
+for (let i = 1; i < piece.points.length; i++) {
+const a = screen(piece.points[i - 1]); const b = screen(piece.points[i]);
+const dx = b.x - a.x; const dy = b.y - a.y; const den = dx * dx + dy * dy;
+const t = den ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / den)) : 0;
+const distance = Math.hypot(point.x - a.x - dx * t, point.y - a.y - dy * t);
+if (distance <= 9 && (!best || distance < best.distance)) {
+best = { kind: "segment", id: piece.segmentIds?.[0] || null, cableIds: [cable.cableId], selected: false, systems: cable.systems || [], distance, laid: true };
+}
+}
+}
+}
+if (best) return best;
 for (const segment of items.segments) for (let i = 1; i < segment.points.length; i++) {
 const a = screen(segment.points[i - 1]); const b = screen(segment.points[i]);
 const dx = b.x - a.x; const dy = b.y - a.y; const den = dx * dx + dy * dy;
@@ -95632,22 +95647,35 @@ routingPicked.frustumCulled = false;
 routingPicked.visible = false;
 world.add(solid, fixtures, land, glassGroup, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines, routingLines, routingFadeLines, routingHaloLines, routingPicked);
 let routingWas = null;
-function routingPickedMesh(spans) {
+function routingPickedMesh(points) {
+const scenePoints = points.map(p => ({ x: p.x * S, y: p.z * S, z: p.y * S }));
 const positions = [];
 const others = [];
 const sides = [];
 const indices = [];
-const scenePoint = p => ({ x: p.x * S, y: p.z * S, z: p.y * S });
-for (const [from, to] of spans) {
-const a = scenePoint(from), b = scenePoint(to);
-if (Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) === 0) continue;
-const base = positions.length / 3;
-for (const [point, other, side] of [[a, b, -1], [a, b, 1], [b, a, -1], [b, a, 1]]) {
+const vertex = (point, other, side) => {
 positions.push(point.x, point.y, point.z);
 others.push(other.x, other.y, other.z);
 sides.push(side);
+return positions.length / 3 - 1;
+};
+const entry = [];
+const exit = [];
+for (let i = 0; i < scenePoints.length; i += 1) {
+const point = scenePoints[i];
+const previous = i > 0 ? scenePoints[i - 1] : null;
+const next = i < scenePoints.length - 1 ? scenePoints[i + 1] : null;
+entry.push(previous ? [vertex(point, previous, -1), vertex(point, previous, 1)] : null);
+exit.push(next ? [vertex(point, next, 1), vertex(point, next, -1)] : null);
+if (previous && next) {
+const [inA, inB] = entry[i], [outA, outB] = exit[i];
+indices.push(inA, inB, outA, outB, outA, inB);
 }
-indices.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+}
+for (let i = 0; i < scenePoints.length - 1; i += 1) {
+if (!exit[i] || !entry[i + 1]) continue;
+const [outA, outB] = exit[i], [inA, inB] = entry[i + 1];
+indices.push(outA, outB, inA, outB, inB, inA);
 }
 const geometry = new THREE.BufferGeometry();
 geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
@@ -95673,7 +95701,8 @@ const dashed = (a,b,color,list) => {
 const parts=Math.max(4,Math.min(24,Math.round(Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)/250)));
 for(let i=0;i<parts;i++)if(i%3!==2)edge(along(a,b,i/parts),along(a,b,(i+1)/parts),color,list);
 };
-const pickedSpans = [];
+const pickedPoints = [];
+let pickedRgb = null;
 for (const segment of overlay?.segments || []) {
 const systems=routingSystemList(segment.systems || []);
 const colors=(systems.length?systems:[null]).map(system=>routingSystemRgb(routingSystemPaint(system),"glow"));
@@ -95685,7 +95714,12 @@ const a=segment.points[i-1],b=segment.points[i];
 if(reserve){for(const color of colors)dashed(a,b,color.map(value=>value*.6),list);}
 else if(colors.length>1)striped(a,b,colors,list);
 else edge(a,b,colors[0],list);
-if(segment.selected)pickedSpans.push([a,b]);
+if(segment.selected){
+if (!pickedRgb && colors[0]) pickedRgb = colors[0];
+const last = pickedPoints.at(-1);
+if (!last || Math.hypot(last.x-a.x,last.y-a.y,last.z-a.z) > 1e-6) pickedPoints.push(a);
+pickedPoints.push(b);
+}
 else if(errors)edge({...a,y:a.y+18},{...b,y:b.y+18},[.85,.1,.12],{pos:haloPos,col:haloCol});
 }
 }
@@ -95699,10 +95733,11 @@ edge({...p,z:p.z-r},{...p,z:p.z+r},color);
 swap(routingLines,geometry({pos:new Float32Array(near.pos),col:new Float32Array(near.col)},3));
 swap(routingFadeLines,geometry({pos:new Float32Array(fade.pos),col:new Float32Array(fade.col)},3));
 swap(routingHaloLines,geometry({pos:new Float32Array(haloPos),col:new Float32Array(haloCol)},3));
-const picked = routingPickedMesh(pickedSpans);
+const picked = routingPickedMesh(pickedPoints);
 routingPicked.geometry.dispose();
 routingPicked.geometry = picked.geometry;
 routingPicked.visible = !picked.empty;
+if (pickedRgb) routingPickedMaterial.uniforms.color.value.setRGB(pickedRgb[0], pickedRgb[1], pickedRgb[2]);
 }
 const hemi = new THREE.HemisphereLight(0xdfe9f5, 0x8b8577, 1);
 const sun = new THREE.DirectionalLight(0xfff4d6, 0);
