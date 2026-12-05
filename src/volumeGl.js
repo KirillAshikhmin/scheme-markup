@@ -36,6 +36,7 @@ import {
   VOLUME_MOON_LIGHT_RGB,
   VOLUME_NEAR_MM,
   VOLUME_NIGHT_SHARE,
+  volumeRoomKeyAt,
   volumeIsCeiling,
   volumeIsFloor,
   volumeLampOpenings,
@@ -48,6 +49,7 @@ import {
 } from "./volume.js";
 import { volumeGlLampShape, volumeGlLightingMake, VOLUME_GL_SPOT_ANGLE } from "./volumeGlLighting.js";
 import { routingSystemList, routingSystemPaint, routingSystemRgb } from "./routing/systemStyle.js";
+import { drawFont } from "./render.js";
 
 /** Копия three.js рядом со страницей (`web/vendor/three/`, версия — в README там же). */
 export const VOLUME_GL_MODULE = "./vendor/three/three.module.min.js";
@@ -390,11 +392,172 @@ export function volumeGlMake(THREE) {
   const routingHaloMaterial = new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false, depthTest: false, transparent: true, opacity: .5 });
   const routingHaloLines = new THREE.LineSegments(empty(), routingHaloMaterial);
   routingHaloLines.renderOrder = 7;
-  world.add(solid, fixtures, land, contact, haloGroup, glassGroup, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines, routingLines, routingFadeLines, routingHaloLines);
+  // Выделенная линия — одна настоящая толстая линия, а не пучок сдвинутых
+  // линий рядом: тот пучок на потолке расползался в «кучу линий». Ширина
+  // задаётся в точках экрана, как у настоящей толстой линии: у WebGL нет
+  // `lineWidth`, а мировая труба на масштабе плана остаётся волоском.
+  const routingPickedMaterial = new THREE.ShaderMaterial({
+    uniforms: {
+      color: { value: new THREE.Color(0xffc21a) },
+      opacity: { value: 0.95 },
+      halfWidth: { value: 5 },
+      resolution: { value: new THREE.Vector2(1, 1) },
+    },
+    vertexShader: `
+      uniform vec2 resolution;
+      uniform float halfWidth;
+      attribute vec3 other;
+      attribute float side;
+      void main() {
+        vec4 pa = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec4 pb = projectionMatrix * modelViewMatrix * vec4(other, 1.0);
+        vec2 na = pa.xy / max(pa.w, 0.000001);
+        vec2 nb = pb.xy / max(pb.w, 0.000001);
+        vec2 dir = (nb - na) * resolution;
+        float len = length(dir);
+        vec2 unit = len > 0.000001 ? dir / len : vec2(0.0, 1.0);
+        vec2 normal = vec2(-unit.y, unit.x) * 2.0 / resolution;
+        vec4 p = pa;
+        p.xy += normal * side * halfWidth * pa.w;
+        gl_Position = p;
+      }`,
+    fragmentShader: `
+      uniform vec3 color;
+      uniform float opacity;
+      void main() { gl_FragColor = vec4(color, opacity); }`,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const routingPicked = new THREE.Mesh(new THREE.BufferGeometry(), routingPickedMaterial);
+  routingPicked.renderOrder = 8;
+  routingPicked.frustumCulled = false;
+  routingPicked.visible = false;
+  world.add(solid, fixtures, land, contact, haloGroup, glassGroup, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines, routingLines, routingFadeLines, routingHaloLines, routingPicked);
+  // Потолочные распредкоробки — настоящие корпуса с крышкой и подписью,
+  // а не крестик узла: по ведомости объекта у каждой есть габарит.
+  const routingBoxGroup = new THREE.Group();
+  routingBoxGroup.renderOrder = 5;
+  world.add(routingBoxGroup);
+  const routingBoxTextures = new Map();
+  function routingBoxTexture(label) {
+    if (routingBoxTextures.has(label)) return routingBoxTextures.get(label);
+    const canvas = document.createElement("canvas");
+    canvas.width = 512; canvas.height = 128;
+    const ctx = canvas.getContext("2d");
+    // Надпись — прямо на нижней крышке: тёмные буквы по белому корпусу,
+    // прозрачный фон показывает саму крышку.
+    ctx.clearRect(0, 0, 512, 128);
+    ctx.fillStyle = "#243247";
+    ctx.font = drawFont(64, 700);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(label, 256, 66, 470);
+    const texture = new THREE.CanvasTexture(canvas);
+    routingBoxTextures.set(label, texture);
+    return texture;
+  }
+  let routingBoxesWas = null;
+  let routingBoxesScene = null;
+  function routingBoxesMesh(overlay, scene) {
+    if (routingBoxesWas === overlay && routingBoxesScene === scene) return;
+    routingBoxesWas = overlay;
+    routingBoxesScene = scene;
+    for (const child of [...routingBoxGroup.children]) {
+      routingBoxGroup.remove(child);
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) child.material.dispose();
+    }
+    const nodes = new Map((overlay?.nodes || []).map(node => [node.id, node]));
+    for (const box of overlay?.boxes || []) {
+      const node = nodes.get(box.nodeId);
+      if (!node?.point) continue;
+      const point = node.point;
+      // Коробка висит на потолке комнаты, а не в пустоте на высоте трассы:
+      // верх — нижняя поверхность потолка, крышка и надпись — снизу.
+      const room = scene ? scene.rooms || [] : [];
+      const roomKey = scene ? volumeRoomKeyAt(scene, point) : null;
+      const roomRow = room.find(row => row.roomId === roomKey);
+      const ceilingMm = roomRow?.heightKnown && Number.isFinite(roomRow.heightMm) ? roomRow.heightMm : point.z;
+      const topMm = Math.min(point.z, ceilingMm) - 1;
+      const lidHeightMm = Math.max(4, box.heightMm * 0.1);
+      const bodyHeightMm = box.heightMm - lidHeightMm;
+      const center = (routingX, routingY, routingZ) => new THREE.Vector3(routingX * S, routingZ * S, routingY * S);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(box.widthMm * S, bodyHeightMm * S, box.depthMm * S),
+        new THREE.MeshBasicMaterial({ color: 0xf4f2ec }));
+      body.position.copy(center(point.x, point.y, topMm - bodyHeightMm / 2));
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(box.widthMm * 1.05 * S, lidHeightMm * S, box.depthMm * 1.05 * S),
+        new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      lid.position.copy(center(point.x, point.y, topMm - bodyHeightMm - lidHeightMm / 2));
+      const outline = new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry),
+        new THREE.LineBasicMaterial({ color: 0x66727f }));
+      outline.position.copy(body.position);
+      routingBoxGroup.add(body, lid, outline);
+      if (box.label) {
+        const labelWidthMm = Math.min(box.widthMm * 0.85, 220);
+        const plane = new THREE.Mesh(new THREE.PlaneGeometry(labelWidthMm * S, (labelWidthMm / 4) * S),
+          new THREE.MeshBasicMaterial({
+            map: routingBoxTexture(box.label), transparent: true, depthWrite: false, side: THREE.DoubleSide,
+          }));
+        plane.position.copy(center(point.x, point.y, topMm - box.heightMm - 0.4));
+        plane.rotation.x = Math.PI / 2;
+        routingBoxGroup.add(plane);
+      }
+    }
+  }
   let routingWas = null;
-  function routingMesh(overlay) {
-    if (routingWas === overlay) return;
+  let routingWasScene = null;
+  // Лента выделенной линии: вершины несут направление (other) и сторону,
+  // ширина задаётся в шейдере в точках экрана. На стыке рёбер вставляется
+  // веер из двух треугольников — угол закругляется митером, а не сходится
+  // клином к вершине. Точки приходят в миллиметрах и раскладываются в оси
+  // сцены так же, как обычные линии трасс: (x, z вверх, y).
+  function routingPickedMesh(points) {
+    const scenePoints = points.map(p => ({ x: p.x * S, y: p.z * S, z: p.y * S }));
+    const positions = [];
+    const others = [];
+    const sides = [];
+    const indices = [];
+    // Пара «вход» (other = предыдущая) и «выход» (other = следующая): сторона
+    // подобрана так, что смещение от ребра совпадает у обоих его концов.
+    const vertex = (point, other, side) => {
+      positions.push(point.x, point.y, point.z);
+      others.push(other.x, other.y, other.z);
+      sides.push(side);
+      return positions.length / 3 - 1;
+    };
+    const entry = []; // индексы пар «вход» каждой точки
+    const exit = []; // индексы пар «выход» каждой точки
+    for (let i = 0; i < scenePoints.length; i += 1) {
+      const point = scenePoints[i];
+      const previous = i > 0 ? scenePoints[i - 1] : null;
+      const next = i < scenePoints.length - 1 ? scenePoints[i + 1] : null;
+      entry.push(previous ? [vertex(point, previous, -1), vertex(point, previous, 1)] : null);
+      exit.push(next ? [vertex(point, next, 1), vertex(point, next, -1)] : null);
+      if (previous && next) {
+        // Веер на повороте: заполняет угол между кромками, на прямой он
+        // вырождается — лента остаётся ровной полосой.
+        const [inA, inB] = entry[i], [outA, outB] = exit[i];
+        indices.push(inA, inB, outA, outB, outA, inB);
+      }
+    }
+    for (let i = 0; i < scenePoints.length - 1; i += 1) {
+      if (!exit[i] || !entry[i + 1]) continue;
+      const [outA, outB] = exit[i], [inA, inB] = entry[i + 1];
+      indices.push(outA, outB, inA, outB, inB, inA);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("other", new THREE.Float32BufferAttribute(others, 3));
+    geometry.setAttribute("side", new THREE.Float32BufferAttribute(sides, 1));
+    geometry.setIndex(indices);
+    return { geometry, empty: !indices.length };
+  }
+  function routingMesh(overlay, scene) {
+    if (routingWas === overlay && routingWasScene === scene) return;
     routingWas = overlay;
+    routingWasScene = scene;
+    routingBoxesMesh(overlay, scene);
     const near = { pos: [], col: [] };
     const fade = { pos: [], col: [] };
     const haloPos = [];
@@ -412,18 +575,11 @@ export function volumeGlMake(THREE) {
       const parts=Math.max(4,Math.min(24,Math.round(Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)/250)));
       for(let i=0;i<parts;i++)if(i%3!==2)edge(along(a,b,i/parts),along(a,b,(i+1)/parts),color,list);
     };
-    // Выделенная линия — не вторая тонкая рядом, а сама полоса: пучок
-    // параллельных линий вокруг оси сегмента делает её в несколько раз толще.
-    const thick = (a,b,color,list) => {
-      const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;
-      const px=-dy/len,py=dx/len,step=35;
-      for(const side of [-2,-1,0,1,2])for(const up of [-1,0,1]) {
-        const ox=px*side*step;
-        const oy=py*side*step;
-        const oz=up*step;
-        edge({x:a.x+ox,y:a.y+oy,z:a.z+oz},{x:b.x+ox,y:b.y+oy,z:b.z+oz},color,list);
-      }
-    };
+    // Выделенная линия не рисуется вторым слоем линий: её тело — лента
+    // (routingPicked), собранная из точек выбранных сегментов. Цвет — самой
+    // линии: выделение делает её толще, а не подменяет системой цвет.
+    const pickedPoints = [];
+    let pickedRgb = null;
     for (const segment of overlay?.segments || []) {
       const systems=routingSystemList(segment.systems || []);
       const colors=(systems.length?systems:[null]).map(system=>routingSystemRgb(routingSystemPaint(system),"glow"));
@@ -435,8 +591,13 @@ export function volumeGlMake(THREE) {
         if(reserve){for(const color of colors)dashed(a,b,color.map(value=>value*.6),list);}
         else if(colors.length>1)striped(a,b,colors,list);
         else edge(a,b,colors[0],list);
-        // Ореол: низко над линией, чтобы не спорить с самим путём.
-        if(segment.selected)thick(a,b,[1,.72,.1],{pos:haloPos,col:haloCol});
+        // Ореол ошибки — низко над линией, чтобы не спорить с самим путём.
+        if(segment.selected){
+          if (!pickedRgb && colors[0]) pickedRgb = colors[0];
+          const last = pickedPoints.at(-1);
+          if (!last || Math.hypot(last.x-a.x,last.y-a.y,last.z-a.z) > 1e-6) pickedPoints.push(a);
+          pickedPoints.push(b);
+        }
         else if(errors)edge({...a,y:a.y+18},{...b,y:b.y+18},[.85,.1,.12],{pos:haloPos,col:haloCol});
       }
     }
@@ -450,6 +611,11 @@ export function volumeGlMake(THREE) {
     swap(routingLines,geometry({pos:new Float32Array(near.pos),col:new Float32Array(near.col)},3));
     swap(routingFadeLines,geometry({pos:new Float32Array(fade.pos),col:new Float32Array(fade.col)},3));
     swap(routingHaloLines,geometry({pos:new Float32Array(haloPos),col:new Float32Array(haloCol)},3));
+    const picked = routingPickedMesh(pickedPoints);
+    routingPicked.geometry.dispose();
+    routingPicked.geometry = picked.geometry;
+    routingPicked.visible = !picked.empty;
+    if (pickedRgb) routingPickedMaterial.uniforms.color.value.setRGB(pickedRgb[0], pickedRgb[1], pickedRgb[2]);
   }
 
   const hemi = new THREE.HemisphereLight(0xdfe9f5, 0x8b8577, 1);
@@ -940,12 +1106,15 @@ export function volumeGlMake(THREE) {
       camera.fov = (2 * Math.atan(height / 2 / focal) * 180) / Math.PI;
       camera.updateProjectionMatrix();
     }
+    // Толщина выделенной линии — в точках экрана, а не в метрах.
+    routingPickedMaterial.uniforms.resolution.value.set(width, height);
+    routingPickedMaterial.uniforms.halfWidth.value = 5 * (frame.ratio || 1);
     if (scene !== sceneWas) {
       sceneWas = scene;
       sceneMesh(scene);
       sceneStamp += 1;
     }
-    routingMesh(frame.routing || scene.routing || null);
+    routingMesh(frame.routing || scene.routing || null, scene);
     glowMesh(frame.glow || null);
     windowLightMesh(frame.skyDecals || null, frame.skyWindows || null);
     overMesh(frame.extra || null);
@@ -1015,6 +1184,8 @@ export function volumeGlMake(THREE) {
     routingFadeMaterial.dispose();
     routingHaloLines.geometry.dispose();
     routingHaloMaterial.dispose();
+    routingPicked.geometry.dispose();
+    routingPicked.material.dispose();
     roomLighting.drop();
     renderer.dispose();
     sceneWas = null;

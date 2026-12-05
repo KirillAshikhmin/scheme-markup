@@ -1588,6 +1588,15 @@ body {
 .routing-procurement-table { min-width:840px; }
 .routing-procurement-table th:first-child { width:16rem; min-width:14rem; max-width:16rem; }
 .routing-procurement-table tbody td { white-space:nowrap; text-align:right; }
+/* Сводка «Сколько кабеля»: семь колонок должны умещаться в окно без
+   горизонтальной прокрутки. Подпись типа и назначение переносятся. */
+.routing-cable-summary-table { width:100%; min-width:0; table-layout:fixed; }
+.routing-cable-summary-table th:first-child,
+.routing-cable-summary-table td:first-child { width:26%; min-width:0; max-width:none; white-space:normal; overflow-wrap:anywhere; }
+.routing-cable-summary-table :is(th,td):nth-child(2) { width:24%; min-width:0; white-space:normal; overflow-wrap:anywhere; }
+.routing-cable-summary-table thead th { white-space:normal; }
+.routing-cable-summary-table tbody td:not(:nth-child(2)) { white-space:nowrap; }
+.routing-cable-summary-table tbody th { white-space:normal; overflow-wrap:anywhere; vertical-align:top; }
 .routing-procurement-table thead th { min-width:3.5rem; overflow-wrap:normal; }
 .routing-procurement-table thead th:last-child { min-width:7rem; }
 .routing-plan-note { width:max-content; max-width:calc(100% - 24px); right:auto; pointer-events:auto; border:1px solid #cbd5e1; border-radius:6px; }
@@ -1821,4 +1830,51 @@ body {
 @media (max-width:640px) {
   .routing-network-modal .ui-btn, .routing-network-modal .ui-input, .routing-network-modal .ui-select { min-height:44px; }
   .routing-network-modal .modal__actions { flex-wrap:wrap; }
+}
+
+/* Ожидание долгого окна: затемнённый фон и модель оборудования по центру. */
+.busy-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(13, 17, 23, 0.86);
+  color: #e6edf3;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  cursor: progress;
+}
+.busy-overlay.is-open { opacity: 1; }
+.busy-overlay__card {
+  /* Ширина постоянная: подсказки разной длины не должны дёргать окно. */
+  width: min(480px, calc(100vw - 32px));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 22px 28px 26px;
+  border: 1px solid #30363d;
+  border-radius: 14px;
+  background: #161b22;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
+}
+.busy-overlay__model { width: 260px; height: 260px; display: block; }
+.busy-overlay__phrase {
+  /* Место под две строки занято всегда — высота окна тоже не скачет. */
+  width: 100%;
+  min-height: 2.8em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #8b949e;
+  font: 14px/1.4 var(--font-ui);
+  transition: opacity 0.18s ease;
+}
+@media (max-width: 640px) {
+  .busy-overlay__card { padding: 16px 18px 18px; }
+  .busy-overlay__model { width: 190px; height: 190px; }
 }

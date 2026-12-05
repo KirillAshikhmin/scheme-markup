@@ -1,12 +1,19 @@
 import {EQUIPMENT_PERSISTED_COLLECTIONS} from "../equipmentStorage.js";
 import { routingTerminalRecordValid } from "./terminalData.js";
 import { ROUTING_NETWORK_SYSTEMS, routingNetworkSettingsValid, routingSeparationRulesValid } from "./networkData.js";
+import { routingSegmentLayoutValid } from "./layout.js";
 import { slopeContourSimple } from "../slopeEditing.js";
 // Монтажный граф не зависит от имитации дома, DOM и файлов. Касса ID и
 // запись снимка остаются в model.js; этот модуль готовит и проверяет данные.
-export const ROUTING_COLLECTIONS = Object.freeze(["routingNodes", "routingSegments", "routingLines", "routingCables", "routingConstraints", "routingProfiles", "routingLedSections", "routingReports", "routingTerminals"]);
+export const ROUTING_COLLECTIONS = Object.freeze(["routingNodes", "routingSegments", "routingLines", "routingCables", "routingConstraints", "routingProfiles", "routingLedSections", "routingReports", "routingTerminals", "routingDecisions"]);
 export const ROUTING_FIELDS = Object.freeze([...ROUTING_COLLECTIONS, "routingSettings", "routingVersion"]);
 export const ROUTING_SYSTEMS = ROUTING_NETWORK_SYSTEMS;
+// Локальное решение по паре кабелей: общая штроба или общий ввод, который
+// проектировщик разделил своим способом. Решение привязано к двум кабелям и
+// их участкам, живёт по геометрическому отпечатку и не подменяет ни монтаж,
+// ни совместимость оборудования.
+export const ROUTING_DECISION_KINDS = Object.freeze(["sharedRoute"]);
+export const ROUTING_DECISION_METHODS = Object.freeze(["separateConduit", "separateSleeve", "grooveDivider", "staggered", "other"]);
 export const ROUTING_ID_OWNERS = [
   { key: "routingTerminals", refs: { nodeId: "routingNodes" }, paths: { "contacts.*.portId": "routingPorts" } },
   { key: "routingNodes", refs: { schemeId: "schemes" }, nested: "ports", nestedKey: "routingPorts", paths: { "host.markId": "marks", "host.objectId": "schemeObjects", "host.wallId": "walls", "data.equipmentId": "equipment", "data.equipmentUnitId":"equipmentUnits", "ports.*.ioBinding.equipmentFunctionId":"equipmentFunctions", "ports.*.ioBinding.moduleMarkId": "marks" } },
@@ -20,6 +27,9 @@ export const ROUTING_ID_OWNERS = [
     "settings.modbus.repeaters.*.from.nodeId": "routingNodes", "settings.modbus.repeaters.*.from.portId": "routingPorts",
     "settings.modbus.repeaters.*.to.nodeId": "routingNodes", "settings.modbus.repeaters.*.to.portId": "routingPorts" } },
   { key: "routingCables", refs: { profileId: "routingProfiles" }, paths: { "from.nodeId": "routingNodes", "from.portId": "routingPorts", "to.nodeId": "routingNodes", "to.portId": "routingPorts", "walk.*.segmentId": "routingSegments", "roles.*.lineId": "routingLines", "roles.*.coreMap.*.from.nodeId": "routingNodes", "roles.*.coreMap.*.from.portId": "routingPorts", "roles.*.coreMap.*.to.nodeId": "routingNodes", "roles.*.coreMap.*.to.portId": "routingPorts", "profileSnapshot.id": "routingProfiles", "profileSnapshot.equipmentId": "equipment" } },
+  // Решение ссылается на свои кабели и участки: перенумерация и удаление
+  // ходят по этим двум спискам, а не по тексту ключа.
+  { key: "routingDecisions", lists: { cableIds: "routingCables", segmentIds: "routingSegments" }, paths: { "runs.*.first": "routingSegments", "runs.*.second": "routingSegments" } },
   { key: "routingConstraints", refs: { schemeId: "schemes" }, paths: { "geometry.wallId": "walls", "geometry.schemeId": "schemes", "geometry.toSchemeId": "schemes", "geometry.nodeId": "routingNodes" } },
   { key: "routingProfiles", refs: { equipmentId: "equipment" }, paths: { "data.equipmentId": "equipment" } },
   { key: "routingLedSections", refs: { equipmentUnitId:"equipmentUnits", markId: "marks", powerSupplyNodeId: "routingNodes", controllerNodeId: "routingNodes" }, lists: { feedNodeIds: "routingNodes" }, paths: { "profileSnapshot.id": "routingProfiles", "profileSnapshot.equipmentId": "equipment", "calculation.feedShares.*.nodeId": "routingNodes", "channelMap.*.functionId":"equipmentFunctions", "channelMap.*.nodeId": "routingNodes", "channelMap.*.portId": "routingPorts" } },
@@ -54,7 +64,22 @@ export function routingState(project) {
   return out;
 }
 
+// Печать одного объекта на время одной длинной работы. Снимок выдачи
+// спрашивает печать проекта десятки раз, и каждый разбор четырёх мегабайт
+// стоил секунды; запомнить её навсегда нельзя — объект может быть изменён
+// на месте. Область действия называет вызывающий и сама снимает.
+let routingStampScope = null;
+export function routingInputStampScope(input, run) {
+  const previous = routingStampScope;
+  routingStampScope = input && typeof input === "object" ? { input, stamp: routingInputStamp(input) } : null;
+  try {
+    return run();
+  } finally {
+    routingStampScope = previous;
+  }
+}
 export function routingInputStamp(input) {
+  if (routingStampScope && input === routingStampScope.input) return routingStampScope.stamp;
   const stable = value => {
     if (Array.isArray(value)) return value.map(stable);
     if (value && typeof value === "object") return Object.fromEntries(Object.keys(value).sort().filter(key => value[key] !== undefined).map(key => [key, stable(value[key])]));
@@ -231,12 +256,34 @@ export function routingServiceAccessValid(access) {
 export function routingIoBindingValid(binding) {
   return binding&&typeof binding==="object"&&!Array.isArray(binding)&&typeof binding.moduleMarkId==="string"&&/^(0|[1-9][0-9]*)$/.test(binding.moduleMarkId)&&["input","output","bus"].includes(binding.direction)&&typeof binding.channel==="string"&&!!binding.channel.trim()&&["draft","verified"].includes(binding.status)&&["terminal","source"].every(key=>binding[key]==null||typeof binding[key]==="string")&&(binding.status!=="verified"||typeof binding.source==="string"&&!!binding.source.trim());
 }
+// «Принято проектом» — это одна ступень решения. Фактический монтаж и
+// совместимость выбранного оборудования живут своими полями и по решению
+// проекта не подтверждаются: три ответа на три разных вопроса.
+export function routingDecisionValid(item) {
+  const ref = id => typeof id === "string" && /^[1-9][0-9]*$/.test(id);
+  return item && typeof item === "object" && !Array.isArray(item) && routingJsonValid(item)
+    && ROUTING_DECISION_KINDS.includes(item.kind)
+    && Array.isArray(item.cableIds) && item.cableIds.length === 2 && item.cableIds.every(ref) && item.cableIds[0] !== item.cableIds[1]
+    && Array.isArray(item.segmentIds) && item.segmentIds.length >= 2 && item.segmentIds.every(ref) && new Set(item.segmentIds).size === item.segmentIds.length
+    && ROUTING_DECISION_METHODS.includes(item.method)
+    && (item.separationMm == null || Number.isFinite(item.separationMm) && item.separationMm >= 0)
+    && (item.note == null || typeof item.note === "string")
+    && typeof item.author === "string" && !!item.author.trim()
+    && typeof item.createdAt === "string" && !!item.createdAt.trim()
+    && item.project && item.project.status === "accepted" && typeof item.project.at === "string"
+    && item.installation && ["unknown", "confirmed"].includes(item.installation.status)
+    && item.equipment && ["unknown", "compatible", "incompatible"].includes(item.equipment.status)
+    && Array.isArray(item.runs) && item.runs.length > 0 && item.runs.every(run => run && typeof run.first === "string" && typeof run.second === "string" && Number.isFinite(run.lengthMm)
+      && [run.fromMm, run.toMm].every(point => point && [point.x, point.y, point.z].every(Number.isFinite)))
+    && typeof item.geometryStamp === "string" && !!item.geometryStamp;
+}
 
 function routingRecordValid(kind, item) {
   if(kind==="routingTerminals")return routingTerminalRecordValid(item);
   if(kind==="routingNodes"&&Array.isArray(item.ports)&&item.ports.some(port=>port.requiredSignals!=null&&(!Array.isArray(port.requiredSignals)||new Set(port.requiredSignals).size!==port.requiredSignals.length||port.requiredSignals.some(signal=>typeof signal!=="string"||!signal.trim()))))return false;
   if(kind==="routingLines"&&!routingNetworkSettingsValid(item.settings))return false;
   if(kind==="routingLines"&&item.settings?.powerGroup!=null&&!routingPowerGroupValid(item.settings.powerGroup))return false;
+  if(kind==="routingDecisions")return routingDecisionValid(item);
   if(kind==="routingNodes"&&(item.data?.serviceAccess!=null&&!routingServiceAccessValid(item.data.serviceAccess)||Array.isArray(item.ports)&&item.ports.some(port=>port.ioBinding!=null&&!routingIoBindingValid(port.ioBinding))))return false;
   if (!routingJsonValid(item) || !/^[1-9][0-9]*$/.test(item.id) || !Number.isSafeInteger(Number(item.id)) || !routingEveryEndpoint(kind, item, routingEndpointValid)) return false;
   if (kind === "routingNodes" && item.data?.connectionDraft === true) {
@@ -245,7 +292,7 @@ function routingRecordValid(kind, item) {
       && routingPresetRowValid(item.data.connection);
   }
   if (kind === "routingNodes") return typeof item.schemeId === "string" && ["waypoint", "port", "junction", "ledFeed", "powerSupply", "controller"].includes(item.kind) && typeof item.label === "string" && item.position && [item.position.xMm, item.position.yMm, item.position.offsetMm].every(Number.isFinite) && ["floor", "ceiling", "absolute"].includes(item.position.zRef) && (item.position.zRef === "absolute" || item.position.offsetMm >= 0) && (!item.ports || Array.isArray(item.ports) && item.ports.every(port => typeof port.label === "string" && typeof port.kind === "string" && Array.isArray(port.signals) && (!Object.hasOwn(port, "channel") || Number.isInteger(port.channel) && port.channel >= 1)));
-  if (kind === "routingSegments") return typeof item.fromNodeId === "string" && typeof item.toNodeId === "string" && typeof item.locked === "boolean";
+  if (kind === "routingSegments") return typeof item.fromNodeId === "string" && typeof item.toNodeId === "string" && typeof item.locked === "boolean" && routingSegmentLayoutValid(item.layout);
   if (kind === "routingLines") return ROUTING_SYSTEMS.includes(item.system) && typeof item.label === "string" && typeof item.topology === "string" && item.source && typeof item.source.portId === "string" && Array.isArray(item.members) && item.members.every(member => typeof member.portId === "string") && item.settings && item.review;
   if (kind === "routingCables") return typeof item.label === "string" && item.from && item.to && ["connected", "reserve"].includes(item.status) && Array.isArray(item.walk) && item.walk.every(step => typeof step.segmentId === "string" && typeof step.reverse === "boolean") && Array.isArray(item.roles) && item.roles.every(role => typeof role.lineId === "string" && Array.isArray(role.coreMap)) && item.allowance && item.review && Object.values(item.allowance).every(value => value === null || typeof value === "number" && value >= 0);
   if (kind === "routingConstraints") return routingConstraintValid(item);
@@ -406,6 +453,27 @@ export function routingRouteStamp(project,cable,contextStamp=routingRouteContext
     routingRouteScopeCache.values.set(key,scopeStamp);
   }
   return "route:2:"+scopeStamp+":"+routingStampDigest({nodes,segments:segments.map(({locked,...s})=>s),walk:cable.walk,from:cable.from,to:cable.to,roles:cable.roles,mounts:lines.map(l=>l.settings.mount||null),constraints});
+}
+
+// Отпечаток решения: маршрут обоих кабелей, указанные участки и их узлы.
+// Изменился маршрут или сам участок — решение требует повторной проверки.
+// Правки настроек объекта и правил разделения его не трогают: они оцениваются
+// заново той же проверкой, которой решение и не мешает.
+export function routingDecisionStamp(project, decision) {
+  const cableById = new Map((project.routingCables || []).map(cable => [cable.id, cable]));
+  const segmentById = new Map((project.routingSegments || []).map(segment => [segment.id, segment]));
+  const cables = (decision.cableIds || []).map(id => cableById.get(id) || null);
+  const segments = (decision.segmentIds || []).map(id => segmentById.get(id) || null);
+  const nodeIds = new Set(segments.flatMap(segment => segment ? [segment.fromNodeId, segment.toNodeId] : []));
+  const nodes = (project.routingNodes || []).filter(node => nodeIds.has(node.id));
+  const lines = (project.routingLines || []).filter(line => cables.some(cable => cable?.roles?.some(role => role.lineId === line.id)));
+  return routingInputStamp({
+    cables: cables.map(cable => cable && { id: cable.id, status: cable.status, from: cable.from, to: cable.to, walk: cable.walk, roles: cable.roles }),
+    segments: segments.map(segment => segment && { id: segment.id, fromNodeId: segment.fromNodeId, toNodeId: segment.toNodeId, locked: segment.locked }),
+    nodes: nodes.map(node => ({ id: node.id, schemeId: node.schemeId, position: node.position })),
+    lines: lines.map(line => ({ id: line.id, system: line.system })),
+    runs: decision.runs || [],
+  });
 }
 
 // Calculations registers its pure validator after loading. This keeps the model

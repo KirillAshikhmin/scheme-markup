@@ -4,10 +4,12 @@ import { canvasCommit } from "../canvas.js";
 import { ROUTING_PROFILE_FIELDS, ROUTING_ELECTRICAL_FIELDS, ROUTING_LED_CONDITIONS_FIELDS, routingLedCalculationPatch, routingLedWiringPatch, routingElectricalSettingsPatch, routingProfilePatch, routingProfileAssignmentPatch, routingReportForScope } from "../routing/model.js";
 import { ROUTING_ALLOWANCE_FIELDS, buildCalculationInput, buildElectricalReport, routingElectricalReportState, buildLedSupplyReport, routingLedReportState, suggestElectricalCharacteristics } from "../routing/calculations.js";
 import { buildRoutingInput, proposePowerSupplyPlacement } from "../routing/planner.js";
-import { buildRoutingOutputSnapshot, routingOutputCell, routingReportOutputState } from "../routing/presentation.js";
+import { buildRoutingOutputSnapshot, routingOutputCell, routingReportOutputState, routingCableTypeSummary } from "../routing/presentation.js";
 import { routingWorkspaceChecks } from "../projectChecks.js";
 import { exportRoutingDialog } from "./export.js";
 import { routingRuleSet } from "../routing/rules.js";
+import { routingSnapshotRequest, routingSnapshotCached } from "../routingCheckClient.js";
+import { busyShow, busyHide } from "./busy.js";
 import { strings, text } from "../strings.js";
 import { uiEl, uiButton, uiField, uiModal } from "./ui.js";
 
@@ -29,7 +31,8 @@ export function openRoutingCalculation(api,options={}) {
   const electricalDrafts=new Map();let electricalPreview=null;let electricalLineId=options.lineId||"";
   let mode=options.page||"library",family=options.family||"cable",targetValue=options.target?options.target.collection+":"+options.target.id:"",unsubscribe=()=>{},closed=false;
   const error=uiEl("p",{class:"routing-error",attrs:{role:"alert","data-passport-error":""}});
-  const close=()=>{stopPlacement();closed=true;unsubscribe();document.removeEventListener("keydown",trapCalculationFocus);modal.close();options.onClose?.();};
+  let quantityBusy=false;
+  const close=()=>{stopPlacement();closed=true;unsubscribe();if(quantityBusy){busyHide();quantityBusy=false;}document.removeEventListener("keydown",trapCalculationFocus);modal.close();options.onClose?.();};
   const modal=uiModal({title:w.title,body,actions:[uiButton(w.close,{attrs:{"data-routing-calculation-close":""},on:{click:close}})],onCancel:close});
   modal.card.classList.add("routing-calculation-modal");
   const modalHead=uiEl("div",{class:"routing-calculation-head"});
@@ -60,6 +63,7 @@ export function openRoutingCalculation(api,options={}) {
   function heading(){
     body.replaceChildren(uiEl("div",{class:"routing-actions"},[
       uiButton(w.passports,{attrs:{"data-calculation-page":"library"},on:{click:()=>{mode="library";render();}}}),
+      uiButton(w.summary,{attrs:{"data-calculation-page":"summary"},on:{click:()=>{mode="summary";render();}}}),
       uiButton(w.journal,{attrs:{"data-calculation-page":"journal"},on:{click:()=>{mode="journal";render();}}}),
       uiButton(w.allowances,{attrs:{"data-calculation-page":"allowances"},on:{click:()=>{mode="allowances";render();}}}),
       uiButton(w.electrical,{attrs:{"data-calculation-page":"electrical"},on:{click:()=>{mode="electrical";render();}}}),
@@ -185,13 +189,59 @@ export function openRoutingCalculation(api,options={}) {
       const patch=cable?{put:{routingCables:[{...cable,allowance:next}]}}:{settings:next};if(commit({patch},w.allowances,p))render();
     });body.append(form);
   }
-  function journal(){
-    const p=project(), words=strings.routingOutput;
-    const reports=routingWorkspaceChecks.reports(p);
-    if(quantityView?.project!==p || quantityView?.reports!==reports){
-      quantityView={project:p,reports,snapshot:buildRoutingOutputSnapshot(p,{reports,readonly:!appAllows("checkRouting",api.getState()),print:false})};
+  let quantityPending=null;
+  function quantitySnapshot(){
+    const p=project(),reports=routingWorkspaceChecks.reports(p);
+    if(quantityView?.project===p && quantityView?.reports===reports)return quantityView.snapshot;
+    // Снимок считает пути и все ведомости секундами. Его считает отдельный
+    // поток, а окно показывает модель и подсказки; главная нить остаётся живой.
+    const cached=routingSnapshotCached(p);
+    if(cached){quantityView={project:p,reports,snapshot:cached};return cached;}
+    if(quantityPending?.project===p && quantityPending.reports===reports)return null;
+    const options={reports,readonly:!appAllows("checkRouting",api.getState()),print:false};
+    quantityPending={project:p,reports};
+    if(!quantityBusy){quantityBusy=true;busyShow();}
+    routingSnapshotRequest(p,options,result=>{
+      if(quantityBusy){busyHide();quantityBusy=false;}
+      if(quantityPending?.project===p)quantityPending=null;
+      const snapshot=result.error?buildRoutingOutputSnapshot(p,options):result.snapshot;
+      quantityView={project:p,reports,snapshot};
+      if(!closed)render();
+    });
+    return null;
+  }
+  function summary(){
+    const snapshot=quantitySnapshot();
+    if(!snapshot){body.append(uiEl("p",{class:"routing-note",attrs:{"data-cable-summary-loading":""},text:w.loading}));return;}
+    const schedule=snapshot.schedule;
+    body.append(uiEl("p",{class:"routing-note",text:w.summaryHint}));
+    if(!schedule?.cables?.length){body.append(uiEl("p",{attrs:{"data-cable-summary-empty":""},text:w.emptySummary}));return;}
+    const rows=routingCableTypeSummary(schedule.cables);
+    // Монтаж и запас — точные длины; к закупке округляем вверх до целого
+    // метра в самой колонке, отдельная «Округлено» больше не нужна.
+    const purchaseWholeM=row=>row.purchaseM==null?null:Math.ceil(row.purchaseM);
+    const head=uiEl("thead",{},[uiEl("tr",{},w.summaryHeaders.map(label=>uiEl("th",{text:label,attrs:{scope:"col"}})))]);
+    const tbody=uiEl("tbody");
+    for(const row of rows){
+      const purposeText=row.purposes?.length?row.purposes.slice(0,4).map(key=>w.purposes[key]||key).join(", ")+(row.purposes.length>4?"…":""):"—";
+      const cells=[row.label,purposeText,row.cableIds.length,row.reserveCableIds.length,routingOutputCell(row.installedM),routingOutputCell(row.purchaseExtraM),routingOutputCell(purchaseWholeM(row))];
+      const tr=uiEl("tr",{attrs:{"data-cable-type":row.key}});
+      cells.forEach((value,index)=>tr.append(uiEl(index?"td":"th",{text:String(value),attrs:index?{}:{scope:"row"}})));
+      tbody.append(tr);
     }
-    const snapshot=quantityView.snapshot, schedule=snapshot.schedule;
+    const table=uiEl("table",{class:"routing-led-table routing-output-table routing-procurement-table routing-cable-summary-table"},[head,tbody]);
+    body.append(uiEl("div",{class:"routing-led-table-wrap",attrs:{tabindex:"0",role:"region","aria-label":w.summary}},[table]));
+    const allPurchasesKnown=rows.every(row=>purchaseWholeM(row)!=null);
+    const purchase=allPurchasesKnown?rows.reduce((sum,row)=>sum+purchaseWholeM(row),0):null;
+    const cables=rows.reduce((sum,row)=>sum+row.cableIds.length,0);
+    body.append(uiEl("p",{class:"routing-note",attrs:{"data-cable-summary-total":""},text:text("routingCalculation.summaryStatus",{types:rows.length,cables,purchase:routingOutputCell(purchase)})}));
+    if(schedule.report)body.append(uiEl("p",{class:"routing-note",attrs:{"data-cable-summary-method":""},text:w.summaryMethodWhole+" · "+schedule.report.methodVersion}));
+  }
+  function journal(){
+    const words=strings.routingOutput;
+    const snapshot=quantitySnapshot();
+    if(!snapshot){body.append(uiEl("p",{class:"routing-note",attrs:{"data-cable-journal-loading":""},text:w.loading}));return;}
+    const schedule=snapshot.schedule;
     body.append(uiEl("div",{class:"routing-actions"},[uiButton(words.title,{attrs:{"data-routing-output-open":""},on:{click:()=>exportRoutingDialog(api,snapshot)}})]));
     if (schedule) body.append(uiEl("p",{attrs:{"data-quantity-status":schedule.report.status},text:w[schedule.report.status]}));
     if (!snapshot.tables.some(table=>table.kind==="journal" && table.rows.length)) body.append(uiEl("p",{text:w.emptyJournal}));
@@ -496,6 +546,6 @@ export function openRoutingCalculation(api,options={}) {
     for(const element of body.querySelectorAll('form input, form select, form button'))element.disabled=true;
     if(!body.querySelector('[data-calculation-readonly]'))body.append(uiEl("p",{attrs:{"data-calculation-readonly":""},text:w.readonly}));
   }
-  function render(){if(closed)return;if(placement.job&&(mode!=='placement'||project()!==placement.base||!editable())){stopPlacement();placement.notice=w.staleResult;}heading();if(mode==="journal")journal();else if(mode==="allowances")allowances();else if(mode==="method")method();else if(mode==="electrical")electrical();else if(mode==="led")led();else if(mode==="ledWiring")ledWiring();else if(mode==="placement")powerSupplyPlacement();else library();readonlyFields();}
+  function render(){if(closed)return;if(placement.job&&(mode!=='placement'||project()!==placement.base||!editable())){stopPlacement();placement.notice=w.staleResult;}heading();if(mode==="summary")summary();else if(mode==="journal")journal();else if(mode==="allowances")allowances();else if(mode==="method")method();else if(mode==="electrical")electrical();else if(mode==="led")led();else if(mode==="ledWiring")ledWiring();else if(mode==="placement")powerSupplyPlacement();else library();readonlyFields();}
   unsubscribe=api.subscribe((state,changed)=>{if(("project" in changed||"layout" in changed)&&mode!=="editor")render();else if("layout" in changed&&mode==="editor"){if(editable()){for(const element of body.querySelectorAll("form input, form select, form button"))element.disabled=false;body.querySelector("[data-calculation-readonly]")?.remove();}else readonlyFields();}});render();modal.card.querySelector("[data-routing-calculation-close]").focus({preventScroll:true});return {close};
 }

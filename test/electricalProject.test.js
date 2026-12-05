@@ -226,3 +226,22 @@ test("пять ведомостей электропроекта проходя�
     for(const value of ['QF1','РК1','OUT2','120'])assert.ok(painted.includes(value),value);
   }finally{if(oldDocument===undefined)delete globalThis.document;else globalThis.document=oldDocument;}
 });
+
+test("вторичный потребитель за устройством узнаётся по фактической линии и не получает второй кабель от щита", () => {
+  const f = fixture();
+  let project = model.createRoutingLine(f.project, { label: "QF", system: "power", source: f.endpoint(0), recipients: [f.endpoint(1)] }).project;
+  project = model.applyRoutingPatch(project, electrical.electricalGroupPatch(project, { lineId: "1", designation: "QF1", sourceMarkId: f.ids[0], consumerMarkIds: [f.ids[1], f.ids[3]] }).patch).project;
+  const before = electrical.electricalProjectIssues(project);
+  assert.ok(before.some(issue => issue.code === "consumerPortMissing" && issue.refs.some(ref => ref.collection === "marks" && ref.id === f.ids[3])),
+    "без линии от устройства прямого порта нет");
+  project = model.createRoutingLine(project, { label: "ТП ТМ → ТП", system: "power", source: f.endpoint(1), recipients: [f.endpoint(3)] }).project;
+  const issues = electrical.electricalProjectIssues(project);
+  assert.ok(issues.some(issue => issue.code === "consumerThroughDevice" && issue.refs.some(ref => ref.collection === "marks" && ref.id === f.ids[3])),
+    "фактическая линия «устройство → потребитель» делает потребителя вторичным");
+  assert.equal(issues.some(issue => issue.code === "consumerPortMissing" && issue.refs.some(ref => ref.collection === "marks" && ref.id === f.ids[3])), false);
+  const row = electrical.electricalGroupRows(project)[0];
+  assert.equal(row.consumerCount, 2, "потребитель не задвоен");
+  const secondary = row.consumers.find(consumer => consumer.markId === f.ids[3]);
+  assert.equal(secondary.supply?.fromMarkId, f.ids[1], "питание названо через устройство");
+  assert.equal(row.consumers.filter(consumer => consumer.markId === f.ids[3]).length, 1, "нагрузка учитывается один раз");
+});

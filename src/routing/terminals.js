@@ -41,7 +41,22 @@ function terminalRecordProblems(project, record) {
 
 // Terminal contacts are equivalent vertices. Wires remain physical edges, so a
 // three-contact terminal cannot invent a triangle or an extra cable length.
+// Граф на время одной длинной работы: объект в этой области не меняется, а
+// спрашивают его десятки раз (отчёты по каждому кабелю). Вне области граф
+// строится заново — тесты и правки меняют объект на месте.
+let routingContactGraphScope = null;
+export function routingContactGraphWithin(project, run) {
+  const previous = routingContactGraphScope;
+  routingContactGraphScope = { project, graph: routingContactGraph(project) };
+  try {
+    return run();
+  } finally {
+    routingContactGraphScope = previous;
+  }
+}
+
 export function routingContactGraph(project) {
+  if (routingContactGraphScope && project === routingContactGraphScope.project) return routingContactGraphScope.graph;
   const contacts = new Map(); const parents = new Map(); const terminalLinks = new Map(); const problems = []; const wires = []; const adjacency = new Map();
   const lines = new Map((project.routingLines || []).map(line => [line.id, line]));
   const find = key => { let root = key; while (parents.get(root) !== root) root = parents.get(root); let current = key; while (current !== root) { const next = parents.get(current); parents.set(current, root); current = next; } return root; };
