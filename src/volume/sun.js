@@ -155,7 +155,9 @@ export function volumeSheerPlace(place) {
  *
  * Условие то же, что было внутри счёта: тюлевое тело модели (`volumeSheerPlace`)
  * **и** привязка к стене с габаритом — без стены и ширины связать её с проёмом
- * нечем.
+ * нечем. У установки карниза (`curtainGeometry`, `curtainRows`) стены может не
+ * быть вовсе: она стоит между двумя стенами или по нарисованной линии, и
+ * открывается всё равно — по ней и щёлкают.
  *
  * **Метка здесь одна, сколько бы тел у неё ни было** (таск 239): у метки со
  * многими точками в объёме N тел, а открывают её одну — строка «открыто N из M»
@@ -165,8 +167,16 @@ export function volumeSheerPlaces(places) {
   const out = [];
   const seen = new Set();
   for (const place of places || []) {
-    if (!place || place.mode !== VOLUME_MARK_WALL || !place.wallId || !place.frame) continue;
-    if (!volumeSheerPlace(place)) continue;
+    if (!place) continue;
+    // Штора по монтажной установке (карниз) живёт не на стене, а между двумя
+    // стенами или по нарисованной линии: у её места `mode: "room"` и нет
+    // `wallId`. Ткань при этом настоящая — `curtainGeometry` строит полотнища
+    // из `curtainRows`, — и щелчок обязан её открывать. Прежняя проверка
+    // требовала стену и теряла такие карнизы целиком: в сцене их не было ни в
+    // списке штор, ни в ответе на щелчок, ни в имитации.
+    const installed = typeof place.curtainGeometry === "function";
+    if (!installed && (place.mode !== VOLUME_MARK_WALL || !place.wallId || !place.frame)) continue;
+    if (!installed && !volumeSheerPlace(place)) continue;
     if (seen.has(place.markId)) continue;
     seen.add(place.markId);
     out.push(place);

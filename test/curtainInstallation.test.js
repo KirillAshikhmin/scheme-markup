@@ -4,6 +4,7 @@ import * as c from "../src/curtainGeometry.js";
 import {clearanceMaterialOverlap} from "../src/clearanceGeometry.js";
 import {mountingBody,mountingFrame} from "../src/mountingGeometry.js";
 import * as m from "../src/model.js";
+import { volumeSheerPlaces } from "../src/volume/sun.js";
 const row=(patch={})=>({id:"1",label:"Row",offsetMm:0,fabricDropMm:2400,fabricThicknessMm:5,stackStartMm:250,stackEndMm:250,stackProjectionMm:150,source:"measured",...patch});
 const base=()=>({pointsMm:[{x:0,y:500},{x:4000,y:500}],topMm:2700,curtainSide:"left",installation:{span:{kind:"drawn"},motorSide:"end"},rows:[row()]});
 test("motor and connection end do not depend on fabric opening direction",()=>{
@@ -31,6 +32,12 @@ test("unknown packet never becomes a measured 20 percent or a clear access resul
  const g=c.resolveCurtainGeometry({...base(),rows:[row({stackStartMm:null})]},1);
  assert.equal(g.completeness,"partial");assert.ok(g.issues.some(i=>i.code==="curtainStackUnknown"));assert.equal(g.rows[0].bodies.length,0);
 });
+test("карниз по установке — штора, даже когда стоит между стенами, а не на стене",()=>{
+ const installed={markId:"67",mode:"room",frame:{at:{x:2000,y:500},widthMm:4000},repeat:{parts:[{name:"fold",x:-0.5,width:1,clear:"sheer"}]},curtainGeometry:()=>base()};
+ const plain={markId:"70",mode:"room",repeat:{parts:[{name:"rail",x:-0.5,width:1}]}};
+ assert.deepEqual(volumeSheerPlaces([installed,plain]).map(p=>p.markId),["67"]);
+});
+
 test("curtain installation and rows are explicit edits; old project gains no fields on read",()=>{
  const a=m.addScheme(m.createProject(),{name:"Floor",width:1000,height:1000});
  const b=m.addMark(a.project,{schemeId:a.scheme.id,typeId:a.project.markTypes.find(t=>t.code==="КШ").id,kind:"line",points:[{x:0.1,y:0.1},{x:0.8,y:0.1}]});
