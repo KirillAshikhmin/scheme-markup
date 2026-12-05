@@ -237,7 +237,8 @@ export function routingLaidCablePath(project, cableId, geometry, options = {}) {
     const side = layout?.side === "right" ? -1 : 1;
     const offsetMm = place ? side * place.offsetMm : 0;
     if (place) laid = true;
-    if (!current) current = { schemeId: step.reverse ? segment.toSchemeId : segment.schemeId, toSchemeId: step.reverse ? segment.schemeId : segment.toSchemeId, edges: [] };
+    if (!current) current = { schemeId: step.reverse ? segment.toSchemeId : segment.schemeId, toSchemeId: step.reverse ? segment.schemeId : segment.toSchemeId, edges: [], segmentIds: [] };
+    current.segmentIds.push(segment.id);
     for (let i = 1; i < source.length; i += 1) current.edges.push([source[i - 1], source[i], offsetMm]);
     const next = step.reverse ? segment.schemeId : segment.toSchemeId;
     if (next !== current.schemeId || step === cable.walk.at(-1)) {

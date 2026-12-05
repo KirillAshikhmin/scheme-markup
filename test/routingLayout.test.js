@@ -188,3 +188,36 @@ test('план в режиме раскладки получает линии к
   assert.ok(items.cablePaths[0].pieces.flatMap(piece => piece.points).length > 5, 'дуга на повороте присутствует');
   assert.ok(items.cablePaths[0].pieces.some(piece => piece.schemeId === project.schemes[0].id));
 });
+
+import { hitRoutingPlan } from '../src/routing/render.js';
+
+test('клик по разведённой линии выбирает ближайший кабель, а не первого по списку', () => {
+  const made = model.addScheme(model.createProject(), { name: 'Этаж', width: 1000, height: 500 });
+  const schemeId = made.scheme.id;
+  const pos = (x, y) => ({ xMm: x, yMm: y, zRef: 'floor', offsetMm: 1000 });
+  let project = model.createRoutingLine(made.project, { label: 'Сила', system: 'power',
+    source: { label: 'Щит', schemeId, position: pos(0, 0) },
+    recipients: [{ label: 'Нагрузка', schemeId, position: pos(3000, 0) }] }).project;
+  project = model.createRoutingLine(project, { label: 'Сигнал', system: 'signal',
+    source: { label: 'Модуль', schemeId, position: pos(0, 0) },
+    recipients: [{ label: 'Датчик', schemeId, position: pos(3000, 0) }] }).project;
+  const [first, second] = project.routingCables;
+  const shared = project.routingSegments.find(segment => first.walk[0].segmentId === segment.id);
+  // Оба кабеля идут по одному физическому участку — как общая магистраль.
+  project = model.applyRoutingPatch(project, { put: {
+    routingCables: [
+      { ...first, layout: { diameterMm: 10 } },
+      { ...second, layout: { diameterMm: 6 }, from: { ...first.from }, to: { ...first.to }, walk: [{ segmentId: shared.id, reverse: false }] },
+    ],
+    routingSegments: [{ ...shared, layout: { widthMm: 40, side: 'left', rows: [[first.id, second.id]] } }],
+  } }).project;
+  const built = geometry.buildRoutingGeometry(project);
+  const laid = routingLaidCablePaths(project, built, { auto: true });
+  const cables = project.routingCables.map(cable => ({ ...cable, systems: [cable.roles[0] ? (project.routingLines.find(line => line.id === cable.roles[0].lineId)?.system || 'power') : 'power'], status: cable.status, walk: cable.walk }));
+  const items = routingPlanItems(built, cables, schemeId, null, null, routingAutoLayoutMap(project, built), laid);
+  const view = { offsetX: 0, offsetY: 0, zoom: 1 };
+  const hitSecond = hitRoutingPlan(items, { x: 1500, y: 13 }, view);
+  assert.equal(hitSecond.cableIds[0], second.id, 'клик по линии второго кабеля (смещение 13 мм) выбирает его');
+  const hitFirst = hitRoutingPlan(items, { x: 1500, y: 4 }, view);
+  assert.equal(hitFirst.cableIds[0], first.id, 'клик по линии первого кабеля выбирает его');
+});
