@@ -15,10 +15,14 @@ export function workspaceFocusTransition(hidden, previous = null) {
 
 export function workspaceContext(state) {
   const project = state.project;
-  if (!project || state.layout !== "desktop" || state.app === "view" || state.screen !== "scheme") {
+  const onScheme = state.screen === "scheme";
+  const onDrawing = state.screen === "drawing";
+  if (!project || state.layout !== "desktop" || state.app === "view" || (!onScheme && !onDrawing)) {
     return { kind: "hidden" };
   }
-  const selected = new Set(state.selectedMarkIds || []);
+  // Метки живут на плане: в «Чертеже» их список не показан, и выделение,
+  // оставшееся с прошлого экрана, не должно открывать лист свойств метки.
+  const selected = new Set(onScheme ? state.selectedMarkIds || [] : []);
   const ids = (project.marks || []).filter((mark) => mark.schemeId === state.schemeId && selected.has(mark.id)).map((mark) => mark.id);
   if (ids.length) return { kind: ids.length === 1 ? "mark" : "group", ids };
   const outline = (project.outlines || []).find((item) => item.id === state.selectedOutlineId && item.schemeId === state.schemeId);

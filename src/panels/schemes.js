@@ -813,7 +813,24 @@ function mountSchemesPanel(host, api) {
     uiEl("summary", { class: "ui-btn", text: strings.workspace.addScheme }),
     uiEl("div", { class: "workspace-scheme-add__body" }, [addButton, blankButton]),
   ]);
-  host.replaceChildren(list, addMenu, fileInput, replaceInput, hint);
+  // Переключатель для «Схемы» и «Объёма»: в этих режимах схема нужна как
+  // дверь, а не как список с заменой подложки и удалением. Полный список с
+  // правкой остаётся в «Чертеже» — там он и нужен.
+  const switchSelect = uiEl("select", {
+    class: "ui-input scheme-switch__select",
+    attrs: { "aria-label": strings.panels.schemes },
+    on: {
+      change: () => {
+        if (!switchSelect.value) return;
+        setState({ schemeId: switchSelect.value, selectedMarkIds: [] });
+      },
+    },
+  });
+  const switcher = uiEl("label", { class: "scheme-switch" }, [
+    uiEl("span", { class: "scheme-switch__label", text: strings.schemes.switchLabel }),
+    switchSelect,
+  ]);
+  host.replaceChildren(list, switcher, addMenu, fileInput, replaceInput, hint);
 
   function render() {
     const state = getState();
@@ -824,8 +841,14 @@ function mountSchemesPanel(host, api) {
     // их нет вовсе (ревью ветки, F1).
     const hints = appAllows("editHints", state);
     // Сам список — переключатель схем, и это своё умение (`switchScheme`):
-    // выбрать схему можно и там, где её не правят.
-    list.hidden = !appAllows("switchScheme", state);
+    // выбрать схему можно и там, где её не правят. В «Схеме» и «Объёме»
+    // список уступает одной строке с выбором: остальное там — правка подложки,
+    // а не выбор схемы.
+    const switchOnly = state.screen !== "drawing";
+    const canSwitch = appAllows("switchScheme", state);
+    list.hidden = switchOnly || !canSwitch;
+    switcher.hidden = !switchOnly || !canSwitch || !project;
+    addMenu.hidden = switchOnly || !editable;
     list.replaceChildren();
     addButton.disabled = !project;
     addButton.hidden = !editable;
@@ -834,9 +857,13 @@ function mountSchemesPanel(host, api) {
     // Счётчик в заголовке: свёрнутый раздел не путается с пустым.
     setSectionBadge(SECTION_IDS.schemes, project && project.schemes.length ? project.schemes.length : "");
     if (!project || project.schemes.length === 0) {
+      switchSelect.replaceChildren(uiEl("option", { text: project ? strings.schemes.switchEmpty : strings.projects.none, attrs: { value: "" } }));
+      switchSelect.disabled = true;
       hint.textContent = editable
         ? project
-          ? strings.schemes.addHint
+          ? switchOnly
+            ? strings.schemes.switchEmpty
+            : strings.schemes.addHint
           : // Открытого объекта нет — а есть ли он в базе, колонка не знает
             // (живой прогон таска 268).
             strings.projects.none
@@ -845,6 +872,14 @@ function mountSchemesPanel(host, api) {
           : "";
       return;
     }
+    // В переключателе — только имя: этаж и размер плана здесь не выбирают, а
+    // длинная строка в узком списке обрезалась бы на первом же объекте.
+    switchSelect.replaceChildren(...schemesInOrder(project).map((scheme) =>
+      uiEl("option", { text: scheme.name, attrs: { value: scheme.id } }),
+    ));
+    switchSelect.disabled = false;
+    switchSelect.value = state.schemeId || "";
+    switchSelect.title = strings.schemes.switchHint;
     // Строки про обрезку и поворот здесь больше нет (G229): она объясняла
     // исчезнувшую в таске 124 кнопку «Править план», своё отработала и место в
     // колонке занимала зря. Поворот по-прежнему делают кнопки в строке схемы,
@@ -852,6 +887,7 @@ function mountSchemesPanel(host, api) {
     // строка не оставляет под списком ни отступа, ни разделителя: место у
     // `.panel__empty` своё только когда в ней есть текст.
     hint.textContent = "";
+    if (switchOnly) return;
     const ordered = schemesInOrder(project);
     ordered.forEach((scheme, index) => {
       const marks = project.marks.filter((mark) => mark.schemeId === scheme.id).length;
@@ -1706,7 +1742,9 @@ function mountSchemesPanel(host, api) {
   // безопасно. Мусор, нажитый за сеанс, уйдёт при следующем запуске.
   let swept = false;
   subscribe((state, changed) => {
-    if ("layout" in changed) render();
+    // «Схема» и «Объём» показывают переключатель, «Чертёж» — полный список:
+    // без этой строки раздел оставался таким, каким был собран на входе.
+    if ("layout" in changed || "screen" in changed) render();
     if ("project" in changed || "schemeId" in changed) {
       render();
       loadSchemeImage(false);

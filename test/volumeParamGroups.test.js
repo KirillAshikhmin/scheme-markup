@@ -169,6 +169,24 @@ test("ряды разложены по группам: заголовок сво
   }
 });
 
+test("вкладки прячут группы только в колонке, окно показывает все", () => {
+  globalThis.document = fakeDocument();
+  const column = mount({ groupShown: (id) => id === "time" });
+  const window = mount({ window: true, groupShown: () => false });
+  try {
+    const visible = (root) =>
+      withClass(root, "volume__group").filter((node) => !node.hidden).map((node) => node.attributes["data-group"]);
+    assert.deepEqual(visible(column.node), ["time"]);
+    assert.deepEqual(visible(window.node), VOLUME_PARAM_GROUPS, "окно осталось без групп из-за вкладки колонки");
+    column.syncGroups();
+    assert.deepEqual(visible(column.node), ["time"], "пересборка групп забыла вкладку");
+  } finally {
+    column.dispose();
+    window.dispose();
+    delete globalThis.document;
+  }
+});
+
 test("раскрытые группы поднимаются из настроек при открытии страницы; мусор не принимается", async () => {
   await setSetting(VOLUME_GROUPS_SETTING, { climate: true, floors: false, чужая: true, time: "да" });
   const fresh = await import("../src/panels/volumeParams.js?groups-fresh");

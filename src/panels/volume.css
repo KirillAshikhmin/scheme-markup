@@ -19,6 +19,42 @@
   min-width: 0;
 }
 
+/* Вкладки колонки: вид, сцена, показ, дом. Стоят у кромки и не уезжают при
+   прокрутке — это оглавление блока, а не его первая строка. */
+.volume__tabs {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  gap: 4px;
+  padding-bottom: 4px;
+  background: var(--panel-bg);
+}
+.volume__tabs[hidden] { display: none; }
+.volume__tab {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 6px 4px;
+  font-size: 12px;
+}
+.volume__tab.is-on {
+  border-color: var(--accent);
+  background: rgba(31, 111, 235, 0.14);
+}
+.volume__tabBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.volume__tabBody[hidden] { display: none; }
+.volume__roomJump {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.volume__jumpLabel { color: var(--panel-muted); font-size: 11px; }
+.volume__roomSelect { width: 100%; min-width: 0; }
+
 /* Два ряда в колонке: вид и действия над видом. Прежде оба стояли одной
    строкой над полем — в колонке на 264 точки им нужны две. */
 .volume__tools {
@@ -1053,8 +1089,14 @@
 .volume__savedRow > .ui-btn { flex: 0 0 32px; min-width: 32px; padding: 5px; }
 #app.is-mobile .volume__savedRow > .ui-btn,
 #app.is-mobile .volume__saved--field .volume__savedExpand { padding: 5px; }
-.volume__savedActions { display: flex; flex-wrap: wrap; gap: 4px; }
-.volume__savedActions > .ui-btn { flex: 1 1 auto; }
+/* Действия с видами — сеткой: «Сохранить» во всю строку, остальные попарно.
+   Четыре длинные кнопки столбиком занимали пол-экрана вкладки «Вид». */
+.volume__savedActions { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.volume__savedActions > .ui-btn {
+  min-width: 0; padding-inline: 6px;
+  white-space: normal; line-height: 1.25;
+}
+.volume__savedActions > .ui-btn:first-child { grid-column: 1 / -1; }
 .volume__saved--field {
   position: absolute;
   z-index: 6;

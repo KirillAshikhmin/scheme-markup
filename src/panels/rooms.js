@@ -37,6 +37,7 @@ import {
   updateRoom,
 } from "../model.js";
 import { strings, text } from "../strings.js";
+import { roomsByFloor, roomsFloorLabel } from "../roomsByFloor.js";
 import { workspaceContext } from "../workspace.js";
 import { uiButton, uiConfirm, uiEl, uiIconButton, uiIconLabelButton, uiModal } from "./ui.js";
 import { colorPaintField, colorPickerButton } from "./colorPicker.js";
@@ -536,8 +537,10 @@ function mountRoomsPanel(host, api) {
   function render() {
     const state = getState();
     // Помещения заводят и правят по своему умению (`editRooms`): на странице
-    // просмотра их читают контуром на плане, а завести новое нечем.
-    addRow.hidden = !appAllows("editRooms", state);
+    // просмотра их читают контуром на плане, а завести новое нечем. Заводят их
+    // **только в «Чертеже»**: план и объём этот раздел не показывают, а поле
+    // добавления там осталось бы без адреса.
+    addRow.hidden = !appAllows("editRooms", state) || state.screen !== "drawing";
     if (!state.project) {
       // «Объект не открыт», а не «Объектов пока нет»: про базу колонка не
       // знает ничего, и пока список читается, объектов в ней может быть
@@ -567,7 +570,8 @@ function mountRoomsPanel(host, api) {
     }
     const context = workspaceContext(state);
     const selectedRoom = context.kind === "room" ? context.roomId : null;
-    list.replaceChildren(...rows.map((row) => uiEl("div", {
+    const byRoom = new Map(rows.map((row) => [row.room.id, row]));
+    const rowNode = (row) => uiEl("div", {
       class: "rooms__row rooms__treeRow" + (selectedRoom === row.room.id ? " is-active" : ""),
     }, [
       uiEl("span", { class: "rooms__dot", attrs: { style: "background:" + row.room.color } }),
@@ -575,13 +579,39 @@ function mountRoomsPanel(host, api) {
         class: "rooms__select", title: strings.workspace.selectedRoom + ": " + row.room.name,
         attrs: { "aria-pressed": selectedRoom === row.room.id ? "true" : "false" },
         on: { click: () => {
-          setScreen(SCREEN_DEFAULT);
+          // Остаёмся там, где нажали: в «Чертеже» имя, цвет и пол правятся
+          // нижним листом, а контур с этого же листа уводит на план сам.
           const fresh = getState();
           if (fresh.project) setState(roomsSelection(fresh.project, fresh.schemeId, row.room.id));
         } },
       }),
       uiEl("span", { class: "rooms__count", text: String(row.marks), title: text("rooms.marks", { count: row.marks }) }),
-    ])));
+    ]);
+    const groupNode = (title, groupRows) => uiEl("section", { class: "rooms__group" }, [
+      uiEl("div", { class: "rooms__groupHead" }, [
+        uiEl("span", { class: "rooms__groupTitle", text: title }),
+        uiEl("span", { class: "rooms__groupCount", text: String(groupRows.length) }),
+      ]),
+      ...groupRows.map(rowNode),
+    ]);
+    // Комнаты сгруппированы по этажам, а не свалены одним списком: у объекта
+    // бывает три плана, и без заголовков одинаковые имена «Спальня» читались
+    // бы как двойники. Группа без контура — последняя: ей ещё предстоит
+    // появиться на плане.
+    const layout = roomsByFloor(state.project, state.schemeId);
+    const groups = layout.groups
+      .map((group) => ({
+        title: roomsFloorLabel(group) || strings.rooms.noSchemeGroup,
+        rows: group.rooms.map((room) => byRoom.get(room.id)).filter(Boolean),
+      }))
+      .filter((group) => group.rows.length > 0);
+    if (layout.loose.length > 0) {
+      groups.push({
+        title: strings.rooms.noSchemeGroup,
+        rows: layout.loose.map((room) => byRoom.get(room.id)).filter(Boolean),
+      });
+    }
+    list.replaceChildren(...groups.map((group) => groupNode(group.title, group.rows)));
     const chosen = rows.find((row) => row.room.id === selectedRoom);
     if (inspector) inspector.replaceChildren(...(chosen ? [roomEditor(state, chosen)] : []));
 

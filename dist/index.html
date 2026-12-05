@@ -5356,6 +5356,39 @@ flex-direction: column;
 gap: 8px;
 min-width: 0;
 }
+.volume__tabs {
+position: sticky;
+top: 0;
+z-index: 3;
+display: flex;
+gap: 4px;
+padding-bottom: 4px;
+background: var(--panel-bg);
+}
+.volume__tabs[hidden] { display: none; }
+.volume__tab {
+flex: 1 1 0;
+min-width: 0;
+padding: 6px 4px;
+font-size: 12px;
+}
+.volume__tab.is-on {
+border-color: var(--accent);
+background: rgba(31, 111, 235, 0.14);
+}
+.volume__tabBody {
+display: flex;
+flex-direction: column;
+gap: 8px;
+}
+.volume__tabBody[hidden] { display: none; }
+.volume__roomJump {
+display: grid;
+gap: 4px;
+min-width: 0;
+}
+.volume__jumpLabel { color: var(--panel-muted); font-size: 11px; }
+.volume__roomSelect { width: 100%; min-width: 0; }
 .volume__tools {
 display: flex;
 flex-wrap: wrap;
@@ -5982,8 +6015,12 @@ z-index: 5;
 .volume__savedRow > .ui-btn { flex: 0 0 32px; min-width: 32px; padding: 5px; }
 #app.is-mobile .volume__savedRow > .ui-btn,
 #app.is-mobile .volume__saved--field .volume__savedExpand { padding: 5px; }
-.volume__savedActions { display: flex; flex-wrap: wrap; gap: 4px; }
-.volume__savedActions > .ui-btn { flex: 1 1 auto; }
+.volume__savedActions { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.volume__savedActions > .ui-btn {
+min-width: 0; padding-inline: 6px;
+white-space: normal; line-height: 1.25;
+}
+.volume__savedActions > .ui-btn:first-child { grid-column: 1 / -1; }
 .volume__saved--field {
 position: absolute;
 z-index: 6;
@@ -6872,12 +6909,17 @@ display: none;
 #app[data-screen="scheme"] [data-section-id="markList"],
 #app[data-screen="scheme"] [data-section-id="properties"],
 #app[data-screen="drawing"] [data-section-id="drawTools"],
+#app[data-screen="drawing"] [data-section-id="drawNow"],
 #app[data-screen="drawing"] [data-section-id="drawWalls"],
 #app[data-screen="drawing"] [data-section-id="drawOpenings"],
 #app[data-screen="drawing"] [data-section-id="drawObjects"],
 #app[data-screen="volume"] [data-section-id="volumeTools"],
 #app[data-screen="volume"] [data-section-id="markList"] {
 display: flex;
+}
+#app[data-screen="scheme"] [data-section-id="rooms"],
+#app[data-screen="volume"] [data-section-id="rooms"] {
+display: none;
 }
 #app[data-screen="volume"]:not(.is-mobile) {
 --right-column: 0px;
@@ -7052,6 +7094,7 @@ display: flex;
 #app.is-mobile [data-section-id="sizes"],
 #app.is-mobile [data-section-id="properties"],
 #app.is-mobile [data-section-id="drawTools"],
+#app.is-mobile [data-section-id="drawNow"],
 #app.is-mobile [data-section-id="drawList"] {
 display: none;
 }
@@ -7178,6 +7221,23 @@ color: var(--panel-text); text-align: left; font: inherit; line-height: 1.4;
 overflow-wrap: anywhere; cursor: pointer;
 }
 #panel-rooms .rooms__count { min-width: 22px; color: var(--panel-muted); }
+.rooms__group + .rooms__group { margin-top: 12px; }
+.rooms__groupHead {
+display: flex; align-items: baseline; gap: 8px;
+margin: 0 0 4px; padding: 0 7px;
+color: var(--panel-muted); font-size: 11px; letter-spacing: 0.04em;
+text-transform: uppercase;
+}
+.rooms__groupTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rooms__groupCount {
+flex: none; min-width: 18px; padding: 0 5px;
+border-radius: 9px; background: #21262d; color: var(--panel-muted);
+font-size: 10px; line-height: 17px; text-align: center; letter-spacing: 0;
+}
+#panel-draw-now { display: flex; flex-direction: column; gap: 3px; }
+.draw-now__main { margin: 0; font-weight: 600; color: var(--panel-text); }
+.draw-now__hint { margin: 0; color: var(--panel-muted); font-size: 11px; line-height: 1.35; }
+.draw-now__main:empty, .draw-now__hint:empty { display: none; }
 .workspace-inspector { flex: none; padding: 14px 12px; border-bottom: 1px solid var(--panel-line); }
 .workspace__title { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--panel-text); }
 .workspace__empty { margin: 0; line-height: 1.6; color: var(--panel-muted); }
@@ -7229,6 +7289,13 @@ grid-template-areas: "header" "nav" "canvas" "bar";
 #app-header #project-actions > .ui-select { max-width: 180px; }
 #app-header #file-actions { margin-left: 0; }
 #panel-schemes .scheme-list { margin-top: 0; }
+.scheme-switch { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.scheme-switch[hidden] { display: none; }
+.scheme-switch__label {
+flex: none; color: var(--panel-muted);
+font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase;
+}
+.scheme-switch__select { flex: 1 1 auto; min-width: 0; }
 #panel-schemes .scheme-row { position: relative; padding-right: 38px; min-height: 49px; }
 #panel-schemes .scheme-row__meta { max-width: 100%; }
 .workspace-scheme-menu { position: static; }
@@ -7955,7 +8022,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5072853;
+    var PAGE_BYTES = 5087897;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -8288,6 +8355,20 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
             </button>
           </h2>
           <div id="panel-schemes" class="panel__body mount"></div>
+        </section>
+        <!-- Что сейчас рисуется — короткая сводка, только в «Чертеже». Режим и
+             инструмент стоят ещё на плашке внизу поля, но её видно, лишь когда
+             смотришь в поле; здесь ответ под рукой у списка схем и помещений. -->
+        <section class="panel__section panel__section--screen" data-section-id="drawNow">
+          <h2 class="panel__head">
+            <button class="panel__fold" type="button" data-section-fold="drawNow" aria-expanded="true">
+              <span class="panel__chevron" aria-hidden="true"></span>
+            </button>
+            <button class="panel__title" type="button" data-section="drawNow">
+              <span class="panel__name" data-text="panels.drawNow"></span>
+            </button>
+          </h2>
+          <div id="panel-draw-now" class="panel__body mount"></div>
         </section>
         <!-- Режимные инструменты. На настольном плане их узлы переезжают к
              полю; эти разделы остаются местами возврата для других раскладок. -->
@@ -13034,6 +13115,7 @@ sizes: "Интерфейс",
 markList: "Список меток",
 properties: "Справочник типов",
 drawTools: "Чертёж",
+drawNow: "Сейчас",
 drawWalls: "Стены",
 drawOpenings: "Проёмы",
 drawObjects: "Объекты",
@@ -14627,6 +14709,9 @@ add: "Загрузить план",
 addHint: "Перетащите PNG или JPG на план — или нажмите «Загрузить план»",
 addBlank: "Схема без плана",
 addBlankHint: "Схема без картинки: чертёж сам себе план — стены рисуются в мастерской по сетке",
+switchLabel: "Схема",
+switchEmpty: "Схем нет — заведите её в «Чертеже»",
+switchHint: "Какая схема открыта сейчас",
 dropHere: "Отпустите — план загрузится",
 turnLeft: "Повернуть план влево на четверть оборота — метки повернутся вместе с ним",
 turnRight: "Повернуть план вправо на четверть оборота — метки повернутся вместе с ним",
@@ -14762,6 +14847,17 @@ volumeMissOther: "Это не стена, не пол и не потолок: к
 noMeters: "Масштаб плана не задан",
 scaleAskTitle: "Линейке нужен масштаб",
 scaleLater: "Мерить без метров",
+},
+drawNow: {
+waiting: "Схема не открыта",
+select: "Выделение",
+selectHint: "Выберите элемент на поле или в списке справа",
+walls: "Стены · {thickness} мм",
+openings: "Проёмы · {name}",
+objects: "Объекты · {name}",
+wallsHint: "Клик — вершина, двойной — конец цепочки",
+openingsHint: "Покажите на стену — проём сядет серединой под курсор",
+objectsHint: "Клик — поставить, полоса и контур — росчерком",
 },
 workshop: {
 open: "Чертёж",
@@ -14989,6 +15085,12 @@ fpsIdle: "кадров нет — поле ждёт движения · холс
 titleFloor: "Объём · {name} · этаж {floor}",
 open: "Объём",
 openHint: "Пройти по этой схеме в объёме: стены с толщиной, пол, потолок, проёмы и объекты. Режим только смотрит — объект он не меняет.",
+tabs: { view: "Вид", scene: "Сцена", show: "Показ", home: "Дом" },
+goRoom: "Перейти в комнату",
+goRoomChoose: "Выберите комнату…",
+goRoomEmpty: "Помещений с контуром нет",
+goRoomMissing: "В комнате «{name}» нет контура — переходить некуда",
+goRoomNoFloor: "В комнате «{name}» нет пола — переходить некуда",
 view: "ВИД",
 floorLabel: "ЭТАЖ",
 floorNone: "не задан",
@@ -16315,6 +16417,9 @@ auto: "По контуру",
 autoOf: "По контуру: {name}",
 color: "Цвет контура помещения",
 empty: "Помещений пока нет — впишите название и обведите контур",
+floorGroup: "Этаж {floor} · {name}",
+floorGroupOnly: "Этаж {floor}",
+noSchemeGroup: "Без контура",
 addAndDraw: "Добавить и обвести",
 addAndDrawHint:
 "Заводит помещение и сразу включает обводку контура на плане. Название уже заведённого — обвести его заново",
@@ -35911,10 +36016,12 @@ return current.length === 2
 }
 function workspaceContext(state) {
 const project = state.project;
-if (!project || state.layout !== "desktop" || state.app === "view" || state.screen !== "scheme") {
+const onScheme = state.screen === "scheme";
+const onDrawing = state.screen === "drawing";
+if (!project || state.layout !== "desktop" || state.app === "view" || (!onScheme && !onDrawing)) {
 return { kind: "hidden" };
 }
-const selected = new Set(state.selectedMarkIds || []);
+const selected = new Set(onScheme ? state.selectedMarkIds || [] : []);
 const ids = (project.marks || []).filter((mark) => mark.schemeId === state.schemeId && selected.has(mark.id)).map((mark) => mark.id);
 if (ids.length) return { kind: ids.length === 1 ? "mark" : "group", ids };
 const outline = (project.outlines || []).find((item) => item.id === state.selectedOutlineId && item.schemeId === state.schemeId);
@@ -66386,6 +66493,7 @@ workspace: "workspace-inspector",
 rooms: "panel-rooms",
 sizes: "panel-sizes",
 schemes: "panel-schemes",
+drawNow: "panel-draw-now",
 marks: "panel-marks",
 properties: "panel-properties",
 canvas: "canvas-host",
@@ -66467,6 +66575,7 @@ sizes: "sizes",
 markList: "markList",
 properties: "properties",
 drawTools: "drawTools",
+drawNow: "drawNow",
 drawWalls: "drawWalls",
 drawOpenings: "drawOpenings",
 drawObjects: "drawObjects",
@@ -86224,6 +86333,67 @@ return project=>setCurtainInstallation(project,target,{installation:enabled.chec
 }
 }
 
+// src/roomsByFloor.js
+function rememberScheme(map, roomId, schemeId) {
+if (!roomId || !schemeId) return;
+if (!map.has(roomId)) map.set(roomId, new Set());
+map.get(roomId).add(schemeId);
+}
+function firstBySchemeOrder(found, order) {
+if (!found || found.size === 0) return null;
+return [...found].sort((a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity))[0];
+}
+function roomsByFloor(project, preferredSchemeId = null) {
+const rooms = roomsInOrder(project);
+const schemes = project && Array.isArray(project.schemes) ? schemesInOrder(project) : [];
+const order = new Map(schemes.map((scheme, index) => [scheme.id, index]));
+const outlines = new Map();
+const marks = new Map();
+for (const scheme of schemes) {
+for (const outline of outlinesInOrder(project, scheme.id)) rememberScheme(outlines, outline.roomId, scheme.id);
+}
+for (const mark of (project && Array.isArray(project.marks) ? project.marks : [])) {
+rememberScheme(marks, mark.roomId, mark.schemeId);
+}
+const homeOf = (roomId) => {
+if (preferredSchemeId && outlines.get(roomId)?.has(preferredSchemeId)) return preferredSchemeId;
+const outline = firstBySchemeOrder(outlines.get(roomId), order);
+if (outline) return outline;
+if (preferredSchemeId && marks.get(roomId)?.has(preferredSchemeId)) return preferredSchemeId;
+return firstBySchemeOrder(marks.get(roomId), order);
+};
+const groups = new Map();
+const loose = [];
+for (const room of rooms) {
+const schemeId = homeOf(room.id);
+if (!schemeId) {
+loose.push(room);
+continue;
+}
+if (!groups.has(schemeId)) {
+const scheme = schemes.find((item) => item.id === schemeId);
+groups.set(schemeId, {
+schemeId,
+name: scheme ? String(scheme.name || "") : "",
+floor: schemeFloorOf(project, schemeId),
+rooms: [],
+});
+}
+groups.get(schemeId).rooms.push(room);
+}
+const list = [...groups.values()];
+const preferred = preferredSchemeId ? list.findIndex((group) => group.schemeId === preferredSchemeId) : -1;
+if (preferred > 0) list.unshift(list.splice(preferred, 1)[0]);
+return { groups: list, loose };
+}
+function roomsFloorLabel(group) {
+const name = String((group && group.name) || "");
+const floor = group ? group.floor : null;
+if (floor === null || floor === undefined) return name;
+if (name && /этаж/i.test(name)) return name;
+return name ? text("rooms.floorGroup", { floor, name }) : text("rooms.floorGroupOnly", { floor });
+}
+
 // src/panels/rooms.js
 function roomColorField(project, room, onChange) {
 return colorPickerButton({
@@ -86605,7 +86775,7 @@ uiButton(strings.rooms.remove, { class: "ui-btn ui-btn--danger", on: { click: ()
 }
 function render() {
 const state = getState();
-addRow.hidden = !appAllows("editRooms", state);
+addRow.hidden = !appAllows("editRooms", state) || state.screen !== "drawing";
 if (!state.project) {
 list.replaceChildren(uiEl("p", { class: "panel__empty", text: strings.projects.none }));
 setSectionBadge(SECTION_IDS.rooms, "");
@@ -86630,7 +86800,8 @@ return;
 }
 const context = workspaceContext(state);
 const selectedRoom = context.kind === "room" ? context.roomId : null;
-list.replaceChildren(...rows.map((row) => uiEl("div", {
+const byRoom = new Map(rows.map((row) => [row.room.id, row]));
+const rowNode = (row) => uiEl("div", {
 class: "rooms__row rooms__treeRow" + (selectedRoom === row.room.id ? " is-active" : ""),
 }, [
 uiEl("span", { class: "rooms__dot", attrs: { style: "background:" + row.room.color } }),
@@ -86638,13 +86809,33 @@ uiButton(row.room.name, {
 class: "rooms__select", title: strings.workspace.selectedRoom + ": " + row.room.name,
 attrs: { "aria-pressed": selectedRoom === row.room.id ? "true" : "false" },
 on: { click: () => {
-setScreen(SCREEN_DEFAULT);
 const fresh = getState();
 if (fresh.project) setState(roomsSelection(fresh.project, fresh.schemeId, row.room.id));
 } },
 }),
 uiEl("span", { class: "rooms__count", text: String(row.marks), title: text("rooms.marks", { count: row.marks }) }),
-])));
+]);
+const groupNode = (title, groupRows) => uiEl("section", { class: "rooms__group" }, [
+uiEl("div", { class: "rooms__groupHead" }, [
+uiEl("span", { class: "rooms__groupTitle", text: title }),
+uiEl("span", { class: "rooms__groupCount", text: String(groupRows.length) }),
+]),
+...groupRows.map(rowNode),
+]);
+const layout = roomsByFloor(state.project, state.schemeId);
+const groups = layout.groups
+.map((group) => ({
+title: roomsFloorLabel(group) || strings.rooms.noSchemeGroup,
+rows: group.rooms.map((room) => byRoom.get(room.id)).filter(Boolean),
+}))
+.filter((group) => group.rows.length > 0);
+if (layout.loose.length > 0) {
+groups.push({
+title: strings.rooms.noSchemeGroup,
+rows: layout.loose.map((room) => byRoom.get(room.id)).filter(Boolean),
+});
+}
+list.replaceChildren(...groups.map((group) => groupNode(group.title, group.rows)));
 const chosen = rows.find((row) => row.room.id === selectedRoom);
 if (inspector) inspector.replaceChildren(...(chosen ? [roomEditor(state, chosen)] : []));
 }
@@ -92147,6 +92338,7 @@ const { now, hour, times } = options;
 const floors = options.floors || (() => null);
 const goFloor = options.goFloor || (() => {});
 const hints = () => (options.hints ? options.hints() !== false : true);
+const groupShown = (id) => (options.window !== true && options.groupShown ? options.groupShown(id) !== false : true);
 const box = uiEl("div", {
 class: "tools volume__params" + (options.window === true ? " volume__params--window" : ""),
 });
@@ -92323,6 +92515,7 @@ sum,
 );
 const body = uiEl("div", { class: "volume__groupBody" }, children);
 const node = uiEl("section", { class: "volume__group", attrs: { "data-group": id } }, [head, body]);
+node.hidden = !groupShown(id);
 groupNodes.set(id, { node, head, body, sum });
 applyGroup(id);
 return node;
@@ -92537,6 +92730,9 @@ return {
 node: box,
 refresh() {
 render();
+},
+syncGroups() {
+for (const [id, parts] of groupNodes) parts.node.hidden = !groupShown(id);
 },
 dispose() {
 if (tick && typeof clearInterval === "function") clearInterval(tick);
@@ -96583,11 +96779,21 @@ function volumeSimSeed(sheers, memory, curtains, known) {
 if (known || !memory) return [];
 return (sheers || []).filter((id) => memory.has(id) && curtains.has(id));
 }
+const VOLUME_TABS = Object.freeze(["view", "scene", "show", "home"]);
+const VOLUME_TAB_GROUPS = Object.freeze({
+view: [],
+scene: ["time", "scene"],
+show: ["floors", "frame", "walking"],
+home: ["home", "climate"],
+});
 function createVolume({ api, hosts }) {
 const { getState, setState, notify, subscribe } = api;
 const project = getState().project;
 if (!findScheme(project, getState().schemeId)) return null;
 let schemeId = getState().schemeId;
+let activeVolumeTab = "view";
+let pendingRoom = null;
+let roomJumpSignature = "";
 const sceneMarks = (state, id = schemeId) => {
 const scheme = findScheme(state.project, id);
 return scheme ? visibleMarks(state.project, scheme, state.filter) : [];
@@ -96845,6 +97051,7 @@ floors: () => floorPlan(getState()),
 goFloor: (option) => setState({ schemeId: option.schemeId }),
 rooms: () => roomsInOrder(getState().project).map((room) => ({ id: room.id, name: String(room.name || "") })),
 hints: () => appAllows("editHints", getState()),
+groupShown: (id) => VOLUME_TAB_GROUPS[activeVolumeTab].includes(id),
 };
 const paramsFields = createVolumeParamsFields(paramsDoors);
 const paramsButton = createVolumeParams(paramsDoors);
@@ -96964,24 +97171,146 @@ const floorButton = uiButton("", {
 class: "ui-btn ui-btn--wide",
 on: { click: () => floorByHand() },
 });
-hosts.side.replaceChildren(
-uiEl("div", { class: "volume__panel" }, [
-uiEl("div", { class: "volume__tools" }, [
-uiEl("span", { class: "volume__toolsLabel", text: strings.volume.view }),
-personButton,
-aroundButton,
-]),
+const tabButtons = new Map();
+const tabBar = uiEl("div", { class: "volume__tabs", attrs: { role: "tablist" } });
+for (const id of VOLUME_TABS) {
+const button = uiButton(strings.volume.tabs[id], {
+class: "ui-btn volume__tab",
+attrs: { "data-tab": id, role: "tab", "aria-selected": "false" },
+on: { click: () => setVolumeTab(id) },
+});
+tabButtons.set(id, button);
+tabBar.append(button);
+}
+const roomSelect = uiEl("select", {
+class: "ui-input volume__roomSelect",
+attrs: { "aria-label": strings.volume.goRoom },
+on: {
+change: () => {
+const roomId = roomSelect.value;
+roomSelect.value = "";
+if (roomId) goToRoom(roomId);
+},
+},
+});
+const roomJumpRow = uiEl("label", { class: "volume__roomJump" }, [
+uiEl("span", { class: "volume__jumpLabel", text: strings.volume.goRoom }),
+roomSelect,
+]);
+const viewExtra = uiEl("div", { class: "volume__tabBody volume__tabBody--view" }, [
+uiEl("div", { class: "volume__tools" }, [personButton, aroundButton]),
 uiEl("div", { class: "volume__tools" }, [fitButton, shotButton, doorsButton]),
+roomJumpRow,
 savedColumn.node,
-commandRow,
+]);
+const showExtra = uiEl("div", { class: "volume__tabBody volume__tabBody--show" }, [
 uiEl("div", { class: "volume__tools" }, [
 uiEl("span", { class: "volume__toolsLabel", text: strings.volume.floorLabel }),
 floorLine,
 ]),
 floorButton,
+]);
+const homeExtra = uiEl("div", { class: "volume__tabBody volume__tabBody--home" }, [commandRow]);
+hosts.side.replaceChildren(
+uiEl("div", { class: "volume__panel" }, [
+tabBar,
+viewExtra,
+showExtra,
+homeExtra,
 paramsFields.node,
 ]),
 );
+function setVolumeTab(id) {
+if (!VOLUME_TABS.includes(id) || id === activeVolumeTab) return;
+activeVolumeTab = id;
+syncTabs();
+}
+function syncTabs() {
+for (const [id, button] of tabButtons) {
+const on = id === activeVolumeTab;
+button.className = "ui-btn volume__tab" + (on ? " is-on" : "");
+button.setAttribute("aria-selected", String(on));
+}
+paramsFields.syncGroups();
+syncParamsHome();
+}
+function syncRoomJump() {
+const project = getState().project;
+const layout = project ? roomsByFloor(project, schemeId) : { groups: [], loose: [] };
+const groups = layout.groups
+.map((group) => ({
+...group,
+rooms: group.rooms.filter((room) => outlinesInOrder(project, group.schemeId).some((outline) => outline.roomId === room.id)),
+}))
+.filter((group) => group.rooms.length > 0);
+const signature = JSON.stringify([
+project ? project.id : null,
+schemeId,
+groups.map((group) => [group.schemeId, group.name, group.floor, group.rooms.map((room) => [room.id, room.name])]),
+]);
+if (signature !== roomJumpSignature) {
+roomJumpSignature = signature;
+const options = [uiEl("option", { text: groups.length ? strings.volume.goRoomChoose : strings.volume.goRoomEmpty, attrs: { value: "" } })];
+for (const group of groups) {
+options.push(uiEl("optgroup", {
+attrs: { label: roomsFloorLabel(group) },
+}, group.rooms.map((room) => uiEl("option", { text: room.name, attrs: { value: room.id } }))));
+}
+roomSelect.replaceChildren(...options);
+roomSelect.disabled = groups.length === 0;
+roomSelect.value = "";
+}
+}
+function goToRoom(roomId) {
+const state = getState();
+if (!state.project) return;
+const layout = roomsByFloor(state.project, schemeId);
+const group = layout.groups.find((item) => item.rooms.some((room) => room.id === roomId));
+if (!group) {
+const room = findRoom(state.project, roomId);
+notify(text("volume.goRoomMissing", { name: room ? room.name : "" }), "error");
+return;
+}
+if (group.schemeId !== getState().schemeId) {
+pendingRoom = roomId;
+setState({ schemeId: group.schemeId, selectedMarkIds: [] });
+return;
+}
+jumpToRoomNow(roomId);
+}
+function jumpToRoomNow(roomId) {
+const projectNow = getState().project;
+const room = findRoom(projectNow, roomId);
+if (!room) return;
+if (scene.empty) {
+notify(text("volume.goRoomMissing", { name: room.name }), "error");
+return;
+}
+const own = (scene.rooms || []).filter((item) => item.roomId === roomId);
+if (own.length === 0) {
+notify(text("volume.goRoomMissing", { name: room.name }), "error");
+return;
+}
+const walkable = own.filter((item) => item.hasFloor !== false);
+if (walkable.length === 0) {
+notify(text("volume.goRoomNoFloor", { name: room.name }), "error");
+return;
+}
+const spot = volumeStart({ ...scene, rooms: walkable });
+savedViewResume();
+view = "person";
+person.x = spot.x;
+person.y = spot.y;
+person.yaw = spot.yaw;
+aroundLookAt(spot.x, spot.y);
+stanceRecheck();
+sync();
+placeHere();
+redraw();
+if (typeof stage.focus === "function") stage.focus({ preventScroll: true });
+}
+syncTabs();
+syncRoomJump();
 function savedCameraNow() {
 return { x: person.x, y: person.y, heightMm: camera().at.z, look: lookNow() };
 }
@@ -97182,7 +97511,7 @@ expand,
 row,
 actions,
 ]);
-const controls = { node, row, select, previous, next, save, editButtons, actions, expand, signature: "" };
+const controls = { node, row, select, previous, next, save, editButtons, actions, expand, field: kind === "field", signature: "" };
 savedControls.add(controls);
 return controls;
 }
@@ -97200,8 +97529,13 @@ if (currentSavedId && !entries.some((entry) => entry.id === currentSavedId)) cur
 const editable = savedEditable();
 const available = entries.filter((entry) => savedViewApplyPlan(project, entry).ok);
 const signature = JSON.stringify(entries.map((entry) => [entry.id, entry.name, entry.schemeId, Boolean(findScheme(project, entry.schemeId))]));
+const layout = getState().layout;
+const leftHidden = panelHidden("left");
+const fieldShown = bare() || layout === "mobile" || leftHidden;
+const columnShown = layout !== "mobile" && !leftHidden;
 for (const controls of savedControls) {
-controls.node.hidden = !editable && entries.length === 0;
+const ownShown = controls.field ? fieldShown : columnShown;
+controls.node.hidden = !ownShown || (!editable && entries.length === 0);
 if (controls.expand) {
 const collapsed = volumeSavedPlateState.collapsed;
 controls.node.classList.toggle("is-collapsed", collapsed);
@@ -97358,6 +97692,7 @@ node.height = Math.round(box.height * ratio);
 backingRatio = ratio;
 rain.resize(box.width, box.height, ratio);
 placeStance();
+syncSavedViews();
 redraw();
 }
 function placeStance() {
@@ -99185,7 +99520,13 @@ return canvasFullscreenBare(canvasFullscreenOn(document), screenMode());
 }
 function syncParamsHome() {
 const home = volumeParamsHome(getState().layout, bare());
-paramsFields.node.hidden = home !== "column";
+const tabbed = home === "column";
+tabBar.hidden = !tabbed;
+viewExtra.hidden = tabbed && activeVolumeTab !== "view";
+showExtra.hidden = !tabbed || activeVolumeTab !== "show";
+homeExtra.hidden = !tabbed || activeVolumeTab !== "home";
+paramsFields.node.hidden = home !== "column" || activeVolumeTab === "view";
+paramsFields.syncGroups();
 paramsButton.shown(home === "window");
 }
 function onFullscreenChange() {
@@ -99256,6 +99597,7 @@ hintPlate.update(value);
 }
 function sync() {
 syncSavedViews();
+syncRoomJump();
 personButton.className = "ui-btn" + (view === "person" ? " is-on" : "");
 aroundButton.className = "ui-btn" + (view === "around" ? " is-on" : "");
 stage.classList.toggle("volume__stage--person", view === "person");
@@ -99358,6 +99700,11 @@ select(null);
 stairAsked = (stairHere() || {}).objectId || null;
 resize();
 sync();
+if (pendingRoom) {
+const roomId = pendingRoom;
+pendingRoom = null;
+jumpToRoomNow(roomId);
+}
 }
 const unsubscribe = subscribe
 ? subscribe((state, changed) => {
@@ -99402,6 +99749,7 @@ syncHint();
 redraw();
 }
 if ("layout" in changed) syncParamsHome();
+if ("layout" in changed) syncSavedViews();
 const objectsChanged = "objectsShown" in changed || "hiddenObjectIds" in changed;
 const imagesChanged = "marksHighlight" in changed;
 if (!("project" in changed) && !("filter" in changed) && !objectsChanged && !imagesChanged) return;
@@ -106008,6 +106356,16 @@ summaryPlate.update(workshopSummaryLines(current, schemeId, spot), {
 alert: spot.kind === "noScale",
 });
 syncCursor();
+publishWorkshopNow({
+mode: now,
+tool,
+adding: workshopAdding,
+thicknessMm: workshopThicknessMm,
+openingKind: workshopOpeningKind,
+openingGlazed: workshopOpeningGlazed,
+objectKey: workshopObjectKey,
+objectWay: workshopObjectWay,
+});
 redraw();
 }
 function syncCursor() {
@@ -106391,6 +106749,7 @@ if (closed) return;
 strip.destroy();
 closed = true;
 workshopSurface = null;
+publishWorkshopNow(null);
 hosts.stage.replaceChildren();
 hosts.side.replaceChildren();
 hosts.walls.replaceChildren();
@@ -106428,6 +106787,62 @@ pickAnchor: () => startAnchorPick(),
 const WORKSHOP_HINT_SETTING = "workshopHintCollapsed";
 const WORKSHOP_SUMMARY_SETTING = "workshopSummaryCollapsed";
 let workshopSurface = null;
+let workshopNow = null;
+let workshopNowKey = "";
+const workshopNowWatchers = new Set();
+function workshopNowRead() {
+return workshopNow;
+}
+function workshopNowWatch(watcher) {
+workshopNowWatchers.add(watcher);
+return () => workshopNowWatchers.delete(watcher);
+}
+function publishWorkshopNow(next) {
+const key = next ? JSON.stringify(next) : "";
+if (key === workshopNowKey) return;
+workshopNowKey = key;
+workshopNow = next;
+for (const watcher of workshopNowWatchers) watcher();
+}
+function mountDrawNow(host, api) {
+const main = uiEl("p", { class: "draw-now__main" });
+const hint = uiEl("p", { class: "draw-now__hint" });
+host.replaceChildren(main, hint);
+const render = () => {
+const state = api.getState();
+const now = workshopNowRead();
+if (!state.project || state.screen !== "drawing" || !now) {
+main.textContent = state.project ? strings.drawNow.waiting : strings.projects.none;
+hint.textContent = "";
+return;
+}
+if (now.mode !== "add") {
+main.textContent = strings.drawNow.select;
+hint.textContent = strings.drawNow.selectHint;
+return;
+}
+if (now.tool === "walls") {
+main.textContent = text("drawNow.walls", { thickness: now.thicknessMm });
+hint.textContent = strings.drawNow.wallsHint;
+return;
+}
+if (now.tool === "openings") {
+main.textContent = text("drawNow.openings", {
+name: openingTitle({ kind: now.openingKind, glazed: now.openingGlazed }),
+});
+hint.textContent = strings.drawNow.openingsHint;
+return;
+}
+const entry = objectCatalogEntry(now.objectKey);
+main.textContent = text("drawNow.objects", { name: entry ? entry.name : strings.workshop.toolObjects });
+hint.textContent = strings.drawNow.objectsHint;
+};
+api.subscribe((state, changed) => {
+if ("screen" in changed || "project" in changed || "schemeId" in changed) render();
+});
+workshopNowWatch(render);
+render();
+}
 function mountWorkshopScreen(host, api) {
 const { getState, subscribe } = api;
 const hosts = {
@@ -106462,6 +106877,7 @@ if ("screen" in changed || "schemeId" in changed || "project" in changed) build(
 build();
 }
 registerPanel(PANEL_IDS.screenDrawing, mountWorkshopScreen);
+registerPanel(PANEL_IDS.drawNow, mountDrawNow);
 function workshopViewReady() {
 return Boolean(workshopSurface);
 }
@@ -106997,13 +107413,31 @@ const addMenu = uiEl("details", { class: "workspace-scheme-add" }, [
 uiEl("summary", { class: "ui-btn", text: strings.workspace.addScheme }),
 uiEl("div", { class: "workspace-scheme-add__body" }, [addButton, blankButton]),
 ]);
-host.replaceChildren(list, addMenu, fileInput, replaceInput, hint);
+const switchSelect = uiEl("select", {
+class: "ui-input scheme-switch__select",
+attrs: { "aria-label": strings.panels.schemes },
+on: {
+change: () => {
+if (!switchSelect.value) return;
+setState({ schemeId: switchSelect.value, selectedMarkIds: [] });
+},
+},
+});
+const switcher = uiEl("label", { class: "scheme-switch" }, [
+uiEl("span", { class: "scheme-switch__label", text: strings.schemes.switchLabel }),
+switchSelect,
+]);
+host.replaceChildren(list, switcher, addMenu, fileInput, replaceInput, hint);
 function render() {
 const state = getState();
 const project = state.project;
 const editable = appAllows("editSchemes", state);
 const hints = appAllows("editHints", state);
-list.hidden = !appAllows("switchScheme", state);
+const switchOnly = state.screen !== "drawing";
+const canSwitch = appAllows("switchScheme", state);
+list.hidden = switchOnly || !canSwitch;
+switcher.hidden = !switchOnly || !canSwitch || !project;
+addMenu.hidden = switchOnly || !editable;
 list.replaceChildren();
 addButton.disabled = !project;
 addButton.hidden = !editable;
@@ -107011,9 +107445,13 @@ blankButton.disabled = !project;
 blankButton.hidden = !editable;
 setSectionBadge(SECTION_IDS.schemes, project && project.schemes.length ? project.schemes.length : "");
 if (!project || project.schemes.length === 0) {
+switchSelect.replaceChildren(uiEl("option", { text: project ? strings.schemes.switchEmpty : strings.projects.none, attrs: { value: "" } }));
+switchSelect.disabled = true;
 hint.textContent = editable
 ? project
-? strings.schemes.addHint
+? switchOnly
+? strings.schemes.switchEmpty
+: strings.schemes.addHint
 :
 strings.projects.none
 : hints
@@ -107021,7 +107459,14 @@ strings.projects.none
 : "";
 return;
 }
+switchSelect.replaceChildren(...schemesInOrder(project).map((scheme) =>
+uiEl("option", { text: scheme.name, attrs: { value: scheme.id } }),
+));
+switchSelect.disabled = false;
+switchSelect.value = state.schemeId || "";
+switchSelect.title = strings.schemes.switchHint;
 hint.textContent = "";
+if (switchOnly) return;
 const ordered = schemesInOrder(project);
 ordered.forEach((scheme, index) => {
 const marks = project.marks.filter((mark) => mark.schemeId === scheme.id).length;
@@ -107606,7 +108051,7 @@ document.addEventListener("dragover", (event) => event.preventDefault());
 document.addEventListener("drop", (event) => event.preventDefault());
 let swept = false;
 subscribe((state, changed) => {
-if ("layout" in changed) render();
+if ("layout" in changed || "screen" in changed) render();
 if ("project" in changed || "schemeId" in changed) {
 render();
 loadSchemeImage(false);

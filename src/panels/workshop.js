@@ -6084,6 +6084,19 @@ function createWorkshop({ api, hosts }) {
       alert: spot.kind === "noScale",
     });
     syncCursor();
+    // Сводка «Сейчас» в левой колонке — тот же ответ, что у плашки внизу
+    // поля: режим и занятие. Публикуется здесь, потому что `sync` — общая
+    // дверь всех смен инструмента, а своей подписки у сводки нет.
+    publishWorkshopNow({
+      mode: now,
+      tool,
+      adding: workshopAdding,
+      thicknessMm: workshopThicknessMm,
+      openingKind: workshopOpeningKind,
+      openingGlazed: workshopOpeningGlazed,
+      objectKey: workshopObjectKey,
+      objectWay: workshopObjectWay,
+    });
     redraw();
   }
 
@@ -6690,6 +6703,7 @@ function createWorkshop({ api, hosts }) {
     strip.destroy();
     closed = true;
     workshopSurface = null;
+    publishWorkshopNow(null);
     hosts.stage.replaceChildren();
     hosts.side.replaceChildren();
     hosts.walls.replaceChildren();
@@ -6751,6 +6765,72 @@ const WORKSHOP_SUMMARY_SETTING = "workshopSummaryCollapsed";
 
 let workshopSurface = null;
 
+// ——— «что сейчас рисуется» ——————————————————————————————————————————————
+//
+// Сводка в левой колонке знает ровно то же, что мастерская: режим и выбранный
+// инструмент. Своего состояния у неё нет — иначе плашка внизу поля и строка в
+// колонке разошлись бы на первой же смене.
+let workshopNow = null;
+let workshopNowKey = "";
+const workshopNowWatchers = new Set();
+
+export function workshopNowRead() {
+  return workshopNow;
+}
+
+export function workshopNowWatch(watcher) {
+  workshopNowWatchers.add(watcher);
+  return () => workshopNowWatchers.delete(watcher);
+}
+
+function publishWorkshopNow(next) {
+  const key = next ? JSON.stringify(next) : "";
+  if (key === workshopNowKey) return;
+  workshopNowKey = key;
+  workshopNow = next;
+  for (const watcher of workshopNowWatchers) watcher();
+}
+
+function mountDrawNow(host, api) {
+  const main = uiEl("p", { class: "draw-now__main" });
+  const hint = uiEl("p", { class: "draw-now__hint" });
+  host.replaceChildren(main, hint);
+  const render = () => {
+    const state = api.getState();
+    const now = workshopNowRead();
+    if (!state.project || state.screen !== "drawing" || !now) {
+      main.textContent = state.project ? strings.drawNow.waiting : strings.projects.none;
+      hint.textContent = "";
+      return;
+    }
+    if (now.mode !== "add") {
+      main.textContent = strings.drawNow.select;
+      hint.textContent = strings.drawNow.selectHint;
+      return;
+    }
+    if (now.tool === "walls") {
+      main.textContent = text("drawNow.walls", { thickness: now.thicknessMm });
+      hint.textContent = strings.drawNow.wallsHint;
+      return;
+    }
+    if (now.tool === "openings") {
+      main.textContent = text("drawNow.openings", {
+        name: openingTitle({ kind: now.openingKind, glazed: now.openingGlazed }),
+      });
+      hint.textContent = strings.drawNow.openingsHint;
+      return;
+    }
+    const entry = objectCatalogEntry(now.objectKey);
+    main.textContent = text("drawNow.objects", { name: entry ? entry.name : strings.workshop.toolObjects });
+    hint.textContent = strings.drawNow.objectsHint;
+  };
+  api.subscribe((state, changed) => {
+    if ("screen" in changed || "project" in changed || "schemeId" in changed) render();
+  });
+  workshopNowWatch(render);
+  render();
+}
+
 function mountWorkshopScreen(host, api) {
   const { getState, subscribe } = api;
   // Пять точек монтирования на одну поверхность: поле в основном экране,
@@ -6795,6 +6875,7 @@ function mountWorkshopScreen(host, api) {
 }
 
 registerPanel(PANEL_IDS.screenDrawing, mountWorkshopScreen);
+registerPanel(PANEL_IDS.drawNow, mountDrawNow);
 
 // ——— масштаб чертежа снаружи (G227) ——————————————————————————————————
 //

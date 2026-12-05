@@ -247,7 +247,7 @@ test("нажатие: имя спрашивает рейку, галочка с�
 test("в разметке у каждого раздела две кнопки: галочка и имя", () => {
   const folds = MARKUP.match(/data-section-fold="(\w+)"/g) || [];
   const names = MARKUP.match(/<button class="panel__title" type="button" data-section="(\w+)">/g) || [];
-  assert.equal(folds.length, 11, "кнопок-галочек не одиннадцать, а " + folds.length);
+  assert.equal(folds.length, 12, "кнопок-галочек не двенадцать, а " + folds.length);
   assert.equal(names.length, folds.length, "кнопок с именем раздела столько же быть обязано");
   // Имя и галочка одного раздела говорят об одном разделе.
   for (const fold of folds) {

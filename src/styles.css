@@ -548,12 +548,22 @@ body {
 #app[data-screen="scheme"] [data-section-id="markList"],
 #app[data-screen="scheme"] [data-section-id="properties"],
 #app[data-screen="drawing"] [data-section-id="drawTools"],
+#app[data-screen="drawing"] [data-section-id="drawNow"],
 #app[data-screen="drawing"] [data-section-id="drawWalls"],
 #app[data-screen="drawing"] [data-section-id="drawOpenings"],
 #app[data-screen="drawing"] [data-section-id="drawObjects"],
 #app[data-screen="volume"] [data-section-id="volumeTools"],
 #app[data-screen="volume"] [data-section-id="markList"] {
   display: flex;
+}
+
+/* Помещения — раздел «Чертежа». В «Схеме» и «Объёме» комната правится тем же
+   нижним листом по клику на контур, а список здесь читался бы как второй
+   способ и занимал полторы тысячи точек. В «Объёме» вместо него — короткий
+   переход в комнату внутри блока «Объём». */
+#app[data-screen="scheme"] [data-section-id="rooms"],
+#app[data-screen="volume"] [data-section-id="rooms"] {
+  display: none;
 }
 
 /* ——— в «Объёме» правой колонки нет (таск 231, G348) ——————————————————————
@@ -847,6 +857,7 @@ body {
 #app.is-mobile [data-section-id="sizes"],
 #app.is-mobile [data-section-id="properties"],
 #app.is-mobile [data-section-id="drawTools"],
+#app.is-mobile [data-section-id="drawNow"],
 #app.is-mobile [data-section-id="drawList"] {
   display: none;
 }
@@ -1039,6 +1050,23 @@ body {
   overflow-wrap: anywhere; cursor: pointer;
 }
 #panel-rooms .rooms__count { min-width: 22px; color: var(--panel-muted); }
+.rooms__group + .rooms__group { margin-top: 12px; }
+.rooms__groupHead {
+  display: flex; align-items: baseline; gap: 8px;
+  margin: 0 0 4px; padding: 0 7px;
+  color: var(--panel-muted); font-size: 11px; letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.rooms__groupTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rooms__groupCount {
+  flex: none; min-width: 18px; padding: 0 5px;
+  border-radius: 9px; background: #21262d; color: var(--panel-muted);
+  font-size: 10px; line-height: 17px; text-align: center; letter-spacing: 0;
+}
+#panel-draw-now { display: flex; flex-direction: column; gap: 3px; }
+.draw-now__main { margin: 0; font-weight: 600; color: var(--panel-text); }
+.draw-now__hint { margin: 0; color: var(--panel-muted); font-size: 11px; line-height: 1.35; }
+.draw-now__main:empty, .draw-now__hint:empty { display: none; }
 .workspace-inspector { flex: none; padding: 14px 12px; border-bottom: 1px solid var(--panel-line); }
 .workspace__title { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--panel-text); }
 .workspace__empty { margin: 0; line-height: 1.6; color: var(--panel-muted); }
@@ -1091,6 +1119,15 @@ body {
 #app-header #project-actions > .ui-select { max-width: 180px; }
 #app-header #file-actions { margin-left: 0; }
 #panel-schemes .scheme-list { margin-top: 0; }
+/* Переключатель схемы в «Схеме» и «Объёме»: одна строка вместо полного списка
+   с подложкой и кнопками правки. */
+.scheme-switch { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.scheme-switch[hidden] { display: none; }
+.scheme-switch__label {
+  flex: none; color: var(--panel-muted);
+  font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase;
+}
+.scheme-switch__select { flex: 1 1 auto; min-width: 0; }
 #panel-schemes .scheme-row { position: relative; padding-right: 38px; min-height: 49px; }
 #panel-schemes .scheme-row__meta { max-width: 100%; }
 .workspace-scheme-menu { position: static; }

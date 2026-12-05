@@ -42,6 +42,8 @@ export const PANEL_IDS = {
   rooms: "panel-rooms",
   sizes: "panel-sizes",
   schemes: "panel-schemes",
+  // Сводка «что сейчас рисуется» в «Чертеже»: режим и выбранный инструмент.
+  drawNow: "panel-draw-now",
   marks: "panel-marks",
   properties: "panel-properties",
   canvas: "canvas-host",
@@ -282,6 +284,7 @@ export const SECTION_IDS = {
   // ни на йоту. Прежний `drawList` из сохранённого списка отбрасывается сам —
   // `sectionListFrom` знает только нынешние имена.
   drawTools: "drawTools",
+  drawNow: "drawNow",
   drawWalls: "drawWalls",
   drawOpenings: "drawOpenings",
   drawObjects: "drawObjects",

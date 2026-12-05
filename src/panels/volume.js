@@ -33,7 +33,7 @@ import { volumeNavigationLook, volumeNavigationZoom, volumeNavigationFly } from 
 // потому, что «без него не понять, где стоишь», а «показать заказчику»
 // начинается с общего вида. Поэтому первый кадр — вся схема сверху, а человек
 // переходит к первому лицу, уже зная, куда попал.
-import { PANEL_IDS, appAllows, appKind, cancelFrame, registerPanel, scheduleFrame, screenMode } from "../app.js";
+import { PANEL_IDS, appAllows, appKind, cancelFrame, panelHidden, registerPanel, scheduleFrame, screenMode } from "../app.js";
 import { FULLSCREEN_EVENTS, canvasCommit, canvasFrameLinks, canvasFullscreenBare, canvasFullscreenOn } from "../canvas.js";
 import { createFieldPlate, plateUnseen } from "./plate.js";
 import {
@@ -65,6 +65,7 @@ import {
   findSavedView,
   findRoom,
   findScheme,
+  outlinesInOrder,
   schemeFloorOf,
   roomsInOrder,
   schemeObjectsOnScheme,
@@ -91,6 +92,7 @@ import { appWeatherRead, appWeatherSet, appWeatherWatch } from "../appWeather.js
 import { createVolumeAir, volumeAirPlacement } from "./volumeAir.js";
 import { volumeRainCreate } from "./volumeRain.js";
 import { strings, text } from "../strings.js";
+import { roomsByFloor, roomsFloorLabel } from "../roomsByFloor.js";
 import {
   VOLUME_NIGHT_SHARE,
   VOLUME_AROUND_NEAR_MM,
@@ -1428,6 +1430,17 @@ export function volumeSimSeed(sheers, memory, curtains, known) {
   return (sheers || []).filter((id) => memory.has(id) && curtains.has(id));
 }
 
+// Вкладки колонки «Объёма». Слова заказчика: «Вид / Сцена / Показ / Дом»;
+// группы параметров разложены по ним, чтобы не листать одну свалку. Вкладок
+// нет в окне параметров и на узкой раскладке — там окно одно и те же группы.
+const VOLUME_TABS = Object.freeze(["view", "scene", "show", "home"]);
+const VOLUME_TAB_GROUPS = Object.freeze({
+  view: [],
+  scene: ["time", "scene"],
+  show: ["floors", "frame", "walking"],
+  home: ["home", "climate"],
+});
+
 function createVolume({ api, hosts }) {
   const { getState, setState, notify, subscribe } = api;
   const project = getState().project;
@@ -1441,6 +1454,12 @@ function createVolume({ api, hosts }) {
   // приложения (таск 153): иначе список меток справа показывал бы метки того
   // этажа, с которого человек уже ушёл, а шапка — его имя.
   let schemeId = getState().schemeId;
+  // Открытая вкладка колонки и комната, к которой надо перейти после смены
+  // этажа: схема ставится в состояние, сцена пересобирается подпиской, и
+  // только потом можно встать. Обе — сеанс поверхности, в объект не пишутся.
+  let activeVolumeTab = "view";
+  let pendingRoom = null;
+  let roomJumpSignature = "";
 
   // Метки берутся **видимые на плане**: фильтр спрятал метку на плане — её нет
   // и в объёме. Иначе у одного объекта было бы два ответа на вопрос «что
@@ -2137,6 +2156,10 @@ function createVolume({ api, hosts }) {
     // объясняется ссылкой на карандаш в строке списка схем — у заказчика его
     // нет, и строки у него нет тоже (ревью ветки, F1).
     hints: () => appAllows("editHints", getState()),
+    // Вкладки колонки: группа живёт на одной из них. Окно параметров эту дверь
+    // не получает и показывает все группы — на телефоне и в полном экране
+    // вкладок нет.
+    groupShown: (id) => VOLUME_TAB_GROUPS[activeVolumeTab].includes(id),
   };
   // Ряды в левой колонке (таск 231, G349) — главное место: обычная раскладка
   // показывает их, и кнопки в углу поля при ней нет вовсе.
@@ -2326,40 +2349,185 @@ function createVolume({ api, hosts }) {
     class: "ui-btn ui-btn--wide",
     on: { click: () => floorByHand() },
   });
+  // ——— вкладки колонки ———
+  //
+  // «Вид / Сцена / Показ / Дом»: группы параметров разложены по смыслу, а не
+  // свалены в один список. Вкладки — только у колонки; окно параметров на
+  // телефоне и в полном экране остаётся прежним, со всеми группами.
+  const tabButtons = new Map();
+  const tabBar = uiEl("div", { class: "volume__tabs", attrs: { role: "tablist" } });
+  for (const id of VOLUME_TABS) {
+    const button = uiButton(strings.volume.tabs[id], {
+      class: "ui-btn volume__tab",
+      attrs: { "data-tab": id, role: "tab", "aria-selected": "false" },
+      on: { click: () => setVolumeTab(id) },
+    });
+    tabButtons.set(id, button);
+    tabBar.append(button);
+  }
+  // Переход в комнату. Список группируется по этажам тем же `roomsByFloor`,
+  // что и список «Помещения»: второго правила «к какому этажу относится
+  // комната» в сборке нет.
+  const roomSelect = uiEl("select", {
+    class: "ui-input volume__roomSelect",
+    attrs: { "aria-label": strings.volume.goRoom },
+    on: {
+      change: () => {
+        const roomId = roomSelect.value;
+        roomSelect.value = "";
+        if (roomId) goToRoom(roomId);
+      },
+    },
+  });
+  const roomJumpRow = uiEl("label", { class: "volume__roomJump" }, [
+    uiEl("span", { class: "volume__jumpLabel", text: strings.volume.goRoom }),
+    roomSelect,
+  ]);
+  // «Вид»: как смотрим и куда идём. Сохранённые виды стоят здесь же — их
+  // прежняя плашка над полем осталась только в полном экране, где колонки нет.
+  const viewExtra = uiEl("div", { class: "volume__tabBody volume__tabBody--view" }, [
+    // Вкладка уже названа «Вид» — второй подписи «ВИД» в строке не нужно:
+    // без неё две кнопки вида встают в одну строку.
+    uiEl("div", { class: "volume__tools" }, [personButton, aroundButton]),
+    uiEl("div", { class: "volume__tools" }, [fitButton, shotButton, doorsButton]),
+    roomJumpRow,
+    savedColumn.node,
+  ]);
+  // «Показ»: этаж, на котором стоим, и что показывать. Кнопка перехода — та же
+  // `floorByHand`, что у кнопки в поле: второго способа менять этаж нет.
+  const showExtra = uiEl("div", { class: "volume__tabBody volume__tabBody--show" }, [
+    uiEl("div", { class: "volume__tools" }, [
+      uiEl("span", { class: "volume__toolsLabel", text: strings.volume.floorLabel }),
+      floorLine,
+    ]),
+    floorButton,
+  ]);
+  // «Дом»: команда сценария — рядом с имитацией и климатом, которым она и
+  // принадлежит.
+  const homeExtra = uiEl("div", { class: "volume__tabBody volume__tabBody--home" }, [commandRow]);
   hosts.side.replaceChildren(
     uiEl("div", { class: "volume__panel" }, [
-      uiEl("div", { class: "volume__tools" }, [
-        uiEl("span", { class: "volume__toolsLabel", text: strings.volume.view }),
-        personButton,
-        aroundButton,
-      ]),
-      // «Вся схема», снимок и все двери разом: не вид, а действия над ним —
-      // своей строкой под переключателем вида.
-      uiEl("div", { class: "volume__tools" }, [fitButton, shotButton, doorsButton]),
-      savedColumn.node,
-      // «Выполнить команду» (G17, история 2.19) — то же окно, что в «Схеме»:
-      // список команд сценариев и поле «своя команда». Видна, пока дом идёт.
-      commandRow,
-      uiEl("div", { class: "volume__tools" }, [
-        uiEl("span", { class: "volume__toolsLabel", text: strings.volume.floorLabel }),
-        floorLine,
-      ]),
-      floorButton,
-      // ——— параметры объёма в том же блоке (таск 231, G349) ————————————
-      //
-      // Слова заказчика: «а слева оставить блок Объём и добавить туда
-      // Параметры объёма, что сейчас в окне», — то есть в этот блок, а не
-      // вторым разделом колонки. Своего заголовка у параметров поэтому нет:
-      // заголовок у блока один, а внутри их разделяют подписи групп («ЧТО
-      // ПОКАЗЫВАТЬ», «ТИП ФОНА», «ВРЕМЯ СУТОК», «УСКОРЕНИЕ», «ХОДЬБА») — те
-      // же, что стояли в окне.
-      //
-      // Сверху — **действия над видом**, снизу — **настройки вида**: вид,
-      // «Вся схема», снимок и этаж человек трогает на каждом показе, а фон и
-      // час — один раз и надолго.
+      tabBar,
+      viewExtra,
+      showExtra,
+      homeExtra,
       paramsFields.node,
     ]),
   );
+
+  // ——— вкладки и переход в комнату ———
+
+  function setVolumeTab(id) {
+    if (!VOLUME_TABS.includes(id) || id === activeVolumeTab) return;
+    activeVolumeTab = id;
+    syncTabs();
+  }
+
+  function syncTabs() {
+    for (const [id, button] of tabButtons) {
+      const on = id === activeVolumeTab;
+      button.className = "ui-btn volume__tab" + (on ? " is-on" : "");
+      button.setAttribute("aria-selected", String(on));
+    }
+    paramsFields.syncGroups();
+    syncParamsHome();
+  }
+
+  /**
+   * Список перехода в комнату: только помещения с контуром на этаже. Группы —
+   * по схемам, подписи — теми же словами, что у списка «Помещения»; открытая
+   * схема стоит первой.
+   */
+  function syncRoomJump() {
+    const project = getState().project;
+    const layout = project ? roomsByFloor(project, schemeId) : { groups: [], loose: [] };
+    // Перейти можно только туда, где есть контур: комната, известная лишь
+    // меткой, в списке «Помещения» стоит на своём этаже, но встать в неё
+    // некуда. Группы без контуров в переход не попадают.
+    const groups = layout.groups
+      .map((group) => ({
+        ...group,
+        rooms: group.rooms.filter((room) => outlinesInOrder(project, group.schemeId).some((outline) => outline.roomId === room.id)),
+      }))
+      .filter((group) => group.rooms.length > 0);
+    const signature = JSON.stringify([
+      project ? project.id : null,
+      schemeId,
+      groups.map((group) => [group.schemeId, group.name, group.floor, group.rooms.map((room) => [room.id, room.name])]),
+    ]);
+    if (signature !== roomJumpSignature) {
+      roomJumpSignature = signature;
+      const options = [uiEl("option", { text: groups.length ? strings.volume.goRoomChoose : strings.volume.goRoomEmpty, attrs: { value: "" } })];
+      for (const group of groups) {
+        options.push(uiEl("optgroup", {
+          attrs: { label: roomsFloorLabel(group) },
+        }, group.rooms.map((room) => uiEl("option", { text: room.name, attrs: { value: room.id } }))));
+      }
+      roomSelect.replaceChildren(...options);
+      roomSelect.disabled = groups.length === 0;
+      roomSelect.value = "";
+    }
+  }
+
+  /** Перейти в комнату: сменить этаж, если она на другом, и встать в неё. */
+  function goToRoom(roomId) {
+    const state = getState();
+    if (!state.project) return;
+    const layout = roomsByFloor(state.project, schemeId);
+    const group = layout.groups.find((item) => item.rooms.some((room) => room.id === roomId));
+    if (!group) {
+      const room = findRoom(state.project, roomId);
+      notify(text("volume.goRoomMissing", { name: room ? room.name : "" }), "error");
+      return;
+    }
+    if (group.schemeId !== getState().schemeId) {
+      // Схема ставится в состояние, сцена пересобирается подпиской. Встать
+      // можно только после этого — `followScheme` и позовёт `jumpToRoomNow`.
+      pendingRoom = roomId;
+      setState({ schemeId: group.schemeId, selectedMarkIds: [] });
+      return;
+    }
+    jumpToRoomNow(roomId);
+  }
+
+  /** Встать в помещении на открытой схеме. */
+  function jumpToRoomNow(roomId) {
+    const projectNow = getState().project;
+    const room = findRoom(projectNow, roomId);
+    if (!room) return;
+    if (scene.empty) {
+      notify(text("volume.goRoomMissing", { name: room.name }), "error");
+      return;
+    }
+    const own = (scene.rooms || []).filter((item) => item.roomId === roomId);
+    if (own.length === 0) {
+      notify(text("volume.goRoomMissing", { name: room.name }), "error");
+      return;
+    }
+    const walkable = own.filter((item) => item.hasFloor !== false);
+    if (walkable.length === 0) {
+      notify(text("volume.goRoomNoFloor", { name: room.name }), "error");
+      return;
+    }
+    // Стартовое место ищется тем же правилом, что при входе в объём: сетка
+    // проб внутри контура и самое просторное место. Второго расчёта «где
+    // встать» в сборке нет.
+    const spot = volumeStart({ ...scene, rooms: walkable });
+    savedViewResume();
+    view = "person";
+    person.x = spot.x;
+    person.y = spot.y;
+    person.yaw = spot.yaw;
+    aroundLookAt(spot.x, spot.y);
+    stanceRecheck();
+    sync();
+    placeHere();
+    redraw();
+    if (typeof stage.focus === "function") stage.focus({ preventScroll: true });
+  }
+
+  syncTabs();
+  syncRoomJump();
 
   // ——— сохранённые виды ———
 
@@ -2581,7 +2749,7 @@ function createVolume({ api, hosts }) {
       row,
       actions,
     ]);
-    const controls = { node, row, select, previous, next, save, editButtons, actions, expand, signature: "" };
+    const controls = { node, row, select, previous, next, save, editButtons, actions, expand, field: kind === "field", signature: "" };
     savedControls.add(controls);
     return controls;
   }
@@ -2600,8 +2768,16 @@ function createVolume({ api, hosts }) {
     const editable = savedEditable();
     const available = entries.filter((entry) => savedViewApplyPlan(project, entry).ok);
     const signature = JSON.stringify(entries.map((entry) => [entry.id, entry.name, entry.schemeId, Boolean(findScheme(project, entry.schemeId))]));
+    // Плашка на поле остаётся там, где колонки нет или она приходит листом:
+    // в полном экране и на узкой раскладке. В обычной раскладке сохранённые
+    // виды живут во вкладке «Вид», и второй такой же строки над полем нет.
+    const layout = getState().layout;
+    const leftHidden = panelHidden("left");
+    const fieldShown = bare() || layout === "mobile" || leftHidden;
+    const columnShown = layout !== "mobile" && !leftHidden;
     for (const controls of savedControls) {
-      controls.node.hidden = !editable && entries.length === 0;
+      const ownShown = controls.field ? fieldShown : columnShown;
+      controls.node.hidden = !ownShown || (!editable && entries.length === 0);
       if (controls.expand) {
         const collapsed = volumeSavedPlateState.collapsed;
         controls.node.classList.toggle("is-collapsed", collapsed);
@@ -2907,6 +3083,10 @@ function createVolume({ api, hosts }) {
     backingRatio = ratio;
     rain.resize(box.width, box.height, ratio);
     placeStance();
+    // Спрятали левую колонку ручкой — поле стало шире, и сохранённые виды
+    // должны переехать из колонки в плашку. Своего события у ручки нет;
+    // ширину поля сторожит этот же `resize` (`stageWatch`).
+    syncSavedViews();
     redraw();
   }
 
@@ -6117,7 +6297,15 @@ function createVolume({ api, hosts }) {
    */
   function syncParamsHome() {
     const home = volumeParamsHome(getState().layout, bare());
-    paramsFields.node.hidden = home !== "column";
+    const tabbed = home === "column";
+    tabBar.hidden = !tabbed;
+    // На узкой раскладке и в полном экране вкладок нет: там один и тот же
+    // блок «Вид» в листе, а параметры — окном за кнопкой.
+    viewExtra.hidden = tabbed && activeVolumeTab !== "view";
+    showExtra.hidden = !tabbed || activeVolumeTab !== "show";
+    homeExtra.hidden = !tabbed || activeVolumeTab !== "home";
+    paramsFields.node.hidden = home !== "column" || activeVolumeTab === "view";
+    paramsFields.syncGroups();
     paramsButton.shown(home === "window");
   }
 
@@ -6243,6 +6431,7 @@ function createVolume({ api, hosts }) {
 
   function sync() {
     syncSavedViews();
+    syncRoomJump();
     personButton.className = "ui-btn" + (view === "person" ? " is-on" : "");
     aroundButton.className = "ui-btn" + (view === "around" ? " is-on" : "");
     stage.classList.toggle("volume__stage--person", view === "person");
@@ -6401,6 +6590,13 @@ function createVolume({ api, hosts }) {
     stairAsked = (stairHere() || {}).objectId || null;
     resize();
     sync();
+    // Переход в комнату на другом этаже: схема уже открыта и сцена собрана —
+    // только теперь есть куда встать.
+    if (pendingRoom) {
+      const roomId = pendingRoom;
+      pendingRoom = null;
+      jumpToRoomNow(roomId);
+    }
   }
 
   // Чертёж могли поправить в другой вкладке того же объекта или отменой на
@@ -6485,6 +6681,9 @@ function createVolume({ api, hosts }) {
         // вернулась на место, и параметрам надо переехать (таск 231, G351).
         // Сцена от этого не меняется, поэтому отбор ниже нас не позовёт.
         if ("layout" in changed) syncParamsHome();
+        // Раскладка решает, где живут сохранённые виды: в колонке или
+        // плашкой над полем. Переезд обязан переставить и их.
+        if ("layout" in changed) syncSavedViews();
         // Вещи погасили или вернули (таск 154, G223) — сцену надо собрать
         // заново: спрятанной вещи в ней нет ни гранью, ни препятствием.
         const objectsChanged = "objectsShown" in changed || "hiddenObjectIds" in changed;

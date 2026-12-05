@@ -46,9 +46,15 @@ test("свойства помещения берут выбранный конт
 });
 
 test("настольный инспектор не забирает карточку у телефона, просмотра и других режимов", () => {
-  for (const patch of [{ layout: "mobile" }, { app: "view" }, { screen: "drawing" }, { screen: "volume" }, { screen: "scenarios" }, { project: null }]) {
+  for (const patch of [{ layout: "mobile" }, { app: "view" }, { screen: "volume" }, { screen: "scenarios" }, { project: null }]) {
     assert.deepEqual(workspaceContext({ ...state, selectedMarkIds: ["1"], ...patch }), { kind: "hidden" });
   }
+});
+
+test("в «Чертеже» лист открывает помещение, но не метку с прошлого экрана", () => {
+  assert.deepEqual(workspaceContext({ ...state, screen: "drawing", selectedMarkIds: ["1"] }), { kind: "empty" });
+  assert.deepEqual(workspaceContext({ ...state, screen: "drawing", inspectorRoomId: "2" }), { kind: "room", roomId: "2" });
+  assert.deepEqual(workspaceContext({ ...state, screen: "drawing", selectedOutlineId: "1" }), { kind: "room", roomId: "1" });
 });
 
 test("помещение можно править до добавления первой схемы и после сохранения имени", () => {

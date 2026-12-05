@@ -90,6 +90,20 @@
           </h2>
           <div id="panel-schemes" class="panel__body mount"></div>
         </section>
+        <!-- Что сейчас рисуется — короткая сводка, только в «Чертеже». Режим и
+             инструмент стоят ещё на плашке внизу поля, но её видно, лишь когда
+             смотришь в поле; здесь ответ под рукой у списка схем и помещений. -->
+        <section class="panel__section panel__section--screen" data-section-id="drawNow">
+          <h2 class="panel__head">
+            <button class="panel__fold" type="button" data-section-fold="drawNow" aria-expanded="true">
+              <span class="panel__chevron" aria-hidden="true"></span>
+            </button>
+            <button class="panel__title" type="button" data-section="drawNow">
+              <span class="panel__name" data-text="panels.drawNow"></span>
+            </button>
+          </h2>
+          <div id="panel-draw-now" class="panel__body mount"></div>
+        </section>
         <!-- Режимные инструменты. На настольном плане их узлы переезжают к
              полю; эти разделы остаются местами возврата для других раскладок. -->
         <section class="panel__section panel__section--screen" data-section-id="drawTools">

@@ -723,6 +723,11 @@ export function createVolumeParamsFields(options) {
   // `editHints`). Двери нет — говорим: ряды зовут и стенд, и тесты, и они про
   // «Разметку» (ревью ветки, F1).
   const hints = () => (options.hints ? options.hints() !== false : true);
+  // Какие группы видны на открытой вкладке «Объёма» (вид, сцена, показ, дом).
+  // Нет двери — видны все: так окно на телефоне и в полном экране остаётся
+  // прежним, без вкладок. Окно не спрашивает вкладку даже тогда, когда дверь
+  // ему передали вместе с прочими доводами поля: вкладок у него нет.
+  const groupShown = (id) => (options.window !== true && options.groupShown ? options.groupShown(id) !== false : true);
   const box = uiEl("div", {
     class: "tools volume__params" + (options.window === true ? " volume__params--window" : ""),
   });
@@ -977,6 +982,7 @@ export function createVolumeParamsFields(options) {
     );
     const body = uiEl("div", { class: "volume__groupBody" }, children);
     const node = uiEl("section", { class: "volume__group", attrs: { "data-group": id } }, [head, body]);
+    node.hidden = !groupShown(id);
     groupNodes.set(id, { node, head, body, sum });
     applyGroup(id);
     return node;
@@ -1243,6 +1249,10 @@ export function createVolumeParamsFields(options) {
      */
     refresh() {
       render();
+    },
+    /** Показать группы открытой вкладки, не пересобирая поля. */
+    syncGroups() {
+      for (const [id, parts] of groupNodes) parts.node.hidden = !groupShown(id);
     },
     dispose() {
       if (tick && typeof clearInterval === "function") clearInterval(tick);
