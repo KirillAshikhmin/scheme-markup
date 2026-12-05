@@ -1383,10 +1383,13 @@ function mountRouting(host, api) {
     // фильтра, выбора или помещения камеры: движение камеры внутри комнаты
     // кадр не пересчитывает.
     const focusRoom=volumeRoomKeyAt(volumeSceneData,freeCamera.eye);
-    const overlayKey=[state.project.id,state.project.updatedAt,state.schemeId,system,status,group,checkStatus,floorFilter,query,state.routingSelection?.kind||"",state.routingSelection?.id||"",focusRoom].join("|");
+    const overlayKey=[state.project.id,state.project.updatedAt,state.schemeId,system,status,group,checkStatus,floorFilter,query,state.routingSelection?.kind||"",state.routingSelection?.id||"",routingLayoutShown,focusRoom].join("|");
     if(volumeOverlayKey!==overlayKey){
       volumeOverlayKey=overlayKey;
-      volumeOverlayData=volumeRoutingOverlay(state.project,state.schemeId,{view:{...data,visibleCables:filtered()},rooms:volumeSceneData,focusRoom,highlightCableIds:routingSelectionCableIds(state.project,state.routingSelection)});
+      const layoutBySegment = routingLayoutShown
+        ? new Map((state.project.routingSegments || []).filter(segment => segment.layout).map(segment => [segment.id, routingSegmentLayout(state.project, segment.id)]))
+        : null;
+      volumeOverlayData=volumeRoutingOverlay(state.project,state.schemeId,{view:{...data,visibleCables:filtered()},rooms:volumeSceneData,focusRoom,highlightCableIds:routingSelectionCableIds(state.project,state.routingSelection),layoutBySegment});
     }
     const overlay=volumeOverlayData;
     const scene=volumeSceneData;
