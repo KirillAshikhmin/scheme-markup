@@ -48,16 +48,15 @@ test("G271: имени схемы в шапке нет ни узлом, ни п�
   assert.equal(Object.prototype.hasOwnProperty.call(strings.mobile, "noScheme"), false);
 });
 
-test("G272: кнопка «Интерфейс проекта» есть в шапке и только на узкой раскладке", () => {
+test("G272: кнопка «Интерфейс проекта» есть в шапке на любой раскладке", () => {
   assert.ok(MARKUP.includes('id="' + PANEL_IDS.headerSizes + '"'), "в шапке нет точки монтирования кнопки");
-  // Умение разрешено на телефоне — иначе кнопка считалась бы правкой и не
-  // показывалась бы вовсе.
+  // Умение разрешено на обеих раскладках: раздел в колонке бывает свёрнут,
+  // и на широком экране у полей не оставалось другого входа.
   assert.equal(layoutAllows("viewSizes", "mobile"), true);
   assert.deepEqual(LAYOUT_ABILITIES.viewSizes, ["desktop", "mobile"]);
-  // На большом экране кнопки нет: раздел стоит в колонке, и вторая дверь к тем
-  // же полям там лишняя. Умение спрашивается одной дверью прав `appAllows`
-  // (таск 01 просмотра): прямых вызовов раскладки в панелях больше нет.
-  assert.match(TOOLS_JS, /state\.layout !== "mobile" \|\| !appAllows\("viewSizes", state\)/);
+  // Прямых вызовов раскладки в панелях больше нет: видимость — по праву.
+  assert.match(TOOLS_JS, /host\.hidden = !appAllows\("viewSizes", state\)/);
+  assert.doesNotMatch(TOOLS_JS, /state\.layout !== "mobile"/, "кнопка снова скрыта на широкой раскладке");
   // Называется кнопка тем же словом, что раздел: двух имён у одних полей быть
   // не должно.
   assert.match(TOOLS_JS, /uiIconButton\("sliders", \{\s*\n\s*label: strings\.panels\.sizes,/);
