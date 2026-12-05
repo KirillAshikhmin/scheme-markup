@@ -1624,14 +1624,19 @@ function volumeDrawTree(ctx, aim, tree, palette) {
   const crown = far ? palette.crownFar : volumeCrownOf(tree, palette);
   const seed = volumeTreeSeed(tree);
   const radius = height * 0.34 * (1 + (seed - 0.5) * 0.06);
-  const light = volumeCssShade(crown, 0.09);
-  const dark = volumeCssShade(crown, -0.09);
+  const light = volumeCssShade(crown, 0.07);
+  // Центральный шар темнее боковых (слова заказчика: «центральный шар у
+  // дерева сделай потемнее, а то может сливаться с землёй иногда»). Светлая
+  // краска осталась на одной боковине — по ней крона и читается объёмной, —
+  // а середина и низ уходят в тень и не сливаются с полем ни днём, ни в
+  // сумерках.
+  const dark = volumeCssShade(crown, -0.1);
   const shadowRight = seed > 0.5;
   const balls = [
-    { x: base.x - radius * (0.72 + seed * 0.06), y: base.y - height * 0.47, r: radius * 0.66, tone: shadowRight ? crown : dark },
-    { x: base.x + radius * (0.7 + seed * 0.06), y: base.y - height * 0.5, r: radius * 0.6, tone: shadowRight ? dark : crown },
-    { x: base.x + radius * (seed - 0.5) * 0.25, y: base.y - height * 0.4, r: radius * 0.42, tone: crown },
-    { x: base.x, y: base.y - height * 0.66, r: radius, tone: light },
+    { x: base.x - radius * (0.72 + seed * 0.06), y: base.y - height * 0.47, r: radius * 0.66, tone: shadowRight ? light : crown },
+    { x: base.x + radius * (0.7 + seed * 0.06), y: base.y - height * 0.5, r: radius * 0.6, tone: shadowRight ? crown : light },
+    { x: base.x + radius * (seed - 0.5) * 0.25, y: base.y - height * 0.4, r: radius * 0.42, tone: dark },
+    { x: base.x, y: base.y - height * 0.66, r: radius, tone: dark },
   ];
   for (const ball of balls) {
     ctx.fillStyle = ball.tone;
