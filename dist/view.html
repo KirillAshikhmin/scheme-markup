@@ -7733,7 +7733,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5140048;
+    var PAGE_BYTES = 5141451;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -14045,7 +14045,7 @@ routing: {
 "ledFunctionMapUnknown": "Недоступный адрес #{id} — сохранено",
 planHelp: "Подсказка", linesAndSearch: "Линии / поиск",
 plan: "План", properties: "Свойства", close: "Закрыть", mm: "мм", measure: "Линейка",
-allFloors: "Все этажи", filterFloor: "Фильтр этажа", group: "Группа", allGroups: "Все группы", groupSaved: "Изменить группу линии",
+allFloors: "Все этажи", filterFloor: "Фильтр этажа", roomFilter: "Помещение", allRooms: "Все помещения", group: "Группа", allGroups: "Все группы", groupSaved: "Изменить группу линии",
 reserveFilter: "Подключение", checkStatus: "Статус проверки", allChecks: "Все статусы", noResults: "По этим условиям линий нет.",
 check: "Проверить трассы", checkTitle: "Проверки кабелей", checkKinds: { geometry: "Геометрия", topology: "Соединения и шины", electrical: "Электрический расчёт" },
 checkStates: { idle: "Не запускалась", current: "Актуальна", stale: "Устарела" }, checkStatuses: { checked: "Проверено", draft: "Черновик", stale: "Устарело" },
@@ -59117,10 +59117,22 @@ if (!outline?.roomId || !outline.schemeId) continue;
 if (!outlines.has(outline.schemeId)) outlines.set(outline.schemeId, []);
 outlines.get(outline.schemeId).push(outline);
 }
+const roomCache = new Map();
+const roomAtFraction = (schemeId, fraction) => {
+if (!fraction) return null;
+const found = (outlines.get(schemeId) || []).find(outline => routingFractionInOutline(fraction, outline));
+return found ? found.roomId : null;
+};
 const nodeRoom = nodeId => {
+if (roomCache.has(nodeId)) return roomCache.get(nodeId);
 const node = nodes.get(nodeId);
 const mark = node?.host?.markId != null ? marks.get(node.host.markId) : null;
-return mark?.roomId ?? null;
+let room = mark?.roomId ?? null;
+if (!room && node?.position && Number.isFinite(node.position.xMm) && Number.isFinite(node.position.yMm)) {
+room = roomAtFraction(node.schemeId, planMmToFraction(project, node.schemeId, { x: node.position.xMm, y: node.position.yMm }));
+}
+roomCache.set(nodeId, room);
+return room;
 };
 const cableRooms = new Map();
 for (const cable of project.routingCables || []) {
@@ -59132,19 +59144,21 @@ cableRooms.set(cable.id, rooms);
 }
 return { project, marks, nodes, outlines, cableRooms, nodeRoom };
 }
-function routingPointInOutline(project, schemeId, pointMm, outline) {
-const scheme = findScheme(project, schemeId);
-const ppm = planPixelsPerMeter(project, schemeId);
-if (!scheme || !(ppm > 0) || !Array.isArray(outline.points) || outline.points.length < 3) return false;
-const origin = schemeAnchorOriginMm(project, schemeId);
-const x = ((pointMm.x - origin.x) / 1000 * ppm) / schemeWidthPx(scheme);
-const y = ((pointMm.y - origin.y) / 1000 * ppm) / schemeHeightPx(scheme);
+function routingCableInRoom(index, cableId, roomId) {
+if (!roomId) return true;
+return index?.cableRooms?.get(cableId)?.has(roomId) === true;
+}
+function routingFractionInOutline(fraction, outline) {
+if (!fraction || !Array.isArray(outline.points) || outline.points.length < 3) return false;
 let inside = false;
 for (let i = 0, j = outline.points.length - 1; i < outline.points.length; j = i, i += 1) {
 const a = outline.points[i], b = outline.points[j];
-if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+if (a.y > fraction.y !== b.y > fraction.y && fraction.x < ((b.x - a.x) * (fraction.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
 }
 return inside;
+}
+function routingPointInOutline(project, schemeId, pointMm, outline) {
+return routingFractionInOutline(planMmToFraction(project, schemeId, pointMm), outline);
 }
 function routingIssueRooms(index, issue, target = null) {
 const direct = (issue.refs || []).find(ref => ref.collection === "rooms")?.id ?? issue.evidence?.roomId;
@@ -100408,6 +100422,8 @@ let status = "";
 let group = "";
 let checkStatus = "";
 let floorFilter = "";
+let roomFilter = "";
+let roomIndexCache = { project: null, index: null };
 let display="plan";
 const measuring = () => getState().measuring === true;
 let volumeRenderer=null;
@@ -100468,7 +100484,16 @@ const x = Math.max(8, Math.min(point.x + 16, box.width - hoverTip.offsetWidth - 
 const y = Math.max(8, Math.min(point.y + 16, box.height - hoverTip.offsetHeight - 8));
 hoverTip.style.left = x + "px"; hoverTip.style.top = y + "px";
 }
-const filtered = (source = data) => (source?.cables || []).filter(c => (!system || c.systems.includes(system)) && (!status || c.status === status) && (!group || c.groups.includes(group)) && (!checkStatus || c.checkStatus === checkStatus) && (!floorFilter || c.schemeIds.includes(floorFilter)) && [c.label,c.fromLabel,c.toLabel,...c.groups].join(" ").toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+const roomIndexFor = project => {
+if (roomIndexCache.project !== project) {
+roomIndexCache = { project, index: routingRoomIndex(project) };
+if (roomFilter && !(project.rooms || []).some(room => room.id === roomFilter)) roomFilter = "";
+}
+return roomIndexCache.index;
+};
+const filtered = (source = data) => (source?.cables || []).filter(c => (!system || c.systems.includes(system)) && (!status || c.status === status) && (!group || c.groups.includes(group)) && (!checkStatus || c.checkStatus === checkStatus) && (!floorFilter || c.schemeIds.includes(floorFilter))
+&& routingCableInRoom(roomIndexFor(getState().project), c.id, roomFilter)
+&& [c.label,c.fromLabel,c.toLabel,...c.groups].join(" ").toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
 function stopPlanning() {
 if (planJob) planJob.controller.abort();
 planJob = null;
@@ -100831,10 +100856,11 @@ if(appAllows("viewRouting",state))actions.append(uiButton(strings.equipmentProje
 if(appAllows("editRouting",state))for(const page of ["groups","consumers","nodes"])actions.append(uiButton(strings.electricalProject[page],{attrs:{"data-electrical-open":page},on:{click:()=>openElectricalProject(api,{page,onRouteGroup:showGroupRoutes,onNode:id=>{const node=getState().project.routingNodes?.find(n=>n.id===id);if(node){cancelForm(false);revealProperties();setState({routingSelection:{kind:"node",id},schemeId:node.schemeId});}},onBranch:showJunctionBranch})}}));
 left.append(actions);
 const floorChoice=routingSelectControl([["",words.allFloors],...schemesInOrder(state.project).map(s=>[s.id,s.name])],floorFilter,event=>{floorFilter=event.target.value;showRows();paint();});floorChoice.name="floorFilter";
+const roomChoice=routingSelectControl([["",words.allRooms],...(state.project.rooms||[]).map(room=>[room.id,room.name]).sort((a,b)=>String(a[1]).localeCompare(String(b[1]),"ru"))],roomFilter,event=>{roomFilter=event.target.value;showRows();paint();});roomChoice.name="roomFilter";
 const groups=routingSelectControl([["",words.allGroups],...data.groups.map(g=>[g,g])],group,event=>{group=event.target.value;showRows();paint();});groups.name="groupFilter";
 const checked=routingSelectControl([["",words.allChecks],...Object.entries(words.checkStatuses)],checkStatus,event=>{checkStatus=event.target.value;showRows();paint();});checked.name="checkFilter";
 systems.name="systemFilter";statuses.name="reserveFilter";
-left.append(uiField(words.floor,schemes),search,uiEl("div",{class:"routing-filters"},[uiField(words.filterFloor,floorChoice),uiField(words.system,systems),uiField(words.group,groups),uiField(words.reserveFilter,statuses),uiField(words.checkStatus,checked)]));
+left.append(uiField(words.floor,schemes),search,uiEl("div",{class:"routing-filters"},[uiField(words.filterFloor,floorChoice),uiField(words.roomFilter,roomChoice),uiField(words.system,systems),uiField(words.group,groups),uiField(words.reserveFilter,statuses),uiField(words.checkStatus,checked)]));
 const systemChips=uiEl("div",{class:"routing-system-chips",attrs:{role:"group","aria-label":words.system}});
 for(const key of routingSystemList(ROUTING_SYSTEM_ORDER)){
 const chip=uiButton(words.systems[key],{class:"ui-btn routing-system-chip"+(system===key?" is-on":""),attrs:{"data-routing-system":key,"aria-pressed":String(system===key)},on:{click:()=>{system=system===key?"":key;showList();paint();}}});
@@ -101622,7 +101648,7 @@ volumeProject=state.project;volumeScheme=state.schemeId;
 }
 if(!volumeSceneData) return;
 const focusRoom=volumeRoomKeyAt(volumeSceneData,freeCamera.eye);
-const overlayKey=[state.project.id,state.project.updatedAt,state.schemeId,system,status,group,checkStatus,floorFilter,query,state.routingSelection?.kind||"",state.routingSelection?.id||"",routingLayoutShown,focusRoom].join("|");
+const overlayKey=[state.project.id,state.project.updatedAt,state.schemeId,system,status,group,checkStatus,floorFilter,roomFilter,query,state.routingSelection?.kind||"",state.routingSelection?.id||"",routingLayoutShown,focusRoom].join("|");
 if(volumeOverlayKey!==overlayKey){
 volumeOverlayKey=overlayKey;
 const layoutBySegment = routingLayoutShown ? routingAutoLayoutMap(state.project, data.geometry) : null;

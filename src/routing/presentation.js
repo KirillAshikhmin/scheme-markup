@@ -8,7 +8,7 @@ import { routingLaidCablePath, routingSegmentLayout } from "./layout.js";
 import { routingState, routingDecisionValid, routingDecisionStamp } from "./model.js";
 import { validateRouting, routingIssueState } from "./checks.js";
 
-import { labelOf, findScheme, planPixelsPerMeter, schemeWidthPx, schemeHeightPx, schemeAnchorOriginMm } from "../model.js";
+import { labelOf, planMmToFraction } from "../model.js";
 import { toCsv } from "../tables.js";
 import { strings, text } from "../strings.js";
 
@@ -81,10 +81,25 @@ export function routingRoomIndex(project) {
     if (!outlines.has(outline.schemeId)) outlines.set(outline.schemeId, []);
     outlines.get(outline.schemeId).push(outline);
   }
+  const roomCache = new Map();
+  const roomAtFraction = (schemeId, fraction) => {
+    if (!fraction) return null;
+    const found = (outlines.get(schemeId) || []).find(outline => routingFractionInOutline(fraction, outline));
+    return found ? found.roomId : null;
+  };
+  // Комната узла: метка-хозяин, а если её нет (коробка, точка поворота) — место
+  // на плане. Коробки комнат не носят, но стоят в помещении, и кабели,
+  // которые через них идут, должны находиться фильтром этого помещения.
   const nodeRoom = nodeId => {
+    if (roomCache.has(nodeId)) return roomCache.get(nodeId);
     const node = nodes.get(nodeId);
     const mark = node?.host?.markId != null ? marks.get(node.host.markId) : null;
-    return mark?.roomId ?? null;
+    let room = mark?.roomId ?? null;
+    if (!room && node?.position && Number.isFinite(node.position.xMm) && Number.isFinite(node.position.yMm)) {
+      room = roomAtFraction(node.schemeId, planMmToFraction(project, node.schemeId, { x: node.position.xMm, y: node.position.yMm }));
+    }
+    roomCache.set(nodeId, room);
+    return room;
   };
   const cableRooms = new Map();
   for (const cable of project.routingCables || []) {
@@ -97,19 +112,28 @@ export function routingRoomIndex(project) {
   return { project, marks, nodes, outlines, cableRooms, nodeRoom };
 }
 
-function routingPointInOutline(project, schemeId, pointMm, outline) {
-  const scheme = findScheme(project, schemeId);
-  const ppm = planPixelsPerMeter(project, schemeId);
-  if (!scheme || !(ppm > 0) || !Array.isArray(outline.points) || outline.points.length < 3) return false;
-  const origin = schemeAnchorOriginMm(project, schemeId);
-  const x = ((pointMm.x - origin.x) / 1000 * ppm) / schemeWidthPx(scheme);
-  const y = ((pointMm.y - origin.y) / 1000 * ppm) / schemeHeightPx(scheme);
+// Кабель принадлежит помещению, если в нём стоит любой его узел: конец-
+// потребитель, распределительная коробка или проходная точка трассы. Пустое
+// помещение — фильтр снят. Одна дверь и для списка «Кабели», и для «Объёма».
+export function routingCableInRoom(index, cableId, roomId) {
+  if (!roomId) return true;
+  return index?.cableRooms?.get(cableId)?.has(roomId) === true;
+}
+
+// Точка в контуре помещения. Мост «миллиметры трассы → доли плана» — только
+// `planMmToFraction`: он один знает калибровку, начало и поворот плана.
+function routingFractionInOutline(fraction, outline) {
+  if (!fraction || !Array.isArray(outline.points) || outline.points.length < 3) return false;
   let inside = false;
   for (let i = 0, j = outline.points.length - 1; i < outline.points.length; j = i, i += 1) {
     const a = outline.points[i], b = outline.points[j];
-    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+    if (a.y > fraction.y !== b.y > fraction.y && fraction.x < ((b.x - a.x) * (fraction.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
   }
   return inside;
+}
+
+function routingPointInOutline(project, schemeId, pointMm, outline) {
+  return routingFractionInOutline(planMmToFraction(project, schemeId, pointMm), outline);
 }
 
 export function routingIssueRooms(index, issue, target = null) {
