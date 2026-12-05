@@ -7739,7 +7739,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5118461;
+    var PAGE_BYTES = 5123191;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -12539,6 +12539,11 @@ ruleNames: {ampacity:"Допустимый ток",installation:"Монтаж",g
 "passports": "Паспорта",
 "journal": "Кабельный журнал",
 "allowances": "Запасы кабеля",
+"summary": "Сколько кабеля",
+"summaryHint": "Итог по типам кабеля: исполнение и состав жил из паспорта, монтажная длина по раскладке, запасы на концы и закупочная надбавка. Резерв входит в монтаж и показан отдельным числом. Кабели без паспорта сведены последней строкой.",
+"summaryHeaders": ["Кабель", "Кабелей, шт.", "Из них резерв", "Монтаж, м", "Запас, м", "К закупке, м", "Округлено, м"],
+"emptySummary": "Типов кабеля пока нет: назначьте паспорта кабелям — сводка соберётся сама.",
+"summaryStatus": "Типов: {types} · кабелей: {cables} · к закупке: {purchase}",
 "method": "Методика",
 "close": "Закрыть",
 "back": "К списку",
@@ -13718,7 +13723,7 @@ pickFloors: "Этажи и схемы", pickSystems: "Системы для пл
 failed: "Комплект не сформирован: {message}", download: "Скачать монтажный PDF", preparing: "Формируем монтажный комплект…",
 plan: "Поэтажный план трасс", heights: "Высоты и привязки", passages: "Монтажные проходы",
 connections: "Схема подключений", terminations: "Жилы и контакты", schedule: "Таблица линий", problems: "Замечания и неполные проверки",
-unnamed: "Без обозначения", unassigned: "Конец не назначен", checked: "Проверено",
+unnamed: "Без обозначения", unassigned: "Конец не назначен", checked: "Проверено", withoutPassport: "Без паспорта",
 base: "Отметка пола от базы проекта: {height} мм", anchor: "Общее начало XY: {x} / {y} мм",
 legend: "Пунктир — резерв или переход между этажами. Квадрат — проход.",
 note: "Электрическая проверка не выполнялась.", scale: "Масштаб подобран для листа. Координаты и высоты приведены в мм.",
@@ -59654,6 +59659,43 @@ return {...row,purchaseRoundedM,roundingM,display:{installedM:format(row.install
 });
 return {cables,procurement,report:{status:result.status,methodVersion:result.methodVersion,inputStamp:result.inputStamp,electricalChecked:false},issues:result.issues};
 }
+const routingCableSectionText = value => new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(value);
+function routingCableTypeOf(profile) {
+const data = profile?.data;
+if (!data?.execution) return { key: "none", label: strings.routingOutput.withoutPassport };
+const counts = new Map();
+for (const core of data.cores || []) {
+if (!Number.isFinite(core.sectionMm2) || core.sectionMm2 <= 0) continue;
+counts.set(core.sectionMm2, (counts.get(core.sectionMm2) || 0) + 1);
+}
+const composition = [...counts.entries()].map(([section, count]) => count + "×" + routingCableSectionText(section)).join("+");
+return { key: [data.execution, composition].join("|"), label: [data.execution, composition].filter(Boolean).join(" ") };
+}
+function routingCableTypeSummary(cables = []) {
+const groups = new Map();
+for (const cable of cables) {
+const type = routingCableTypeOf(cable.profileSnapshot);
+let group = groups.get(type.key);
+if (!group) {
+group = { key: type.key, label: type.label, cableIds: [], reserveCableIds: [], installedM: 0, purchaseExtraM: 0, purchaseM: 0, missing: [] };
+groups.set(type.key, group);
+}
+group.cableIds.push(cable.cableId);
+if (cable.status === "reserve") group.reserveCableIds.push(cable.cableId);
+for (const field of ["installedM", "purchaseExtraM", "purchaseM"]) {
+group[field] = group[field] === null || cable[field] == null ? null : group[field] + cable[field];
+}
+group.missing.push(...(cable.missing || []).map(field => ({ cableId: cable.cableId, field })));
+}
+return [...groups.values()].map(group => {
+let purchaseRoundedM = null;
+if (group.purchaseM != null) {
+const scaled = group.purchaseM * 10, nearest = Math.round(scaled);
+purchaseRoundedM = Math.ceil(Math.abs(scaled - nearest) <= Number.EPSILON * Math.max(1, Math.abs(scaled)) * 4 ? nearest : scaled) / 10;
+}
+return { ...group, purchaseRoundedM, roundingM: purchaseRoundedM == null ? null : purchaseRoundedM - group.purchaseM };
+}).sort((a, b) => (a.key === "none" ? 1 : 0) - (b.key === "none" ? 1 : 0) || (b.purchaseM ?? -1) - (a.purchaseM ?? -1) || a.label.localeCompare(b.label, "ru"));
+}
 function routingOutputValue(value, digits = 3) {
 if (typeof value === "number" && Number.isFinite(value)) {
 if (value !== 0 && Math.abs(value) < 10 ** -digits) return new Intl.NumberFormat("ru-RU",{maximumSignificantDigits:3,notation:Math.abs(value)<1e-6?"scientific":"standard",useGrouping:false}).format(value);
@@ -83772,6 +83814,7 @@ return true;
 function heading(){
 body.replaceChildren(uiEl("div",{class:"routing-actions"},[
 uiButton(w.passports,{attrs:{"data-calculation-page":"library"},on:{click:()=>{mode="library";render();}}}),
+uiButton(w.summary,{attrs:{"data-calculation-page":"summary"},on:{click:()=>{mode="summary";render();}}}),
 uiButton(w.journal,{attrs:{"data-calculation-page":"journal"},on:{click:()=>{mode="journal";render();}}}),
 uiButton(w.allowances,{attrs:{"data-calculation-page":"allowances"},on:{click:()=>{mode="allowances";render();}}}),
 uiButton(w.electrical,{attrs:{"data-calculation-page":"electrical"},on:{click:()=>{mode="electrical";render();}}}),
@@ -83897,13 +83940,37 @@ const next={...values};for(const {field,number,choice} of controls){if(choice.va
 const patch=cable?{put:{routingCables:[{...cable,allowance:next}]}}:{settings:next};if(commit({patch},w.allowances,p))render();
 });body.append(form);
 }
-function journal(){
-const p=project(), words=strings.routingOutput;
-const reports=routingWorkspaceChecks.reports(p);
+function quantitySnapshot(){
+const p=project(),reports=routingWorkspaceChecks.reports(p);
 if(quantityView?.project!==p || quantityView?.reports!==reports){
 quantityView={project:p,reports,snapshot:buildRoutingOutputSnapshot(p,{reports,readonly:!appAllows("checkRouting",api.getState()),print:false})};
 }
-const snapshot=quantityView.snapshot, schedule=snapshot.schedule;
+return quantityView.snapshot;
+}
+function summary(){
+const snapshot=quantitySnapshot(), schedule=snapshot.schedule;
+body.append(uiEl("p",{class:"routing-note",text:w.summaryHint}));
+if(!schedule?.cables?.length){body.append(uiEl("p",{attrs:{"data-cable-summary-empty":""},text:w.emptySummary}));return;}
+const rows=routingCableTypeSummary(schedule.cables);
+const head=uiEl("thead",{},[uiEl("tr",{},w.summaryHeaders.map(label=>uiEl("th",{text:label,attrs:{scope:"col"}})))]);
+const tbody=uiEl("tbody");
+for(const row of rows){
+const cells=[row.label,row.cableIds.length,row.reserveCableIds.length,routingOutputCell(row.installedM),routingOutputCell(row.purchaseExtraM),routingOutputCell(row.purchaseM),routingOutputCell(row.purchaseRoundedM)];
+const tr=uiEl("tr",{attrs:{"data-cable-type":row.key}});
+cells.forEach((value,index)=>tr.append(uiEl(index?"td":"th",{text:String(value),attrs:index?{}:{scope:"row"}})));
+tbody.append(tr);
+}
+const table=uiEl("table",{class:"routing-led-table routing-output-table routing-procurement-table"},[head,tbody]);
+body.append(uiEl("div",{class:"routing-led-table-wrap",attrs:{tabindex:"0",role:"region","aria-label":w.summary}},[table]));
+const allPurchasesKnown=rows.every(row=>row.purchaseRoundedM!=null);
+const purchase=allPurchasesKnown?rows.reduce((sum,row)=>sum+row.purchaseRoundedM,0):null;
+const cables=rows.reduce((sum,row)=>sum+row.cableIds.length,0);
+body.append(uiEl("p",{class:"routing-note",attrs:{"data-cable-summary-total":""},text:text("routingCalculation.summaryStatus",{types:rows.length,cables,purchase:routingOutputCell(purchase)})}));
+if(schedule.report)body.append(uiEl("p",{class:"routing-note",text:strings.routingOutput.quantityMethod+" · "+schedule.report.methodVersion}));
+}
+function journal(){
+const words=strings.routingOutput;
+const snapshot=quantitySnapshot(), schedule=snapshot.schedule;
 body.append(uiEl("div",{class:"routing-actions"},[uiButton(words.title,{attrs:{"data-routing-output-open":""},on:{click:()=>exportRoutingDialog(api,snapshot)}})]));
 if (schedule) body.append(uiEl("p",{attrs:{"data-quantity-status":schedule.report.status},text:w[schedule.report.status]}));
 if (!snapshot.tables.some(table=>table.kind==="journal" && table.rows.length)) body.append(uiEl("p",{text:w.emptyJournal}));
@@ -84206,7 +84273,7 @@ if(editable())return;
 for(const element of body.querySelectorAll('form input, form select, form button'))element.disabled=true;
 if(!body.querySelector('[data-calculation-readonly]'))body.append(uiEl("p",{attrs:{"data-calculation-readonly":""},text:w.readonly}));
 }
-function render(){if(closed)return;if(placement.job&&(mode!=='placement'||project()!==placement.base||!editable())){stopPlacement();placement.notice=w.staleResult;}heading();if(mode==="journal")journal();else if(mode==="allowances")allowances();else if(mode==="method")method();else if(mode==="electrical")electrical();else if(mode==="led")led();else if(mode==="ledWiring")ledWiring();else if(mode==="placement")powerSupplyPlacement();else library();readonlyFields();}
+function render(){if(closed)return;if(placement.job&&(mode!=='placement'||project()!==placement.base||!editable())){stopPlacement();placement.notice=w.staleResult;}heading();if(mode==="summary")summary();else if(mode==="journal")journal();else if(mode==="allowances")allowances();else if(mode==="method")method();else if(mode==="electrical")electrical();else if(mode==="led")led();else if(mode==="ledWiring")ledWiring();else if(mode==="placement")powerSupplyPlacement();else library();readonlyFields();}
 unsubscribe=api.subscribe((state,changed)=>{if(("project" in changed||"layout" in changed)&&mode!=="editor")render();else if("layout" in changed&&mode==="editor"){if(editable()){for(const element of body.querySelectorAll("form input, form select, form button"))element.disabled=false;body.querySelector("[data-calculation-readonly]")?.remove();}else readonlyFields();}});render();modal.card.querySelector("[data-routing-calculation-close]").focus({preventScroll:true});return {close};
 }
 
@@ -100562,7 +100629,7 @@ function showList() {
 const state = getState();
 left.replaceChildren(uiEl("h2", { text: words.title })); syncPaneClose();
 const actions=uiEl("div",{class:"routing-panel-actions",attrs:{role:"group","aria-label":words.panelActions}});
-if(appAllows("viewRouting",state))actions.append(uiButton(strings.routingCalculation.passports,{attrs:{"data-routing-passports":""},on:{click:()=>openRoutingCalculation(api)}}),uiButton(strings.routingCalculation.journal,{attrs:{"data-routing-journal":""},on:{click:()=>openRoutingCalculation(api,{page:"journal"})}}),uiButton(strings.routingCalculation.allowances,{attrs:{"data-routing-allowances":""},on:{click:()=>openRoutingCalculation(api,{page:"allowances"})}}));
+if(appAllows("viewRouting",state))actions.append(uiButton(strings.routingCalculation.passports,{attrs:{"data-routing-passports":""},on:{click:()=>openRoutingCalculation(api)}}),uiButton(strings.routingCalculation.summary,{attrs:{"data-routing-summary":""},on:{click:()=>openRoutingCalculation(api,{page:"summary"})}}),uiButton(strings.routingCalculation.journal,{attrs:{"data-routing-journal":""},on:{click:()=>openRoutingCalculation(api,{page:"journal"})}}),uiButton(strings.routingCalculation.allowances,{attrs:{"data-routing-allowances":""},on:{click:()=>openRoutingCalculation(api,{page:"allowances"})}}));
 const schemes = routingSelectControl(schemesInOrder(state.project).map(scheme => [scheme.id, scheme.name]), state.schemeId, event => setState({ schemeId: event.target.value }));
 const search = uiEl("input", { class: "ui-input", type:"search", value: query, placeholder: words.search, attrs: { "aria-label": words.search }, on: { input: event => { query = event.target.value; showRows(); paint(); } } });
 const systems = routingSelectControl([["", words.all], ...ROUTING_SYSTEMS.map(key => [key, words.systems[key]])], system, event => { system = event.target.value; showRows(); paint(); });
