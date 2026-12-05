@@ -213,6 +213,7 @@ const routingPrintFont = (size,weight) => drawFont(size,weight,fontFamilyOf(FONT
 const ROUTING_TABLE_WIDTHS = {
   routeLegend:[.08,.32,.46,.14],
   routeSegments:[.14,.30,.26,.12,.18],
+  routeDecisions:[.14,.09,.22,.13,.06,.08,.09,.09,.10],
   journal:[.12,.094,.057,.065,.056,.062,.066,.07,.069,.07,.19,.081],
   procurement:[.27,.09,.075,.075,.075,.104,.098,.10,.113],
   powerGroups:[.10,.10,.25,.12,.09,.14,.20],

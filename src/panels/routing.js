@@ -2,6 +2,7 @@ import {openEquipmentNodeUnit} from "./equipmentElectrical.js";
 import { openEquipmentWindow } from "./equipment.js";
 import { routingCableCoreDialog, routingTerminalDialog, routingPortSignalsDialog, routingTraceDialog, routingTraceLinesForMark } from "./routingTerminals.js";
 import { routingNetworkDialog, routingSeparationDialog, routingZoneDialog } from "./routingNetwork.js";
+import { routingDecisionDialog } from "./routingDecisions.js";
 import { routingJunctionPatch, splitCableAtJunction } from "../routing/junctions.js";
 import { openElectricalProject } from "./electricalProject.js";
 import { electricalAccessOf, electricalMarkIsPhysical, electricalGroupRows } from "../routing/electricalProject.js";
@@ -546,6 +547,31 @@ function mountRouting(host, api) {
       for (const item of owners) box.append(uiButton(item.label + " · " + words[item.status], { class: "ui-btn routing-cable", attrs: { "data-routing-shared-cable": item.id }, on: { click: () => { cancelForm(false); editSelection = null; revealProperties(); setState({ routingSelection: { kind: "cable", id: item.id }, ...(item.schemeId && item.schemeId !== "0" ? { schemeId: item.schemeId } : {}) }); } } }));
       right.append(box);
     }
+    // Решения по общему пути: действующее решение видно своей ступенью, а для
+    // пары из замечания предлагается принять новое. Правило «общий участок
+    // запрещён» закрывает именно решение, а не общий узел само по себе.
+    const cableDecisions = (data?.decisions || []).filter(decision => decision.cableIds.includes(cable.id));
+    const partners = new Map();
+    for (const issue of data?.problems || []) {
+      if (!["sharedPathForbidden", "sharedPathUnknown"].includes(issue.code)) continue;
+      const pair = [...new Set((issue.refs || []).filter(ref => ref.collection === "routingCables").map(ref => ref.id))];
+      if (!pair.includes(cable.id)) continue;
+      const partner = pair.find(id => id !== cable.id);
+      if (partner && !cableDecisions.some(decision => decision.cableIds.includes(partner))) partners.set(partner, issue);
+    }
+    if (cableDecisions.length || partners.size) {
+      const box = uiEl("div", { class: "routing-decisions", attrs: { "data-routing-decisions": cable.id } });
+      box.append(uiEl("p", { text: words.decisions.title }));
+      for (const decision of cableDecisions) {
+        const otherLabel = decision.cableIds.filter(id => id !== cable.id).map(id => data.cables.find(row => row.id === id)?.label || "К-" + id).join(", ");
+        box.append(uiButton((words.decisions.states[decision.state] || decision.state) + " · " + otherLabel, { class: "ui-btn routing-cable" + (decision.state === "current" ? "" : " is-stale"), attrs: { "data-routing-decision": decision.id }, on: { click: () => routingDecisionDialog(api, { decisionId: decision.id }) } }));
+      }
+      for (const [partner] of partners) {
+        const partnerLabel = data.cables.find(row => row.id === partner)?.label || "К-" + partner;
+        box.append(uiButton(words.decisions.create + " · " + partnerLabel, { class: "ui-btn", attrs: { "data-routing-decision-create": partner }, on: { click: () => routingDecisionDialog(api, { cableIds: [cable.id, partner] }) } }));
+      }
+      right.append(box);
+    }
     const contacts = routingCableContacts(api, cable);
     if (contacts) right.append(contacts);
     const actions=uiEl("div",{class:"routing-panel-actions",attrs:{role:"group","aria-label":words.panelActions}});right.append(actions);
@@ -919,6 +945,11 @@ function mountRouting(host, api) {
         const actions = uiEl("div", { class: "routing-panel-actions" });
         actions.append(uiButton(words.issueShowPlan, { class: "ui-btn", attrs: { "data-routing-issue-plan": group.key }, on: { click: () => focusIssue(first, "plan") } }));
         if (typeof volumeRoutingOverlay === "function") actions.append(uiButton(words.issueShowVolume, { class: "ui-btn", attrs: { "data-routing-issue-volume": group.key }, on: { click: () => focusIssue(first, "volume") } }));
+        // Общий путь закрывается локальным решением пары кабелей — дверь стоит
+        // прямо у замечания, но само замечание остаётся, пока решения нет.
+        const sharedIssue = group.issues.find(issue => ["sharedPathForbidden", "sharedPathUnknown"].includes(issue.code));
+        const sharedPair = sharedIssue ? [...new Set((sharedIssue.refs || []).filter(ref => ref.collection === "routingCables").map(ref => ref.id))] : [];
+        if (sharedPair.length >= 2 && appAllows("editRouting", state)) actions.append(uiButton(words.decisions.create, { class: "ui-btn", attrs: { "data-routing-decision-pair": sharedPair.join(":") }, on: { click: () => routingDecisionDialog(api, { cableIds: sharedPair }) } }));
         inner.append(actions, issueCard(first, target));
         if (group.kind === "place") inner.append(uiButton(words.issueShowPlace, { attrs: { "data-routing-issue-place": group.key }, on: { click: () => focusIssue(first) } }));
         const pairRows = group.issues.slice(0, 40);

@@ -2,7 +2,7 @@ import {effectiveMarkGeometry,effectiveMarkPath,effectiveCeilingSurfaces,mountin
 import { routingSeparationBetween, routingSharedSpan } from "./networkData.js";
 import { schemeAnchorOriginMm, findScheme, wallHeightOf, planFractionToMm, markPlace, outlineSlopes, outlineHasCeiling, roomHasFloor, pointInOutline, schemeAnchorOf, outlinesInOrder, openingsInWall } from "../model.js";
 import { slopeProfile, slopesHeightAt, slopePlane } from "../slopes.js";
-import { routingState, routingIssue, routingInputStamp, routingConstraintValid } from "./model.js";
+import { routingState, routingIssue, routingInputStamp, routingConstraintValid, routingDecisionValid, routingDecisionStamp } from "./model.js";
 
 const ROUTING_EPS_MM = 0.001;
 const routingXYZDistance = (a, b) => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
@@ -43,7 +43,7 @@ function routingCeiling(project, schemeId, point, surfaces) {
 
 function routingGeomIssue(code, collection, id, field = "", extraRefs = []) {
   const issue = routingIssue(code, field, [{ collection, id }, ...extraRefs]);
-  return { ...issue, key: ["routing", code, collection, id, field].join(":"), severity: ["height", "datum", "alignment", "scale", "passage", "surface", "distanceMissing", "connectionPosition"].includes(code) ? "incomplete" : "error" };
+  return { ...issue, key: ["routing", code, collection, id, field].join(":"), severity: ["height", "datum", "alignment", "scale", "passage", "surface", "distanceMissing", "connectionPosition", "decisionStale", "decisionInvalid"].includes(code) ? "incomplete" : "error" };
 }
 
 // Подтверждение XY связано с введённой привязкой, калибровкой и началом плана.
@@ -177,7 +177,7 @@ export function buildRoutingGeometry(project, options = {}) {
   const cached = cache.get(project);
   if (cached) return cached;
   const state = routingState(project);
-  const stamp = fast ? null : routingInputStamp({ nodes: state.routingNodes, segments: state.routingSegments, schemes: project.schemes, settings: state.routingSettings, outlines: project.outlines, rooms: project.rooms, walls: project.walls, marks: project.marks, objects: project.schemeObjects, mountingConnections:project.mountingConnections, objectMountSections:project.objectMountSections, objectVolumes:project.objectVolumes, constraints: state.routingConstraints, cables: state.routingCables, lines: state.routingLines });
+  const stamp = fast ? null : routingInputStamp({ nodes: state.routingNodes, segments: state.routingSegments, schemes: project.schemes, settings: state.routingSettings, outlines: project.outlines, rooms: project.rooms, walls: project.walls, marks: project.marks, objects: project.schemeObjects, mountingConnections:project.mountingConnections, objectMountSections:project.objectMountSections, objectVolumes:project.objectVolumes, constraints: state.routingConstraints, decisions: state.routingDecisions, cables: state.routingCables, lines: state.routingLines });
   if (!fast && routingGeometryCache?.stamp === stamp) return routingGeometryCache.geometry;
   const surfaces = routingSurfaces(project);
   const problems = [];
@@ -217,6 +217,7 @@ export function buildRoutingGeometry(project, options = {}) {
   geometry.obstacles = [...state.routingConstraints.map(c => ({ ...c })), ...(project.walls || []).map(wall => ({ id: wall.id, kind: "wall", schemeId: wall.schemeId, geometry: { pointsMm: routingWallPolygon(wall) } }))];
   if (!fast) {
     geometry.problems.push(...routingConstraintProblems(project, geometry));
+    geometry.problems.push(...routingDecisionProblems(project));
     routingGeometryCache = { stamp, geometry };
   }
   cache.set(project, geometry);
@@ -375,21 +376,132 @@ function routingClosestCablePair(firstSpans, secondSpans) {
 }
 
 /** Длина параллельного соседства ближе предела — контекст правила, а не
- * решение о допустимости. */
+ * решение о допустимости. Считается продольное перекрытие отрезков, а не
+ * длина одного из них: подходы к одному прибору с противоположных сторон
+ * встречаются в точке и параллельного хода не дают. */
 function routingParallelLength(firstSpans, secondSpans, limit) {
   let total = 0;
   for (const first of firstSpans) for (let i = 1; i < first.points.length; i++) {
     const a = first.points[i - 1], b = first.points[i];
     const ulen = routingXYZDistance(a, b);
     if (!ulen) continue;
-    let nearest = Infinity, parallel = false;
+    const ux = (b.x - a.x) / ulen, uy = (b.y - a.y) / ulen, uz = (b.z - a.z) / ulen;
+    const intervals = [];
     for (const second of secondSpans) for (let j = 1; j < second.points.length; j++) {
       const info = routingSegmentNearest(a, b, second.points[j - 1], second.points[j]);
-      if (info.distance < nearest) { nearest = info.distance; parallel = info.angleDeg <= 25; }
+      if (info.distance >= limit || info.angleDeg > 25) continue;
+      const at = p => (p.x - a.x) * ux + (p.y - a.y) * uy + (p.z - a.z) * uz;
+      const t1 = at(second.points[j - 1]), t2 = at(second.points[j]);
+      const low = Math.max(0, Math.min(t1, t2)), high = Math.min(ulen, Math.max(t1, t2));
+      if (high - low > ROUTING_EPS_MM) intervals.push([low, high]);
     }
-    if (parallel && nearest < limit) total += ulen;
+    intervals.sort((left, right) => left[0] - right[0]);
+    let current = null;
+    for (const [low, high] of intervals) {
+      if (!current) current = [low, high];
+      else if (low <= current[1] + ROUTING_EPS_MM) current[1] = Math.max(current[1], high);
+      else { total += current[1] - current[0]; current = [low, high]; }
+    }
+    if (current) total += current[1] - current[0];
   }
   return total;
+}
+
+// Пары участков двух кабелей, которые физически лежат на одной оси. Именно
+// они дают «общий путь»; решение проектировщика привязывается к ним.
+function routingSharedSegmentPairs(firstSpans, secondSpans) {
+  const pairs = [];
+  for (const first of firstSpans) for (const second of secondSpans)
+    if (routingSharedSpan(first.points, second.points)) pairs.push([first.id, second.id]);
+  return pairs;
+}
+
+function routingDecisionKey(first, second) {
+  return first < second ? first + "|" + second : second + "|" + first;
+}
+
+// Действующие решения: запись цела и геометрия с момента принятия не менялась.
+// Устаревшее решение ничего не закрывает — конфликт возвращается, а рядом
+// встаёт замечание «проверьте решение повторно».
+function routingActiveDecisions(project) {
+  const index = new Map();
+  for (const decision of project.routingDecisions || []) {
+    if (!routingDecisionValid(decision) || routingDecisionStamp(project, decision) !== decision.geometryStamp) continue;
+    const key = routingDecisionKey(decision.cableIds[0], decision.cableIds[1]);
+    if (!index.has(key)) index.set(key, []);
+    index.get(key).push(new Set(decision.segmentIds));
+  }
+  return index;
+}
+
+// Решение закрывает общий путь только той пары участков, которая в нём
+// названа. Общий участок, появившийся где-то ещё или выросший за границы
+// решения, снова показывается конфликтом.
+function routingDecisionCovers(index, firstCableId, secondCableId, firstSegmentId, secondSegmentId) {
+  const entries = index.get(routingDecisionKey(firstCableId, secondCableId));
+  return !!entries && entries.some(segments => segments.has(firstSegmentId) && segments.has(secondSegmentId));
+}
+
+function routingDecisionProblems(project) {
+  const issues = [];
+  const cableRefs = decision => (decision?.cableIds || []).filter(id => (project.routingCables || []).some(cable => cable.id === id)).map(id => ({ collection: "routingCables", id }));
+  for (const decision of project.routingDecisions || []) {
+    if (!routingDecisionValid(decision)) { issues.push(routingGeomIssue("decisionInvalid", "routingDecisions", decision?.id, "", cableRefs(decision))); continue; }
+    if (routingDecisionStamp(project, decision) !== decision.geometryStamp) {
+      // Клик по замечанию ведёт к кабелю решения: там его карточка и
+      // перепроверка. Само замечание называет решение, а не пару кабелей.
+      issues.push({ ...routingGeomIssue("decisionStale", "routingDecisions", decision.id, "geometryStamp", cableRefs(decision)),
+        evidence: { cableIds: decision.cableIds, segmentIds: decision.segmentIds, method: decision.method, author: decision.author } });
+    }
+  }
+  return issues;
+}
+
+// Границы общей прокладки на участке первой полилинии: перекрытие второй.
+function routingSharedRun(first, second) {
+  if (!routingSharedSpan(first, second)) return null;
+  for (let i = 1; i < first.length; i++) {
+    const a = first[i - 1], b = first[i];
+    const length = routingXYZDistance(a, b);
+    if (!length) continue;
+    const ux = (b.x - a.x) / length, uy = (b.y - a.y) / length, uz = (b.z - a.z) / length;
+    const project = point => {
+      const along = (point.x - a.x) * ux + (point.y - a.y) * uy + (point.z - a.z) * uz;
+      return { along, distance: Math.hypot(point.x - (a.x + ux * along), point.y - (a.y + uy * along), point.z - (a.z + uz * along)) };
+    };
+    let low = Infinity, high = -Infinity;
+    for (let j = 1; j < second.length; j++) {
+      const start = project(second[j - 1]), end = project(second[j]);
+      if (start.distance > ROUTING_EPS_MM || end.distance > ROUTING_EPS_MM) continue;
+      low = Math.min(low, start.along, end.along);
+      high = Math.max(high, start.along, end.along);
+    }
+    const from = Math.max(0, low), to = Math.min(length, high);
+    if (to - from > ROUTING_EPS_MM) return { lengthMm: to - from,
+      fromMm: { x: a.x + ux * from, y: a.y + uy * from, z: a.z + uz * from },
+      toMm: { x: a.x + ux * to, y: a.y + uy * to, z: a.z + uz * to } };
+  }
+  return null;
+}
+
+/** Общие отрезки двух кабелей — материал для локального решения и границы,
+ * которые оно закрывает. Пустой ответ значит «решать нечего». */
+export function routingSharedDecisionRuns(project, firstCableId, secondCableId, geometry = buildRoutingGeometry(project, { constraints: false })) {
+  const segmentById = new Map(geometry.segments.map(segment => [segment.id, segment]));
+  const spansOf = cable => !cable ? [] : cable.walk.map(step => {
+    const segment = segmentById.get(step.segmentId);
+    if (!segment?.points.length) return null;
+    return { id: segment.id, points: step.reverse ? [...segment.points].reverse() : segment.points };
+  }).filter(Boolean);
+  const cables = project.routingCables || [];
+  const first = spansOf(cables.find(cable => cable.id === firstCableId));
+  const second = spansOf(cables.find(cable => cable.id === secondCableId));
+  const runs = [];
+  for (const a of first) for (const b of second) {
+    const run = routingSharedRun(a.points, b.points);
+    if (run) runs.push({ first: a.id, second: b.id, ...run });
+  }
+  return runs;
 }
 
 /** Точки, где полилиния проходит внутри стены (не касается грани). */
@@ -463,6 +575,7 @@ function routingPassageFits(points, passage, endpoints) {
 
 function routingConstraintProblems(project, geometry) {
   const issues = []; const state = routingState(project);
+  const decisions = routingActiveDecisions(project);
   const constraints = state.routingConstraints.filter(c => {
     if (routingConstraintValid(c)) return true;
     issues.push(routingGeomIssue("input", "routingConstraints", c.id, "geometry")); return false;
@@ -594,7 +707,8 @@ function routingConstraintProblems(project, geometry) {
         continue;
       }
       const limit = separation.distanceMm;
-      const shared = spans.some(a=>otherSpans.some(b=>routingSharedSpan(a.points,b.points)));
+      const sharedPairs = routingSharedSegmentPairs(spans, otherSpans);
+      const shared = sharedPairs.length > 0;
       if (separation.contextMissing) {
         const rule = separation.pairs.find(pair => pair.origin === "context");
         issues.push({ ...routingGeomIssue("separationRuleContext", "routingCables", cable.id, "cable:" + other.id, [{ collection: "routingCables", id: other.id }]),
@@ -615,7 +729,11 @@ function routingConstraintProblems(project, geometry) {
             segments: [nearest?.segmentId || null, nearest?.otherSegmentId || null], pointMm: nearest?.pointMm || null } });
       }
       if (entryProven) continue;
-      if(shared && separation.sharedPath!=="allowed")issues.push({...routingGeomIssue(separation.sharedPath==="forbidden"?"sharedPathForbidden":"sharedPathUnknown","routingCables",cable.id,"cable:"+other.id,[{collection:"routingCables",id:other.id}]),severity:separation.sharedPath==="forbidden"?"error":"incomplete"});
+      // Локальное проектное решение закрывает общий путь только своих двух
+      // кабелей и только названных участков. Всё, что вне решения, — правило
+      // действует в полном объёме.
+      if(shared && separation.sharedPath!=="allowed" && !sharedPairs.every(([first, second]) => routingDecisionCovers(decisions, cable.id, other.id, first, second)))
+        issues.push({...routingGeomIssue(separation.sharedPath==="forbidden"?"sharedPathForbidden":"sharedPathUnknown","routingCables",cable.id,"cable:"+other.id,[{collection:"routingCables",id:other.id}]),severity:separation.sharedPath==="forbidden"?"error":"incomplete"});
       // Общий путь — отдельное замечание; расстояние для совпавшей геометрии
       // ничего не говорит о сближении.
       if (shared) continue;
@@ -630,8 +748,14 @@ function routingConstraintProblems(project, geometry) {
       const angleDeg = nearest?.angleDeg ?? 0;
       // Параллельное соседство — принятое ограничение; локальное пересечение
       // одним числом не решается и остаётся предметом проверки, а не ошибкой.
-      const kind = angleDeg <= 25 ? "parallel" : angleDeg >= 60 ? "crossing" : "oblique";
+      let kind = angleDeg <= 25 ? "parallel" : angleDeg >= 60 ? "crossing" : "oblique";
       const parallelLengthMm = kind === "parallel" ? routingParallelLength(spans, otherSpans, limit) : 0;
+      // Подходы к одному прибору с противоположных сторон встречаются в точке:
+      // продольного соседства нет, это не параллельная прокладка и не разрыв.
+      if (kind === "parallel" && parallelLengthMm <= ROUTING_EPS_MM) {
+        if (sharedEquipment) continue;
+        kind = "crossing";
+      }
       const explicit = separation.pairs.find(pair => pair.origin === "explicit");
       const appliedScreen = separation.screens.find(pair => pair.screen?.status === "verified" && pair.screen?.source && pair.screen?.scope)?.screen;
       const evidence = { distanceMm: distance, limitMm: limit, angleDeg, parallelLengthMm, kind,

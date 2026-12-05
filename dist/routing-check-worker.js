@@ -464,9 +464,11 @@ return true;
 }
 
 // src/routing/model.js
-const ROUTING_COLLECTIONS = Object.freeze(["routingNodes", "routingSegments", "routingLines", "routingCables", "routingConstraints", "routingProfiles", "routingLedSections", "routingReports", "routingTerminals"]);
+const ROUTING_COLLECTIONS = Object.freeze(["routingNodes", "routingSegments", "routingLines", "routingCables", "routingConstraints", "routingProfiles", "routingLedSections", "routingReports", "routingTerminals", "routingDecisions"]);
 const ROUTING_FIELDS = Object.freeze([...ROUTING_COLLECTIONS, "routingSettings", "routingVersion"]);
 const ROUTING_SYSTEMS = ROUTING_NETWORK_SYSTEMS;
+const ROUTING_DECISION_KINDS = Object.freeze(["sharedRoute"]);
+const ROUTING_DECISION_METHODS = Object.freeze(["separateConduit", "separateSleeve", "grooveDivider", "staggered", "other"]);
 const ROUTING_ID_OWNERS = [
 { key: "routingTerminals", refs: { nodeId: "routingNodes" }, paths: { "contacts.*.portId": "routingPorts" } },
 { key: "routingNodes", refs: { schemeId: "schemes" }, nested: "ports", nestedKey: "routingPorts", paths: { "host.markId": "marks", "host.objectId": "schemeObjects", "host.wallId": "walls", "data.equipmentId": "equipment", "data.equipmentUnitId":"equipmentUnits", "ports.*.ioBinding.equipmentFunctionId":"equipmentFunctions", "ports.*.ioBinding.moduleMarkId": "marks" } },
@@ -480,6 +482,7 @@ const ROUTING_ID_OWNERS = [
 "settings.modbus.repeaters.*.from.nodeId": "routingNodes", "settings.modbus.repeaters.*.from.portId": "routingPorts",
 "settings.modbus.repeaters.*.to.nodeId": "routingNodes", "settings.modbus.repeaters.*.to.portId": "routingPorts" } },
 { key: "routingCables", refs: { profileId: "routingProfiles" }, paths: { "from.nodeId": "routingNodes", "from.portId": "routingPorts", "to.nodeId": "routingNodes", "to.portId": "routingPorts", "walk.*.segmentId": "routingSegments", "roles.*.lineId": "routingLines", "roles.*.coreMap.*.from.nodeId": "routingNodes", "roles.*.coreMap.*.from.portId": "routingPorts", "roles.*.coreMap.*.to.nodeId": "routingNodes", "roles.*.coreMap.*.to.portId": "routingPorts", "profileSnapshot.id": "routingProfiles", "profileSnapshot.equipmentId": "equipment" } },
+{ key: "routingDecisions", lists: { cableIds: "routingCables", segmentIds: "routingSegments" }, paths: { "runs.*.first": "routingSegments", "runs.*.second": "routingSegments" } },
 { key: "routingConstraints", refs: { schemeId: "schemes" }, paths: { "geometry.wallId": "walls", "geometry.schemeId": "schemes", "geometry.toSchemeId": "schemes", "geometry.nodeId": "routingNodes" } },
 { key: "routingProfiles", refs: { equipmentId: "equipment" }, paths: { "data.equipmentId": "equipment" } },
 { key: "routingLedSections", refs: { equipmentUnitId:"equipmentUnits", markId: "marks", powerSupplyNodeId: "routingNodes", controllerNodeId: "routingNodes" }, lists: { feedNodeIds: "routingNodes" }, paths: { "profileSnapshot.id": "routingProfiles", "profileSnapshot.equipmentId": "equipment", "calculation.feedShares.*.nodeId": "routingNodes", "channelMap.*.functionId":"equipmentFunctions", "channelMap.*.nodeId": "routingNodes", "channelMap.*.portId": "routingPorts" } },
@@ -668,11 +671,30 @@ return access&&typeof access==="object"&&!Array.isArray(access)&&["unknown","acc
 function routingIoBindingValid(binding) {
 return binding&&typeof binding==="object"&&!Array.isArray(binding)&&typeof binding.moduleMarkId==="string"&&/^(0|[1-9][0-9]*)$/.test(binding.moduleMarkId)&&["input","output","bus"].includes(binding.direction)&&typeof binding.channel==="string"&&!!binding.channel.trim()&&["draft","verified"].includes(binding.status)&&["terminal","source"].every(key=>binding[key]==null||typeof binding[key]==="string")&&(binding.status!=="verified"||typeof binding.source==="string"&&!!binding.source.trim());
 }
+function routingDecisionValid(item) {
+const ref = id => typeof id === "string" && /^[1-9][0-9]*$/.test(id);
+return item && typeof item === "object" && !Array.isArray(item) && routingJsonValid(item)
+&& ROUTING_DECISION_KINDS.includes(item.kind)
+&& Array.isArray(item.cableIds) && item.cableIds.length === 2 && item.cableIds.every(ref) && item.cableIds[0] !== item.cableIds[1]
+&& Array.isArray(item.segmentIds) && item.segmentIds.length >= 2 && item.segmentIds.every(ref) && new Set(item.segmentIds).size === item.segmentIds.length
+&& ROUTING_DECISION_METHODS.includes(item.method)
+&& (item.separationMm == null || Number.isFinite(item.separationMm) && item.separationMm >= 0)
+&& (item.note == null || typeof item.note === "string")
+&& typeof item.author === "string" && !!item.author.trim()
+&& typeof item.createdAt === "string" && !!item.createdAt.trim()
+&& item.project && item.project.status === "accepted" && typeof item.project.at === "string"
+&& item.installation && ["unknown", "confirmed"].includes(item.installation.status)
+&& item.equipment && ["unknown", "compatible", "incompatible"].includes(item.equipment.status)
+&& Array.isArray(item.runs) && item.runs.length > 0 && item.runs.every(run => run && typeof run.first === "string" && typeof run.second === "string" && Number.isFinite(run.lengthMm)
+&& [run.fromMm, run.toMm].every(point => point && [point.x, point.y, point.z].every(Number.isFinite)))
+&& typeof item.geometryStamp === "string" && !!item.geometryStamp;
+}
 function routingRecordValid(kind, item) {
 if(kind==="routingTerminals")return routingTerminalRecordValid(item);
 if(kind==="routingNodes"&&Array.isArray(item.ports)&&item.ports.some(port=>port.requiredSignals!=null&&(!Array.isArray(port.requiredSignals)||new Set(port.requiredSignals).size!==port.requiredSignals.length||port.requiredSignals.some(signal=>typeof signal!=="string"||!signal.trim()))))return false;
 if(kind==="routingLines"&&!routingNetworkSettingsValid(item.settings))return false;
 if(kind==="routingLines"&&item.settings?.powerGroup!=null&&!routingPowerGroupValid(item.settings.powerGroup))return false;
+if(kind==="routingDecisions")return routingDecisionValid(item);
 if(kind==="routingNodes"&&(item.data?.serviceAccess!=null&&!routingServiceAccessValid(item.data.serviceAccess)||Array.isArray(item.ports)&&item.ports.some(port=>port.ioBinding!=null&&!routingIoBindingValid(port.ioBinding))))return false;
 if (!routingJsonValid(item) || !/^[1-9][0-9]*$/.test(item.id) || !Number.isSafeInteger(Number(item.id)) || !routingEveryEndpoint(kind, item, routingEndpointValid)) return false;
 if (kind === "routingNodes" && item.data?.connectionDraft === true) {
@@ -828,6 +850,22 @@ profiles:(project.routingProfiles||[]).filter(p=>profileIds.has(p.id))});
 routingRouteScopeCache.values.set(key,scopeStamp);
 }
 return "route:2:"+scopeStamp+":"+routingStampDigest({nodes,segments:segments.map(({locked,...s})=>s),walk:cable.walk,from:cable.from,to:cable.to,roles:cable.roles,mounts:lines.map(l=>l.settings.mount||null),constraints});
+}
+function routingDecisionStamp(project, decision) {
+const cableById = new Map((project.routingCables || []).map(cable => [cable.id, cable]));
+const segmentById = new Map((project.routingSegments || []).map(segment => [segment.id, segment]));
+const cables = (decision.cableIds || []).map(id => cableById.get(id) || null);
+const segments = (decision.segmentIds || []).map(id => segmentById.get(id) || null);
+const nodeIds = new Set(segments.flatMap(segment => segment ? [segment.fromNodeId, segment.toNodeId] : []));
+const nodes = (project.routingNodes || []).filter(node => nodeIds.has(node.id));
+const lines = (project.routingLines || []).filter(line => cables.some(cable => cable?.roles?.some(role => role.lineId === line.id)));
+return routingInputStamp({
+cables: cables.map(cable => cable && { id: cable.id, status: cable.status, from: cable.from, to: cable.to, walk: cable.walk, roles: cable.roles }),
+segments: segments.map(segment => segment && { id: segment.id, fromNodeId: segment.fromNodeId, toNodeId: segment.toNodeId, locked: segment.locked }),
+nodes: nodes.map(node => ({ id: node.id, schemeId: node.schemeId, position: node.position })),
+lines: lines.map(line => ({ id: line.id, system: line.system })),
+runs: decision.runs || [],
+});
 }
 let routingPlacementValidator=null;
 function registerRoutingPlacementValidator(validator) {
@@ -5150,6 +5188,8 @@ note: "Электрическая проверка не выполнялась."
 sheet: "Лист {page} из {count}", revision: "Редакция: {revision}", date: "Дата: {date}",
 routeMark: "У{number}", passageCode: "П{number}", constraintCode: "З{number}", routeLegend: "Обозначения плана", routeHeaders: ["Кабели / участок ленты", "Общие X / Y / Z, мм", "Фиксация"],
 routeSegments: "Участки трасс — диагностическая ведомость", routeSegmentHeaders: ["Участок", "Кабели", "X / Y / Z, мм", "Длина, м", "Фиксация"],
+routeDecisions: "Локальные решения по общему пути", routeDecisionHeaders: ["Кабели", "Участки", "Границы общей прокладки", "Способ разделения", "Просвет, мм", "Автор", "Принято проектом", "Монтаж · оборудование", "Состояние"],
+decisionRuns: "Границы: {value}", decisionInstallation: "Монтаж: {installation} · оборудование: {equipment}",
 passageMark: "Проход {number}", confirmed: "Подтверждён", unconfirmed: "Требует подтверждения",
 publicIssue: "Есть замечание в выданной копии.",
 contact: "Контакт",
@@ -5415,6 +5455,35 @@ legendRequired: "Синяя точка — обязательная точка �
 hoverMany: "{label} · ещё {count}", hoverLength: "длина {value} м",
 systemLine: "Системы: {systems}",
 sharedPath: "Общий путь с другими физическими кабелями ({count}). Выберите нужный:",
+decisions: {
+title: "Решение по общему пути",
+create: "Решение по общей штробе",
+cableList: "Кабели",
+segmentList: "Участки решения",
+run: "{length} м · {from} → {to}",
+runs: "Границы",
+method: "Способ разделения",
+methods: { separateConduit: "Отдельная гофра или труба", separateSleeve: "Отдельная гильза", grooveDivider: "Разделитель в общей штробе", staggered: "Разнесение по глубине или высоте", other: "Иное проектное решение" },
+separation: "Проектный просвет между трассами, мм",
+note: "Пояснение к решению",
+author: "Автор решения",
+createdAt: "Принято проектом",
+project: "Принято проектом",
+installation: "Фактический монтаж",
+equipment: "Совместимость оборудования",
+installationStates: { unknown: "Не подтверждён", confirmed: "Подтверждён актом" },
+equipmentStates: { unknown: "Не проверена", compatible: "Совместимо", incompatible: "Несовместимо" },
+state: "Состояние решения",
+states: { current: "Действует", stale: "Требует повторной проверки", invalid: "Ссылки потеряны — не действует" },
+save: "Принять решение",
+saved: "Решение по общему пути",
+delete: "Удалить решение",
+reverify: "Проверить и принять заново",
+hint: "Решение закрывает общий путь только этих двух кабелей и только названных участков. Вне их правила разделения действуют полностью. Оно не подтверждает монтаж и не проверяет совместимость оборудования.",
+sharedTitle: "Общий путь: {a} и {b}",
+noRuns: "Совпадающих участков не найдено — решение не требуется.",
+none: "Локальных решений нет.",
+},
 problems: {
 "contactPathMissing": "Не подтверждён непрерывный путь каждой необходимой жилы. Проверьте контакты обоих концов и клеммы коробок.",
 "contactSignalsMissing": "Не заданы все необходимые сигнальные проводники интерфейса.",
@@ -5441,7 +5510,7 @@ placementPlaces: "Нет разрешённых мест БП. Отметьте 
 plannerCancelled: "Поиск отменён; проект не изменён.", plannerBlocked: "Предложение не завершено или содержит непроходимые пары. Ничего не применено.",
 plannerChanged: "Состав предложения изменился. Постройте его заново.", plannerConfirmation: "Укажите положительные размеры и подтвердите каждый предложенный проход.",
 routeStale: "Геометрия маршрута устарела. Старый путь сохранён; постройте и примите новое предложение.",
-sharedPathForbidden: "Общий участок запрещён правилом этой пары систем.", sharedPathUnknown: "Не определено разрешение общего маршрута для этой пары систем.", sharedCableForbidden: "Совместное использование физического кабеля запрещено.", sharedCableUnknown: "Разрешение общего физического кабеля не задано.", networkRulesInvalid: "Проверьте правила: пара систем должна быть уникальной, а поля — корректными.", networkRuleUnverified: "Правило совместной прокладки пока не подтверждено источником.", networkDataMissing: "Не хватает паспортных параметров интерфейса или их подтверждения.", networkDataInvalid: "Параметры интерфейса заданы некорректно.", networkProtocolReview: "Этот интерфейс требует отдельной проверки топологии или питания по паспорту.", networkConductorsMissing: "Число назначенных проводников не соответствует числу пар или требуемой контактной цепи.", networkWiringUnknown: "Назначения жил или подключений интерфейса пока не позволяют подтвердить цепь.", networkTopologyAmbiguous: "У линии несколько путей или замкнутый контур; уточните топологию.", networkTopologyInvalid: "Соединение «точка — точка» содержит несколько потребителей или ответвление.", networkLengthUnknown: "Полная длина канала с монтажными припусками неизвестна.", networkLengthExceeded: "Длина канала превышает заданный паспортный предел.",
+sharedPathForbidden: "Общий участок запрещён правилом этой пары систем.", sharedPathUnknown: "Не определено разрешение общего маршрута для этой пары систем.", sharedCableForbidden: "Совместное использование физического кабеля запрещено.", sharedCableUnknown: "Разрешение общего физического кабеля не задано.", decisionStale: "Решение по общему пути требует повторной проверки: маршрут или названные участки изменились.", decisionInvalid: "Решение по общему пути потеряло кабели или участки. Удалите его или назначьте заново.", networkRulesInvalid: "Проверьте правила: пара систем должна быть уникальной, а поля — корректными.", networkRuleUnverified: "Правило совместной прокладки пока не подтверждено источником.", networkDataMissing: "Не хватает паспортных параметров интерфейса или их подтверждения.", networkDataInvalid: "Параметры интерфейса заданы некорректно.", networkProtocolReview: "Этот интерфейс требует отдельной проверки топологии или питания по паспорту.", networkConductorsMissing: "Число назначенных проводников не соответствует числу пар или требуемой контактной цепи.", networkWiringUnknown: "Назначения жил или подключений интерфейса пока не позволяют подтвердить цепь.", networkTopologyAmbiguous: "У линии несколько путей или замкнутый контур; уточните топологию.", networkTopologyInvalid: "Соединение «точка — точка» содержит несколько потребителей или ответвление.", networkLengthUnknown: "Полная длина канала с монтажными припусками неизвестна.", networkLengthExceeded: "Длина канала превышает заданный паспортный предел.",
 daliSharing: "Укажите документ, разные жилы и подтвердите совместимость изоляции, конструкции и оборудования.", connectionExtension: "Подтвердите добавление двух кабелей к входному модулю.", classicContacts: "Классическая цепь разорвана или контакты объединены неверно. Проверьте назначения жил.", connectionPosition: "У подключения нет физической точки. Назначьте источник, порт и место установки.", classicAssignment: "Проверьте порядок уникальных клавиш, источник, нагрузку и узел соединения.", inputModule: "Для механической клавиши на шине укажите отдельный входной модуль и обозначение его входа.", connectionSelection: "Укажите подключение этой системы для каждой выбранной метки.", alignment: "Совмещение этажей не задано или изменилось. Укажите общую XY-точку и подтвердите её.", surface: "В этой точке нет согласованной поверхности потолка.", slab: "Для межэтажного прохода нужна измеренная толщина перекрытия.", hostStale: "Геометрия хозяина изменилась. Проверьте и переназначьте привязку.", locked: "Участок закреплён. Снимите фиксацию перед правкой.", bendEndpoint: "Этот узел является концом, ответвлением или обязательной точкой и не удаляется как излом.", forbidden: "Участок пересекает запретную зону.", requiredPoint: "Кабель не проходит через обязательную точку.", passage: "Нужен назначенный подтверждённый проход, совпадающий с маршрутом.", passageStale: "Хозяин прохода изменился. Проверьте проход повторно.", passageHost: "Вход и выход не пересекают указанную стену или перекрытие.", distanceMissing: "Задайте расстояние между разными системами.", systemDistance: "Расстояние между системами меньше введённого требования.", distanceCrossing: "Локальное пересечение или косое сближение систем ближе введённого предела. Это место требует собственного монтажного решения.",
 layoutWidthExceeded: "Ширина раскладки {used} мм больше доступных {available} мм: не хватает {deficit} мм. Уменьшать диаметры и просветы нельзя — измените полосу или число рядов.", layoutDiameterMissing: "Не задан наружный диаметр одного или нескольких кабелей участка. Укажите паспорт или проектное значение с источником.", layoutCablesUnplaced: "Часть кабелей участка не размещена в рядах раскладки. Укажите их место или причину.",
 separationRuleContext: "Правило разделения привязано к другому способу прокладки участка. Применить его вслепую нельзя: уточните способ или правило.", screenUnconfirmed: "Экран или разделитель заявлен без подтверждённого источника и области действия. Предел расстояния не ослаблен.", entryRuleUnconfirmed: "Сближение у ввода в оборудование не разрешено подтверждённым правилом. Общая точка ещё не доказательство допустимости.",
@@ -23785,7 +23854,7 @@ return { heightMm: Number.isFinite(heightMm) ? heightMm : null, code: "height" }
 }
 function routingGeomIssue(code, collection, id, field = "", extraRefs = []) {
 const issue = routingIssue(code, field, [{ collection, id }, ...extraRefs]);
-return { ...issue, key: ["routing", code, collection, id, field].join(":"), severity: ["height", "datum", "alignment", "scale", "passage", "surface", "distanceMissing", "connectionPosition"].includes(code) ? "incomplete" : "error" };
+return { ...issue, key: ["routing", code, collection, id, field].join(":"), severity: ["height", "datum", "alignment", "scale", "passage", "surface", "distanceMissing", "connectionPosition", "decisionStale", "decisionInvalid"].includes(code) ? "incomplete" : "error" };
 }
 function routingFloorStamp(project, schemeId) {
 const scheme = findScheme(project, schemeId);
@@ -23904,7 +23973,7 @@ const cache = fast ? routingGeometryFastCache : routingGeometryByProject;
 const cached = cache.get(project);
 if (cached) return cached;
 const state = routingState(project);
-const stamp = fast ? null : routingInputStamp({ nodes: state.routingNodes, segments: state.routingSegments, schemes: project.schemes, settings: state.routingSettings, outlines: project.outlines, rooms: project.rooms, walls: project.walls, marks: project.marks, objects: project.schemeObjects, mountingConnections:project.mountingConnections, objectMountSections:project.objectMountSections, objectVolumes:project.objectVolumes, constraints: state.routingConstraints, cables: state.routingCables, lines: state.routingLines });
+const stamp = fast ? null : routingInputStamp({ nodes: state.routingNodes, segments: state.routingSegments, schemes: project.schemes, settings: state.routingSettings, outlines: project.outlines, rooms: project.rooms, walls: project.walls, marks: project.marks, objects: project.schemeObjects, mountingConnections:project.mountingConnections, objectMountSections:project.objectMountSections, objectVolumes:project.objectVolumes, constraints: state.routingConstraints, decisions: state.routingDecisions, cables: state.routingCables, lines: state.routingLines });
 if (!fast && routingGeometryCache?.stamp === stamp) return routingGeometryCache.geometry;
 const surfaces = routingSurfaces(project);
 const problems = [];
@@ -23944,6 +24013,7 @@ const geometry = { floors: (project.schemes || []).map(scheme => ({ schemeId: sc
 geometry.obstacles = [...state.routingConstraints.map(c => ({ ...c })), ...(project.walls || []).map(wall => ({ id: wall.id, kind: "wall", schemeId: wall.schemeId, geometry: { pointsMm: routingWallPolygon(wall) } }))];
 if (!fast) {
 geometry.problems.push(...routingConstraintProblems(project, geometry));
+geometry.problems.push(...routingDecisionProblems(project));
 routingGeometryCache = { stamp, geometry };
 }
 cache.set(project, geometry);
@@ -24087,14 +24157,103 @@ for (const first of firstSpans) for (let i = 1; i < first.points.length; i++) {
 const a = first.points[i - 1], b = first.points[i];
 const ulen = routingXYZDistance(a, b);
 if (!ulen) continue;
-let nearest = Infinity, parallel = false;
+const ux = (b.x - a.x) / ulen, uy = (b.y - a.y) / ulen, uz = (b.z - a.z) / ulen;
+const intervals = [];
 for (const second of secondSpans) for (let j = 1; j < second.points.length; j++) {
 const info = routingSegmentNearest(a, b, second.points[j - 1], second.points[j]);
-if (info.distance < nearest) { nearest = info.distance; parallel = info.angleDeg <= 25; }
+if (info.distance >= limit || info.angleDeg > 25) continue;
+const at = p => (p.x - a.x) * ux + (p.y - a.y) * uy + (p.z - a.z) * uz;
+const t1 = at(second.points[j - 1]), t2 = at(second.points[j]);
+const low = Math.max(0, Math.min(t1, t2)), high = Math.min(ulen, Math.max(t1, t2));
+if (high - low > ROUTING_EPS_MM) intervals.push([low, high]);
 }
-if (parallel && nearest < limit) total += ulen;
+intervals.sort((left, right) => left[0] - right[0]);
+let current = null;
+for (const [low, high] of intervals) {
+if (!current) current = [low, high];
+else if (low <= current[1] + ROUTING_EPS_MM) current[1] = Math.max(current[1], high);
+else { total += current[1] - current[0]; current = [low, high]; }
+}
+if (current) total += current[1] - current[0];
 }
 return total;
+}
+function routingSharedSegmentPairs(firstSpans, secondSpans) {
+const pairs = [];
+for (const first of firstSpans) for (const second of secondSpans)
+if (routingSharedSpan(first.points, second.points)) pairs.push([first.id, second.id]);
+return pairs;
+}
+function routingDecisionKey(first, second) {
+return first < second ? first + "|" + second : second + "|" + first;
+}
+function routingActiveDecisions(project) {
+const index = new Map();
+for (const decision of project.routingDecisions || []) {
+if (!routingDecisionValid(decision) || routingDecisionStamp(project, decision) !== decision.geometryStamp) continue;
+const key = routingDecisionKey(decision.cableIds[0], decision.cableIds[1]);
+if (!index.has(key)) index.set(key, []);
+index.get(key).push(new Set(decision.segmentIds));
+}
+return index;
+}
+function routingDecisionCovers(index, firstCableId, secondCableId, firstSegmentId, secondSegmentId) {
+const entries = index.get(routingDecisionKey(firstCableId, secondCableId));
+return !!entries && entries.some(segments => segments.has(firstSegmentId) && segments.has(secondSegmentId));
+}
+function routingDecisionProblems(project) {
+const issues = [];
+const cableRefs = decision => (decision?.cableIds || []).filter(id => (project.routingCables || []).some(cable => cable.id === id)).map(id => ({ collection: "routingCables", id }));
+for (const decision of project.routingDecisions || []) {
+if (!routingDecisionValid(decision)) { issues.push(routingGeomIssue("decisionInvalid", "routingDecisions", decision?.id, "", cableRefs(decision))); continue; }
+if (routingDecisionStamp(project, decision) !== decision.geometryStamp) {
+issues.push({ ...routingGeomIssue("decisionStale", "routingDecisions", decision.id, "geometryStamp", cableRefs(decision)),
+evidence: { cableIds: decision.cableIds, segmentIds: decision.segmentIds, method: decision.method, author: decision.author } });
+}
+}
+return issues;
+}
+function routingSharedRun(first, second) {
+if (!routingSharedSpan(first, second)) return null;
+for (let i = 1; i < first.length; i++) {
+const a = first[i - 1], b = first[i];
+const length = routingXYZDistance(a, b);
+if (!length) continue;
+const ux = (b.x - a.x) / length, uy = (b.y - a.y) / length, uz = (b.z - a.z) / length;
+const project = point => {
+const along = (point.x - a.x) * ux + (point.y - a.y) * uy + (point.z - a.z) * uz;
+return { along, distance: Math.hypot(point.x - (a.x + ux * along), point.y - (a.y + uy * along), point.z - (a.z + uz * along)) };
+};
+let low = Infinity, high = -Infinity;
+for (let j = 1; j < second.length; j++) {
+const start = project(second[j - 1]), end = project(second[j]);
+if (start.distance > ROUTING_EPS_MM || end.distance > ROUTING_EPS_MM) continue;
+low = Math.min(low, start.along, end.along);
+high = Math.max(high, start.along, end.along);
+}
+const from = Math.max(0, low), to = Math.min(length, high);
+if (to - from > ROUTING_EPS_MM) return { lengthMm: to - from,
+fromMm: { x: a.x + ux * from, y: a.y + uy * from, z: a.z + uz * from },
+toMm: { x: a.x + ux * to, y: a.y + uy * to, z: a.z + uz * to } };
+}
+return null;
+}
+function routingSharedDecisionRuns(project, firstCableId, secondCableId, geometry = buildRoutingGeometry(project, { constraints: false })) {
+const segmentById = new Map(geometry.segments.map(segment => [segment.id, segment]));
+const spansOf = cable => !cable ? [] : cable.walk.map(step => {
+const segment = segmentById.get(step.segmentId);
+if (!segment?.points.length) return null;
+return { id: segment.id, points: step.reverse ? [...segment.points].reverse() : segment.points };
+}).filter(Boolean);
+const cables = project.routingCables || [];
+const first = spansOf(cables.find(cable => cable.id === firstCableId));
+const second = spansOf(cables.find(cable => cable.id === secondCableId));
+const runs = [];
+for (const a of first) for (const b of second) {
+const run = routingSharedRun(a.points, b.points);
+if (run) runs.push({ first: a.id, second: b.id, ...run });
+}
+return runs;
 }
 function routingWallInsidePoints(wall, points) {
 const polygon = routingWallPolygon(wall);
@@ -24158,6 +24317,7 @@ return Math.hypot(point.x - closest.x, point.y - closest.y) <= passage.geometry.
 }
 function routingConstraintProblems(project, geometry) {
 const issues = []; const state = routingState(project);
+const decisions = routingActiveDecisions(project);
 const constraints = state.routingConstraints.filter(c => {
 if (routingConstraintValid(c)) return true;
 issues.push(routingGeomIssue("input", "routingConstraints", c.id, "geometry")); return false;
@@ -24279,7 +24439,8 @@ zones: [zoneA.internal, zoneB.internal] } });
 continue;
 }
 const limit = separation.distanceMm;
-const shared = spans.some(a=>otherSpans.some(b=>routingSharedSpan(a.points,b.points)));
+const sharedPairs = routingSharedSegmentPairs(spans, otherSpans);
+const shared = sharedPairs.length > 0;
 if (separation.contextMissing) {
 const rule = separation.pairs.find(pair => pair.origin === "context");
 issues.push({ ...routingGeomIssue("separationRuleContext", "routingCables", cable.id, "cable:" + other.id, [{ collection: "routingCables", id: other.id }]),
@@ -24298,7 +24459,8 @@ severity: "incomplete", evidence: { rule: "separationRules:" + entryRules[0].sys
 segments: [nearest?.segmentId || null, nearest?.otherSegmentId || null], pointMm: nearest?.pointMm || null } });
 }
 if (entryProven) continue;
-if(shared && separation.sharedPath!=="allowed")issues.push({...routingGeomIssue(separation.sharedPath==="forbidden"?"sharedPathForbidden":"sharedPathUnknown","routingCables",cable.id,"cable:"+other.id,[{collection:"routingCables",id:other.id}]),severity:separation.sharedPath==="forbidden"?"error":"incomplete"});
+if(shared && separation.sharedPath!=="allowed" && !sharedPairs.every(([first, second]) => routingDecisionCovers(decisions, cable.id, other.id, first, second)))
+issues.push({...routingGeomIssue(separation.sharedPath==="forbidden"?"sharedPathForbidden":"sharedPathUnknown","routingCables",cable.id,"cable:"+other.id,[{collection:"routingCables",id:other.id}]),severity:separation.sharedPath==="forbidden"?"error":"incomplete"});
 if (shared) continue;
 if (separation.screenUnconfirmed) {
 const screen = separation.screens[0]?.screen;
@@ -24309,8 +24471,12 @@ segments: [nearest?.segmentId || null, nearest?.otherSegmentId || null], pointMm
 if (!Number.isFinite(limit)) { issues.push(routingGeomIssue("distanceMissing", "routingCables", cable.id, "systemDistanceMm", [{ collection: "routingCables", id: other.id }])); continue; }
 if (distance + ROUTING_EPS_MM >= limit) continue;
 const angleDeg = nearest?.angleDeg ?? 0;
-const kind = angleDeg <= 25 ? "parallel" : angleDeg >= 60 ? "crossing" : "oblique";
+let kind = angleDeg <= 25 ? "parallel" : angleDeg >= 60 ? "crossing" : "oblique";
 const parallelLengthMm = kind === "parallel" ? routingParallelLength(spans, otherSpans, limit) : 0;
+if (kind === "parallel" && parallelLengthMm <= ROUTING_EPS_MM) {
+if (sharedEquipment) continue;
+kind = "crossing";
+}
 const explicit = separation.pairs.find(pair => pair.origin === "explicit");
 const appliedScreen = separation.screens.find(pair => pair.screen?.status === "verified" && pair.screen?.source && pair.screen?.scope)?.screen;
 const evidence = { distanceMm: distance, limitMm: limit, angleDeg, parallelLengthMm, kind,

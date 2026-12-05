@@ -216,8 +216,78 @@ export function volumeGlMake(THREE) {
   const routingHaloMaterial = new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false, depthTest: false, transparent: true, opacity: .5 });
   const routingHaloLines = new THREE.LineSegments(empty(), routingHaloMaterial);
   routingHaloLines.renderOrder = 7;
-  world.add(solid, fixtures, land, glassGroup, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines, routingLines, routingFadeLines, routingHaloLines);
+  // Выделенная линия — одна настоящая толстая линия, а не пучок сдвинутых
+  // линий рядом: тот пучок на потолке расползался в «кучу линий». Ширина
+  // задаётся в точках экрана, как у настоящей толстой линии: у WebGL нет
+  // `lineWidth`, а мировая труба на масштабе плана остаётся волоском.
+  const routingPickedMaterial = new THREE.ShaderMaterial({
+    uniforms: {
+      color: { value: new THREE.Color(0xffc21a) },
+      opacity: { value: 0.95 },
+      halfWidth: { value: 5 },
+      resolution: { value: new THREE.Vector2(1, 1) },
+    },
+    vertexShader: `
+      uniform vec2 resolution;
+      uniform float halfWidth;
+      attribute vec3 other;
+      attribute float side;
+      void main() {
+        vec4 pa = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec4 pb = projectionMatrix * modelViewMatrix * vec4(other, 1.0);
+        vec2 na = pa.xy / max(pa.w, 0.000001);
+        vec2 nb = pb.xy / max(pb.w, 0.000001);
+        vec2 dir = (nb - na) * resolution;
+        float len = length(dir);
+        vec2 unit = len > 0.000001 ? dir / len : vec2(0.0, 1.0);
+        vec2 normal = vec2(-unit.y, unit.x) * 2.0 / resolution;
+        vec4 p = pa;
+        p.xy += normal * side * halfWidth * pa.w;
+        gl_Position = p;
+      }`,
+    fragmentShader: `
+      uniform vec3 color;
+      uniform float opacity;
+      void main() { gl_FragColor = vec4(color, opacity); }`,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const routingPicked = new THREE.Mesh(new THREE.BufferGeometry(), routingPickedMaterial);
+  routingPicked.renderOrder = 8;
+  routingPicked.frustumCulled = false;
+  routingPicked.visible = false;
+  world.add(solid, fixtures, land, glassGroup, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines, routingLines, routingFadeLines, routingHaloLines, routingPicked);
   let routingWas = null;
+  // Лента выделенной линии: на каждый отрезок четырёхугольник, расширяемый в
+  // вершинном шейдере на полширины в точках экрана. Точки приходят в
+  // миллиметрах и раскладываются в оси сцены так же, как обычные линии трасс:
+  // (x, z вверх, y).
+  function routingPickedMesh(spans) {
+    const positions = [];
+    const others = [];
+    const sides = [];
+    const indices = [];
+    const scenePoint = p => ({ x: p.x * S, y: p.z * S, z: p.y * S });
+    for (const [from, to] of spans) {
+      const a = scenePoint(from), b = scenePoint(to);
+      if (Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) === 0) continue;
+      const base = positions.length / 3;
+      for (const [point, other, side] of [[a, b, -1], [a, b, 1], [b, a, -1], [b, a, 1]]) {
+        positions.push(point.x, point.y, point.z);
+        others.push(other.x, other.y, other.z);
+        sides.push(side);
+      }
+      indices.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("other", new THREE.Float32BufferAttribute(others, 3));
+    geometry.setAttribute("side", new THREE.Float32BufferAttribute(sides, 1));
+    geometry.setIndex(indices);
+    return { geometry, empty: !indices.length };
+  }
   function routingMesh(overlay) {
     if (routingWas === overlay) return;
     routingWas = overlay;
@@ -238,18 +308,9 @@ export function volumeGlMake(THREE) {
       const parts=Math.max(4,Math.min(24,Math.round(Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)/250)));
       for(let i=0;i<parts;i++)if(i%3!==2)edge(along(a,b,i/parts),along(a,b,(i+1)/parts),color,list);
     };
-    // Выделенная линия — не вторая тонкая рядом, а сама полоса: пучок
-    // параллельных линий вокруг оси сегмента делает её в несколько раз толще.
-    const thick = (a,b,color,list) => {
-      const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;
-      const px=-dy/len,py=dx/len,step=35;
-      for(const side of [-2,-1,0,1,2])for(const up of [-1,0,1]) {
-        const ox=px*side*step;
-        const oy=py*side*step;
-        const oz=up*step;
-        edge({x:a.x+ox,y:a.y+oy,z:a.z+oz},{x:b.x+ox,y:b.y+oy,z:b.z+oz},color,list);
-      }
-    };
+    // Выделенная линия не рисуется вторым слоем линий: её тело — труба
+    // (routingPicked), собранная из отрезков ниже.
+    const pickedSpans = [];
     for (const segment of overlay?.segments || []) {
       const systems=routingSystemList(segment.systems || []);
       const colors=(systems.length?systems:[null]).map(system=>routingSystemRgb(routingSystemPaint(system),"glow"));
@@ -261,8 +322,8 @@ export function volumeGlMake(THREE) {
         if(reserve){for(const color of colors)dashed(a,b,color.map(value=>value*.6),list);}
         else if(colors.length>1)striped(a,b,colors,list);
         else edge(a,b,colors[0],list);
-        // Ореол: низко над линией, чтобы не спорить с самим путём.
-        if(segment.selected)thick(a,b,[1,.72,.1],{pos:haloPos,col:haloCol});
+        // Ореол ошибки — низко над линией, чтобы не спорить с самим путём.
+        if(segment.selected)pickedSpans.push([a,b]);
         else if(errors)edge({...a,y:a.y+18},{...b,y:b.y+18},[.85,.1,.12],{pos:haloPos,col:haloCol});
       }
     }
@@ -276,6 +337,10 @@ export function volumeGlMake(THREE) {
     swap(routingLines,geometry({pos:new Float32Array(near.pos),col:new Float32Array(near.col)},3));
     swap(routingFadeLines,geometry({pos:new Float32Array(fade.pos),col:new Float32Array(fade.col)},3));
     swap(routingHaloLines,geometry({pos:new Float32Array(haloPos),col:new Float32Array(haloCol)},3));
+    const picked = routingPickedMesh(pickedSpans);
+    routingPicked.geometry.dispose();
+    routingPicked.geometry = picked.geometry;
+    routingPicked.visible = !picked.empty;
   }
 
   const hemi = new THREE.HemisphereLight(0xdfe9f5, 0x8b8577, 1);
@@ -657,6 +722,9 @@ export function volumeGlMake(THREE) {
       camera.fov = (2 * Math.atan(height / 2 / focal) * 180) / Math.PI;
       camera.updateProjectionMatrix();
     }
+    // Толщина выделенной линии — в точках экрана, а не в метрах.
+    routingPickedMaterial.uniforms.resolution.value.set(width, height);
+    routingPickedMaterial.uniforms.halfWidth.value = 5 * (frame.ratio || 1);
     if (scene !== sceneWas) {
       sceneWas = scene;
       sceneMesh(scene);
@@ -710,6 +778,8 @@ export function volumeGlMake(THREE) {
     routingFadeMaterial.dispose();
     routingHaloLines.geometry.dispose();
     routingHaloMaterial.dispose();
+    routingPicked.geometry.dispose();
+    routingPicked.material.dispose();
     roomLighting.drop();
     renderer.dispose();
     sceneWas = null;
