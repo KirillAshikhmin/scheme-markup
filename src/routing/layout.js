@@ -108,6 +108,72 @@ export function routingSegmentLayout(project, segmentId) {
   };
 }
 
+/** Индивидуальная ось кабеля по раскладке: каждый участок смещён на своё
+ * место в пучке, на повороте смещённые концы соединяются переходом. Это та
+ * длина, которую прокладывают, — осевая короче на поворотах. `laid` отличает
+ * заданную раскладку от старого проекта с общей осью. */
+export function routingLaidCablePath(project, cableId, geometry) {
+  const cable = (project.routingCables || []).find(row => row.id === cableId);
+  if (!cable) return null;
+  const segmentById = new Map((geometry.segments || []).map(segment => [segment.id, segment]));
+  const layouts = new Map();
+  const layoutOf = id => { if (!layouts.has(id)) layouts.set(id, routingSegmentLayout(project, id)); return layouts.get(id); };
+  const points = [];
+  let axisLengthMm = 0;
+  let laid = false;
+  for (const step of cable.walk || []) {
+    const segment = segmentById.get(step.segmentId);
+    if (!segment?.points?.length) return null;
+    const source = step.reverse ? [...segment.points].reverse() : segment.points;
+    axisLengthMm += Number.isFinite(segment.lengthMm) ? segment.lengthMm : source.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - source[index].x, point.y - source[index].y, point.z - source[index].z), 0);
+    const layout = layoutOf(segment.id);
+    const place = layout?.configured ? layout.offsets?.get(cable.id) : null;
+    let shifted = source;
+    if (place) {
+      laid = true;
+      const side = layout.side === "right" ? -1 : 1;
+      shifted = source.map((point, index) => {
+        const before = source[Math.max(0, index - 1)], after = source[Math.min(source.length - 1, index + 1)];
+        const dx = after.x - before.x, dy = after.y - before.y, length = Math.hypot(dx, dy) || 1;
+        const shift = side * place.offsetMm;
+        return { x: point.x - dy / length * shift, y: point.y + dx / length * shift, z: point.z };
+      });
+    }
+    for (const point of shifted) {
+      const last = points.at(-1);
+      if (!last || Math.hypot(point.x - last.x, point.y - last.y, point.z - last.z) > 1e-9) points.push(point);
+    }
+  }
+  const lengthMm = points.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - points[index].x, point.y - points[index].y, point.z - points[index].z), 0);
+  return { points, lengthMm, axisLengthMm, laid };
+}
+
+/** Предложение порядка кабелей в полосе от щита: сначала те, кто заканчивается
+ * на этом участке (уходят с конца), затем остальные по остатку пути. Порядок
+ * только предлагается — инженер переставляет, режет на ряды и сохраняет сам. */
+export function routingLayoutOrderProposal(project, segmentId, geometry = null) {
+  const segment = (project.routingSegments || []).find(row => row.id === segmentId);
+  if (!segment) return null;
+  const cables = (project.routingCables || []).filter(cable => (cable.walk || []).some(step => step.segmentId === segmentId));
+  if (!cables.length) return null;
+  const segmentById = new Map((geometry?.segments || []).map(row => [row.id, row]));
+  const lengthOf = id => {
+    const known = segmentById.get(id)?.lengthMm;
+    return Number.isFinite(known) ? known : 0;
+  };
+  const exits = cables.map(cable => {
+    const index = (cable.walk || []).findIndex(step => step.segmentId === segmentId);
+    const remainingMm = (cable.walk || []).slice(index + 1).reduce((sum, step) => sum + lengthOf(step.segmentId), 0);
+    return { cableId: cable.id, label: String(cable.label || cable.id), remainingMm, ends: index === (cable.walk || []).length - 1 };
+  });
+  exits.sort((left, right) => left.ends === right.ends
+    ? left.remainingMm - right.remainingMm || left.label.localeCompare(right.label, "ru")
+    : left.ends ? -1 : 1);
+  const neighbors = [...new Set([segment.fromNodeId, segment.toNodeId].flatMap(nodeId =>
+    (project.routingSegments || []).filter(row => row.id !== segmentId && (row.fromNodeId === nodeId || row.toNodeId === nodeId)).map(row => row.id)))];
+  return { segmentId, order: exits.map(row => row.cableId), rows: [exits.map(row => row.cableId)], exits, neighbors };
+}
+
 /** Проверки раскладки для валидатора: только настроенные участки. Старый
  * объект без раскладки не получает сотни «не задано» — его состояние
  * показывается отдельной строкой статуса. */
