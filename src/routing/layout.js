@@ -306,7 +306,8 @@ export function routingCabinetFans(project, geometry) {
       const along = (index - (order.length - 1) / 2) * pitch;
       const depth = (row.start.x - center.x) * v.x + (row.start.y - center.y) * v.y;
       const fanStart = { x: center.x + u.x * along + v.x * depth, y: center.y + u.y * along + v.y * depth, z: row.start.z };
-      fans.set(row.cable.id, { start: fanStart, u, v, exitDistance: Math.max(60, Number(object.depthMm) / 2 - depth + 50) });
+      const base = Math.max(60, Number(object.depthMm) / 2 - depth + 50);
+      fans.set(row.cable.id, { start: fanStart, u, v, exitDistance: base, joinDepth: base + index * Math.max(9, pitch) });
     });
   }
   return fans;
@@ -362,7 +363,7 @@ export function routingCabinetExitPath(points, fan) {
   const dx = cont.x - start.x, dy = cont.y - start.y;
   const front = dx * fan.v.x + dy * fan.v.y;
   const along = dx * fan.u.x + dy * fan.u.y;
-  const exit = Math.max(front, 0);
+  const exit = Number.isFinite(fan.joinDepth) ? Math.min(fan.joinDepth, Math.max(front, 0)) : Math.max(front, 0);
   const p = { x: start.x + fan.v.x * exit, y: start.y + fan.v.y * exit, z: level };
   const q = { x: p.x + fan.u.x * along, y: p.y + fan.u.y * along, z: level };
   const out = [];

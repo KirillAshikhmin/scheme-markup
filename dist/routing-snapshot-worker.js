@@ -1095,7 +1095,8 @@ order.forEach((row, index) => {
 const along = (index - (order.length - 1) / 2) * pitch;
 const depth = (row.start.x - center.x) * v.x + (row.start.y - center.y) * v.y;
 const fanStart = { x: center.x + u.x * along + v.x * depth, y: center.y + u.y * along + v.y * depth, z: row.start.z };
-fans.set(row.cable.id, { start: fanStart, u, v, exitDistance: Math.max(60, Number(object.depthMm) / 2 - depth + 50) });
+const base = Math.max(60, Number(object.depthMm) / 2 - depth + 50);
+fans.set(row.cable.id, { start: fanStart, u, v, exitDistance: base, joinDepth: base + index * Math.max(9, pitch) });
 });
 }
 return fans;
@@ -1143,7 +1144,7 @@ if (found) break;
 const dx = cont.x - start.x, dy = cont.y - start.y;
 const front = dx * fan.v.x + dy * fan.v.y;
 const along = dx * fan.u.x + dy * fan.u.y;
-const exit = Math.max(front, 0);
+const exit = Number.isFinite(fan.joinDepth) ? Math.min(fan.joinDepth, Math.max(front, 0)) : Math.max(front, 0);
 const p = { x: start.x + fan.v.x * exit, y: start.y + fan.v.y * exit, z: level };
 const q = { x: p.x + fan.u.x * along, y: p.y + fan.u.y * along, z: level };
 const out = [];
@@ -4729,7 +4730,7 @@ ruleNames: {ampacity:"Допустимый ток",installation:"Монтаж",g
 "allowances": "Запасы кабеля",
 "summary": "Сколько кабеля",
 "summaryHint": "Итог по типам кабеля: исполнение и состав жил из паспорта, монтажная длина по раскладке, запасы на концы и закупочная надбавка. Резерв входит в монтаж и показан отдельным числом. Кабели без паспорта сведены последней строкой.",
-"summaryHeaders": ["Кабель", "Назначение", "Кабелей, шт.", "Из них резерв", "Монтаж, м", "Запас, м", "К закупке, м"],
+"summaryHeaders": ["Кабель", "Назначение", "Кабелей, шт.", "Из них резерв", "Монтаж, м", "Запас, м", "Закуп."],
 "purposes": { "sockets": "розетки", "lighting": "освещение", "dali": "DALI", "sensors": "датчики", "modbus": "Modbus", "led": "LED", "ethernet": "витая пара", "floors": "тёплые полы", "appliances": "техника", "power": "силовые", "signals": "сигналы", "other": "прочее" },
 "emptySummary": "Типов кабеля пока нет: назначьте паспорта кабелям — сводка соберётся сама.",
 "summaryStatus": "Типов: {types} · кабелей: {cables} · к закупке: {purchase} м",

@@ -229,7 +229,7 @@ export function openRoutingCalculation(api,options={}) {
       cells.forEach((value,index)=>tr.append(uiEl(index?"td":"th",{text:String(value),attrs:index?{}:{scope:"row"}})));
       tbody.append(tr);
     }
-    const table=uiEl("table",{class:"routing-led-table routing-output-table routing-procurement-table"},[head,tbody]);
+    const table=uiEl("table",{class:"routing-led-table routing-output-table routing-procurement-table routing-cable-summary-table"},[head,tbody]);
     body.append(uiEl("div",{class:"routing-led-table-wrap",attrs:{tabindex:"0",role:"region","aria-label":w.summary}},[table]));
     const allPurchasesKnown=rows.every(row=>purchaseWholeM(row)!=null);
     const purchase=allPurchasesKnown?rows.reduce((sum,row)=>sum+purchaseWholeM(row),0):null;
