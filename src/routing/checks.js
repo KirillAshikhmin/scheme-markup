@@ -128,7 +128,10 @@ function routingDaliPaths(graph, issue, terminals, links, profile) {
     const cable = edge.cable.busCable || edge.cable.profileSnapshot?.data;
     return routingBusSource(cable?.passport) && cable.adjacentPair === true && routingBusKnown(cable.crossSectionMm2) && cable.crossSectionMm2 > 0;
   });
-  if (!knownLength || !knownCable || !routingBusKnown(profile.maxPathMm) || !routingBusKnown(profile.maxTotalMm) || !routingBusSource(profile.passport)) {
+  // Предел между крайними приборами — паспортный параметр WB-DALI3.
+  // Сумма ветвей проверяется только там, где паспорт называет её отдельным
+  // пределом; её отсутствие не делает расчёт неполным.
+  if (!knownLength || !knownCable || !routingBusKnown(profile.maxPathMm) || !routingBusSource(profile.passport)) {
     issue("length", "incomplete", "settings.dali.limits", [], {}, "dali.product.cableLength", profile.passport || routingDaliLength);
   }
   if (!knownLength || loop) return;

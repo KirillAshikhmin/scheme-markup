@@ -974,9 +974,13 @@ function supplyPlacementCalculationInput(project,sectionIds,pendingPassageIds=[]
   for(const line of selectedLines)for(const end of [line.source,...line.members])nodes.add(end.nodeId);
   const segmentIds=new Set(selectedCables.flatMap(c=>c.walk.map(step=>step.segmentId)));
   for(const segment of raw.segments)if(segmentIds.has(segment.id)){nodes.add(segment.fromNodeId);nodes.add(segment.toNodeId);}
-  const relevant=p=>p.refs?.some(r=>r.collection==='routingCables'&&cableIds.includes(r.id)||r.collection==='routingNodes'&&nodes.has(r.id)||r.collection==='routingSegments'&&segmentIds.has(r.id));
+  const relevant=p=>p.refs?.some(r=>r.collection==='routingCables'&&cableIds.includes(r.id)||r.collection==='routingNodes'&&nodes.has(r.id)||r.collection==='routingSegments'&&segmentIds.has(r.id)||r.collection==='routingConstraints'&&pendingPassageIds.includes(r.id));
   const allProblems=[...raw.geometryProblems,...buildRoutingGeometry(project).problems].filter(relevant);
-  const pendingGeometryProblems=allProblems.filter(p=>p.code==='passage'&&p.refs?.some(r=>r.collection==='routingSegments'&&raw.segments.some(s=>s.id===r.id&&pendingPassageIds.includes(s.passageId))));
+  // Ожидающий проход назван своим открытым пунктом (refs — ограничение) и
+  // участками в evidence; отдельного замечания на каждый участок больше нет.
+  const pendingGeometryProblems=allProblems.filter(p=>p.code==='passage'&&(
+    p.refs?.some(r=>r.collection==='routingConstraints'&&pendingPassageIds.includes(r.id))
+    || p.refs?.some(r=>r.collection==='routingSegments'&&raw.segments.some(s=>s.id===r.id&&pendingPassageIds.includes(s.passageId)))));
   const geometryProblems=allProblems.filter(p=>!pendingGeometryProblems.includes(p)).filter((p,index,all)=>all.findIndex(other=>routingInputStamp(other)===routingInputStamp(p))===index);
   return {input:{...raw,sections:raw.sections.filter(s=>sections.some(row=>row.id===s.id)),cables:selectedCables,lines:selectedLines,nodes:raw.nodes.filter(n=>nodes.has(n.id)),segments:raw.segments.filter(s=>segmentIds.has(s.id)),geometryProblems},pendingGeometryProblems};
 }

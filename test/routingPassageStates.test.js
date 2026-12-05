@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as model from '../src/model.js';
 import * as geometry from '../src/routing/geometry.js';
 import * as presentation from '../src/routing/presentation.js';
+import { validateRouting } from '../src/routing/checks.js';
 
 const pos = (xMm, yMm, offsetMm = 1000) => ({ xMm, yMm, zRef: 'floor', offsetMm });
 function fixture(confirmation) {
@@ -53,4 +54,28 @@ test('проход: неизвестное состояние не проход�
   const result = model.applyRoutingPatch(project, { put: { routingConstraints: [passage] } });
   assert.equal(result.changed, false, 'неизвестное состояние не сохраняется');
   assert.ok(result.problems.length > 0);
+});
+
+test('проход: один открытый пункт со всеми участками, а не замечание на каждый', () => {
+  let project = fixture({ confirmed: false });
+  const schemeId = project.schemes[0].id;
+  const fitted = project.routingSegments[0].id;
+  // Второй участок идёт через ту же стену, но выше прохода: в него он не
+  // проходит и требует собственного места.
+  const high = { label: 'Верх', schemeId, position: pos(0, 2000, 2000) };
+  project = model.createRoutingLine(project, { label: 'Верхний', system: 'power', source: high, recipients: [{ ...high, position: pos(6000, 2000, 2000) }] }).project;
+  const highSegment = project.routingSegments.at(-1).id;
+  project = model.applyRoutingPatch(project, { put: { routingSegments: [{ ...project.routingSegments.at(-1), passageId: '1' }] } }).project;
+  const issues = validateRouting(project);
+  const confirmation = issues.filter(issue => issue.code === 'passage' && issue.field === 'confirmation');
+  assert.equal(confirmation.length, 1, 'на проход — один открытый пункт');
+  assert.equal(confirmation[0].evidence.wallId, '1');
+  assert.equal(confirmation[0].evidence.passageState, 'projected');
+  assert.deepEqual(new Set(confirmation[0].evidence.segments), new Set([fitted, highSegment]), 'пункт называет все участки, которые на него опираются');
+  const wallIssues = issues.filter(issue => issue.code === 'passage' && issue.field === 'wall:1');
+  assert.deepEqual(wallIssues.map(issue => issue.refs.find(ref => ref.collection === 'routingSegments').id), [highSegment], 'отдельное замечание остаётся только у участка, не проходящего в проход');
+  const group = presentation.routingIssueGroups(issues.filter(issue => issue.code === 'passage')).find(row => row.key === 'passage|wall:1');
+  assert.ok(group, 'замечания одной стены — один пункт');
+  assert.equal(group.issues.length, 2);
+  assert.ok(group.segments.has(fitted) && group.segments.has(highSegment));
 });
