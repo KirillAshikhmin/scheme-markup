@@ -535,7 +535,20 @@ function walkModules(sources, starts) {
 // него. Поэтому каркас и не стартует на месте — startApp отложен в app.js.
 function orderModules(sources) {
   const rest = [...sources.keys()].filter((file) => file !== entryFile).sort();
-  return walkModules(sources, sources.has(entryFile) ? [...rest, entryFile] : rest);
+  const ordered = walkModules(sources, sources.has(entryFile) ? [...rest, entryFile] : rest);
+  // Текст автономного Worker повторяет модули имитации. Размещаем его рядом
+  // с ними, чтобы gzip не терял повторения за пределами скользящего словаря.
+  // Перестановка допустима только для независимого модуля и до всех его
+  // потребителей; если граф изменится, обычный топологический порядок остаётся.
+  const sourceAt = ordered.indexOf(workerSourceFile);
+  const workerDeps = sources.get(workerEntryFile)?.deps || [];
+  const anchorAt = ordered.indexOf(workerDeps.at(-1));
+  if (sourceAt >= 0 && anchorAt > sourceAt && sources.get(workerSourceFile).deps.length === 0 &&
+      !ordered.slice(sourceAt + 1, anchorAt).some(file => sources.get(file).deps.includes(workerSourceFile))) {
+    ordered.splice(sourceAt, 1);
+    ordered.splice(anchorAt - 1, 0, workerSourceFile);
+  }
+  return ordered;
 }
 
 function relativeName(file) {

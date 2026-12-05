@@ -127,6 +127,7 @@ test("собранная страница и поток: без коммента
   assert.ok(Buffer.byteLength(html) < 5.5 * 1024 * 1024, "страница снова тяжелее 5,5 МБ: " + Buffer.byteLength(html));
   assert.ok(!/^\s*\/\/ (?!src\/)/m.test(script), "в странице остался строчный комментарий");
   assert.ok(gzipSync(html).length < 1.25 * 1024 * 1024, "compressed page exceeds 1.25 MiB");
+  assert.ok(gzipSync(html).length < 1.25 * 1024 * 1024 - 2048, "нет запаса для разных реализаций gzip");
   const { source } = await workerBundle();
   assert.equal(source, worker.source);
   assert.ok(Buffer.byteLength(source) < 450 * 1024, "поток снова везёт лишнее: " + Buffer.byteLength(source));
