@@ -308,9 +308,31 @@ function routingSegmentDistance(a, b, c, d) {
   return best;
 }
 
-function routingPolylineDistance(first, second) {
+function routingSegmentBounds(a, b) {
+  return { minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x), minY: Math.min(a.y, b.y), maxY: Math.max(a.y, b.y), minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z) };
+}
+
+/** Расстояние между габаритами участков: 0 — пересекаются. Если оно больше
+ * действующего предела, сами отрезки заведомо дальше, и дорогое вычисление
+ * точного расстояния не нужно. */
+function routingBoundsGap(a, b) {
+  const dx = a.maxX < b.minX ? b.minX - a.maxX : b.maxX < a.minX ? a.minX - b.maxX : 0;
+  const dy = a.maxY < b.minY ? b.minY - a.maxY : b.maxY < a.minY ? a.minY - b.maxY : 0;
+  const dz = a.maxZ < b.minZ ? b.minZ - a.maxZ : b.maxZ < a.minZ ? a.minZ - b.maxZ : 0;
+  return Math.hypot(dx, dy, dz);
+}
+
+function routingPolylineDistance(first, second, cap = Infinity) {
   let value = Infinity;
-  for (let i = 1; i < first.length; i++) for (let j = 1; j < second.length; j++) value = Math.min(value, routingSegmentDistance(first[i - 1], first[i], second[j - 1], second[j]));
+  const left = [];
+  for (let i = 1; i < first.length; i++) left.push({ a: first[i - 1], b: first[i], box: routingSegmentBounds(first[i - 1], first[i]) });
+  const right = [];
+  for (let j = 1; j < second.length; j++) right.push({ a: second[j - 1], b: second[j], box: routingSegmentBounds(second[j - 1], second[j]) });
+  for (const one of left) for (const two of right) {
+    if (Number.isFinite(cap) && routingBoundsGap(one.box, two.box) > cap) continue;
+    value = Math.min(value, routingSegmentDistance(one.a, one.b, two.a, two.b));
+    if (value === 0) return 0;
+  }
   return value;
 }
 
@@ -537,12 +559,23 @@ function routingConstraintProblems(project, geometry) {
       if (distance > c.settings.toleranceMm + ROUTING_EPS_MM) issues.push(routingGeomIssue("requiredPoint", "routingCables", cable.id, "constraint:" + c.id, [{ collection: "routingConstraints", id: c.id }]));
     }
   }
+  // Пространственный отбор: если действующий предел известен и ни одно
+  // правило не зависит от способа прокладки, экрана или ввода, то пары
+  // участков, чьи габариты дальше предела, не могут дать замечания о
+  // расстоянии. Правила с контекстом требуют полного перебора.
+  const separationRules = Array.isArray(project.routingSettings?.separationRules) ? project.routingSettings.separationRules : [];
+  const generalDistance = project.routingSettings?.systemDistanceMm;
+  const spatialCap = Number.isFinite(generalDistance) &&
+    separationRules.every(rule => Number.isFinite(rule.distanceMm)) &&
+    !separationRules.some(rule => rule.method || rule.entry || rule.screen)
+    ? Math.max(generalDistance, ...separationRules.map(rule => rule.distanceMm), 0)
+    : Infinity;
   for (let i = 0; i < state.routingCables.length; i++) {
     const cable = state.routingCables[i]; const spans = cableSegments(cable);
     for (let j = i + 1; j < state.routingCables.length; j++) {
       const other = state.routingCables[j];
       const otherSpans = cableSegments(other);
-      const distance = Math.min(...spans.flatMap(a => otherSpans.map(b => routingPolylineDistance(a.points, b.points))));
+      const distance = Math.min(...spans.flatMap(a => otherSpans.map(b => routingPolylineDistance(a.points, b.points, spatialCap))));
       if (!Number.isFinite(distance)) continue;
       const nearest = routingClosestCablePair(spans, otherSpans);
       // Способ прокладки — по ближайшим участкам, а не по всему проекту.
