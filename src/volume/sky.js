@@ -868,7 +868,7 @@ export function volumeBackdropPalette(tint, season = "summer", warm = 0) {
     asphaltFar: css(VOLUME_CITY_ASPHALT_FAR),
     mark: css(VOLUME_CITY_MARK),
     car: VOLUME_CITY_CARS.map((hex) => css(hex)),
-    // Краски «Мегаполиса» (`volume/megapolis.js`). Свет окон и огонь башни
+    // Краски «Города» (бывшего «Мегаполиса», `volume/megapolis.js`). Свет окон и огонь башни
     // часом не красятся: светит — значит не темнеет.
     mega: {
       glass: glow(VOLUME_MEGA_GLASS),
