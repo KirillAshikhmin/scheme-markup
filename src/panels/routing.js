@@ -31,7 +31,7 @@ import { routingPlanItems, drawRoutingPlan, hitRoutingPlan, routingPlanLegend, r
 import { ROUTING_SYSTEM_ORDER, routingSystemPaint, routingSystemList, routingSystemText } from "../routing/systemStyle.js";
 import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry, routingLedGeometry, routingLedHostGeometry, routingLedHostStamp, routingLedPoint } from "../routing/geometry.js";
 import { routingCheckRequest, routingCheckCancel, routingCheckCached } from "../routingCheckClient.js";
-import { routingSegmentLayout, routingLayoutOrderProposal } from "../routing/layout.js";
+import { routingSegmentLayout, routingLayoutOrderProposal, routingAutoLayout, routingAutoLayoutMap } from "../routing/layout.js";
 import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingRoomIndex, routingIssueRooms, routingSelectionCableIds, routingLineMarks } from "../routing/presentation.js";
 import { canvasCommit } from "../canvas.js";
 import { drawDrawing, drawMeasure, drawingUnitBridge, drawFont, draftSnap } from "../render.js";
@@ -431,9 +431,10 @@ function mountRouting(host, api) {
     const measured=measuring() && measureEnds("drawing",measureKeyOf(state));
     if(measured?.from && measured.to)drawMeasure(ctx,bridge.toScreen(measured.from),bridge.toScreen(measured.to),measureDrawingLines(measured.from,measured.to));
     const shown = gesture?.previewData || data;
-    const layoutBySegment = routingLayoutShown
-      ? new Map((state.project.routingSegments || []).filter(segment => segment.layout).map(segment => [segment.id, routingSegmentLayout(state.project, segment.id)]))
-      : null;
+    // Режим «Раскладка» показывает каждый кабель отдельно: сохранённая
+    // раскладка главнее, остальные участки раскладываются автоматически.
+    // Карта берётся готовой редакции и не пересчитывается на каждый кадр жеста.
+    const layoutBySegment = routingLayoutShown ? routingAutoLayoutMap(state.project, data.geometry) : null;
     planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, routingSelectionCableIds(state.project, state.routingSelection), shown.problems, layoutBySegment);
     const passageById = new Map((data.passages || []).map(passage => [passage.id, passage]));
     for (const obstacle of planItems.obstacles) if (obstacle.kind === "passage") obstacle.passageConfirmed = passageById.get(obstacle.id)?.confirmed === true;
@@ -783,14 +784,20 @@ function mountRouting(host, api) {
     const layoutSegment = segment || segments[0];
     if (layoutSegment) {
       const layout = layoutSegment.layout || {};
+      // Сохранённой раскладки ещё нет — форма показывает автоматическую:
+      // кабели уже разложены по типовым диаметрам, инженеру остаётся поправить
+      // и сохранить. Сохранённая раскладка всегда главнее.
+      const auto = layoutSegment.layout ? null : routingAutoLayout(project, layoutSegment.id, buildRoutingGeometry(project, { constraints: false }));
       const box = uiEl("fieldset", {}, [uiEl("legend", { text: words.layoutTitle })]);
       const info = routingSegmentLayout(project, layoutSegment.id);
+      if (auto) box.append(uiEl("p", { class: "routing-note", text: words.layoutAuto }));
       if (info?.configured && info.availableWidth != null) box.append(uiEl("p", { text: text("routing.layoutUsed", { used: Math.round(info.usedWidth), available: Math.round(info.availableWidth), deficit: Math.round(info.deficitMm || 0) }) }));
-      if (info) box.append(uiEl("p", { text: text("routing.layoutOffsets", { placed: info.offsets.size, total: info.offsets.size + info.unplaced.length }) }));
-      if (info?.unknown.length) box.append(uiEl("p", { class: "routing-error", text: text("routing.layoutUnknown", { count: info.unknown.length }) }));
+      const shownInfo = auto || info;
+      if (shownInfo) box.append(uiEl("p", { text: text("routing.layoutOffsets", { placed: shownInfo.offsets.size, total: shownInfo.offsets.size + shownInfo.unplaced.length }) }));
+      if (shownInfo?.unknown.length) box.append(uiEl("p", { class: "routing-error", text: text("routing.layoutUnknown", { count: shownInfo.unknown.length }) }));
       const layoutForm = uiEl("form", { class: "routing-form" });
-      const width = numberInput(layout.widthMm, "layoutWidthMm", false); width.min = "0";
-      const gap = numberInput(layout.gapMm, "layoutGapMm", false); gap.min = "0";
+      const width = numberInput(layout.widthMm ?? (auto?.usedWidth ? Math.ceil(auto.usedWidth) : undefined), "layoutWidthMm", false); width.min = "0";
+      const gap = numberInput(layout.gapMm ?? auto?.gapMm, "layoutGapMm", false); gap.min = "0";
       const height = numberInput(layout.heightMm, "layoutHeightMm", false); height.min = "0";
       const side = routingSelectControl(Object.entries(words.layoutSides), layout.side || "left");
       side.name = "layoutSide";
@@ -798,7 +805,8 @@ function mountRouting(host, api) {
       // порядок можно предложить от щита, но применяет его инженер.
       const segmentCables = (project.routingCables || []).filter(cable => (cable.walk || []).some(step => step.segmentId === layoutSegment.id));
       const cableLabelOf = id => segmentCables.find(cable => cable.id === id)?.label || id;
-      const rowsInput = uiEl("textarea", { class: "ui-input", value: (layout.rows?.length ? layout.rows : [segmentCables.map(cable => cable.id)]).map(row => row.map(cableLabelOf).join(", ")).join("\n"), attrs: { name: "layoutRows", rows: "3" } });
+      const initialRows = layout.rows?.length ? layout.rows : auto?.rows?.length ? auto.rows : [segmentCables.map(cable => cable.id)];
+      const rowsInput = uiEl("textarea", { class: "ui-input", value: initialRows.map(row => row.map(cableLabelOf).join(", ")).join("\n"), attrs: { name: "layoutRows", rows: "3" } });
       const rowsNote = uiEl("p", { class: "routing-note" });
       const segmentNumbers = new Map((project.routingSegments || []).map((row, index) => [row.id, index + 1]));
       const propose = uiButton(words.layoutOrderPropose, { attrs: { "data-routing-layout-order": "" }, on: { click: () => {
@@ -1455,9 +1463,7 @@ function mountRouting(host, api) {
     const overlayKey=[state.project.id,state.project.updatedAt,state.schemeId,system,status,group,checkStatus,floorFilter,query,state.routingSelection?.kind||"",state.routingSelection?.id||"",routingLayoutShown,focusRoom].join("|");
     if(volumeOverlayKey!==overlayKey){
       volumeOverlayKey=overlayKey;
-      const layoutBySegment = routingLayoutShown
-        ? new Map((state.project.routingSegments || []).filter(segment => segment.layout).map(segment => [segment.id, routingSegmentLayout(state.project, segment.id)]))
-        : null;
+      const layoutBySegment = routingLayoutShown ? routingAutoLayoutMap(state.project, data.geometry) : null;
       volumeOverlayData=volumeRoutingOverlay(state.project,state.schemeId,{view:{...data,visibleCables:filtered()},rooms:volumeSceneData,focusRoom,highlightCableIds:routingSelectionCableIds(state.project,state.routingSelection),layoutBySegment});
     }
     const overlay=volumeOverlayData;
