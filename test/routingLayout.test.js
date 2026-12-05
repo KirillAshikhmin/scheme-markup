@@ -237,3 +237,17 @@ test('спуск по стене не собирает пучок в точку:
   assert.equal(points[2].z, 1000);
   assert.ok(Math.abs(points[2].x - 400) < 1e-6);
 });
+
+test('радиус изгиба кабеля не даёт дуге быть круче паспорта', () => {
+  // Отвод из пучка: смещение 13 мм, паспортный радиус изгиба 60 мм.
+  const edges = [
+    [{ x: 100, y: 100, z: 1000 }, { x: 300, y: 100, z: 1000 }, 13, 60],
+    [{ x: 300, y: 100, z: 1000 }, { x: 300, y: 300, z: 1000 }, 0, 60],
+  ];
+  const points = routingOffsetPolyline(edges);
+  const vertex = { x: 300, y:100 };
+  const maxR = Math.max(...points.map(p => Math.hypot(p.x - vertex.x, p.y - vertex.y)));
+  assert.ok(maxR >= 59, 'дуга отвода держит радиус изгиба 60 мм, а не сходится к оси: ' + maxR);
+  const last = points.at(-1);
+  assert.ok(Math.abs(last.x - 300) < 60.1 && Math.abs(last.y - 300) < 1e-6, 'отвод выходит на ось повернувшего участка');
+});

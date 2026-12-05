@@ -157,6 +157,7 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
   let prevEnd = null;
   let prevDir = null;
   let prevOffset = 0;
+  let prevBend = 0;
   let prevVertex = null;
   const arc = (vertex, from, toAngle, radiusFrom, radiusTo, z) => {
     const a1 = Math.atan2(from.y - vertex.y, from.x - vertex.x);
@@ -173,7 +174,7 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
     }
   };
   for (let edgeIndex = 0; edgeIndex < edges.length; edgeIndex += 1) {
-    const [from, to, offsetMm] = edges[edgeIndex];
+    const [from, to, offsetMm, bendMm = 0] = edges[edgeIndex];
     const length = xy(from, to);
     if (length < 1e-6) {
       // Спуск/подъём по стене: смещение в плане берётся от соседнего
@@ -195,7 +196,7 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
       if (!prevEnd) out.push(a);
       else if (xy(prevEnd, a) > 1e-6) out.push(a);
       out.push(b);
-      prevEnd = b; prevOffset = offsetMm; prevVertex = to;
+      prevEnd = b; prevOffset = offsetMm; prevBend = bendMm; prevVertex = to;
       continue;
     }
     const nx = -(to.y - from.y) / length, ny = (to.x - from.x) / length;
@@ -210,8 +211,10 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
       const straight = prevDir && Math.abs(angle) < 1e-9;
       const jump = xy(prevEnd, a);
       if (!straight && jump > 1e-6 && prevVertex) {
-        // Поворот: дуга со своим радиусом вокруг вершины. При смене смещения
-        // (отвод из пучка) радиус переходит от места в пучке к нулю — отвод
+        // Поворот: дуга со своим радиусом вокруг вершины. Радиус — не меньше
+        // паспортного минимального радиуса изгиба кабеля: дуга не может быть
+        // круче, чем кабель способен согнуться. При смене смещения (отвод из
+        // пучка) радиус переходит от места в пучке к радиусу изгиба — отвод
         // скругляется спиралью, а не зигзагом 135° + 45°.
         const normalOf = (edgeDir, edgeOffset) => {
           const n = { x: -edgeDir.y, y: edgeDir.x };
@@ -219,14 +222,14 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
         };
         const n1 = normalOf(prevDir, prevOffset);
         const n2 = normalOf(dir, offsetMm);
-        arc(prevVertex, prevEnd, Math.atan2(n2.y, n2.x), Math.abs(prevOffset), Math.abs(offsetMm), z);
+        arc(prevVertex, prevEnd, Math.atan2(n2.y, n2.x), Math.max(Math.abs(prevOffset), prevBend || 0), Math.max(Math.abs(offsetMm), bendMm || 0), z);
       } else if (jump > 1e-6) {
         // Стык полос разного состава на прямой или конец спуска: короткий переход.
         out.push(a);
       }
     }
     out.push(b);
-    prevEnd = b; prevDir = dir; prevOffset = offsetMm; prevVertex = to;
+    prevEnd = b; prevDir = dir; prevOffset = offsetMm; prevBend = bendMm; prevVertex = to;
   }
   return out;
 }
@@ -253,6 +256,7 @@ export function routingLaidCablePath(project, cableId, geometry, options = {}) {
   let axisLengthMm = 0;
   let laid = false;
   let current = null;
+  const bendRadiusMm = routingCableLayoutInfo(cable).bendRadiusMm ?? 0;
   for (const step of cable.walk || []) {
     const segment = segmentById.get(step.segmentId);
     if (!segment?.points?.length) return null;
@@ -265,7 +269,7 @@ export function routingLaidCablePath(project, cableId, geometry, options = {}) {
     if (place) laid = true;
     if (!current) current = { schemeId: step.reverse ? segment.toSchemeId : segment.schemeId, toSchemeId: step.reverse ? segment.schemeId : segment.toSchemeId, edges: [], segmentIds: [] };
     current.segmentIds.push(segment.id);
-    for (let i = 1; i < source.length; i += 1) current.edges.push([source[i - 1], source[i], offsetMm]);
+    for (let i = 1; i < source.length; i += 1) current.edges.push([source[i - 1], source[i], offsetMm, bendRadiusMm]);
     const next = step.reverse ? segment.schemeId : segment.toSchemeId;
     if (next !== current.schemeId || step === cable.walk.at(-1)) {
       pieces.push({ ...current, points: routingOffsetPolyline(current.edges) });
