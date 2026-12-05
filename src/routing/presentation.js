@@ -776,6 +776,52 @@ export function buildCableSchedule(project, results, options = {}) {
   return {cables,procurement,report:{status:result.status,methodVersion:result.methodVersion,inputStamp:result.inputStamp,electricalChecked:false},issues:result.issues};
 }
 
+// Тип кабеля для сводки закупки: исполнение и состав жил из паспорта.
+// Сечение жилы — не диаметр: в подпись типа идёт число жил и сечение.
+const routingCableSectionText = value => new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(value);
+function routingCableTypeOf(profile) {
+  const data = profile?.data;
+  if (!data?.execution) return { key: "none", label: strings.routingOutput.withoutPassport };
+  const counts = new Map();
+  for (const core of data.cores || []) {
+    if (!Number.isFinite(core.sectionMm2) || core.sectionMm2 <= 0) continue;
+    counts.set(core.sectionMm2, (counts.get(core.sectionMm2) || 0) + 1);
+  }
+  const composition = [...counts.entries()].map(([section, count]) => count + "×" + routingCableSectionText(section)).join("+");
+  return { key: [data.execution, composition].join("|"), label: [data.execution, composition].filter(Boolean).join(" ") };
+}
+
+/** Сводка «сколько кабеля нужно»: монтажная длина, запас и закупка по типу
+ * кабеля, а не по линиям. Тип — исполнение и состав жил паспорта; кабели без
+ * паспорта сводятся отдельной строкой. Сумма не выдумывается: если хотя бы
+ * у одного кабеля длины нет, итог типа остаётся неизвестным. */
+export function routingCableTypeSummary(cables = []) {
+  const groups = new Map();
+  for (const cable of cables) {
+    const type = routingCableTypeOf(cable.profileSnapshot);
+    let group = groups.get(type.key);
+    if (!group) {
+      group = { key: type.key, label: type.label, cableIds: [], reserveCableIds: [], installedM: 0, purchaseExtraM: 0, purchaseM: 0, missing: [] };
+      groups.set(type.key, group);
+    }
+    group.cableIds.push(cable.cableId);
+    if (cable.status === "reserve") group.reserveCableIds.push(cable.cableId);
+    for (const field of ["installedM", "purchaseExtraM", "purchaseM"]) {
+      group[field] = group[field] === null || cable[field] == null ? null : group[field] + cable[field];
+    }
+    group.missing.push(...(cable.missing || []).map(field => ({ cableId: cable.cableId, field })));
+  }
+  return [...groups.values()].map(group => {
+    let purchaseRoundedM = null;
+    if (group.purchaseM != null) {
+      // Машинный шум точного десятичного шага убирается так же, как в ведомости.
+      const scaled = group.purchaseM * 10, nearest = Math.round(scaled);
+      purchaseRoundedM = Math.ceil(Math.abs(scaled - nearest) <= Number.EPSILON * Math.max(1, Math.abs(scaled)) * 4 ? nearest : scaled) / 10;
+    }
+    return { ...group, purchaseRoundedM, roundingM: purchaseRoundedM == null ? null : purchaseRoundedM - group.purchaseM };
+  }).sort((a, b) => (a.key === "none" ? 1 : 0) - (b.key === "none" ? 1 : 0) || (b.purchaseM ?? -1) - (a.purchaseM ?? -1) || a.label.localeCompare(b.label, "ru"));
+}
+
 function routingOutputValue(value, digits = 3) {
   if (typeof value === "number" && Number.isFinite(value)) {
     if (value !== 0 && Math.abs(value) < 10 ** -digits) return new Intl.NumberFormat("ru-RU",{maximumSignificantDigits:3,notation:Math.abs(value)<1e-6?"scientific":"standard",useGrouping:false}).format(value);
