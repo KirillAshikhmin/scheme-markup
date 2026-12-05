@@ -56,3 +56,29 @@ test("сводка кабеля: без паспорта — отдельная 
   assert.ok(Math.abs(spec.roundingM - 0.07) < 1e-9);
   assert.equal(rows.at(-1).label, "Без паспорта", "строка без паспорта идёт последней");
 });
+
+test("назначение кабеля: системы и подписи линий дают короткий набор", () => {
+  const project = {
+    routingLines: [
+      { id: "1", system: "power", label: "QF-02 · Свет кухни" },
+      { id: "2", system: "power", label: "QF-08 · Розетки спальни" },
+      { id: "3", system: "dali", label: "DALI-1" },
+      { id: "4", system: "modbusRtu", label: "RS485-1 · датчики 24 В" },
+      { id: "5", system: "ledDc", label: "LED лента" },
+      { id: "6", system: "signal", label: "DI-7 · датчик протечки" },
+      { id: "7", system: "ethernet", label: "LAN · ВП1" },
+    ],
+    routingCables: [{ id: "c", roles: [{ lineId: "1" }, { lineId: "2" }, { lineId: "3" }, { lineId: "4" }, { lineId: "5" }, { lineId: "6" }, { lineId: "7" }] }],
+  };
+  assert.deepEqual(presentation.routingCablePurposes(project, "c"), ["lighting", "sockets", "dali", "modbus", "led", "sensors", "ethernet"]);
+});
+
+test("назначение в сводке: частые назначения типа идут первыми", () => {
+  const rows = presentation.routingCableTypeSummary([
+    cable("1", "ВВГнг(А)-LS", [2.5, 2.5, 2.5], { purposes: ["sockets"] }),
+    cable("2", "ВВГнг(А)-LS", [2.5, 2.5, 2.5], { purposes: ["sockets", "lighting"] }),
+    cable("3", "ВВГнг(А)-LS", [2.5, 2.5, 2.5], { purposes: ["lighting"] }),
+  ]);
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0].purposes, ["sockets", "lighting"]);
+});
