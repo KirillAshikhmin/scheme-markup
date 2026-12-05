@@ -260,8 +260,29 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
         }
       }
     }
-    if (!mitred && xy(last, part.a) > 1e-6) points.push({ ...part.a, bend: part.bend });
-    points.push({ ...part.b, bend: part.bend });
+    if (!mitred) {
+      // Стык без митера: подходим к линии следующего ребра по нормали к ней.
+      // Прямая диагональ через полосу назад заменяется коротким прямым
+      // подводом — линии остаются ровными, без пересекающих пучок диагоналей.
+      let joined = false;
+      if (part.dir) {
+        const foot = { x: part.a.x + part.dir.x * ((last.x - part.a.x) * part.dir.x + (last.y - part.a.y) * part.dir.y),
+          y: part.a.y + part.dir.y * ((last.x - part.a.x) * part.dir.x + (last.y - part.a.y) * part.dir.y) };
+        const along = (foot.x - part.a.x) * part.dir.x + (foot.y - part.a.y) * part.dir.y;
+        const laneLength = xy(part.a, part.b);
+        if (along >= -1e-6 && along <= laneLength + 1e-6 && xy(last, foot) <= joinLimitMm) {
+          if (xy(last, foot) > 1e-6) points.push({ ...foot, z: part.a.z, bend: part.bend });
+          points.push({ ...part.b, bend: part.bend });
+          joined = true;
+        }
+      }
+      if (!joined) {
+        if (xy(last, part.a) > 1e-6) points.push({ ...part.a, bend: part.bend });
+        points.push({ ...part.b, bend: part.bend });
+      }
+    } else {
+      points.push({ ...part.b, bend: part.bend });
+    }
   }
   // Скругление вершин: дуга радиуса изгиба между точками касания на двух
   // сторонах угла. Разворот (180°) дугой не скругляется — там своя петля.
@@ -308,9 +329,26 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
  * в пучке, углы скруглены дугами радиуса кабеля. Возвращает куски с этажами
  * (для плана и объёма) и полную длину, которую прокладывают. `laid` отличает
  * заданную раскладку от старого проекта с общей осью. */
+const routingLaidCableCache = new WeakMap();
 export function routingLaidCablePath(project, cableId, geometry, options = {}) {
   const cable = (project.routingCables || []).find(row => row.id === cableId);
   if (!cable) return null;
+  // Один и тот же путь спрашивают карточка кабеля, расчёт длины и выдача.
+  // Геометрия кэшируется на редакцию объекта, поэтому ключ по ней верен;
+  // выбор кабеля больше не перестраивает пути соседей.
+  const cacheKey = cableId + (options.auto ? "|auto" : "|saved");
+  const cacheable = geometry && typeof geometry === "object";
+  if (cacheable) {
+    const cached = routingLaidCableCache.get(geometry);
+    if (cached?.has(cacheKey)) return cached.get(cacheKey);
+  }
+  const remember = value => {
+    if (!cacheable) return value;
+    let cached = routingLaidCableCache.get(geometry);
+    if (!cached) { cached = new Map(); routingLaidCableCache.set(geometry, cached); }
+    cached.set(cacheKey, value);
+    return value;
+  };
   const segmentById = new Map((geometry.segments || []).map(segment => [segment.id, segment]));
   const layouts = new Map();
   const layoutOf = id => {
@@ -331,7 +369,7 @@ export function routingLaidCablePath(project, cableId, geometry, options = {}) {
   for (let walkIndex = 0; walkIndex < walk.length; walkIndex += 1) {
     const step = walk[walkIndex];
     const segment = segmentById.get(step.segmentId);
-    if (!segment?.points?.length) return null;
+    if (!segment?.points?.length) return remember(null);
     const source = step.reverse ? [...segment.points].reverse() : segment.points;
     axisLengthMm += Number.isFinite(segment.lengthMm) ? segment.lengthMm : source.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - source[index].x, point.y - source[index].y, point.z - source[index].z), 0);
     const layout = layoutOf(segment.id);
@@ -344,11 +382,11 @@ export function routingLaidCablePath(project, cableId, geometry, options = {}) {
     // поэтому знак смещения переворачивается: иначе кабель перескочил бы на
     // противоположную сторону полосы и на угле развернулся бы назад.
     let offsetMm = place ? side * place.offsetMm * (step.reverse ? -1 : 1) : 0;
-    // Первый спуск по стене у щита начинается в самом узле: провода
-    // выходят из шкафа, а не сбоку от него; веер начинается у потолка.
-    const firstRiser = walkIndex === 0 && place
-      && !source.some(point => Math.hypot(point.x - source[0].x, point.y - source[0].y) > 1e-6);
-    if (firstRiser) offsetMm = 0;
+    // Короткий вывод из шкафа (спуск по стене или стаб до коридора)
+    // начинается в самом узле: провода выходят из шкафа, а не сбоку от
+    // него; своё место в пучке кабель занимает на длинном участке.
+    const firstPlanarLength = source.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - source[index].x, point.y - source[index].y), 0);
+    if (walkIndex === 0 && place && firstPlanarLength < 300) offsetMm = 0;
     if (place) laid = true;
     if (!current) current = { schemeId: step.reverse ? segment.toSchemeId : segment.schemeId, toSchemeId: step.reverse ? segment.schemeId : segment.toSchemeId, edges: [], segmentIds: [] };
     current.segmentIds.push(segment.id);
@@ -361,7 +399,7 @@ export function routingLaidCablePath(project, cableId, geometry, options = {}) {
   }
   const points = pieces.flatMap(piece => piece.points);
   const lengthMm = points.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - points[index].x, point.y - points[index].y, point.z - points[index].z), 0);
-  return { points, pieces, lengthMm, axisLengthMm, laid };
+  return remember({ points, pieces, lengthMm, axisLengthMm, laid });
 }
 
 const routingLaidPathsCache = new WeakMap();
