@@ -35,6 +35,7 @@ import {
   VOLUME_MESH_SCALE,
   VOLUME_MOON_LIGHT_RGB,
   VOLUME_NIGHT_SHARE,
+  volumeRoomKeyAt,
   volumeIsCeiling,
   volumeIsFloor,
   volumeLampOpenings,
@@ -271,9 +272,10 @@ export function volumeGlMake(THREE) {
     const canvas = document.createElement("canvas");
     canvas.width = 512; canvas.height = 128;
     const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
-    ctx.fillRect(6, 18, 500, 92);
-    ctx.fillStyle = "#f8fafc";
+    // Надпись — прямо на нижней крышке: тёмные буквы по белому корпусу,
+    // прозрачный фон показывает саму крышку.
+    ctx.clearRect(0, 0, 512, 128);
+    ctx.fillStyle = "#243247";
     ctx.font = drawFont(64, 700);
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(label, 256, 66, 470);
@@ -282,9 +284,11 @@ export function volumeGlMake(THREE) {
     return texture;
   }
   let routingBoxesWas = null;
-  function routingBoxesMesh(overlay) {
-    if (routingBoxesWas === overlay) return;
+  let routingBoxesScene = null;
+  function routingBoxesMesh(overlay, scene) {
+    if (routingBoxesWas === overlay && routingBoxesScene === scene) return;
     routingBoxesWas = overlay;
+    routingBoxesScene = scene;
     for (const child of [...routingBoxGroup.children]) {
       routingBoxGroup.remove(child);
       if (child.geometry) child.geometry.dispose();
@@ -295,32 +299,40 @@ export function volumeGlMake(THREE) {
       const node = nodes.get(box.nodeId);
       if (!node?.point) continue;
       const point = node.point;
-      // Плита на 30 мм выше оси ввода; корпус висит под плитой крышкой вниз.
-      const topMm = point.z + 30;
-      const lidHeightMm = box.heightMm * 0.18;
+      // Коробка висит на потолке комнаты, а не в пустоте на высоте трассы:
+      // верх — нижняя поверхность потолка, крышка и надпись — снизу.
+      const room = scene ? scene.rooms || [] : [];
+      const roomKey = scene ? volumeRoomKeyAt(scene, point) : null;
+      const roomRow = room.find(row => row.roomId === roomKey);
+      const ceilingMm = roomRow?.heightKnown && Number.isFinite(roomRow.heightMm) ? roomRow.heightMm : point.z;
+      const topMm = Math.min(point.z, ceilingMm) - 1;
+      const lidHeightMm = Math.max(4, box.heightMm * 0.1);
       const bodyHeightMm = box.heightMm - lidHeightMm;
       const center = (routingX, routingY, routingZ) => new THREE.Vector3(routingX * S, routingZ * S, routingY * S);
       const body = new THREE.Mesh(new THREE.BoxGeometry(box.widthMm * S, bodyHeightMm * S, box.depthMm * S),
-        new THREE.MeshBasicMaterial({ color: 0xf1efe9 }));
+        new THREE.MeshBasicMaterial({ color: 0xf4f2ec }));
       body.position.copy(center(point.x, point.y, topMm - bodyHeightMm / 2));
       const lid = new THREE.Mesh(new THREE.BoxGeometry(box.widthMm * 1.05 * S, lidHeightMm * S, box.depthMm * 1.05 * S),
-        new THREE.MeshBasicMaterial({ color: 0xc9c3b7 }));
+        new THREE.MeshBasicMaterial({ color: 0xffffff }));
       lid.position.copy(center(point.x, point.y, topMm - bodyHeightMm - lidHeightMm / 2));
       const outline = new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry),
-        new THREE.LineBasicMaterial({ color: 0x56677d }));
+        new THREE.LineBasicMaterial({ color: 0x66727f }));
       outline.position.copy(body.position);
       routingBoxGroup.add(body, lid, outline);
       if (box.label) {
-        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
-          map: routingBoxTexture(box.label), transparent: true, depthTest: false, depthWrite: false,
-        }));
-        sprite.position.copy(center(point.x, point.y, topMm + 160));
-        sprite.scale.set(600 * S, 150 * S, 1);
-        routingBoxGroup.add(sprite);
+        const labelWidthMm = Math.min(box.widthMm * 0.85, 220);
+        const plane = new THREE.Mesh(new THREE.PlaneGeometry(labelWidthMm * S, (labelWidthMm / 4) * S),
+          new THREE.MeshBasicMaterial({
+            map: routingBoxTexture(box.label), transparent: true, depthWrite: false, side: THREE.DoubleSide,
+          }));
+        plane.position.copy(center(point.x, point.y, topMm - box.heightMm - 0.4));
+        plane.rotation.x = Math.PI / 2;
+        routingBoxGroup.add(plane);
       }
     }
   }
   let routingWas = null;
+  let routingWasScene = null;
   // Лента выделенной линии: вершины несут направление (other) и сторону,
   // ширина задаётся в шейдере в точках экрана. На стыке рёбер вставляется
   // веер из двух треугольников — угол закругляется митером, а не сходится
@@ -367,10 +379,11 @@ export function volumeGlMake(THREE) {
     geometry.setIndex(indices);
     return { geometry, empty: !indices.length };
   }
-  function routingMesh(overlay) {
-    if (routingWas === overlay) return;
+  function routingMesh(overlay, scene) {
+    if (routingWas === overlay && routingWasScene === scene) return;
     routingWas = overlay;
-    routingBoxesMesh(overlay);
+    routingWasScene = scene;
+    routingBoxesMesh(overlay, scene);
     const near = { pos: [], col: [] };
     const fade = { pos: [], col: [] };
     const haloPos = [];
@@ -818,7 +831,7 @@ export function volumeGlMake(THREE) {
       sceneMesh(scene);
       sceneStamp += 1;
     }
-    routingMesh(frame.routing || scene.routing || null);
+    routingMesh(frame.routing || scene.routing || null, scene);
     glowMesh(frame.glow || null);
     windowLightMesh(frame.skyDecals || null, frame.skyWindows || null);
     overMesh(frame.extra || null);

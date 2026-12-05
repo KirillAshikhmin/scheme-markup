@@ -7789,7 +7789,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5175927;
+    var PAGE_BYTES = 5176522;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -97197,9 +97197,8 @@ if (routingBoxTextures.has(label)) return routingBoxTextures.get(label);
 const canvas = document.createElement("canvas");
 canvas.width = 512; canvas.height = 128;
 const ctx = canvas.getContext("2d");
-ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
-ctx.fillRect(6, 18, 500, 92);
-ctx.fillStyle = "#f8fafc";
+ctx.clearRect(0, 0, 512, 128);
+ctx.fillStyle = "#243247";
 ctx.font = drawFont(64, 700);
 ctx.textAlign = "center"; ctx.textBaseline = "middle";
 ctx.fillText(label, 256, 66, 470);
@@ -97208,9 +97207,11 @@ routingBoxTextures.set(label, texture);
 return texture;
 }
 let routingBoxesWas = null;
-function routingBoxesMesh(overlay) {
-if (routingBoxesWas === overlay) return;
+let routingBoxesScene = null;
+function routingBoxesMesh(overlay, scene) {
+if (routingBoxesWas === overlay && routingBoxesScene === scene) return;
 routingBoxesWas = overlay;
+routingBoxesScene = scene;
 for (const child of [...routingBoxGroup.children]) {
 routingBoxGroup.remove(child);
 if (child.geometry) child.geometry.dispose();
@@ -97221,31 +97222,38 @@ for (const box of overlay?.boxes || []) {
 const node = nodes.get(box.nodeId);
 if (!node?.point) continue;
 const point = node.point;
-const topMm = point.z + 30;
-const lidHeightMm = box.heightMm * 0.18;
+const room = scene ? scene.rooms || [] : [];
+const roomKey = scene ? volumeRoomKeyAt(scene, point) : null;
+const roomRow = room.find(row => row.roomId === roomKey);
+const ceilingMm = roomRow?.heightKnown && Number.isFinite(roomRow.heightMm) ? roomRow.heightMm : point.z;
+const topMm = Math.min(point.z, ceilingMm) - 1;
+const lidHeightMm = Math.max(4, box.heightMm * 0.1);
 const bodyHeightMm = box.heightMm - lidHeightMm;
 const center = (routingX, routingY, routingZ) => new THREE.Vector3(routingX * S, routingZ * S, routingY * S);
 const body = new THREE.Mesh(new THREE.BoxGeometry(box.widthMm * S, bodyHeightMm * S, box.depthMm * S),
-new THREE.MeshBasicMaterial({ color: 0xf1efe9 }));
+new THREE.MeshBasicMaterial({ color: 0xf4f2ec }));
 body.position.copy(center(point.x, point.y, topMm - bodyHeightMm / 2));
 const lid = new THREE.Mesh(new THREE.BoxGeometry(box.widthMm * 1.05 * S, lidHeightMm * S, box.depthMm * 1.05 * S),
-new THREE.MeshBasicMaterial({ color: 0xc9c3b7 }));
+new THREE.MeshBasicMaterial({ color: 0xffffff }));
 lid.position.copy(center(point.x, point.y, topMm - bodyHeightMm - lidHeightMm / 2));
 const outline = new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry),
-new THREE.LineBasicMaterial({ color: 0x56677d }));
+new THREE.LineBasicMaterial({ color: 0x66727f }));
 outline.position.copy(body.position);
 routingBoxGroup.add(body, lid, outline);
 if (box.label) {
-const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
-map: routingBoxTexture(box.label), transparent: true, depthTest: false, depthWrite: false,
+const labelWidthMm = Math.min(box.widthMm * 0.85, 220);
+const plane = new THREE.Mesh(new THREE.PlaneGeometry(labelWidthMm * S, (labelWidthMm / 4) * S),
+new THREE.MeshBasicMaterial({
+map: routingBoxTexture(box.label), transparent: true, depthWrite: false, side: THREE.DoubleSide,
 }));
-sprite.position.copy(center(point.x, point.y, topMm + 160));
-sprite.scale.set(600 * S, 150 * S, 1);
-routingBoxGroup.add(sprite);
+plane.position.copy(center(point.x, point.y, topMm - box.heightMm - 0.4));
+plane.rotation.x = Math.PI / 2;
+routingBoxGroup.add(plane);
 }
 }
 }
 let routingWas = null;
+let routingWasScene = null;
 function routingPickedMesh(points) {
 const scenePoints = points.map(p => ({ x: p.x * S, y: p.z * S, z: p.y * S }));
 const positions = [];
@@ -97283,10 +97291,11 @@ geometry.setAttribute("side", new THREE.Float32BufferAttribute(sides, 1));
 geometry.setIndex(indices);
 return { geometry, empty: !indices.length };
 }
-function routingMesh(overlay) {
-if (routingWas === overlay) return;
+function routingMesh(overlay, scene) {
+if (routingWas === overlay && routingWasScene === scene) return;
 routingWas = overlay;
-routingBoxesMesh(overlay);
+routingWasScene = scene;
+routingBoxesMesh(overlay, scene);
 const near = { pos: [], col: [] };
 const fade = { pos: [], col: [] };
 const haloPos = [];
@@ -97648,7 +97657,7 @@ sceneWas = scene;
 sceneMesh(scene);
 sceneStamp += 1;
 }
-routingMesh(frame.routing || scene.routing || null);
+routingMesh(frame.routing || scene.routing || null, scene);
 glowMesh(frame.glow || null);
 windowLightMesh(frame.skyDecals || null, frame.skyWindows || null);
 overMesh(frame.extra || null);
