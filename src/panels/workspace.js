@@ -31,9 +31,14 @@ function mountWorkspace(host, api) {
   // Голова метки (значок, код, номер, тип) переезжает сюда из полей: она и
   // есть заголовок окна, а не отдельная колонка в теле.
   const windowIdentity = uiEl("div", { class: "mark-window__identity", attrs: { id: "mark-window-identity" } });
+  // «Сменить тип» — в шапке после имени метки (слова заказчика): из нижней
+  // строки действий кнопка уходит, и «Порядок» сдвигается влево.
+  const windowActions = uiEl("div", { class: "mark-window__actions" });
+  const markActions = document.getElementById("workspace-mark-actions");
   const windowBox = uiEl("div", { class: "mark-window__box" }, [
     uiEl("div", { class: "mark-window__head" }, [
       windowIdentity,
+      windowActions,
       windowTitle,
       uiIconButton("close", {
         class: "ui-btn mark-window__close",
@@ -52,10 +57,12 @@ function mountWorkspace(host, api) {
     if (!windowHost) return;
     if (inWindow) {
       if (host.parentNode !== windowBody) windowBody.append(host);
+      if (markActions && markActions.parentNode !== windowActions) windowActions.append(markActions);
       windowHost.hidden = false;
       return;
     }
     windowHost.hidden = true;
+    if (markActions && markActions.parentNode !== host) host.insertBefore(markActions, dock);
     if (rightPanel && host.parentNode !== rightPanel) rightPanel.insertBefore(host, rightAnchor);
   }
   // Переносим сами узлы с обработчиками; на телефоне возвращаем точно на место.

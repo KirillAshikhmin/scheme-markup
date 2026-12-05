@@ -1504,6 +1504,17 @@
 }
 
 .mark-window__close { flex: none; padding: 3px 6px; }
+/* «Сменить тип» стоит в шапке после имени метки; из строки действий внизу
+   она ушла — «Порядок» начинается с левого края. */
+.mark-window__actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.mark-window__actions .ui-btn {
+  width: auto;
+  min-height: 28px;
+  margin: 0;
+  padding: 3px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
 
 .mark-window__body {
   display: flex;
@@ -1590,8 +1601,8 @@
   flex: 1.4 1 330px;
   min-width: 280px;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 3px 8px;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 10px;
   align-content: start;
 }
 /* Кнопки связи стоят узкими колонками; длинную подпись переносим, а не
@@ -1599,6 +1610,9 @@
 .mark-row__group--links .mark-row__groupTitle,
 .mark-row__group--links .mark-row__by,
 .mark-row__group--links .mark-row__deviceRow { grid-column: 1 / -1; }
+/* Две колонки: подписей связей немного, и в две они читаются ровно.
+   «Монтаж и высоты» переехал в «Размеры и посадку» — там ему место. */
+.mark-row__group--links .ui-btn:not(.mark-row__device) { white-space: nowrap; }
 .mark-row__groupTitle {
   margin: 0;
   color: var(--panel-muted);
@@ -1653,9 +1667,12 @@
   display: flex;
   flex-wrap: wrap;
   flex-direction: row;
+  flex: 1 0 100%;
   gap: 6px 14px;
   padding: 0;
 }
+/* «Подключения» — с новой строки (слова заказчика): тело карточки занимает
+   свою строку целиком, и кнопки подключений/электрики/логики идут следом. */
 #mark-window #workspace-card .mark-card__row--act {
   display: flex;
   align-items: center;

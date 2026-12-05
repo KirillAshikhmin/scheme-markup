@@ -2153,6 +2153,15 @@ font-size: 13px;
 font-weight: 600;
 }
 .mark-window__close { flex: none; padding: 3px 6px; }
+.mark-window__actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.mark-window__actions .ui-btn {
+width: auto;
+min-height: 28px;
+margin: 0;
+padding: 3px 8px;
+font-size: 12px;
+white-space: nowrap;
+}
 .mark-window__body {
 display: flex;
 flex-direction: column;
@@ -2226,13 +2235,14 @@ min-width: 0;
 flex: 1.4 1 330px;
 min-width: 280px;
 display: grid;
-grid-template-columns: repeat(3, minmax(0, 1fr));
-gap: 3px 8px;
+grid-template-columns: 1fr 1fr;
+gap: 4px 10px;
 align-content: start;
 }
 .mark-row__group--links .mark-row__groupTitle,
 .mark-row__group--links .mark-row__by,
 .mark-row__group--links .mark-row__deviceRow { grid-column: 1 / -1; }
+.mark-row__group--links .ui-btn:not(.mark-row__device) { white-space: nowrap; }
 .mark-row__groupTitle {
 margin: 0;
 color: var(--panel-muted);
@@ -2277,6 +2287,7 @@ pointer-events: auto;
 display: flex;
 flex-wrap: wrap;
 flex-direction: row;
+flex: 1 0 100%;
 gap: 6px 14px;
 padding: 0;
 }
@@ -7933,7 +7944,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5109522;
+    var PAGE_BYTES = 5110222;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -89106,6 +89117,7 @@ const groups = grouped
 group("main", strings.markCard.groupMain, [roomNode, fieldsNode, lengthNode, wallTextNode, wallNode]),
 group("sizes", strings.markCard.groupSizes, [
 sizesButton,
+mountingNode,
 curtainNode,
 hangingNode,
 revealNode,
@@ -89115,7 +89127,6 @@ updownNode,
 group("links", strings.markCard.groupLinks, [
 controlsButton,
 equipmentButton,
-mountingNode,
 deviceButton,
 controlledByNode,
 linkedNode,
@@ -89375,7 +89386,14 @@ if (!Number.isFinite(markY) || !Number.isFinite(cardTop)) return 0;
 const limit = cardTop - gap;
 return markY > limit ? Math.round(markY - limit) : 0;
 }
-function markCardParts(model, { headButton = null, extra = null, order = null, block = null, object = null } = {}) {
+function markCardParts(model, {
+headButton = null,
+extra = null,
+order = null,
+block = null,
+afterBlock = null,
+object = null,
+} = {}) {
 const head = uiEl("div", { class: "mark-card__head" }, [
 uiSignCell(typeSignIcon(model.sign, UI_SIGN.size, UI_SIGN.length)),
 uiEl("span", { class: "mark-card__label", text: model.label }),
@@ -89400,6 +89418,7 @@ uiEl("span", { class: "mark-card__value", text: row.value }),
 if (extra) body.append(extra);
 if (order) body.append(order);
 if (block) body.append(block);
+if (afterBlock) body.append(afterBlock);
 if (object) body.append(object);
 return [head, body];
 }
@@ -89608,13 +89627,14 @@ card.classList.toggle("mark-card--sim", part === "remote" || logicOpen);
 card.replaceChildren(
 ...markCardParts(model, {
 headButton,
-extra: deviceView ? deviceView.node : commentRow,
+extra: commentRow,
 order: markCardOrderRow(state, model.id),
 block: markCardBlockRow(state, model.id),
+afterBlock: selectionActions(state, api),
 object: markCardObjectRow(state, model.id),
 }),
 ...[routingConnectionsButton(state, api, model.id), electricalMarkButton(state, api, model.id)].filter(Boolean),
-...[selectionActions(state, api)].filter(Boolean),
+...(deviceView ? [deviceView.node] : []),
 );
 if (markCardLifts(state, Boolean(host.closest("#workspace-inspector"))) && shownFor !== model.id) {
 shownFor = model.id;
@@ -109762,9 +109782,12 @@ const closeInspector = () =>
 api.setState({ selectedMarkIds: [], inspectorRoomId: null, selectedOutlineId: null });
 const windowTitle = uiEl("h2", { class: "mark-window__title", text: strings.markCard.properties });
 const windowIdentity = uiEl("div", { class: "mark-window__identity", attrs: { id: "mark-window-identity" } });
+const windowActions = uiEl("div", { class: "mark-window__actions" });
+const markActions = document.getElementById("workspace-mark-actions");
 const windowBox = uiEl("div", { class: "mark-window__box" }, [
 uiEl("div", { class: "mark-window__head" }, [
 windowIdentity,
+windowActions,
 windowTitle,
 uiIconButton("close", {
 class: "ui-btn mark-window__close",
@@ -109780,10 +109803,12 @@ function placeInspector(inWindow) {
 if (!windowHost) return;
 if (inWindow) {
 if (host.parentNode !== windowBody) windowBody.append(host);
+if (markActions && markActions.parentNode !== windowActions) windowActions.append(markActions);
 windowHost.hidden = false;
 return;
 }
 windowHost.hidden = true;
+if (markActions && markActions.parentNode !== host) host.insertBefore(markActions, dock);
 if (rightPanel && host.parentNode !== rightPanel) rightPanel.insertBefore(host, rightAnchor);
 }
 const moves = [

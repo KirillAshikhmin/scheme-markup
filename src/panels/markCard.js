@@ -260,7 +260,14 @@ export function markCardShift(markY, cardTop, gap = MARK_CARD_GAP) {
  * ряда в объёме была бы мёртвой. Разводить пару по двум местам хуже, чем
  * показать её в одном.
  */
-export function markCardParts(model, { headButton = null, extra = null, order = null, block = null, object = null } = {}) {
+export function markCardParts(model, {
+  headButton = null,
+  extra = null,
+  order = null,
+  block = null,
+  afterBlock = null,
+  object = null,
+} = {}) {
   const head = uiEl("div", { class: "mark-card__head" }, [
     // Знак — общей лестницей (таск 228, находка 15): у линейной метки в
     // карточке стояла точка, хотя в справочнике у её типа штрих.
@@ -287,6 +294,8 @@ export function markCardParts(model, { headButton = null, extra = null, order = 
   if (extra) body.append(extra);
   if (order) body.append(order);
   if (block) body.append(block);
+  // «Расстановка» — сразу после «Блока» (слова заказчика), перед «Вещью».
+  if (afterBlock) body.append(afterBlock);
   if (object) body.append(object);
   return [head, body];
 }
@@ -618,13 +627,16 @@ function mountMarkCard(host, api) {
     card.replaceChildren(
       ...markCardParts(model, {
         headButton,
-        extra: deviceView ? deviceView.node : commentRow,
+        extra: commentRow,
         order: markCardOrderRow(state, model.id),
         block: markCardBlockRow(state, model.id),
+        afterBlock: selectionActions(state, api),
         object: markCardObjectRow(state, model.id),
       }),
       ...[routingConnectionsButton(state, api, model.id), electricalMarkButton(state, api, model.id)].filter(Boolean),
-      ...[selectionActions(state, api)].filter(Boolean),
+      // «Логика» (и пульт запущенного дома) — после «Электрических параметров»
+      // (слова заказчика); в теле карточки она больше не стоит.
+      ...(deviceView ? [deviceView.node] : []),
     );
     // План подвигается в просмотре и в запущенном доме (`markCardLifts`): там
     // карточка высокая и метка действительно уходит под неё. На компьютере
