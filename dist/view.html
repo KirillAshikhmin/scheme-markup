@@ -7733,7 +7733,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5071461;
+    var PAGE_BYTES = 5072991;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -63653,6 +63653,15 @@ const soft = /^rgba\(([^,]+,[^,]+,[^,]+),[^)]*\)$/.exec(text);
 if (soft) return "rgba(" + soft[1] + "," + Math.round(alpha * 100) / 100 + ")";
 return text;
 }
+function volumeCssShade(css, share) {
+const match = /^rgba?\(([^)]+)\)$/.exec(String(css || ""));
+if (!match) return css;
+const parts = match[1].split(",").slice(0, 3).map(Number);
+if (parts.length < 3 || parts.some((value) => !Number.isFinite(value))) return css;
+const amount = Math.max(0, Math.min(1, Math.abs(share)));
+const target = share >= 0 ? 255 : 0;
+return "rgb(" + parts.map((value) => Math.round(value + (target - value) * amount)).join(",") + ")";
+}
 function volumeDrawBackdrop(ctx, box, camera, mood = null, land = null, groundMm = 0) {
 const hour = mood || VOLUME_MOOD_NOON;
 const palette = hour.palette;
@@ -64120,8 +64129,11 @@ if (!at) return;
 const radius = Math.max(4, cloud.size * DEG * at.scale * 0.4);
 const shape = (offset) => {
 ctx.beginPath();
+ctx.moveTo(at.x - radius + radius * 0.72, at.y + offset);
 ctx.arc(at.x - radius, at.y + offset, radius * 0.72, 0, Math.PI * 2);
+ctx.moveTo(at.x + radius, at.y - radius * 0.3 + offset);
 ctx.arc(at.x, at.y - radius * 0.3 + offset, radius, 0, Math.PI * 2);
+ctx.moveTo(at.x + radius + radius * 0.66, at.y + offset);
 ctx.arc(at.x + radius, at.y + offset, radius * 0.66, 0, Math.PI * 2);
 };
 if (shadow) {
@@ -64152,8 +64164,11 @@ if (tree.kind === "bush") {
 const radius = height * 0.5;
 ctx.fillStyle = palette.bush;
 ctx.beginPath();
+ctx.moveTo(base.x - radius * 0.8 + radius * 0.62, base.y - radius * 0.6);
 ctx.arc(base.x - radius * 0.8, base.y - radius * 0.6, radius * 0.62, 0, Math.PI * 2);
+ctx.moveTo(base.x + radius * 0.75 + radius * 0.56, base.y - radius * 0.5);
 ctx.arc(base.x + radius * 0.75, base.y - radius * 0.5, radius * 0.56, 0, Math.PI * 2);
+ctx.moveTo(base.x + radius * 0.78, base.y - radius * 0.95);
 ctx.arc(base.x, base.y - radius * 0.95, radius * 0.78, 0, Math.PI * 2);
 ctx.fill();
 return;
@@ -64230,19 +64245,33 @@ if (tree.kind === "birch") {
 ctx.fillStyle = far ? palette.crownFar : palette.birchCrown;
 const leaf = height * 0.3;
 ctx.beginPath();
-ctx.ellipse(base.x, base.y - height * 0.78, leaf * 0.85, leaf * 1.15, 0, 0, Math.PI * 2);
+ctx.moveTo(base.x - leaf * 0.55 + leaf * 0.6, base.y - height * 0.58);
 ctx.ellipse(base.x - leaf * 0.55, base.y - height * 0.58, leaf * 0.6, leaf * 0.8, 0, 0, Math.PI * 2);
+ctx.moveTo(base.x + leaf * 0.55 + leaf * 0.55, base.y - height * 0.62);
 ctx.ellipse(base.x + leaf * 0.55, base.y - height * 0.62, leaf * 0.55, leaf * 0.75, 0, 0, Math.PI * 2);
+ctx.moveTo(base.x + leaf * 0.85, base.y - height * 0.78);
+ctx.ellipse(base.x, base.y - height * 0.78, leaf * 0.85, leaf * 1.15, 0, 0, Math.PI * 2);
 ctx.fill();
 return;
 }
-ctx.fillStyle = far ? palette.crownFar : volumeCrownOf(tree, palette);
-const radius = height * 0.34;
+const crown = far ? palette.crownFar : volumeCrownOf(tree, palette);
+const seed = volumeTreeSeed(tree);
+const radius = height * 0.34 * (1 + (seed - 0.5) * 0.06);
+const light = volumeCssShade(crown, 0.09);
+const dark = volumeCssShade(crown, -0.09);
+const shadowRight = seed > 0.5;
+const balls = [
+{ x: base.x - radius * (0.72 + seed * 0.06), y: base.y - height * 0.47, r: radius * 0.66, tone: shadowRight ? crown : dark },
+{ x: base.x + radius * (0.7 + seed * 0.06), y: base.y - height * 0.5, r: radius * 0.6, tone: shadowRight ? dark : crown },
+{ x: base.x + radius * (seed - 0.5) * 0.25, y: base.y - height * 0.4, r: radius * 0.42, tone: crown },
+{ x: base.x, y: base.y - height * 0.66, r: radius, tone: light },
+];
+for (const ball of balls) {
+ctx.fillStyle = ball.tone;
 ctx.beginPath();
-ctx.arc(base.x, base.y - height * 0.66, radius, 0, Math.PI * 2);
-ctx.arc(base.x - radius * 0.72, base.y - height * 0.47, radius * 0.66, 0, Math.PI * 2);
-ctx.arc(base.x + radius * 0.7, base.y - height * 0.5, radius * 0.6, 0, Math.PI * 2);
+ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
 ctx.fill();
+}
 if (palette.blossom && !far && radius > 3) {
 const seed = volumeTreeSeed(tree);
 for (let index = 0; index < 5; index += 1) {
