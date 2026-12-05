@@ -440,6 +440,7 @@ const zOf = point => Number.isFinite(point.z) ? point.z : null;
 let prevEnd = null;
 let prevDir = null;
 let prevOffset = 0;
+let prevBend = 0;
 let prevVertex = null;
 const arc = (vertex, from, toAngle, radiusFrom, radiusTo, z) => {
 const a1 = Math.atan2(from.y - vertex.y, from.x - vertex.x);
@@ -456,7 +457,7 @@ out.push({ x: vertex.x + radius * Math.cos(angle), y: vertex.y + radius * Math.s
 }
 };
 for (let edgeIndex = 0; edgeIndex < edges.length; edgeIndex += 1) {
-const [from, to, offsetMm] = edges[edgeIndex];
+const [from, to, offsetMm, bendMm = 0] = edges[edgeIndex];
 const length = xy(from, to);
 if (length < 1e-6) {
 let dir = prevDir;
@@ -475,7 +476,7 @@ const b = { x: to.x + nx * offsetMm, y: to.y + ny * offsetMm, z: zTo };
 if (!prevEnd) out.push(a);
 else if (xy(prevEnd, a) > 1e-6) out.push(a);
 out.push(b);
-prevEnd = b; prevOffset = offsetMm; prevVertex = to;
+prevEnd = b; prevOffset = offsetMm; prevBend = bendMm; prevVertex = to;
 continue;
 }
 const nx = -(to.y - from.y) / length, ny = (to.x - from.x) / length;
@@ -496,13 +497,13 @@ return edgeOffset < 0 ? { x: -n.x, y: -n.y } : n;
 };
 const n1 = normalOf(prevDir, prevOffset);
 const n2 = normalOf(dir, offsetMm);
-arc(prevVertex, prevEnd, Math.atan2(n2.y, n2.x), Math.abs(prevOffset), Math.abs(offsetMm), z);
+arc(prevVertex, prevEnd, Math.atan2(n2.y, n2.x), Math.max(Math.abs(prevOffset), prevBend || 0), Math.max(Math.abs(offsetMm), bendMm || 0), z);
 } else if (jump > 1e-6) {
 out.push(a);
 }
 }
 out.push(b);
-prevEnd = b; prevDir = dir; prevOffset = offsetMm; prevVertex = to;
+prevEnd = b; prevDir = dir; prevOffset = offsetMm; prevBend = bendMm; prevVertex = to;
 }
 return out;
 }
@@ -522,6 +523,7 @@ const pieces = [];
 let axisLengthMm = 0;
 let laid = false;
 let current = null;
+const bendRadiusMm = routingCableLayoutInfo(cable).bendRadiusMm ?? 0;
 for (const step of cable.walk || []) {
 const segment = segmentById.get(step.segmentId);
 if (!segment?.points?.length) return null;
@@ -534,7 +536,7 @@ const offsetMm = place ? side * place.offsetMm : 0;
 if (place) laid = true;
 if (!current) current = { schemeId: step.reverse ? segment.toSchemeId : segment.schemeId, toSchemeId: step.reverse ? segment.schemeId : segment.toSchemeId, edges: [], segmentIds: [] };
 current.segmentIds.push(segment.id);
-for (let i = 1; i < source.length; i += 1) current.edges.push([source[i - 1], source[i], offsetMm]);
+for (let i = 1; i < source.length; i += 1) current.edges.push([source[i - 1], source[i], offsetMm, bendRadiusMm]);
 const next = step.reverse ? segment.schemeId : segment.toSchemeId;
 if (next !== current.schemeId || step === cable.walk.at(-1)) {
 pieces.push({ ...current, points: routingOffsetPolyline(current.edges) });
