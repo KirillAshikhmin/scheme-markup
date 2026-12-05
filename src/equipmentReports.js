@@ -4,6 +4,8 @@ import {equipmentSchedule} from "./equipmentRead.js";
 import {equipmentDriverReport} from "./equipmentConnections.js";
 import {equipmentLoadContext} from "./equipmentLoads.js";
 import {equipmentBoardReports} from "./equipmentBoardRead.js";
+import {equipmentParameterRows, equipmentOpenData} from "./equipmentParameters.js";
+import {labelOf} from "./model.js";
 export function equipmentPublicSummary(project) {
  const table=equipmentScheduleTable(project);
  return {version:1,title:table.title,columns:table.columns.map(String),groups:table.groups.map(group=>({title:String(group.title),rows:group.rows.map(row=>({cells:row.cells.map(value=>value==null?null:typeof value==="number"&&Number.isFinite(value)?value:String(value))}))})).filter(group=>group.rows.length)};
@@ -30,5 +32,14 @@ export function equipmentEngineeringTables(project,options={}) {
  table("equipmentBoardHeat",b.thermal,[e.label,b.knownLossW,b.unknownLosses,b.limitW,b.ambientC,b.ventilation,b.loadCase,e.dataStatus],boards.map(report=>[boardLabel(report.boardId),report.heat.knownLossW,report.heat.unknownUnitIds.length,report.heat.limitW,report.heat.conditions?.ambientC??null,b.ventilations[report.heat.conditions?.ventilation]||e.unknown,report.heat.conditions?.loadCase||null,w.statuses[report.heat.status]]),b.heatHint),
  table("equipmentBoardAllocations",b.allocations,[b.title,e.unit,b.rail,b.start,b.span,b.positionUnit],boards.flatMap(report=>report.allocations.map(row=>[boardLabel(report.boardId),project.equipmentUnits?.find(unit=>unit.id===row.unitId)?.label||e.missing,project.equipmentBoardRails?.find(rail=>rail.id===row.railId)?.label||b.noRail,row.start,row.span,b.units[row.unit]||e.unknown]))),
  table("equipmentBoardChecks",b.title+" · "+strings.electricalProject.checks,[e.label,e.dataStatus,strings.electricalProject.checks],boards.flatMap(report=>report.problems.map(issue=>[boardLabel(report.boardId),issue.severity==="error"?w.statuses.fail:w.statuses.incomplete,text(issue.messageKey,issue.args)]))));
+ // Параметры, модель и паспорт — рядом, с действующим значением и источником.
+ const parameters=strings.equipmentParameters;
+ const subjectLabel=(collection,id)=>collection==="equipmentUnits"?(project.equipmentUnits?.find(unit=>unit.id===id)?.label||id):collection==="marks"?(labelOf(project,id)||id):collection==="routingLines"?(project.routingLines?.find(line=>line.id===id)?.label||id):(project.equipmentFunctions?.find(fn=>fn.id===id)?.label||id);
+ const visibleScheme=schemeId=>!selected||selected.has(schemeId);
+ const parameterRows=equipmentParameterRows(project).filter(row=>row.subject==="unit"?!visible||visible.has(row.subjectId):visibleScheme(project.marks?.find(mark=>mark.id===row.subjectId)?.schemeId));
+ output.push(table("equipmentParameters",parameters.title,[parameters.subject,parameters.parameter,parameters.designValue,parameters.selectedModel,parameters.passportValue,parameters.effectiveValue,parameters.status,parameters.source],
+  parameterRows.map(row=>[subjectLabel(row.subject==="unit"?"equipmentUnits":"marks",row.subjectId)+(row.subjectLabel&&row.subject==="unit"?" · "+row.subjectLabel:""),parameters.parameters[row.parameter]||row.parameter,row.designValue,row.selectedModel,row.passportValue,row.effectiveValue,parameters.statuses[row.status]||row.status,row.source]),parameters.conflictHint));
+ const openRows=equipmentOpenData(project).filter(row=>row.subject==="equipmentUnits"?!visible||visible.has(row.id):true);
+ output.push(table("equipmentOpenData",parameters.openTitle,parameters.openHeaders,openRows.map(row=>[parameters.openCodes[row.code]||row.code,subjectLabel(row.subject,row.id),row.hint])));
  return output.filter(row=>row.rows.length);
 }

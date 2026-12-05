@@ -785,6 +785,10 @@ function mountWarningsPanel(host, api) {
   }
 
   function renderDropBody() {
+    if (model.total == null) {
+      drop.replaceChildren(uiEl("p", { class: "warnings__why", text: strings.warnings.checking }));
+      return;
+    }
     // Принятое показывается и тогда, когда смотреть больше нечего: иначе
     // ответы «так и задумано» стали бы невидимыми, а вернуть их было бы нечем.
     const accepted = model.accepted.length > 0 ? acceptedNode() : null;
@@ -838,27 +842,49 @@ function mountWarningsPanel(host, api) {
 
   function renderToggle() {
     const level = model.level;
-    toggle.classList.toggle("is-error", level === "error");
-    toggle.classList.toggle("is-warning", level === "warning");
-    toggle.classList.toggle("is-ask", level === "ask");
-    toggle.classList.toggle("is-ok", level === "ok");
-    const icon = uiIcon(level === "ok" ? "ok" : "warning");
-    count.textContent = model.total > 0 ? String(model.total) : "";
+    const pending = model.total == null;
+    toggle.classList.toggle("is-error", !pending && level === "error");
+    toggle.classList.toggle("is-warning", !pending && level === "warning");
+    toggle.classList.toggle("is-ask", pending || level === "ask");
+    toggle.classList.toggle("is-ok", !pending && level === "ok");
+    const icon = uiIcon(!pending && level === "ok" ? "ok" : "warning");
+    count.textContent = pending ? "…" : model.total > 0 ? String(model.total) : "";
     toggle.replaceChildren(icon, count);
-    const label = model.total > 0 ? strings.warnings.open : strings.warnings.okLabel;
+    const label = pending ? strings.warnings.checking : model.total > 0 ? strings.warnings.open : strings.warnings.okLabel;
     toggle.setAttribute("aria-label", label);
-    toggle.title = model.total > 0 ? strings.warnings.openHint : strings.warnings.okLabel;
+    toggle.title = pending ? strings.warnings.checkingHint : model.total > 0 ? strings.warnings.openHint : strings.warnings.okLabel;
   }
 
   // Пересчёт — только на смену объекта: на кадр отрисовки и на движение мыши
-  // счётчик не реагирует, иначе он мигал бы на каждый ход.
+  // счётчик не реагирует, иначе он мигал бы на каждый ход. Сама проверка
+  // трасс тяжёлая: на открытии объекта она не должна задерживать первый кадр,
+  // поэтому считается следующим кадром и только для той же редакции.
+  let modelProject = null;
+  let refreshToken = 0;
   function refresh(state) {
-    model = warningsModel(state.project, checks.issues(state.project));
-    const shown = Boolean(state.project) && appAllows("warnings", state);
+    const project = state.project;
+    const shown = Boolean(project) && appAllows("warnings", state);
     host.hidden = !shown;
     if (!shown && open) setOpen(false);
-    renderToggle();
-    if (open) renderDrop();
+    if (modelProject !== project) {
+      model = { total: null, level: "ask", groups: [], accepted: [], routingIssues: [] };
+      renderToggle();
+    }
+    const token = ++refreshToken;
+    // Позволяем браузеру нарисовать первый кадр: на открытии объекта проверка
+    // трасс занимает секунды, и запускать её до отрисовки нельзя.
+    const schedule = typeof requestIdleCallback === "function"
+      ? callback => requestIdleCallback(callback, { timeout: 2000 })
+      : callback => setTimeout(callback, 300);
+    schedule(() => {
+      if (token !== refreshToken || getState().project !== project) return;
+      if (modelProject !== project) {
+        modelProject = project;
+        model = warningsModel(project, checks.issues(project));
+      }
+      renderToggle();
+      if (open) renderDrop();
+    });
   }
 
   subscribe((state, changed) => {

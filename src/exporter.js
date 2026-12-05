@@ -212,6 +212,7 @@ const ROUTING_TABLE_TOP = 181;
 const routingPrintFont = (size,weight) => drawFont(size,weight,fontFamilyOf(FONT_SYSTEM));
 const ROUTING_TABLE_WIDTHS = {
   routeLegend:[.08,.32,.46,.14],
+  routeSegments:[.14,.30,.26,.12,.18],
   journal:[.12,.094,.057,.065,.056,.062,.066,.07,.069,.07,.19,.081],
   procurement:[.27,.09,.075,.075,.075,.104,.098,.10,.113],
   powerGroups:[.10,.10,.25,.12,.09,.14,.20],
@@ -225,6 +226,8 @@ const ROUTING_TABLE_WIDTHS = {
   equipmentBoardHeat:[.15,.11,.11,.11,.11,.13,.16,.12],
   equipmentBoardAllocations:[.18,.24,.22,.12,.12,.12],
   equipmentBoardChecks:[.20,.16,.64],
+  equipmentParameters:[.16,.15,.09,.14,.09,.09,.14,.14],
+  equipmentOpenData:[.22,.20,.58],
   sources:[.4,.6],
   results:[.15,.16,.10,.13,.17,.29],
   values:[.27,.28,.10,.09,.10,.16],

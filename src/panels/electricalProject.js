@@ -154,6 +154,12 @@ export function openElectricalProject(api,options={}) {
     const effective=electricalPointRow(p,markId);
     if(effective.loadOrigin==="passport")hint(w.passportPriority,form);
     hint(text("electricalProject.effectivePower",{value:projectElectricalNumber(effective.inputPowerW)}),form);
+    // Противоречие проектного значения и паспорта показывается обоими
+    // числами; одно не подменяет другое.
+    const designPower=Number.isFinite(data.designPowerW)?data.designPowerW:null;
+    const passportPower=Number.isFinite(effective.passportPowerW)?effective.passportPowerW:null;
+    if(designPower!=null&&passportPower!=null&&Math.abs(designPower-passportPower)>Math.max(1,Math.abs(passportPower)*.01))
+      hint(text("electricalProject.sourcesConflict",{design:projectElectricalNumber(designPower),passport:projectElectricalNumber(passportPower)}),form);
     fields.nature=field(w.nature,projectElectricalSelect([["",text("electricalProject.legacyNature",{value:w.natures[effective.nature]})],...Object.entries(w.natures)],data.nature,"nature"),grid);
     fields.role=field(w.pointRole,projectElectricalSelect([["",w.unknown],...Object.entries(w.roles)],data.role,"role"),grid);
     fields.purpose=field(w.purpose,input(data.purpose,"purpose"),grid);

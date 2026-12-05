@@ -23,6 +23,7 @@ test("монтажные листы используют те же XYZ, пока
   assert.match(connection[4],/Постоянная фаза L.*L-01.*Соединение 1/);
   assert.doesNotMatch(connection[4],/splice1|101|202/);
   assert.ok(pages.find(p=>p.kind==="problems").rows.some(row=>row.includes("Не введена высота")));
+  assert.ok(pages.findIndex(p=>p.kind==="plan") < pages.findIndex(p=>p.kind==="problems"), "план идёт до ведомости замечаний");
   const tables = pages.filter(p=>p.kind==="schedule");
   assert.ok(tables.length>1);
   assert.ok(tables.every(page=>page.headers.includes("Обозначение")));
