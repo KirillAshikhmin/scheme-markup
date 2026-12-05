@@ -981,7 +981,7 @@ function volumeDrawGround(ctx, box, camera, hour, land, near, groundMm = 0, line
         volumeStripFill(ctx, run, palette.riverNear, palette.riverFar),
       );
       for (const ridge of places.hills) volumeDrawRidge(ctx, aim, ridge, palette);
-      volumeDrawTreeline(ctx, box, line, palette);
+      volumeDrawTreeline(ctx, aim, box, line, palette, places.push);
     }
     take(places.greens, (spot) => volumeDrawTree(ctx, aim, spot, palette));
     take(places.trees, (spot) => volumeDrawTree(ctx, aim, spot, palette));
@@ -1026,25 +1026,59 @@ function volumeDrawFields(ctx, aim, palette) {
 }
 
 /**
- * Дальняя опушка: неровная полоса леса на самом горизонте. Одна заливка на
- * кадр; она прячет линейку «земля — небо» и даёт дальнему плану глубину.
+ * Дальняя опушка — **кольцо леса на земле**, а не полоса по экрану (дефект
+ * заказчика: «эта полоска горизонта выглядит странно и вращается вместе с
+ * камерой, то есть она стоит, а фон весь крутится, как и должен реальный
+ * фон»). Прежняя полоса рисовалась по координатам экрана и при повороте головы
+ * оставалась на месте — как будто лес приклеен к стеклу. Теперь лес стоит
+ * кольцом в `VOLUME_TREELINE_MM` от камеры: точки проецируются той же
+ * `volumeGroundPoint`, что и деревья, поэтому поворачивается вместе с миром и
+ * даёт параллакс при ходьбе. Одна заливка на видимую дугу.
+ *
+ * Высота кроны меняется двумя волнами — где волна уходит в минус, лес
+ * расступается поляной; это те же «дырки», что в настоящей опушке.
  */
-function volumeDrawTreeline(ctx, box, line, palette) {
-  if (line === null || !(line > -box.height * 0.5 && line < box.height)) return;
-  const y = Math.max(0, Math.min(box.height, line));
-  if (!(y > 1)) return;
-  const height = Math.max(4, box.height * 0.018);
-  ctx.fillStyle = volumeCssAlpha(palette.crownFar, 0.55);
-  ctx.beginPath();
-  ctx.moveTo(0, y);
-  const step = Math.max(10, box.width / 64);
-  for (let x = 0; x <= box.width + step; x += step) {
-    const bump = 0.35 + 0.65 * Math.abs(Math.sin(x * 0.017 + 1.3));
-    ctx.lineTo(x, y - height * bump);
+const VOLUME_TREELINE_MM = 700000;
+const VOLUME_TREELINE_BASE_MM = 22000;
+const VOLUME_TREELINE_STEPS = 144;
+
+function volumeDrawTreeline(ctx, aim, box, line, palette, push = 1) {
+  // Горизонт за пределами кадра — кольцо всё равно не видно: взгляд сверху
+  // смотрит ниже него, взгляд в небо — выше. Пробы тогда не нужны.
+  if (line === null || !(line > -box.height && line < box.height * 1.5)) return;
+  // Большой чертёж отодвигает всю расстановку одним множителем — кольцо едет
+  // вместе с ней, иначе лес оказался бы внутри посёлка (см. `volumeBackdropPush`).
+  const awayMm = VOLUME_TREELINE_MM * push;
+  const runs = [];
+  let run = null;
+  for (let step = 0; step <= VOLUME_TREELINE_STEPS; step += 1) {
+    const az = (step / VOLUME_TREELINE_STEPS) * Math.PI * 2;
+    const wave = Math.sin(az * 3.1 + 0.7) * 0.6 + Math.sin(az * 7.3 + 2.1) * 0.3 + Math.sin(az * 13.7 + 1.1) * 0.15;
+    const heightMm = VOLUME_TREELINE_BASE_MM * Math.max(0, wave + 0.12);
+    const x = Math.cos(az) * awayMm;
+    const y = Math.sin(az) * awayMm;
+    const foot = volumeGroundPoint(aim, x, y, 0);
+    const crest = heightMm > 500 ? volumeGroundPoint(aim, x, y, heightMm) : null;
+    if (!foot || !crest) {
+      run = null;
+      continue;
+    }
+    if (!run) {
+      run = [];
+      runs.push(run);
+    }
+    run.push({ foot, crest });
   }
-  ctx.lineTo(box.width, y);
-  ctx.closePath();
-  ctx.fill();
+  ctx.fillStyle = volumeCssAlpha(palette.crownFar, 0.55);
+  for (const line of runs) {
+    if (line.length < 2) continue;
+    ctx.beginPath();
+    ctx.moveTo(line[0].crest.x, line[0].crest.y);
+    for (let index = 1; index < line.length; index += 1) ctx.lineTo(line[index].crest.x, line[index].crest.y);
+    for (let index = line.length - 1; index >= 0; index -= 1) ctx.lineTo(line[index].foot.x, line[index].foot.y);
+    ctx.closePath();
+    ctx.fill();
+  }
 }
 
 // ——— город (G273) ————————————————————————————————————————————————————————
