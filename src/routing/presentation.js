@@ -112,6 +112,23 @@ export function routingRoomIndex(project) {
   return { project, marks, nodes, outlines, cableRooms, nodeRoom };
 }
 
+/** Узлы шкафов: порты, за которыми стоит корпус (единица оборудования
+ * `enclosure` с меткой). Нужны показу: первый вывод из шкафа рисуется
+ * вертикально по стене шкафа, а не наискось в стороне от него. */
+export function routingCabinetNodeIds(project) {
+  const cabinetUnits = new Map((project.equipmentUnits || [])
+    .filter(unit => unit.kind === "enclosure" && unit.location?.markId != null)
+    .map(unit => [unit.id, unit.location.markId]));
+  if (!cabinetUnits.size) return new Set();
+  const cabinetMarks = new Set(cabinetUnits.values());
+  const ids = new Set();
+  for (const node of project.routingNodes || []) {
+    if (node.host?.markId != null && cabinetMarks.has(node.host.markId)) ids.add(node.id);
+    else if (node.data?.equipmentUnitId != null && cabinetUnits.has(node.data.equipmentUnitId)) ids.add(node.id);
+  }
+  return ids;
+}
+
 // Кабель принадлежит помещению, если в нём стоит любой его узел: конец-
 // потребитель, распределительная коробка или проходная точка трассы. Пустое
 // помещение — фильтр снят. Одна дверь и для списка «Кабели», и для «Объёма».

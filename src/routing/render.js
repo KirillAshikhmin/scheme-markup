@@ -2,6 +2,7 @@ import { strings, text } from "../strings.js";
 import { drawFont } from "../render.js";
 import { blockLabelOf, labelOf, markPlace } from "../model.js";
 import { routingSystemList, routingSystemPaint } from "./systemStyle.js";
+import { routingFirstLegPath } from "./layout.js";
 
 const ROUTING_PASSAGE_KINDS = new Set(["passage"]);
 
@@ -9,7 +10,8 @@ function routingSegmentSystems(cables) {
   return routingSystemList(cables.flatMap(cable => cable?.systems?.length ? cable.systems : cable?.system ? [cable.system] : []));
 }
 
-export function routingPlanItems(geometry, cables, schemeId, selectedCableId = null, issues = null, layoutBySegment = null, cablePaths = null) {
+export function routingPlanItems(geometry, cables, schemeId, selectedCableId = null, issues = null, layoutBySegment = null, cablePaths = null, options = {}) {
+  const firstLegNodeIds = options.firstLegNodeIds instanceof Set ? options.firstLegNodeIds : new Set(options.firstLegNodeIds || []);
   const floor = geometry.floors.find(item => item.schemeId === schemeId);
   const origin = floor?.originMm || { x: 0, y: 0 };
   const nodes = new Map(geometry.nodes.map(node => [node.id, node]));
@@ -37,7 +39,13 @@ export function routingPlanItems(geometry, cables, schemeId, selectedCableId = n
     const owners = ownersBySegment.get(segment.id) || [];
     const a = nodes.get(segment.fromNodeId); const b = nodes.get(segment.toNodeId);
     if (!owners.length || !onFloor(a) && !onFloor(b)) return [];
-    const points = segment.points.length ? segment.points.map(local) : [a, b].filter(Boolean).map(node => ({ x: node.position.xMm, y: node.position.yMm, z: node.xyzMm?.z ?? null }));
+    const worldPoints = segment.points.length ? segment.points : [a, b].filter(Boolean).map(node => ({ x: node.position.xMm, y: node.position.yMm, z: node.xyzMm?.z ?? null }));
+    // Ось участка, выходящего из шкафа, показывается тем же вертикальным
+    // выводом, что и проложенный кабель: наискось из шкафа не идёт ничего.
+    const shownPoints = firstLegNodeIds.has(segment.fromNodeId) ? routingFirstLegPath(worldPoints)
+      : firstLegNodeIds.has(segment.toNodeId) ? routingFirstLegPath([...worldPoints].reverse()).reverse()
+      : worldPoints;
+    const points = shownPoints.map(local);
     const issues = issuesBySegment.get(segment.id) || [];
     return [{ ...segment, points, systems: routingSegmentSystems(owners), cableIds: owners.map(c => c.id), cableLabels: owners.map(c => c.label), selected: activeIds.has(segment.id), selectedCableIds: [...selectedIds], reserve: owners.every(c => c.status === "reserve"), issues, layout: layoutBySegment?.get(segment.id) || null }];
   });

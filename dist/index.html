@@ -7739,7 +7739,7 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…"];
-    var PAGE_BYTES = 5141451;
+    var PAGE_BYTES = 5153774;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -9265,6 +9265,173 @@ push(to);
 }
 return out;
 }
+function routingRiseAtStart(points) {
+if (!Array.isArray(points) || points.length < 2) return points;
+const start = points[0];
+if (!Number.isFinite(start.z)) return points;
+const riseAt = points.findIndex((point, index) => index > 0 && Number.isFinite(point.z) && Math.abs(point.z - start.z) > 1e-6);
+if (riseAt < 0 || !(points[riseAt].z > start.z)) return points;
+const level = points[riseAt].z;
+const onSegment = (a, b, point) => {
+const length = Math.hypot(b.x - a.x, b.y - a.y);
+if (!(length > 1e-6)) return Math.hypot(point.x - a.x, point.y - a.y) < 0.5;
+const cross = ((point.x - a.x) * (b.y - a.y) - (point.y - a.y) * (b.x - a.x)) / length;
+if (Math.abs(cross) > 0.5) return false;
+const along = ((point.x - a.x) * (b.x - a.x) + (point.y - a.y) * (b.y - a.y)) / length;
+return along >= -0.5 && along <= length + 0.5;
+};
+const rest = points.slice(riseAt);
+let continuation = rest;
+for (let index = 1; index < rest.length; index += 1) {
+if (!onSegment(rest[index - 1], rest[index], start)) continue;
+continuation = [{ ...start, z: level }, ...rest.slice(index)];
+break;
+}
+const out = [];
+const push = point => {
+const last = out[out.length - 1];
+if (!last || Math.hypot(point.x - last.x, point.y - last.y) > 1e-6 || Math.abs((point.z ?? 0) - (last.z ?? 0)) > 1e-6) out.push(point);
+};
+push({ ...start });
+push({ ...start, z: level });
+if (continuation[0] !== rest[0] || continuation.length !== rest.length) {
+for (const point of continuation) push(point);
+} else {
+const first = rest[0];
+push({ x: start.x, y: first.y, z: level });
+for (const point of rest) push(point);
+}
+return out;
+}
+const routingCabinetFanCache = new WeakMap();
+function routingCabinetFanFor(project, cableId, geometry) {
+if (!geometry || typeof geometry !== "object") return null;
+let fans = routingCabinetFanCache.get(geometry);
+if (!fans) { fans = routingCabinetFans(project, geometry); routingCabinetFanCache.set(geometry, fans); }
+return fans.get(cableId) || null;
+}
+function routingCabinetFans(project, geometry) {
+const fans = new Map();
+const units = (project.equipmentUnits || []).filter(unit => unit.kind === "enclosure" && unit.location?.markId != null);
+if (!units.length || !geometry?.segments?.length) return fans;
+const marks = new Map((project.marks || []).map(mark => [mark.id, mark]));
+const objects = new Map((project.schemeObjects || []).map(object => [object.id, object]));
+const nodes = new Map((project.routingNodes || []).map(node => [node.id, node]));
+const segments = new Map(geometry.segments.map(segment => [segment.id, segment]));
+const floors = new Map((geometry.floors || []).map(floor => [floor.schemeId, floor]));
+const unitOfNode = node => node?.host?.markId != null ? units.find(unit => unit.location.markId === node.host.markId) || null : null;
+const starts = new Map();
+for (const cable of project.routingCables || []) {
+const step = cable.walk?.[0];
+if (!step) continue;
+const segment = segments.get(step.segmentId);
+if (!segment?.points?.length) continue;
+const points = step.reverse ? [...segment.points].reverse() : segment.points;
+const node = nodes.get(step.reverse ? segment.toNodeId : segment.fromNodeId);
+const unit = unitOfNode(node);
+if (!unit) continue;
+let level = -Infinity, cont = null;
+for (const st of cable.walk || []) {
+const sg = segments.get(st.segmentId);
+if (!sg?.points?.length) continue;
+for (const point of sg.points) {
+if (!Number.isFinite(point.z) || point.z <= level) continue;
+level = point.z;
+cont = { x: point.x, y: point.y, z: point.z };
+}
+}
+if (!cont || !(level > points[0].z)) continue;
+if (!starts.has(unit.id)) starts.set(unit.id, []);
+starts.get(unit.id).push({ cable, start: points[0] });
+}
+for (const [unitId, rows] of starts) {
+const unit = units.find(item => item.id === unitId);
+const mark = marks.get(unit.location.markId);
+const object = objects.get(mark?.objectId);
+const floor = floors.get(object?.schemeId || mark?.schemeId || nodes.get(rows[0].cable.from?.nodeId)?.schemeId);
+if (!object || !floor?.originMm || !(object.widthMm > 0) || !(object.depthMm > 0)) continue;
+const angle = ((Number(object.turnDeg) || 0) * Math.PI) / 180;
+const u = { x: Math.cos(angle), y: Math.sin(angle) };
+const v = { x: -Math.sin(angle), y: Math.cos(angle) };
+const center = { x: Number(object.atMm?.x || 0) + floor.originMm.x, y: Number(object.atMm?.y || 0) + floor.originMm.y };
+const inner = Math.max(0, Number(object.widthMm) - 80);
+const maxDiameter = Math.max(8, ...rows.map(row => routingCableLayoutInfo(row.cable).diameterMm || 0));
+const pitch = Math.max(8, Math.min(maxDiameter + 5, rows.length ? inner / rows.length : 12));
+const order = [...rows].sort((a, b) => {
+const ca = contOf(segments, a.cable);
+const cb = contOf(segments, b.cable);
+const pa = (ca.x - center.x) * u.x + (ca.y - center.y) * u.y;
+const pb = (cb.x - center.x) * u.x + (cb.y - center.y) * u.y;
+return pa - pb || String(a.cable.id).localeCompare(String(b.cable.id));
+});
+order.forEach((row, index) => {
+const along = (index - (order.length - 1) / 2) * pitch;
+const depth = (row.start.x - center.x) * v.x + (row.start.y - center.y) * v.y;
+const fanStart = { x: center.x + u.x * along + v.x * depth, y: center.y + u.y * along + v.y * depth, z: row.start.z };
+fans.set(row.cable.id, { start: fanStart, u, v, exitDistance: Math.max(60, Number(object.depthMm) / 2 - depth + 50) });
+});
+}
+return fans;
+}
+function contOf(segments, cable) {
+let level = -Infinity, cont = null;
+for (const st of cable.walk || []) {
+const sg = segments.get(st.segmentId);
+if (!sg?.points?.length) continue;
+for (const point of sg.points) if (Number.isFinite(point.z) && point.z > level) { level = point.z; cont = point; }
+}
+return cont || { x: 0, y: 0 };
+}
+function routingCabinetExitPath(points, fan) {
+if (!Array.isArray(points) || points.length < 2 || !fan) return points;
+let level = -Infinity, riseAt = -1;
+for (let index = 0; index < points.length; index += 1) {
+if (Number.isFinite(points[index].z) && points[index].z > level) { level = points[index].z; riseAt = index; }
+}
+if (riseAt <= 0 || !(level > points[0].z)) return routingRiseAtStart(points);
+const start = { x: fan.start.x, y: fan.start.y, z: points[0].z };
+const axisOf = (a, b, minLength = 0) => {
+const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
+if (length < Math.max(1, minLength)) return null;
+const along = Math.abs(dx * fan.u.x + dy * fan.u.y) / length;
+const across = Math.abs(dx * fan.v.x + dy * fan.v.y) / length;
+return along > 0.98 ? "u" : across > 0.98 ? "v" : null;
+};
+let cont = points[riseAt];
+let contAt = riseAt;
+for (const minLength of [200, 0]) {
+let found = false;
+for (let index = riseAt; index < points.length - 1; index += 1) {
+if (Math.abs((points[index].z ?? 0) - level) > 1e-6) continue;
+if (!axisOf(points[index], points[index + 1], minLength)) continue;
+const vx = points[index].x - start.x, vy = points[index].y - start.y;
+const length = Math.hypot(vx, vy);
+const dx = points[index + 1].x - points[index].x, dy = points[index + 1].y - points[index].y;
+const next = Math.hypot(dx, dy) || 1;
+if (length > 1 && (dx * vx + dy * vy) / (length * next) < -0.2) continue;
+cont = points[index]; contAt = index; found = true; break;
+}
+if (found) break;
+}
+const dx = cont.x - start.x, dy = cont.y - start.y;
+const front = dx * fan.v.x + dy * fan.v.y;
+const along = dx * fan.u.x + dy * fan.u.y;
+const exit = Math.max(front, 0);
+const p = { x: start.x + fan.v.x * exit, y: start.y + fan.v.y * exit, z: level };
+const q = { x: p.x + fan.u.x * along, y: p.y + fan.u.y * along, z: level };
+const out = [];
+const push = point => {
+const last = out[out.length - 1];
+if (!last || Math.hypot(point.x - last.x, point.y - last.y) > 1e-6 || Math.abs((point.z ?? 0) - (last.z ?? 0)) > 1e-6) out.push(point);
+};
+push({ ...start });
+push({ ...start, z: level });
+push(p);
+push(q);
+push(cont);
+for (let index = contAt + 1; index < points.length; index += 1) push(points[index]);
+return out;
+}
 function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
 const xy = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
 const zOf = point => Number.isFinite(point.z) ? point.z : null;
@@ -9467,6 +9634,13 @@ cached.set(cacheKey, value);
 return value;
 };
 const segmentById = new Map((geometry.segments || []).map(segment => [segment.id, segment]));
+const nodesById = new Map((project.routingNodes || []).map(node => [node.id, node]));
+const unitsById = new Map((project.equipmentUnits || []).map(unit => [unit.id, unit]));
+const unitOfNode = nodeId => {
+const node = nodesById.get(nodeId);
+if (node?.data?.equipmentUnitId != null) return unitsById.get(node.data.equipmentUnitId) || null;
+return (project.equipmentUnits || []).find(unit => unit.location?.routingNodeId === nodeId) || null;
+};
 const layouts = new Map();
 const layoutOf = id => {
 if (!layouts.has(id)) {
@@ -9503,6 +9677,17 @@ const next = step.reverse ? segment.schemeId : segment.toSchemeId;
 if (next !== current.schemeId || walkIndex === walk.length - 1) {
 pieces.push({ ...current, points: routingOffsetPolyline(current.edges) });
 current = null;
+}
+}
+if (pieces.length) {
+const firstStep = walk[0];
+const firstSegment = firstStep ? segmentById.get(firstStep.segmentId) : null;
+const startNodeId = firstSegment ? (firstStep.reverse ? firstSegment.toNodeId : firstSegment.fromNodeId) : null;
+const fan = routingCabinetFanFor(project, cable.id, geometry);
+if (fan) pieces[0] = { ...pieces[0], points: routingCabinetExitPath(pieces[0].points, fan) };
+else if (unitOfNode(startNodeId)?.kind === "enclosure") {
+const lifted = routingRiseAtStart(pieces[0].points);
+if (lifted !== pieces[0].points) pieces[0] = { ...pieces[0], points: lifted };
 }
 }
 const points = pieces.flatMap(piece => piece.points);
@@ -9613,29 +9798,46 @@ for (const id of [...chain]) {
 const segment = byId.get(id);
 const dir = directionOf(segment);
 if (!dir) continue;
-for (const nodeId of [segment.fromNodeId, segment.toNodeId]) {
+const from = segment.points[0], to = segment.points[segment.points.length - 1];
+const project = point => point.x * dir.x + point.y * dir.y;
+const low = Math.min(project(from), project(to));
+const high = Math.max(project(from), project(to));
 for (const other of segments) {
-if (inChain.has(other.id) || other.schemeId !== segment.schemeId) continue;
+if (inChain.has(other.id) || other.schemeId !== segment.schemeId || !other.points?.length) continue;
 const otherDir = directionOf(other);
-if (!otherDir || dir.x * otherDir.x + dir.y * otherDir.y < 0.9995) continue;
-const continues = (segment.toNodeId === nodeId && other.fromNodeId === nodeId)
-|| (segment.fromNodeId === nodeId && other.toNodeId === nodeId);
-if (!continues) continue;
+if (!otherDir || Math.abs(dir.x * otherDir.x + dir.y * otherDir.y) < 0.9995) continue;
+const lineDistance = point => Math.abs((point.x - from.x) * dir.y - (point.y - from.y) * dir.x);
+if (lineDistance(other.points[0]) > 1 || lineDistance(other.points[other.points.length - 1]) > 1) continue;
+const otherLow = Math.min(project(other.points[0]), project(other.points[other.points.length - 1]));
+const otherHigh = Math.max(project(other.points[0]), project(other.points[other.points.length - 1]));
+const continues = (segment.toNodeId === other.fromNodeId) || (segment.fromNodeId === other.toNodeId);
+if (!continues && Math.min(high, otherHigh) - Math.max(low, otherLow) <= 1) continue;
 inChain.add(other.id); chain.push(other.id); grown = true;
-}
 }
 }
 }
 for (const id of chain) chained.add(id);
 const union = [...new Set(chain.flatMap(id => [...(cableIdsOf.get(id) || [])]))];
 if (!union.length) continue;
+const saved = chain.map(id => routingSegmentLayout(project, id)).filter(layout => layout?.configured && layout.offsets?.size)
+.sort((a, b) => b.offsets.size - a.offsets.size)[0] || null;
+let offsets = new Map();
+const unknown = [];
+let side = "left";
+let at = 0;
+if (saved) {
+side = saved.side === "right" ? "right" : "left";
+for (const [id, place] of saved.offsets) if (union.includes(id)) offsets.set(id, { ...place });
+at = Math.max(0, ...[...offsets.values()].map(place => place.offsetMm + place.diameterMm / 2)) + 5;
+}
+const order = saved
+? [...union.filter(id => !offsets.has(id)).sort((a, b) => String(a).localeCompare(String(b), "ru", { numeric: true }))]
+: (() => {
 const representative = chain.map(id => ({ id, count: cableIdsOf.get(id)?.size || 0 })).sort((a, b) => b.count - a.count)[0].id;
 const proposal = routingLayoutOrderProposal(project, representative, geometry);
 const base = (proposal?.order || []).filter(id => union.includes(id));
-const order = [...base, ...union.filter(id => !base.includes(id)).sort((a, b) => String(a).localeCompare(String(b), "ru", { numeric: true }))];
-const offsets = new Map();
-const unknown = [];
-let at = 0;
+return [...base, ...union.filter(id => !base.includes(id)).sort((a, b) => String(a).localeCompare(String(b), "ru", { numeric: true }))];
+})();
 for (const id of order) {
 const info = routingCableLayoutInfo(cableById.get(id));
 const diameter = Number.isFinite(info.diameterMm) ? info.diameterMm : ROUTING_GUESS_DIAMETER_MM;
@@ -9643,7 +9845,7 @@ if (!Number.isFinite(info.diameterMm)) unknown.push(id);
 offsets.set(id, { row: 0, offsetMm: at + diameter / 2, diameterMm: diameter, guessed: !Number.isFinite(info.diameterMm) });
 at += diameter + 5;
 }
-for (const id of chain) placements.set(id, { offsets, unknown });
+for (const id of chain) placements.set(id, { offsets, unknown, side });
 }
 byGeometry.set(geometry, placements);
 return placements;
@@ -9664,7 +9866,7 @@ const usedWidth = placed.length ? Math.max(...placed.map(place => place.offsetMm
 const unknown = chain.unknown.filter(id => cables.some(cable => cable.id === id));
 return { segmentId, layout: null, auto: true, rows: [placed.map(place => place.id)], rowWidths: [{ width: usedWidth, unknown }], usedWidth, availableWidth: null,
 deficitMm: null, offsets, unplaced: [], unknown, configured: false,
-problems: [], side: "left", gapMm: 5, heightMm: null };
+problems: [], side: chain.side || "left", gapMm: 5, heightMm: null };
 }
 const proposal = routingLayoutOrderProposal(project, segmentId, geometry);
 const order = proposal?.order?.length ? proposal.order : cables.map(cable => cable.id).sort();
@@ -59295,6 +59497,19 @@ cableRooms.set(cable.id, rooms);
 }
 return { project, marks, nodes, outlines, cableRooms, nodeRoom };
 }
+function routingCabinetNodeIds(project) {
+const cabinetUnits = new Map((project.equipmentUnits || [])
+.filter(unit => unit.kind === "enclosure" && unit.location?.markId != null)
+.map(unit => [unit.id, unit.location.markId]));
+if (!cabinetUnits.size) return new Set();
+const cabinetMarks = new Set(cabinetUnits.values());
+const ids = new Set();
+for (const node of project.routingNodes || []) {
+if (node.host?.markId != null && cabinetMarks.has(node.host.markId)) ids.add(node.id);
+else if (node.data?.equipmentUnitId != null && cabinetUnits.has(node.data.equipmentUnitId)) ids.add(node.id);
+}
+return ids;
+}
 function routingCableInRoom(index, cableId, roomId) {
 if (!roomId) return true;
 return index?.cableRooms?.get(cableId)?.has(roomId) === true;
@@ -60290,10 +60505,14 @@ reserve: cable.status === "reserve",
 cableIds: [cable.id], issues: [], room, foreign: focusRoom != null && room !== focusRoom };
 });
 });
+const cabinetNodes = !origin || !Number.isFinite(baseMm) ? new Set() : routingCabinetNodeIds(project);
 const segments = !origin || !Number.isFinite(baseMm) ? [] : view.geometry.segments.filter(s=>s.points.length && floors.has(s.schemeId) && floors.has(s.toSchemeId) && visible.some(c=>c.walk.some(step=>step.segmentId === s.id))).flatMap(s=>{
 const cables = visible.filter(c=>c.walk.some(step=>step.segmentId === s.id));
 const issues = (view.geometry.problems || []).filter(issue=>issue.refs.some(ref=>ref.collection==="routingSegments" && ref.id===s.id));
-const points=s.points.map(local);
+const shownPoints = cabinetNodes.has(s.fromNodeId) ? routingFirstLegPath(s.points)
+: cabinetNodes.has(s.toNodeId) ? routingFirstLegPath([...s.points].reverse()).reverse()
+: s.points;
+const points=shownPoints.map(local);
 const layout=layoutBySegment?.get(s.id);
 const segmentOf = (linePoints, cable) => {
 const room=options.rooms ? volumeRoomKeyAt(options.rooms,routingSegmentMiddle(linePoints)) : null;
@@ -69444,7 +69663,8 @@ const ROUTING_PASSAGE_KINDS = new Set(["passage"]);
 function routingSegmentSystems(cables) {
 return routingSystemList(cables.flatMap(cable => cable?.systems?.length ? cable.systems : cable?.system ? [cable.system] : []));
 }
-function routingPlanItems(geometry, cables, schemeId, selectedCableId = null, issues = null, layoutBySegment = null, cablePaths = null) {
+function routingPlanItems(geometry, cables, schemeId, selectedCableId = null, issues = null, layoutBySegment = null, cablePaths = null, options = {}) {
+const firstLegNodeIds = options.firstLegNodeIds instanceof Set ? options.firstLegNodeIds : new Set(options.firstLegNodeIds || []);
 const floor = geometry.floors.find(item => item.schemeId === schemeId);
 const origin = floor?.originMm || { x: 0, y: 0 };
 const nodes = new Map(geometry.nodes.map(node => [node.id, node]));
@@ -69469,7 +69689,11 @@ const segments = geometry.segments.flatMap(segment => {
 const owners = ownersBySegment.get(segment.id) || [];
 const a = nodes.get(segment.fromNodeId); const b = nodes.get(segment.toNodeId);
 if (!owners.length || !onFloor(a) && !onFloor(b)) return [];
-const points = segment.points.length ? segment.points.map(local) : [a, b].filter(Boolean).map(node => ({ x: node.position.xMm, y: node.position.yMm, z: node.xyzMm?.z ?? null }));
+const worldPoints = segment.points.length ? segment.points : [a, b].filter(Boolean).map(node => ({ x: node.position.xMm, y: node.position.yMm, z: node.xyzMm?.z ?? null }));
+const shownPoints = firstLegNodeIds.has(segment.fromNodeId) ? routingFirstLegPath(worldPoints)
+: firstLegNodeIds.has(segment.toNodeId) ? routingFirstLegPath([...worldPoints].reverse()).reverse()
+: worldPoints;
+const points = shownPoints.map(local);
 const issues = issuesBySegment.get(segment.id) || [];
 return [{ ...segment, points, systems: routingSegmentSystems(owners), cableIds: owners.map(c => c.id), cableLabels: owners.map(c => c.label), selected: activeIds.has(segment.id), selectedCableIds: [...selectedIds], reserve: owners.every(c => c.status === "reserve"), issues, layout: layoutBySegment?.get(segment.id) || null }];
 });
@@ -100574,6 +100798,8 @@ let group = "";
 let checkStatus = "";
 let floorFilter = "";
 let roomFilter = "";
+let rowsEl = null;
+let cabinetCache = { project: null, ids: null };
 let roomIndexCache = { project: null, index: null };
 let display="plan";
 const measuring = () => getState().measuring === true;
@@ -100823,7 +101049,8 @@ if(measured?.from && measured.to)drawMeasure(ctx,bridge.toScreen(measured.from),
 const shown = gesture?.previewData || data;
 const layoutBySegment = routingLayoutShown ? routingAutoLayoutMap(state.project, data.geometry) : null;
 const cablePaths = routingLayoutShown ? routingLaidCablePaths(state.project, data.geometry, { auto: true }) : null;
-planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, routingSelectionCableIds(state.project, state.routingSelection), shown.problems, layoutBySegment, cablePaths);
+if (cabinetCache.project !== state.project) cabinetCache = { project: state.project, ids: routingCabinetNodeIds(state.project) };
+planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, routingSelectionCableIds(state.project, state.routingSelection), shown.problems, layoutBySegment, cablePaths, { firstLegNodeIds: cabinetCache.ids });
 const passageById = new Map((data.passages || []).map(passage => [passage.id, passage]));
 for (const obstacle of planItems.obstacles) if (obstacle.kind === "passage") obstacle.passageConfirmed = passageById.get(obstacle.id)?.confirmed === true;
 const legendItems=routingPlanLegend(planItems),nextLegend=JSON.stringify(legendItems.map(row=>[row.key,row.mark]));
@@ -101022,6 +101249,7 @@ left.append(systemChips);
 const checkBox=detailBox(words.checkTitle,true);
 for(const kind of ["geometry","topology","electrical"]){const check=data.checks[kind];checkBox.append(uiEl("p",{attrs:{"data-routing-check-state":kind},text:words.checkKinds[kind]+" · "+strings.routingOutput.states[routingOutputCheckState(check)]}));}
 const rows = uiEl("div", { class: "routing-rows" });
+rowsEl = rows;
 left.append(rows);
 function showRows() {
 rows.replaceChildren();
@@ -102103,7 +102331,17 @@ if (getState().layout === "desktop") { setPanelHidden("left", false); setPanelHi
 label.focus();
 }
 function cancelForm(update = true) { stopPlanning(); form = null; propertyFormKey=null; pickEndpoint = null; pointPicker = null; if (update) showProperties(); }
-function render() {
+function syncRowSelection(selection) {
+if (!rowsEl?.isConnected) return false;
+const selectedId = selection?.kind === "cable" ? String(selection.id) : null;
+for (const button of rowsEl.querySelectorAll("[data-routing-cable]")) {
+const on = selectedId != null && String(button.dataset.routingCable) === selectedId;
+button.classList.toggle("is-on", on);
+button.setAttribute("aria-pressed", String(on));
+}
+return true;
+}
+function render(changed = null) {
 const state = getState();
 if (!state.project || !state.schemeId) return;
 if(propertyFormKey && propertyFormKey!==state.routingSelection?.kind+":"+state.routingSelection?.id)cancelForm(false);
@@ -102115,7 +102353,9 @@ if (!appAllows("editRouting", state)) { cancelGesture(); cancelForm(false); }
 root.classList.toggle("is-compact",compact());
 if (state.layout === "desktop") root.classList.toggle("is-plan-only", panelHidden("left") && panelHidden("right"));
 data = refreshView(state.project);
-showList(); showProperties();
+const selectionOnly = changed && Object.keys(changed).length === 1 && "routingSelection" in changed;
+if (!selectionOnly || !syncRowSelection(state.routingSelection)) showList();
+showProperties();
 right.inert=display==="volume";
 for(const button of left.querySelectorAll("[data-routing-create-node],[data-routing-create-led],[data-routing-create-zone],[data-routing-constraint]"))button.disabled=display!=="plan";
 dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("minus", { title: strings.routing.zoomOut, on: { click: () => changeZoom(1 / 1.2) } }), uiIconButton("plus", { title: strings.routing.zoomIn, on: { click: () => changeZoom(1.2) } }), ...(state.layout !== "desktop" ? [uiButton(root.classList.contains("is-plan-only") ? words.panels : words.planOnly, { on: { click: () => { if (getState().layout === "desktop") document.querySelector("#workspace-focus button")?.click(); else root.classList.toggle("is-plan-only"); if(compact())root.dataset.pane=root.classList.contains("is-plan-only")?"":"lines"; render(); } } })] : []));
@@ -102306,7 +102546,7 @@ new MutationObserver(() => { if (getState().screen === "routing") render(); }).o
 simWatch(()=>{if(getState().screen==="routing" && display==="volume")paint();});
 volumeParamsWatch(()=>{volumeProject=null;if(getState().screen==="routing" && display==="volume")paint();});
 document.addEventListener("routing-issue",event=>{if(getState().screen==="routing")focusIssue(event.detail);});
-subscribe((state, changed) => { if ("project" in changed || "screen" in changed || "schemeId" in changed) stopVolumeNavigation(); if (["project", "screen", "schemeId", "routingSelection", "layout", "measuring", "planShown", "drawingShown", "markLabelsShown"].some(key => key in changed)) render(); });
+subscribe((state, changed) => { if ("project" in changed || "screen" in changed || "schemeId" in changed) stopVolumeNavigation(); if (["project", "screen", "schemeId", "routingSelection", "layout", "measuring", "planShown", "drawingShown", "markLabelsShown"].some(key => key in changed)) render(changed); });
 render();
 }
 registerPanel(PANEL_IDS.screenRouting, mountRouting);
