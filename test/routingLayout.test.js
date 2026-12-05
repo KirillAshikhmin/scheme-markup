@@ -54,7 +54,7 @@ test('раскладка: форма проверяет ширину, зазор
 import * as model from '../src/model.js';
 import * as geometry from '../src/routing/geometry.js';
 import * as presentation from '../src/routing/presentation.js';
-import { routingLaidCablePath, routingLayoutOrderProposal, routingAutoLayout, routingAutoLayoutMap } from '../src/routing/layout.js';
+import { routingLaidCablePath, routingLayoutOrderProposal, routingAutoLayout, routingAutoLayoutMap, routingLaidCablePaths } from '../src/routing/layout.js';
 import { routingEditPatch } from '../src/routing/editing.js';
 import { buildCalculationInput } from '../src/routing/calculations.js';
 
@@ -79,9 +79,10 @@ test('индивидуальная ось: на повороте кабель в
   const laid = routingLaidCablePath(project, project.routingCables[0].id, geometry.buildRoutingGeometry(project));
   assert.equal(laid.laid, true);
   assert.ok(Math.abs(laid.axisLengthMm - 6000) < 1e-6, 'ось — два катета по 3000');
-  assert.ok(laid.lengthMm > laid.axisLengthMm, 'переход между смещёнными концами длиннее вершины');
-  assert.ok(Math.abs(laid.lengthMm - (6000 + 5 * Math.sqrt(2))) < 1e-6, 'смещение 5 мм на каждом участке даёт диагональ 5√2');
+  assert.ok(laid.lengthMm > laid.axisLengthMm, 'переход на повороте длиннее вершины');
+  assert.ok(Math.abs(laid.lengthMm - (6000 + Math.PI * 5 / 2)) < 0.05, 'угол скруглён дугой радиуса смещения: π·5/2 (хорды 10° дают доли миллиметра)');
   assert.equal(Math.round(laid.points[0].y), 5, 'первый участок сдвинут в сторону пучка');
+  assert.ok(laid.points.length > 5, 'дуга на повороте разбита на отрезки');
   const input = buildCalculationInput(project);
   assert.ok(Math.abs(input.input.cables[0].routeMm - laid.lengthMm) < 1e-6, 'расчёт длины берёт индивидуальную ось');
   assert.equal(input.input.cables[0].laidPath.laid, true);
@@ -173,4 +174,17 @@ test('автоматическая раскладка: участок без с�
   assert.equal(saved.auto, undefined, 'сохранённая раскладка главнее');
   assert.equal(saved.configured, true);
   assert.deepEqual([...saved.offsets.values()].map(row => row.offsetMm), [3, 13]);
+});
+
+import { routingPlanItems } from '../src/routing/render.js';
+
+test('план в режиме раскладки получает линии кабелей с дугами, а не поучастковые сдвиги', () => {
+  const project = bentCable();
+  const built = geometry.buildRoutingGeometry(project);
+  const laid = routingLaidCablePaths(project, built, { auto: true });
+  const items = routingPlanItems(built, [{ ...project.routingCables[0], systems: ['power'], status: 'connected', walk: project.routingCables[0].walk }], project.schemes[0].id, null, null, routingAutoLayoutMap(project, built), laid);
+  assert.equal(items.cablePaths.length, 1, 'кабель рисуется своей линией');
+  assert.ok(items.cablePaths[0].pieces.every(piece => piece.points.length >= 2));
+  assert.ok(items.cablePaths[0].pieces.flatMap(piece => piece.points).length > 5, 'дуга на повороте присутствует');
+  assert.ok(items.cablePaths[0].pieces.some(piece => piece.schemeId === project.schemes[0].id));
 });

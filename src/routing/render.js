@@ -9,7 +9,7 @@ function routingSegmentSystems(cables) {
   return routingSystemList(cables.flatMap(cable => cable?.systems?.length ? cable.systems : cable?.system ? [cable.system] : []));
 }
 
-export function routingPlanItems(geometry, cables, schemeId, selectedCableId = null, issues = null, layoutBySegment = null) {
+export function routingPlanItems(geometry, cables, schemeId, selectedCableId = null, issues = null, layoutBySegment = null, cablePaths = null) {
   const floor = geometry.floors.find(item => item.schemeId === schemeId);
   const origin = floor?.originMm || { x: 0, y: 0 };
   const nodes = new Map(geometry.nodes.map(node => [node.id, node]));
@@ -51,7 +51,19 @@ export function routingPlanItems(geometry, cables, schemeId, selectedCableId = n
   // Участок трассы больше не носит экранного обозначения «У…»: номер
   // остаётся в диагностической ведомости, но не становится условным
   // обозначением монтажного чертежа.
-  return { segments, handles, obstacles: geometry.obstacles.filter(item => item.schemeId === schemeId && item.kind !== "wall") };
+  // Монтажная раскладка: каждый кабель — своя непрерывная ось с дугами на
+  // углах. Куски привязаны к этажам, как у участков.
+  const laid = [];
+  if (cablePaths?.size) {
+    for (const cable of cables) {
+      const path = cablePaths.get(cable.id);
+      if (!path?.laid) continue;
+      const pieces = path.pieces.filter(piece => piece.schemeId === schemeId || piece.toSchemeId === schemeId)
+        .map(piece => ({ ...piece, points: piece.points.map(local) }));
+      if (pieces.length) laid.push({ cableId: cable.id, systems: cable.systems || [], reserve: cable.status === "reserve", pieces });
+    }
+  }
+  return { segments, handles, cablePaths: laid, selectedCableIds: [...selectedIds], obstacles: geometry.obstacles.filter(item => item.schemeId === schemeId && item.kind !== "wall") };
 }
 
 export function hitRoutingPlan(items, point, view, { handles = true } = {}) {
@@ -244,7 +256,27 @@ export function drawRoutingPlan(ctx, items, view, { editSelection = null, editin
       if (g.exit) { ctx.beginPath(); ctx.moveTo(at.x, at.y); const exit = screen({ x: g.exit.xMm, y: g.exit.yMm }); ctx.lineTo(exit.x, exit.y); ctx.stroke(); }
     }
   }
+  // Монтажная раскладка: каждый физический кабель — своей непрерывной линией
+  // с дугами на углах. Оси участков остаются тонким пунктиром для привязки.
+  if (items.cablePaths?.length) {
+    for (const segment of items.segments) {
+      if (segment.points.length < 2) continue;
+      const points = segment.points.map(screen);
+      const exceeded = segment.layout?.problems?.some(problem => problem.code === "layoutWidthExceeded");
+      routingStrokePath(ctx, points, { color: exceeded ? "#b42330" : "#94a3b8", width: 1, dash: [3, 3], alpha: .45 });
+    }
+    for (const cable of items.cablePaths) {
+      const picked = items.selectedCableIds?.includes(cable.cableId);
+      const color = routingSystemPaint(cable.systems?.[0] || "power").ink;
+      for (const piece of cable.pieces) {
+        const points = piece.points.map(screen);
+        if (picked) routingStrokePath(ctx, points, { color: "#f59e0b", width: 9, alpha: .4 });
+        routingStrokePath(ctx, points, { color, width: picked ? 3.4 : 1.8, alpha: .95 });
+      }
+    }
+  }
   for (const segment of items.segments) {
+    if (items.cablePaths?.length) continue;
     const focused = editSelection?.kind === "segment" && editSelection.id === segment.id;
     if (segment.points.length < 2) continue;
     const points = segment.points.map(screen);
