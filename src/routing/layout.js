@@ -1,3 +1,5 @@
+import { routingSeparationBetween } from './networkData.js';
+
 // Физическая раскладка кабелей на участке: каждый кабель получает своё место
 // в полосе, а не одну общую линию на всех. Наружный диаметр берётся из
 // паспорта кабеля; проектное значение хранится отдельно и не выдаётся за
@@ -907,10 +909,11 @@ export function routingPreviewRiserProblems(project, geometry) {
   const paths = routingLaidCablePaths(project, geometry, { auto: true });
   const exits = routingPreviewCabinetExits(project, geometry).exits;
   const cables = new Map((project.routingCables || []).map(cable => [cable.id, cable]));
+  const systems = new Map((project.routingLines || []).map(line => [line.id, line.system]));
+  const savedSegments = new Map((project.routingSegments || []).map(segment => [segment.id, segment]));
   const risers = [], spans = [];
   for (const [id, path] of paths) {
     const diameter = routingCableLayoutInfo(cables.get(id)).diameterMm;
-    if (!(diameter > 0)) continue;
     for (const piece of path.pieces) {
       if (piece.schemeId !== piece.toSchemeId) continue;
       const points = piece.points || [];
@@ -920,9 +923,15 @@ export function routingPreviewRiserProblems(project, geometry) {
           if (Math.hypot(point.x - start.x, point.y - start.y) > 1e-6 || point.z < end.z - 1e-6) break;
           end = point;
         }
-        if (Number.isFinite(start.z) && Number.isFinite(end.z) && end.z > start.z + 1e-6)
-          risers.push({ id, diameter, schemeId: piece.schemeId, start, end });
+        if (Number.isFinite(start.z) && Number.isFinite(end.z) && end.z > start.z + 1e-6) {
+          const cable = cables.get(id), walk = cable?.walk?.slice(0, exits.get(id).planarIndex) || [];
+          const methods = walk.map(step => savedSegments.get(step.segmentId)?.installationProfileSnapshot?.data?.method || null);
+          risers.push({ id, diameter, schemeId: piece.schemeId, start, end,
+            systems: [...new Set((cable?.roles || []).map(role => systems.get(role.lineId)).filter(Boolean))],
+            methods: methods.every(Boolean) ? methods : [] });
+        }
       }
+      if (!(diameter > 0)) continue;
       for (let i = 1; i < points.length; i++) {
         const a = points[i - 1], b = points[i];
         if (!Number.isFinite(a.z) || !Number.isFinite(b.z) || Math.abs(a.z - b.z) > 1e-6 || Math.hypot(b.x - a.x, b.y - a.y) < 1e-6) continue;
@@ -931,7 +940,49 @@ export function routingPreviewRiserProblems(project, geometry) {
     }
   }
   const issues = [], seen = new Map();
+  // Расстояние систем относится к осям и может быть значительно больше
+  // физических диаметров. Это проверка предложенного положения, а не
+  // подтверждение способа прокладки или отмена локальных решений.
+  for (let i = 0; i < risers.length; i++) for (let j = i + 1; j < risers.length; j++) {
+    const a = risers[i], b = risers[j];
+    if (a.schemeId !== b.schemeId || !a.systems.length || !b.systems.length) continue;
+    const low = Math.max(a.start.z, b.start.z), high = Math.min(a.end.z, b.end.z);
+    if (high <= low + 1e-6) continue;
+    const methods = a.methods.length && b.methods.length ? [...a.methods, ...b.methods] : [];
+    const rule = routingSeparationBetween(project, a.systems, b.systems, { methods });
+    const distance = Math.hypot(a.start.x - b.start.x, a.start.y - b.start.y), limit = rule.distanceMm;
+    if (rule.contextMissing) {
+      const context = rule.pairs.find(pair => pair.origin === 'context');
+      const keys = new Set(rule.pairs.map(pair => [...pair.systems].sort().join('/')));
+      const configured = Array.isArray(project.routingSettings?.separationRules) ? project.routingSettings.separationRules : [];
+      const possible = Math.max(0, project.routingSettings?.systemDistanceMm || 0,
+        ...configured.filter(item => Array.isArray(item?.systems) && keys.has([...item.systems].sort().join('/'))).map(item => item.distanceMm || 0));
+      if (distance < possible - 1e-6) issues.push({
+        key: 'routing:previewSeparationContext:' + [a.id, b.id].sort().join(':'), code: 'previewSeparationContext', severity: 'incomplete', scope: 'routing',
+        field: 'walk', messageKey: 'routing.problems.previewSeparationContext', args: {},
+        refs: [{ collection: 'routingCables', id: a.id }, { collection: 'routingCables', id: b.id }],
+        target: { selection: { kind: 'cable', id: a.id }, cableId: a.id, schemeId: a.schemeId, field: 'walk' },
+        evidence: { schemeId: a.schemeId, pointMm: { x: (a.start.x + b.start.x) / 2, y: (a.start.y + b.start.y) / 2, z: (low + high) / 2 },
+          distanceMm: distance, kind: 'parallel', parallelLengthMm: high - low, requiredMethod: context?.requiredMethod,
+          rule: 'separationRules:' + context.systems.join('/'), source: context.source || null,
+          sourceHidden: context.sourceHidden === true, ruleStatus: context.status || null } });
+      continue;
+    }
+    if (!Number.isFinite(limit) || limit <= 0 || distance >= limit - 1e-6) continue;
+    const governing = rule.pairs.find(pair => pair.distanceMm === limit);
+    issues.push({ key: 'routing:previewSeparation:' + [a.id, b.id].sort().join(':'), code: 'previewSeparation', severity: 'incomplete', scope: 'routing',
+      field: 'walk', messageKey: 'routing.problems.previewSeparation', args: {},
+      refs: [{ collection: 'routingCables', id: a.id }, { collection: 'routingCables', id: b.id }],
+      target: { selection: { kind: 'cable', id: a.id }, cableId: a.id, schemeId: a.schemeId, field: 'walk' },
+      evidence: { schemeId: a.schemeId, pointMm: { x: (a.start.x + b.start.x) / 2, y: (a.start.y + b.start.y) / 2, z: (low + high) / 2 },
+        distanceMm: distance, limitMm: limit, kind: 'parallel', parallelLengthMm: high - low,
+        rule: governing?.origin === 'explicit' ? 'separationRules:' + governing.systems.join('/') : 'routingSettings.systemDistanceMm',
+        source: governing?.source || null, sourceHidden: governing?.sourceHidden === true,
+        ruleStatus: governing?.origin === 'explicit' ? governing.status || null : 'owner',
+        cableDiametersMm: [a.diameter, b.diameter] } });
+  }
   for (const riser of risers) for (const span of spans) {
+    if (!(riser.diameter > 0)) continue;
     if (riser.id === span.id || riser.schemeId !== span.schemeId) continue;
     const height = Math.max(riser.start.z, Math.min(riser.end.z, span.a.z));
     const limit = (riser.diameter + span.diameter) / 2;

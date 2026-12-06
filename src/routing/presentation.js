@@ -249,7 +249,7 @@ export function routingSelectionCableIds(project, selection) {
   return [...cableIds];
 }
 
-const ROUTING_ISSUE_RANK = Object.freeze({ error: 0, incomplete: 1, warning: 2 });const ROUTING_PLACE_CODES = new Set(["systemDistance", "distanceCrossing", "sharedPathForbidden", "sharedPathUnknown", "passage", "passageStale", "forbidden", "selfIntersection", "previewBend", "previewRiser"]);
+const ROUTING_ISSUE_RANK = Object.freeze({ error: 0, incomplete: 1, warning: 2 });const ROUTING_PLACE_CODES = new Set(["systemDistance", "distanceCrossing", "sharedPathForbidden", "sharedPathUnknown", "passage", "passageStale", "forbidden", "selfIntersection", "previewBend", "previewRiser", "previewSeparation", "previewSeparationContext"]);
 
 /** Группировка повторяющихся геометрических замечаний по физическому месту:
  * считаются места и пары, каждая исходная пара остаётся доступной. */

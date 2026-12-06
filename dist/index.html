@@ -8078,7 +8078,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5214280;
+    var PAGE_BYTES = 5219030;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -10257,10 +10257,11 @@ if (cached?.geometry === geometry) return cached.issues;
 const paths = routingLaidCablePaths(project,geometry,{ auto: true });
 const exits = routingPreviewCabinetExits(project,geometry).exits;
 const cables = new Map((project.routingCables || []).map(cable => [cable.id,cable]));
+const systems = new Map((project.routingLines || []).map(line => [line.id,line.system]));
+const savedSegments = new Map((project.routingSegments || []).map(segment => [segment.id,segment]));
 const risers = [],spans = [];
 for (const [id,path] of paths) {
 const diameter = routingCableLayoutInfo(cables.get(id)).diameterMm;
-if (!(diameter > 0)) continue;
 for (const piece of path.pieces) {
 if (piece.schemeId !== piece.toSchemeId) continue;
 const points = piece.points || [];
@@ -10270,9 +10271,15 @@ for (const point of points.slice(1)) {
 if (Math.hypot(point.x - start.x,point.y - start.y) > 1e-6 || point.z < end.z - 1e-6) break;
 end = point;
 }
-if (Number.isFinite(start.z) && Number.isFinite(end.z) && end.z > start.z + 1e-6)
-risers.push({ id,diameter,schemeId: piece.schemeId,start,end });
+if (Number.isFinite(start.z) && Number.isFinite(end.z) && end.z > start.z + 1e-6) {
+const cable = cables.get(id),walk = cable?.walk?.slice(0,exits.get(id).planarIndex) || [];
+const methods = walk.map(step => savedSegments.get(step.segmentId)?.installationProfileSnapshot?.data?.method || null);
+risers.push({ id,diameter,schemeId: piece.schemeId,start,end,
+systems: [...new Set((cable?.roles || []).map(role => systems.get(role.lineId)).filter(Boolean))],
+methods: methods.every(Boolean) ? methods : [] });
 }
+}
+if (!(diameter > 0)) continue;
 for (let i = 1; i < points.length; i++) {
 const a = points[i - 1],b = points[i];
 if (!Number.isFinite(a.z) || !Number.isFinite(b.z) || Math.abs(a.z - b.z) > 1e-6 || Math.hypot(b.x - a.x,b.y - a.y) < 1e-6) continue;
@@ -10281,7 +10288,46 @@ spans.push({ id,diameter,schemeId: piece.schemeId,a,b });
 }
 }
 const issues = [],seen = new Map();
+for (let i = 0; i < risers.length; i++) for (let j = i + 1; j < risers.length; j++) {
+const a = risers[i],b = risers[j];
+if (a.schemeId !== b.schemeId || !a.systems.length || !b.systems.length) continue;
+const low = Math.max(a.start.z,b.start.z),high = Math.min(a.end.z,b.end.z);
+if (high <= low + 1e-6) continue;
+const methods = a.methods.length && b.methods.length ? [...a.methods,...b.methods] : [];
+const rule = routingSeparationBetween(project,a.systems,b.systems,{ methods });
+const distance = Math.hypot(a.start.x - b.start.x,a.start.y - b.start.y),limit = rule.distanceMm;
+if (rule.contextMissing) {
+const context = rule.pairs.find(pair => pair.origin === 'context');
+const keys = new Set(rule.pairs.map(pair => [...pair.systems].sort().join('/')));
+const configured = Array.isArray(project.routingSettings?.separationRules) ? project.routingSettings.separationRules : [];
+const possible = Math.max(0,project.routingSettings?.systemDistanceMm || 0,
+...configured.filter(item => Array.isArray(item?.systems) && keys.has([...item.systems].sort().join('/'))).map(item => item.distanceMm || 0));
+if (distance < possible - 1e-6) issues.push({
+key: 'routing:previewSeparationContext:' + [a.id,b.id].sort().join(':'),code: 'previewSeparationContext',severity: 'incomplete',scope: 'routing',
+field: 'walk',messageKey: 'routing.problems.previewSeparationContext',args: {},
+refs: [{ collection: 'routingCables',id: a.id },{ collection: 'routingCables',id: b.id }],
+target: { selection: { kind: 'cable',id: a.id },cableId: a.id,schemeId: a.schemeId,field: 'walk' },
+evidence: { schemeId: a.schemeId,pointMm: { x: (a.start.x + b.start.x) / 2,y: (a.start.y + b.start.y) / 2,z: (low + high) / 2 },
+distanceMm: distance,kind: 'parallel',parallelLengthMm: high - low,requiredMethod: context?.requiredMethod,
+rule: 'separationRules:' + context.systems.join('/'),source: context.source || null,
+sourceHidden: context.sourceHidden === true,ruleStatus: context.status || null } });
+continue;
+}
+if (!Number.isFinite(limit) || limit <= 0 || distance >= limit - 1e-6) continue;
+const governing = rule.pairs.find(pair => pair.distanceMm === limit);
+issues.push({ key: 'routing:previewSeparation:' + [a.id,b.id].sort().join(':'),code: 'previewSeparation',severity: 'incomplete',scope: 'routing',
+field: 'walk',messageKey: 'routing.problems.previewSeparation',args: {},
+refs: [{ collection: 'routingCables',id: a.id },{ collection: 'routingCables',id: b.id }],
+target: { selection: { kind: 'cable',id: a.id },cableId: a.id,schemeId: a.schemeId,field: 'walk' },
+evidence: { schemeId: a.schemeId,pointMm: { x: (a.start.x + b.start.x) / 2,y: (a.start.y + b.start.y) / 2,z: (low + high) / 2 },
+distanceMm: distance,limitMm: limit,kind: 'parallel',parallelLengthMm: high - low,
+rule: governing?.origin === 'explicit' ? 'separationRules:' + governing.systems.join('/') : 'routingSettings.systemDistanceMm',
+source: governing?.source || null,sourceHidden: governing?.sourceHidden === true,
+ruleStatus: governing?.origin === 'explicit' ? governing.status || null : 'owner',
+cableDiametersMm: [a.diameter,b.diameter] } });
+}
 for (const riser of risers) for (const span of spans) {
+if (!(riser.diameter > 0)) continue;
 if (riser.id === span.id || riser.schemeId !== span.schemeId) continue;
 const height = Math.max(riser.start.z,Math.min(riser.end.z,span.a.z));
 const limit = (riser.diameter + span.diameter) / 2;
@@ -15159,7 +15205,7 @@ issueAxisDistance: "Расстояние между осями",issueTouchingDis
 issueBendAction: "Проверьте место для изгиба. Показ предварительный; фактическую укладку нужно проверить отдельно.",
 issueClearance: "Физический зазор",issueDiameters: "Диаметры кабелей",issueBundleOffset: "Смещение в пучке",issueFastening: "Крепёж",
 axisFilter: "Оси сближения",
-issueRule: "Правило",issueSource: "Источник",issueRuleStatus: "Статус правила",issueMissing: "Чего не хватает",
+issueRule: "Правило",issueRuleProject: "Проектное расстояние между системами",issueRulePair: "Правило пары: {systems}",issueRequiredMethod: "Способ прокладки для правила",issueSource: "Источник",issueRuleStatus: "Статус правила",issueMissing: "Чего не хватает",
 issueNothingMissing: "Данных достаточно",issueNeedsDecision: "Требуется проверка",issueNeedsInstallationDecision: "Требуется монтажное решение",issueCables: "Кабели",issueSegments: "Участки",
 issueShowPlan: "Показать на плане",issueShowVolume: "Показать в объёме",issueRuleLegacy: "Проектное условие объекта без подтверждённого источника",
 roomFallback: "Помещение {id}",sourceHidden: "Источник скрыт владельцем",
@@ -15210,6 +15256,8 @@ none: "Локальных решений нет.",
 problems: {
 "previewBend": "Раскладка: изгиб показан круче заданного радиуса.",
 "previewRiser": "Раскладка: подъём накладывается на другой кабель. Проверьте проектное решение и диаметры.",
+"previewSeparation": "Раскладка: между подъёмами меньше проектного расстояния. Проверьте разнесение и местные решения.",
+"previewSeparationContext": "Раскладка: уточните способ прокладки подъёмов, чтобы выбрать правило расстояния.",
 "layoutExtraUnresolved": "Раскладка содержит место кабеля, которого нет на участке. Проверьте сохранённое значение.",
 "contactPathMissing": "Не подтверждён непрерывный путь каждой необходимой жилы. Проверьте контакты обоих концов и клеммы коробок.",
 "contactSignalsMissing": "Не заданы все необходимые сигнальные проводники интерфейса.",
@@ -60889,7 +60937,7 @@ const nodeIds = new Set(nodes.map(node => node.id));
 for (const cable of project.routingCables || []) if (nodeIds.has(cable.from?.nodeId) || nodeIds.has(cable.to?.nodeId)) cableIds.add(cable.id);
 return [...cableIds];
 }
-const ROUTING_ISSUE_RANK = Object.freeze({ error: 0,incomplete: 1,warning: 2 });const ROUTING_PLACE_CODES = new Set(["systemDistance","distanceCrossing","sharedPathForbidden","sharedPathUnknown","passage","passageStale","forbidden","selfIntersection","previewBend","previewRiser"]);
+const ROUTING_ISSUE_RANK = Object.freeze({ error: 0,incomplete: 1,warning: 2 });const ROUTING_PLACE_CODES = new Set(["systemDistance","distanceCrossing","sharedPathForbidden","sharedPathUnknown","passage","passageStale","forbidden","selfIntersection","previewBend","previewRiser","previewSeparation","previewSeparationContext"]);
 function routingIssueGroups(issues) {
 const groups = new Map();
 const spatial = new Map();
@@ -103659,7 +103707,7 @@ const numberValue = input => input.value.trim() === "" ? null : Number(input.val
 const numberInput = (value,name,required = true) => uiEl("input",{ class: "ui-input",type: "number",value: value ?? "",attrs: { name,step: "any",...(required ? { required: "" } : {}) } });
 const errorNode = () => uiEl("p",{ class: "routing-error",attrs: { role: "alert" } });
 const submitButton = () => uiEl("button",{ class: "ui-btn ui-btn--primary",type: "submit",text: words.apply });
-const issueText = issue => (issue.messageKey.startsWith("routingBus.") ? strings.routingBus.severity[issue.severity] + " · " : "") + text(issue.messageKey,issue.args) + (issue.evidence?.distanceMm != null ? " " + text("routing.distanceConflict",{ value: Math.round(issue.evidence.distanceMm),limit: issue.evidence.limitMm }) : "");
+const issueText = issue => (issue.messageKey.startsWith("routingBus.") ? strings.routingBus.severity[issue.severity] + " · " : "") + text(issue.messageKey,issue.args) + (Number.isFinite(issue.evidence?.distanceMm) && Number.isFinite(issue.evidence?.limitMm) ? " " + text("routing.distanceConflict",{ value: Math.round(issue.evidence.distanceMm),limit: issue.evidence.limitMm }) : "");
 const detailBox = (label,open = false) => uiEl("details",{ attrs: open ? { open: "" } : {} },[uiEl("summary",{ text: label })]);
 function syncPaneClose() {
 for(const pane of [left,right]) if(!pane.querySelector(":scope > .routing-pane-head")) {
@@ -103951,12 +103999,13 @@ segments.length ? words.issueSegments + ": " + segments.join(", ") : null,
 ].filter(Boolean).join(" · "));
 if (evidence.passageState) push(words.passageStateLabel,words.passageStates[evidence.passageState] || evidence.passageState);
 if (evidence.distanceMm != null) {
-const kind = evidence.kind ? " · " + (words.distanceKinds[evidence.kind] || evidence.kind) : "";
+const kind = evidence.kind && !(evidence.kind === "parallel" && evidence.parallelLengthMm > 0) ? " · " + (words.distanceKinds[evidence.kind] || evidence.kind) : "";
 const angle = Number.isFinite(evidence.angleDeg) ? " · " + text("routing.issueAngleValue",{ value: Math.round(evidence.angleDeg) }) : "";
 const parallel = Number.isFinite(evidence.parallelLengthMm) && evidence.parallelLengthMm > 0 ? " · " + text("routing.issueParallelValue",{ value: Math.round(evidence.parallelLengthMm) }) : "";
 push(words.issueActual,text("routing.issueDistanceValue",{ value: Math.round(evidence.distanceMm) }) + kind + angle + parallel);
 }
 if (evidence.limitMm != null) push(words.issueLimit,text("routing.issueDistanceValue",{ value: Math.round(evidence.limitMm) }));
+if (evidence.requiredMethod) push(words.issueRequiredMethod,strings.routingNetwork.methods[evidence.requiredMethod] || evidence.requiredMethod);
 if (issue.code === "previewBend") {
 push(words.issueBendRequired,text("routing.issueDistanceValue",{ value: Math.round(evidence.requiredMm) }));
 push(words.issueBendDrawn,text("routing.issueDistanceValue",{ value: Math.round(evidence.drawnMm) }));
@@ -103972,7 +104021,10 @@ if (Array.isArray(evidence.cableDiametersMm)) push(words.issueDiameters,evidence
 : words.unknown).join(" / "));
 if (Array.isArray(evidence.bundleOffsetMm)) push(words.issueBundleOffset,evidence.bundleOffsetMm.map(value => Number.isFinite(value) ? Math.round(value) + " " + words.mm : words.unknown).join(" / "));
 if (Array.isArray(evidence.fastening)) push(words.issueFastening,evidence.fastening.map(value => value || words.unknown).join(" / "));
-push(words.issueRule,evidence.rule || null);
+const ruleLabel = evidence.rule === "routingSettings.systemDistanceMm" ? words.issueRuleProject
+: evidence.rule?.startsWith("separationRules:") ? text("routing.issueRulePair",{ systems: evidence.rule.slice("separationRules:".length).split("/").map(system => words.systems[system] || system).join(" / ") })
+: evidence.rule || null;
+push(words.issueRule,ruleLabel);
 if (!["previewBend","previewRiser"].includes(issue.code)) push(words.issueSource,evidence.sourceHidden ? words.sourceHidden : evidence.source || words.issueRuleLegacy);
 push(words.issueRuleStatus,strings.equipmentProject?.evidenceKinds?.[evidence.ruleStatus] || evidence.ruleStatus || null);
 const missing = [...(issue.missing || []),...(evidence.missing || [])].map(code => words.issueMissingCodes[code] || code);
@@ -104095,7 +104147,7 @@ function focusIssueTarget(issue) {
 const project = getState().project;
 const target=issue.target || routingIssueTarget(project,issue);
 const evidencePoint=issue.evidence?.pointMm;
-if(["systemDistance","distanceCrossing","previewBend","previewRiser"].includes(issue.code) && evidencePoint && Number.isFinite(evidencePoint.x)){
+if(["systemDistance","distanceCrossing","previewBend","previewRiser","previewSeparation","previewSeparationContext"].includes(issue.code) && evidencePoint && Number.isFinite(evidencePoint.x)){
 const schemeId=target.schemeId || getState().schemeId;
 const origin=schemeAnchorOriginMm(project,schemeId);
 issuePoint={x:evidencePoint.x-origin.x,y:evidencePoint.y-origin.y};issueScheme=schemeId;

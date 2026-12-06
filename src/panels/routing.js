@@ -727,7 +727,7 @@ function mountRouting(host, api) {
   const numberInput = (value, name, required = true) => uiEl("input", { class: "ui-input", type: "number", value: value ?? "", attrs: { name, step: "any", ...(required ? { required: "" } : {}) } });
   const errorNode = () => uiEl("p", { class: "routing-error", attrs: { role: "alert" } });
   const submitButton = () => uiEl("button", { class: "ui-btn ui-btn--primary", type: "submit", text: words.apply });
-  const issueText = issue => (issue.messageKey.startsWith("routingBus.") ? strings.routingBus.severity[issue.severity] + " · " : "") + text(issue.messageKey, issue.args) + (issue.evidence?.distanceMm != null ? " " + text("routing.distanceConflict", { value: Math.round(issue.evidence.distanceMm), limit: issue.evidence.limitMm }) : "");
+  const issueText = issue => (issue.messageKey.startsWith("routingBus.") ? strings.routingBus.severity[issue.severity] + " · " : "") + text(issue.messageKey, issue.args) + (Number.isFinite(issue.evidence?.distanceMm) && Number.isFinite(issue.evidence?.limitMm) ? " " + text("routing.distanceConflict", { value: Math.round(issue.evidence.distanceMm), limit: issue.evidence.limitMm }) : "");
   const detailBox = (label, open = false) => uiEl("details", { attrs: open ? { open: "" } : {} }, [uiEl("summary", { text: label })]);
 
   function syncPaneClose() {
@@ -1050,12 +1050,13 @@ function mountRouting(host, api) {
       ].filter(Boolean).join(" · "));
       if (evidence.passageState) push(words.passageStateLabel, words.passageStates[evidence.passageState] || evidence.passageState);
       if (evidence.distanceMm != null) {
-        const kind = evidence.kind ? " · " + (words.distanceKinds[evidence.kind] || evidence.kind) : "";
+        const kind = evidence.kind && !(evidence.kind === "parallel" && evidence.parallelLengthMm > 0) ? " · " + (words.distanceKinds[evidence.kind] || evidence.kind) : "";
         const angle = Number.isFinite(evidence.angleDeg) ? " · " + text("routing.issueAngleValue", { value: Math.round(evidence.angleDeg) }) : "";
         const parallel = Number.isFinite(evidence.parallelLengthMm) && evidence.parallelLengthMm > 0 ? " · " + text("routing.issueParallelValue", { value: Math.round(evidence.parallelLengthMm) }) : "";
         push(words.issueActual, text("routing.issueDistanceValue", { value: Math.round(evidence.distanceMm) }) + kind + angle + parallel);
       }
       if (evidence.limitMm != null) push(words.issueLimit, text("routing.issueDistanceValue", { value: Math.round(evidence.limitMm) }));
+      if (evidence.requiredMethod) push(words.issueRequiredMethod, strings.routingNetwork.methods[evidence.requiredMethod] || evidence.requiredMethod);
       if (issue.code === "previewBend") {
         push(words.issueBendRequired, text("routing.issueDistanceValue", { value: Math.round(evidence.requiredMm) }));
         push(words.issueBendDrawn, text("routing.issueDistanceValue", { value: Math.round(evidence.drawnMm) }));
@@ -1073,7 +1074,10 @@ function mountRouting(host, api) {
         : words.unknown).join(" / "));
       if (Array.isArray(evidence.bundleOffsetMm)) push(words.issueBundleOffset, evidence.bundleOffsetMm.map(value => Number.isFinite(value) ? Math.round(value) + " " + words.mm : words.unknown).join(" / "));
       if (Array.isArray(evidence.fastening)) push(words.issueFastening, evidence.fastening.map(value => value || words.unknown).join(" / "));
-      push(words.issueRule, evidence.rule || null);
+      const ruleLabel = evidence.rule === "routingSettings.systemDistanceMm" ? words.issueRuleProject
+        : evidence.rule?.startsWith("separationRules:") ? text("routing.issueRulePair", { systems: evidence.rule.slice("separationRules:".length).split("/").map(system => words.systems[system] || system).join(" / ") })
+        : evidence.rule || null;
+      push(words.issueRule, ruleLabel);
       if (!["previewBend", "previewRiser"].includes(issue.code)) push(words.issueSource, evidence.sourceHidden ? words.sourceHidden : evidence.source || words.issueRuleLegacy);
       push(words.issueRuleStatus, strings.equipmentProject?.evidenceKinds?.[evidence.ruleStatus] || evidence.ruleStatus || null);
       const missing = [...(issue.missing || []), ...(evidence.missing || [])].map(code => words.issueMissingCodes[code] || code);
@@ -1205,7 +1209,7 @@ function mountRouting(host, api) {
     // Конкретное место конфликта: для расстояния показываем точку ближайших
     // участков, а не только выбираем кабель.
     const evidencePoint=issue.evidence?.pointMm;
-    if(["systemDistance","distanceCrossing","previewBend","previewRiser"].includes(issue.code) && evidencePoint && Number.isFinite(evidencePoint.x)){
+    if(["systemDistance","distanceCrossing","previewBend","previewRiser","previewSeparation","previewSeparationContext"].includes(issue.code) && evidencePoint && Number.isFinite(evidencePoint.x)){
       const schemeId=target.schemeId || getState().schemeId;
       const origin=schemeAnchorOriginMm(project,schemeId);
       issuePoint={x:evidencePoint.x-origin.x,y:evidencePoint.y-origin.y};issueScheme=schemeId;

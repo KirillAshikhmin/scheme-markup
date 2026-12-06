@@ -2495,7 +2495,7 @@ export const strings = {
     issueBendAction: "Проверьте место для изгиба. Показ предварительный; фактическую укладку нужно проверить отдельно.",
     issueClearance: "Физический зазор", issueDiameters: "Диаметры кабелей", issueBundleOffset: "Смещение в пучке", issueFastening: "Крепёж",
     axisFilter: "Оси сближения",
-    issueRule: "Правило", issueSource: "Источник", issueRuleStatus: "Статус правила", issueMissing: "Чего не хватает",
+    issueRule: "Правило", issueRuleProject: "Проектное расстояние между системами", issueRulePair: "Правило пары: {systems}", issueRequiredMethod: "Способ прокладки для правила", issueSource: "Источник", issueRuleStatus: "Статус правила", issueMissing: "Чего не хватает",
     issueNothingMissing: "Данных достаточно", issueNeedsDecision: "Требуется проверка", issueNeedsInstallationDecision: "Требуется монтажное решение", issueCables: "Кабели", issueSegments: "Участки",
     issueShowPlan: "Показать на плане", issueShowVolume: "Показать в объёме", issueRuleLegacy: "Проектное условие объекта без подтверждённого источника",
     roomFallback: "Помещение {id}", sourceHidden: "Источник скрыт владельцем",
@@ -2549,6 +2549,8 @@ export const strings = {
     problems: {
     "previewBend": "Раскладка: изгиб показан круче заданного радиуса.",
     "previewRiser": "Раскладка: подъём накладывается на другой кабель. Проверьте проектное решение и диаметры.",
+    "previewSeparation": "Раскладка: между подъёмами меньше проектного расстояния. Проверьте разнесение и местные решения.",
+    "previewSeparationContext": "Раскладка: уточните способ прокладки подъёмов, чтобы выбрать правило расстояния.",
     "layoutExtraUnresolved": "Раскладка содержит место кабеля, которого нет на участке. Проверьте сохранённое значение.",
     "contactPathMissing": "Не подтверждён непрерывный путь каждой необходимой жилы. Проверьте контакты обоих концов и клеммы коробок.",
     "contactSignalsMissing": "Не заданы все необходимые сигнальные проводники интерфейса.",

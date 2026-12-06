@@ -584,6 +584,59 @@ test('предварительный показ отмечает пересеч�
   assert.ok(routingPreviewRiserProblems(project, nearEnd).length, 'учитывается диаметр над верхним концом подъёма');
 });
 
+test('предварительные подъёмы требуют проверки проектного расстояния между системами', () => {
+  const { project, geometry } = verticalExitFixture();
+  project.routingLines = [{ id: 'power', system: 'power' }, { id: 'signal', system: 'signal' }];
+  project.routingCables.find(cable => cable.id === 'wire').roles = [{ lineId: 'power' }];
+  project.routingCables.find(cable => cable.id === 'other').roles = [{ lineId: 'signal' }];
+  project.routingSettings = { systemDistanceMm: 300 };
+  const issues = routingPreviewRiserProblems(project, geometry);
+  const separation = issues.find(issue => issue.code === 'previewSeparation');
+  assert.ok(separation, 'на показанной раскладке 15 мм между осями, хотя в проекте 300 мм');
+  assert.equal(separation.severity, 'incomplete');
+  assert.equal(separation.evidence.distanceMm, 15);
+  assert.equal(separation.evidence.limitMm, 300);
+  assert.equal(presentation.routingIssueGroups(issues)[0].kind, 'place');
+  assert.ok(presentation.routingIssuePlanMarkers(issues, geometry, 's').length);
+  const permitted = structuredClone(project);
+  permitted.routingSettings.separationRules = [{ systems: ['power', 'signal'], distanceMm: 0, sharedPath: 'allowed', sharedCable: 'unknown', status: 'verified', source: 'Проектное решение' }];
+  assert.ok(!routingPreviewRiserProblems(permitted, structuredClone(geometry)).some(issue => issue.code === 'previewSeparation'), 'подтверждённое правило пары важнее общего');
+});
+
+test('неизвестный диаметр не скрывает проектное расстояние; пары остаются внутри места', () => {
+  const { project, geometry } = verticalExitFixture();
+  project.routingLines = [{ id: 'power', system: 'power' }, { id: 'signal', system: 'signal' }];
+  project.routingCables[0].roles = [{ lineId: 'power' }];
+  project.routingCables[0].layout = {};
+  project.routingCables[1].roles = [{ lineId: 'signal' }];
+  project.routingCables.push({ id: 'third', layout: { diameterMm: 10 }, roles: [{ lineId: 'signal' }], walk: [{ segmentId: '1' }, { segmentId: '2' }] });
+  project.routingSegments[1].layout.rows[0].push('third');
+  project.routingSettings = { systemDistanceMm: 300 };
+  const before = JSON.stringify(project), issues = routingPreviewRiserProblems(project, geometry).filter(issue => issue.code === 'previewSeparation');
+  assert.equal(issues.length, 2);
+  assert.ok(issues.every(issue => issue.evidence.cableDiametersMm.includes(null)), 'неизвестный диаметр не подменяется типовым');
+  assert.equal(presentation.routingIssueGroups(issues).length, 1);
+  assert.equal(presentation.routingIssueGroups(issues)[0].issues.length, 2);
+  assert.equal(JSON.stringify(project), before, 'предварительная проверка не редактирует проект');
+});
+
+test('правило с неизвестным способом монтажа не показывается как определённое расстояние', () => {
+  const { project, geometry } = verticalExitFixture();
+  project.routingLines = [{ id: 'power', system: 'power' }, { id: 'signal', system: 'signal' }];
+  project.routingCables[0].roles = [{ lineId: 'power' }];
+  project.routingCables[1].roles = [{ lineId: 'signal' }];
+  project.routingSettings = { systemDistanceMm: 300, separationRules: [{ systems: ['power', 'signal'], distanceMm: 100,
+    sharedPath: 'forbidden', sharedCable: 'unknown', method: 'conduit', status: 'verified', source: 'Проектное правило' }] };
+  const issues = routingPreviewRiserProblems(project, geometry);
+  assert.ok(!issues.some(issue => issue.code === 'previewSeparation'), 'неизвестное условие не выдаётся за применённый предел');
+  assert.ok(issues.some(issue => issue.code === 'previewSeparationContext'), 'нехватка способа монтажа явно видна');
+  const confirmed = structuredClone(project);
+  confirmed.routingSegments[0].installationProfileSnapshot = { data: { method: 'conduit' } };
+  const checked = routingPreviewRiserProblems(confirmed, structuredClone(geometry));
+  assert.ok(checked.some(issue => issue.code === 'previewSeparation' && issue.evidence.limitMm === 100));
+  assert.ok(!checked.some(issue => issue.code === 'previewSeparationContext'));
+});
+
 test('сложный первый участок не исключается молча из общего вывода щита', () => {
   const { project, geometry } = verticalExitFixture();
   geometry.segments[1].points.splice(1, 0, { x: 0, y: -300, z: 2700 });
