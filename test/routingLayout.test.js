@@ -18,6 +18,35 @@ test('раскладка: три кабеля Ø10 и два просвета п
   assert.deepEqual([...layout.offsets.values()].map(row => row.offsetMm), [5, 20, 35]);
 });
 
+test('заданные свободные места сохраняют положение кабелей и входят в габарит полосы', () => {
+  const saved = { widthMm: 55, gapMm: 5, rows: [['1', '2', '3']], extraBeforeMm: { '1': 10, '3': 15 },
+    fastening: { widthMm: 60 } };
+  const input = project(saved, [cable('1'), cable('2'), cable('3')]);
+  const before = structuredClone(input);
+  const result = routingSegmentLayout(input, '1');
+  assert.deepEqual([...result.offsets.values()].map(place => place.offsetMm), [15, 30, 60]);
+  assert.equal(result.usedWidth, 65);
+  assert.equal(result.deficitMm, 10);
+  assert.equal(result.fasteningDeficitMm, 5);
+  assert.deepEqual(input, before, 'чтение раскладки не переписывает данные');
+});
+
+test('дополнительные промежутки допускают только неотрицательные конечные значения', () => {
+  assert.ok(routingSegmentLayoutValid({ extraBeforeMm: { '1': 0, '2': 4.5 } }));
+  assert.ok(!routingSegmentLayoutValid({ extraBeforeMm: { '1': -1 } }));
+  assert.ok(!routingSegmentLayoutValid({ extraBeforeMm: { '1': '4' } }));
+  assert.ok(!routingSegmentLayoutValid({ extraBeforeMm: [] }));
+});
+
+test('оставшееся место неизвестного кабеля не теряется и требует проверки', () => {
+  const saved = { rows: [['1']], extraBeforeMm: { '1': 10, 'orphan:901': 30 } };
+  const input = project(saved, [cable('1')]);
+  const layout = routingSegmentLayout(input, '1');
+  assert.equal(layout.usedWidth, 20);
+  assert.ok(layout.problems.some(problem => problem.code === 'layoutExtraUnresolved'));
+  assert.equal(input.routingSegments[0].layout.extraBeforeMm['orphan:901'], 30);
+});
+
 test('раскладка: без паспортного диаметра кабель занимает место по догадке, но замечание остаётся', () => {
   const layout = routingSegmentLayout(project({ widthMm: 100, gapMm: 5 }, [cable('1'), cable('2', null)]), '1');
   assert.equal(layout.usedWidth, 23, 'кабель без диаметра не схлопывается на ось: 10 + 5 + 8');
@@ -82,9 +111,492 @@ test('раскладка: форма проверяет ширину, зазор
 import * as model from '../src/model.js';
 import * as geometry from '../src/routing/geometry.js';
 import * as presentation from '../src/routing/presentation.js';
-import { routingLaidCablePath, routingLayoutOrderProposal, routingAutoLayout, routingAutoLayoutMap, routingLaidCablePaths, routingOffsetPolyline } from '../src/routing/layout.js';
+import { routingLaidCablePath, routingLayoutOrderProposal, routingAutoLayout, routingAutoLayoutMap, routingLaidCablePaths, routingOffsetPolyline, routingPreviewCabinetExits, routingPreviewRiserProblems } from '../src/routing/layout.js';
+import * as layoutPreview from '../src/routing/layout.js';
 import { routingEditPatch } from '../src/routing/editing.js';
 import { buildCalculationInput } from '../src/routing/calculations.js';
+
+test('раскладка сохраняет плавный переход высоты на прямом участке', () => {
+  const points = [
+    { x: 0, y: 0, z: 1000 }, { x: 20, y: 0, z: 1001 },
+    { x: 40, y: 0, z: 1004 }, { x: 60, y: 0, z: 1010 },
+    { x: 80, y: 0, z: 1016 }, { x: 100, y: 0, z: 1019 },
+    { x: 120, y: 0, z: 1020 },
+  ];
+  const edges = points.slice(1).map((point, index) => [points[index], point, 0, 0]);
+  const result = routingOffsetPolyline(edges);
+  for (const point of points) {
+    const covers = result.slice(1).some((end, index) => {
+      const start = result[index];
+      if (point.x < start.x || point.x > end.x || end.x === start.x) return false;
+      const height = start.z + (end.z - start.z) * (point.x - start.x) / (end.x - start.x);
+      return Math.abs(point.z - height) < 1e-8;
+    });
+    assert.ok(covers, 'раскладка не должна выпрямлять переход высоты: ' + JSON.stringify(point));
+  }
+});
+
+test('поворот после плавного подъёма не выпрямляет его и не теряет высоты', () => {
+  const ramp = [0, 1, 4, 9, 16, 25].map((z, i) => ({ x: i * 20, y: 0, z }));
+  const end = { x: 100, y: 300, z: 25 };
+  const edges = [...ramp.slice(1).map((point, index) => [ramp[index], point, 120]), [ramp.at(-1), end, 120]];
+  const result = routingOffsetPolyline(edges);
+  for (const point of ramp) assert.ok(result.some(output => Math.abs(output.z - point.z) < 1e-6),
+    'высота ' + point.z + ' мм должна остаться в плавном переходе');
+  assert.ok(result.every((point, index) => !index || Math.abs(point.z - result[index - 1].z) <= 9 + 1e-6),
+    'поворот не заменяет пологий подъём резким скачком');
+});
+
+test('короткий разворот, заданный в исходном маршруте, не стирается как артефакт стыка', () => {
+  const points = routingOffsetPolyline([
+    [{ x: 0, y: 0, z: 1000 }, { x: 100, y: 0, z: 1000 }, 0],
+    [{ x: 100, y: 0, z: 1000 }, { x: 60, y: 0, z: 1000 }, 0],
+    [{ x: 60, y: 0, z: 1000 }, { x: 60, y: 100, z: 1000 }, 0],
+  ]);
+  assert.ok(points.some(point => point.x === 100 && point.y === 0), 'исходная вершина разворота сохранена');
+});
+
+test('расчёт не переносит существующий выход из щита и не пропускает участки', () => {
+  const project = {
+    marks: [{ id: 'm', objectId: 'box', schemeId: 's' }],
+    schemeObjects: [{ id: 'box', schemeId: 's', atMm: { x: 0, y: 0 }, widthMm: 600, depthMm: 150 }],
+    equipmentUnits: [{ id: 'unit', kind: 'enclosure', location: { markId: 'm' } }],
+    routingNodes: [{ id: 'a', host: { markId: 'm' } }, { id: 'b' }, { id: 'c' }, { id: 'd' }],
+    routingSegments: [{ id: '1', fromNodeId: 'a', toNodeId: 'b' }, { id: '2', fromNodeId: 'b', toNodeId: 'c' }, { id: '3', fromNodeId: 'c', toNodeId: 'd' }],
+    routingCables: [{ id: 'wire', walk: [{ segmentId: '1' }, { segmentId: '2' }, { segmentId: '3' }] }],
+  };
+  const geometry = { floors: [{ schemeId: 's', originMm: { x: 0, y: 0 } }], segments: [
+    { id: '1', schemeId: 's', toSchemeId: 's', fromNodeId: 'a', toNodeId: 'b', points: [{ x: 0, y: 0, z: 1000 }, { x: 200, y: 0, z: 1000 }] },
+    { id: '2', schemeId: 's', toSchemeId: 's', fromNodeId: 'b', toNodeId: 'c', points: [{ x: 200, y: 0, z: 1000 }, { x: 200, y: 0, z: 2770 }] },
+    { id: '3', schemeId: 's', toSchemeId: 's', fromNodeId: 'c', toNodeId: 'd', points: [{ x: 200, y: 0, z: 2770 }, { x: 200, y: -500, z: 2770 }] },
+  ] };
+  const laid = routingLaidCablePath(project, 'wire', geometry);
+  assert.deepEqual(laid.points.slice(0, 3), [
+    { x: 0, y: 0, z: 1000 }, { x: 200, y: 0, z: 1000 }, { x: 200, y: 0, z: 2770 },
+  ]);
+  assert.equal(laid.lengthMm, 2470, 'длина учитывает фактически сохранённый маршрут');
+  const preview = routingLaidCablePath(project, 'wire', geometry, { auto: true });
+  assert.ok(preview.points.some(point => Math.abs(point.x - 200) < 1e-6 && point.z === 1000),
+    'автоматический показ не переносит существующий подъём к началу');
+});
+
+function verticalExitFixture({ firstLayout = null, width = 600 } = {}) {
+  const project = {
+    marks: [{ id: 'm', objectId: 'box', schemeId: 's' }],
+    schemeObjects: [{ id: 'box', schemeId: 's', atMm: { x: 0, y: 0 }, widthMm: width, depthMm: 150, heightMm: 2000, heightAboveFloorMm: 0, turnDeg: 0 }],
+    equipmentUnits: [{ id: 'unit', kind: 'enclosure', location: { markId: 'm' } }],
+    routingNodes: [{ id: 'a', host: { markId: 'm' } }, { id: 'b' }, { id: 'c' }],
+    routingSegments: [{ id: '1', fromNodeId: 'a', toNodeId: 'b', ...(firstLayout ? { layout: firstLayout } : {}) },
+      { id: '2', fromNodeId: 'b', toNodeId: 'c', layout: { rows: [['other', 'wire']], gapMm: 5, side: 'left' } }],
+    routingCables: ['wire', 'other'].map(id => ({ id, layout: { diameterMm: 10 }, walk: [{ segmentId: '1' }, { segmentId: '2' }] })),
+  };
+  const geometry = { floors: [{ schemeId: 's', originMm: { x: 0, y: 0 }, datum: { baseMm: 0 } }], segments: [
+    { id: '1', schemeId: 's', toSchemeId: 's', fromNodeId: 'a', toNodeId: 'b', points: [{ x: 0, y: 0, z: 1000 }, { x: 0, y: 0, z: 2700 }] },
+    { id: '2', schemeId: 's', toSchemeId: 's', fromNodeId: 'b', toNodeId: 'c', points: [{ x: 0, y: 0, z: 2700 }, { x: 0, y: -1000, z: 2700 }] },
+  ] };
+  return { project, geometry };
+}
+
+test('автоматический выход разводит кабели внутри щита в порядке продолжения', () => {
+  const { project, geometry } = verticalExitFixture();
+  const preview = routingLaidCablePath(project, 'wire', geometry, { auto: true });
+  const other = routingLaidCablePath(project, 'other', geometry, { auto: true });
+  assert.equal(preview.points[0].x, 20);
+  assert.equal(other.points[0].x, 5);
+  assert.equal(preview.points[1].x, preview.points[0].x, 'подъём вертикальный');
+  assert.equal(preview.points[1].z, 2700);
+  assert.equal(preview.points.at(-1).x, 20, 'сохранённое место в следующем участке не меняется');
+  assert.ok(preview.points.every(point => point.x === 20), 'при наличии места переход на другую полосу не нужен');
+  const saved = routingLaidCablePath(project, 'wire', geometry);
+  assert.equal(saved.points[0].x, 0, 'автоматический показ не меняет расчёт от заданного ввода');
+});
+
+test('сохранённый порядок выхода важнее автоматического; тесный щит не выдумывает место', () => {
+  const savedFixture = verticalExitFixture({ firstLayout: { rows: [['wire', 'other']], gapMm: 5, side: 'left' } });
+  const saved = routingLaidCablePath(savedFixture.project, 'wire', savedFixture.geometry, { auto: true });
+  const savedForCalculation = routingLaidCablePath(savedFixture.project, 'wire', savedFixture.geometry);
+  assert.equal(saved.points[0].x, savedForCalculation.points[0].x, 'показ не переносит сохранённый узел относительно расчёта');
+  assert.equal(saved.points[0].x, 0, 'кабель начинается в записанном узле');
+  const tightFixture = verticalExitFixture({ width: 20 });
+  const tight = routingLaidCablePath(tightFixture.project, 'wire', tightFixture.geometry, { auto: true });
+  assert.equal(tight.points[0].x, 0, 'предварительное смещение не может выйти за ширину корпуса');
+  assert.deepEqual(routingPreviewCabinetExits(tightFixture.project, tightFixture.geometry).problems.map(issue => [issue.requiredMm, issue.availableMm]), [[25, 20]],
+    'нехватка ширины видна, а не исправляется сжатием кабелей');
+  const outsideFixture = verticalExitFixture();
+  for (const segment of outsideFixture.geometry.segments) segment.points = segment.points.map(point => ({ ...point, y: point.y + 1000 }));
+  const outside = routingLaidCablePath(outsideFixture.project, 'wire', outsideFixture.geometry, { auto: true });
+  assert.equal(outside.points[0].x, 0, 'ввод вне корпуса нельзя автоматически считать выходом внутри него');
+  const beyondWidth = verticalExitFixture();
+  for (const segment of beyondWidth.geometry.segments) segment.points = segment.points.map(point => ({ ...point, x: point.x + 400 }));
+  assert.equal(routingPreviewCabinetExits(beyondWidth.project, beyondWidth.geometry).exits.size, 0,
+    'ввод за боковым краем корпуса нельзя считать находящимся в щите');
+  const highFixture = verticalExitFixture();
+  highFixture.project.schemeObjects[0].heightMm = 500;
+  const high = routingLaidCablePath(highFixture.project, 'wire', highFixture.geometry, { auto: true });
+  assert.equal(high.points[0].x, 0, 'узел выше корпуса не получает придуманный выход из шкафа');
+});
+
+test('короткий выход перед поворотом не делает петлю назад', () => {
+  const { project, geometry } = verticalExitFixture();
+  project.schemeObjects[0].atMm.x = 400;
+  geometry.segments[0].points = [{ x: 650, y: 0, z: 1000 }, { x: 650, y: 0, z: 2700 }];
+  geometry.segments[1].points = [{ x: 650, y: 0, z: 2700 }, { x: 650, y: 64, z: 2700 }];
+  project.routingSegments.push({ id: '3', fromNodeId: 'c', toNodeId: 'd' });
+  project.routingCables.forEach(cable => cable.walk.push({ segmentId: '3' }));
+  geometry.segments.push({ id: '3', schemeId: 's', toSchemeId: 's', fromNodeId: 'c', toNodeId: 'd',
+    points: [{ x: 650, y: 64, z: 2700 }, { x: 200, y: 64, z: 2700 }] });
+  const preview = routingLaidCablePath(project, 'wire', geometry, { auto: true });
+  assert.equal(preview.points[0].x, 630, 'выход сразу в продолжении короткого участка');
+  assert.ok(preview.points.every(point => point.x <= 630 + 1e-6), 'кабель не уходит вперёд и обратно');
+});
+
+test('короткий промежуточный участок при смене полосы не создаёт самопересечение', () => {
+  const points = routingOffsetPolyline([
+    [{ x: 0, y: 0, z: 2770 }, { x: 100, y: 0, z: 2770 }, 5.45],
+    [{ x: 100, y: 0, z: 2770 }, { x: 102, y: 0, z: 2770 }, 0],
+    [{ x: 102, y: 0, z: 2770 }, { x: 102, y: 300, z: 2770 }, 5.45],
+  ]);
+  const hit = (a, b, c, d) => {
+    const x = b.x - a.x, y = b.y - a.y, u = d.x - c.x, v = d.y - c.y, det = x * v - y * u;
+    if (Math.abs(det) < 1e-8) return false;
+    const s = ((c.x - a.x) * v - (c.y - a.y) * u) / det;
+    const t = ((c.x - a.x) * y - (c.y - a.y) * x) / det;
+    return s > 1e-6 && s < 1 - 1e-6 && t > 1e-6 && t < 1 - 1e-6;
+  };
+  for (let i = 1; i < points.length; i++) for (let j = i + 2; j < points.length; j++) {
+    assert.ok(!hit(points[i - 1], points[i], points[j - 1], points[j]), 'самопересечение у короткого стыка');
+  }
+});
+
+test('порядок выхода учитывает поворот корпуса', () => {
+  const { project, geometry } = verticalExitFixture();
+  project.schemeObjects[0].turnDeg = 90;
+  for (const segment of geometry.segments) segment.points = segment.points.map(point => ({ ...point, x: -point.y, y: point.x }));
+  const preview = routingLaidCablePath(project, 'wire', geometry, { auto: true });
+  const other = routingLaidCablePath(project, 'other', geometry, { auto: true });
+  assert.ok(Math.abs(preview.points[0].y - 20) < 1e-6);
+  assert.ok(Math.abs(other.points[0].y - 5) < 1e-6);
+  assert.ok(Math.abs(preview.points[0].x) < 1e-6);
+});
+
+test('противоположные направления из одного щита делят одну ширину выхода', () => {
+  const { project, geometry } = verticalExitFixture();
+  project.routingSegments[1].layout = { rows: [['wire']], side: 'left', gapMm: 5 };
+  project.routingSegments.push({ id: '3', fromNodeId: 'b', toNodeId: 'd', layout: { rows: [['other']], side: 'left', gapMm: 5 } });
+  project.routingCables.find(cable => cable.id === 'other').walk[1] = { segmentId: '3' };
+  geometry.segments.push({ id: '3', schemeId: 's', toSchemeId: 's', fromNodeId: 'b', toNodeId: 'd',
+    points: [{ x: 0, y: 0, z: 2700 }, { x: 0, y: 1000, z: 2700 }] });
+  const first = routingLaidCablePath(project, 'wire', geometry, { auto: true });
+  const second = routingLaidCablePath(project, 'other', geometry, { auto: true });
+  assert.ok(Math.abs(first.points[0].x - second.points[0].x) >= 15, 'отдельные места с просветом');
+  assert.ok(first.points[0].x > second.points[0].x, 'расположение учитывает обе стороны');
+});
+
+test('выходы из разных точек одного щита не занимают одно место подъёма', () => {
+  const { project, geometry } = verticalExitFixture();
+  project.routingNodes.push({ id: 'source2', host: { markId: 'm' } }, { id: 'top2' }, { id: 'end2' });
+  project.routingSegments[1].layout = { rows: [['wire']], gapMm: 5, side: 'left' };
+  project.routingSegments.push({ id: 'rise2', fromNodeId: 'source2', toNodeId: 'top2' },
+    { id: 'plan2', fromNodeId: 'top2', toNodeId: 'end2', layout: { rows: [['other']], gapMm: 5, side: 'left' } });
+  project.routingCables.find(cable => cable.id === 'other').walk = ['rise2', 'plan2'].map(segmentId => ({ segmentId }));
+  geometry.segments.push(
+    { id: 'rise2', schemeId: 's', toSchemeId: 's', fromNodeId: 'source2', toNodeId: 'top2', points: [{ x: 10, y: 0, z: 1000 }, { x: 10, y: 0, z: 2700 }] },
+    { id: 'plan2', schemeId: 's', toSchemeId: 's', fromNodeId: 'top2', toNodeId: 'end2', points: [{ x: 10, y: 0, z: 2700 }, { x: 10, y: 1000, z: 2700 }] });
+  const first = routingLaidCablePath(project, 'wire', geometry, { auto: true });
+  const second = routingLaidCablePath(project, 'other', geometry, { auto: true });
+  assert.ok(Math.hypot(first.points[0].x - second.points[0].x, first.points[0].y - second.points[0].y) >= 15 - 1e-6,
+    'подъёмы диаметром 10 мм разделены с просветом 5 мм');
+});
+
+test('близкие по глубине источники внутри щита проверяются вместе', () => {
+  const { project, geometry } = verticalExitFixture();
+  project.routingNodes.push({ id: 'source2', host: { markId: 'm' } }, { id: 'top2' }, { id: 'end2' });
+  project.routingSegments[1].layout = { rows: [['wire']], gapMm: 5, side: 'left' };
+  project.routingSegments.push({ id: 'rise2', fromNodeId: 'source2', toNodeId: 'top2' },
+    { id: 'plan2', fromNodeId: 'top2', toNodeId: 'end2', layout: { rows: [['other']], gapMm: 5, side: 'left' } });
+  project.routingCables.find(cable => cable.id === 'other').walk = ['rise2', 'plan2'].map(segmentId => ({ segmentId }));
+  geometry.segments.push(
+    { id: 'rise2', schemeId: 's', toSchemeId: 's', fromNodeId: 'source2', toNodeId: 'top2', points: [{ x: 10, y: 10, z: 1000 }, { x: 10, y: 10, z: 2700 }] },
+    { id: 'plan2', schemeId: 's', toSchemeId: 's', fromNodeId: 'top2', toNodeId: 'end2', points: [{ x: 10, y: 10, z: 2700 }, { x: 10, y: 1010, z: 2700 }] });
+  const first = routingLaidCablePath(project, 'wire', geometry, { auto: true });
+  const second = routingLaidCablePath(project, 'other', geometry, { auto: true });
+  assert.ok(Math.hypot(first.points[0].x - second.points[0].x, first.points[0].y - second.points[0].y) >= 15 - 1e-6,
+    'расстояние между подъёмами учитывает размеры кабелей и просвет');
+});
+
+test('пересекающиеся корпуса не получают независимые совпадающие выводы', () => {
+  const { project, geometry } = verticalExitFixture({ width: 200 });
+  project.marks.push({ id: 'm2', objectId: 'box2', schemeId: 's' });
+  project.schemeObjects.push({ ...project.schemeObjects[0], id: 'box2', atMm: { x: 50, y: 0 } });
+  project.equipmentUnits.push({ id: 'unit2', kind: 'enclosure', location: { markId: 'm2' } });
+  project.routingNodes.push({ id: 'source2', host: { markId: 'm2' } }, { id: 'top2' }, { id: 'end2' });
+  project.routingSegments[1].layout = { rows: [['wire']], gapMm: 5, side: 'left' };
+  project.routingSegments.push({ id: 'rise2', fromNodeId: 'source2', toNodeId: 'top2' },
+    { id: 'plan2', fromNodeId: 'top2', toNodeId: 'end2', layout: { rows: [['other']], gapMm: 5, side: 'left' } });
+  project.routingCables.find(cable => cable.id === 'other').walk = ['rise2', 'plan2'].map(segmentId => ({ segmentId }));
+  geometry.segments.push(
+    { id: 'rise2', schemeId: 's', toSchemeId: 's', fromNodeId: 'source2', toNodeId: 'top2', points: [{ x: 0, y: 0, z: 1000 }, { x: 0, y: 0, z: 2700 }] },
+    { id: 'plan2', schemeId: 's', toSchemeId: 's', fromNodeId: 'top2', toNodeId: 'end2', points: [{ x: 0, y: 0, z: 2700 }, { x: 0, y: -1000, z: 2700 }] });
+  const preview = routingPreviewCabinetExits(project, geometry);
+  assert.equal(preview.exits.size, 0, 'конфликтующее предложение не показывается как раскладка');
+  assert.ok(preview.problems.some(issue => issue.code === 'transition'));
+});
+
+test('выходы из разных модулей одного щита занимают общую полосу', () => {
+  const { project, geometry } = verticalExitFixture();
+  project.equipmentUnits.push({ id: 'dev1', kind: 'device' }, { id: 'dev2', kind: 'device' });
+  project.equipmentBoards = [{ id: 'board', enclosureUnitId: 'unit' }];
+  project.equipmentBoardAllocations = [{ boardId: 'board', unitId: 'dev1' }, { boardId: 'board', unitId: 'dev2' }];
+  project.routingNodes = [{ id: 'source1', data: { equipmentUnitId: 'dev1' } }, { id: 'source2', data: { equipmentUnitId: 'dev2' } },
+    { id: 'mid' }, { id: 'b' }, { id: 'c' }];
+  project.routingSegments = [
+    { id: '1a', fromNodeId: 'source1', toNodeId: 'mid' }, { id: '1b', fromNodeId: 'mid', toNodeId: 'b' },
+    { id: '1c', fromNodeId: 'source2', toNodeId: 'b' }, project.routingSegments[1],
+  ];
+  project.routingCables.find(cable => cable.id === 'wire').walk = ['1a', '1b', '2'].map(segmentId => ({ segmentId }));
+  project.routingCables.find(cable => cable.id === 'other').walk = ['1c', '2'].map(segmentId => ({ segmentId }));
+  geometry.segments = [
+    { id: '1a', schemeId: 's', toSchemeId: 's', fromNodeId: 'source1', toNodeId: 'mid', points: [{ x: 0, y: 0, z: 1000 }, { x: 0, y: 0, z: 1500 }] },
+    { id: '1b', schemeId: 's', toSchemeId: 's', fromNodeId: 'mid', toNodeId: 'b', points: [{ x: 0, y: 0, z: 1500 }, { x: 0, y: 0, z: 2700 }] },
+    { id: '1c', schemeId: 's', toSchemeId: 's', fromNodeId: 'source2', toNodeId: 'b', points: [{ x: 0, y: 0, z: 1000 }, { x: 0, y: 0, z: 2700 }] },
+    geometry.segments[1],
+  ];
+  const first = routingLaidCablePath(project, 'wire', geometry, { auto: true });
+  const second = routingLaidCablePath(project, 'other', geometry, { auto: true });
+  assert.equal(first.points[0].x, 20);
+  assert.equal(second.points[0].x, 5);
+  assert.ok(first.points.slice(0, 3).every(point => point.x === 20), 'составной вертикальный подъём идёт одним рядом');
+});
+
+test('частично сохранённые выводы не выглядят как полностью проверенная раскладка', () => {
+  const { project, geometry } = verticalExitFixture({ firstLayout: { rows: [['wire']], gapMm: 5, side: 'left' } });
+  project.routingNodes.push({ id: 'source2', host: { markId: 'm' } });
+  project.routingSegments.push({ id: 'rise2', fromNodeId: 'source2', toNodeId: 'b' });
+  project.routingCables.find(cable => cable.id === 'other').walk[0] = { segmentId: 'rise2' };
+  geometry.segments.push({ ...geometry.segments[0], id: 'rise2', fromNodeId: 'source2' });
+  const preview = routingPreviewCabinetExits(project, geometry);
+  assert.ok(preview.problems.some(issue => issue.code === 'partialSaved'), 'смешанный сохранённый и автоматический порядок требует решения');
+  assert.equal(preview.exits.size, 0, 'чужие сохранённые позиции нельзя менять без решения пользователя');
+  assert.equal(routingLaidCablePath(project, 'wire', geometry, { auto: true }).points[0].x, 0);
+});
+
+test('выходы на разные уровни, имеющие общий участок подъёма, не накладываются', () => {
+  const { project, geometry } = verticalExitFixture();
+  project.routingNodes.push({ id: 'source2', host: { markId: 'm' } }, { id: 'top2' }, { id: 'end2' });
+  project.routingSegments[1].layout = { rows: [['wire']], gapMm: 5, side: 'left' };
+  project.routingSegments.push({ id: 'rise2', fromNodeId: 'source2', toNodeId: 'top2' },
+    { id: 'plan2', fromNodeId: 'top2', toNodeId: 'end2', layout: { rows: [['other']], gapMm: 5, side: 'left' } });
+  project.routingCables.find(cable => cable.id === 'other').walk = ['rise2', 'plan2'].map(segmentId => ({ segmentId }));
+  geometry.segments.push(
+    { id: 'rise2', schemeId: 's', toSchemeId: 's', fromNodeId: 'source2', toNodeId: 'top2', points: [{ x: 0, y: 0, z: 1500 }, { x: 0, y: 0, z: 2750 }] },
+    { id: 'plan2', schemeId: 's', toSchemeId: 's', fromNodeId: 'top2', toNodeId: 'end2', points: [{ x: 0, y: 0, z: 2750 }, { x: 0, y: -1000, z: 2750 }] });
+  const first = routingLaidCablePath(project, 'wire', geometry, { auto: true });
+  const second = routingLaidCablePath(project, 'other', geometry, { auto: true });
+  assert.ok(Math.abs(first.points[0].x - second.points[0].x) >= 15, 'перекрывающиеся по высоте подъёмы разведены');
+});
+
+test('если один ряд не помещается, предварительный показ разделяет системы по рядам', () => {
+  const { project, geometry } = verticalExitFixture({ width: 20 });
+  project.routingLines = [{ id: 'power', system: 'power' }, { id: 'dali', system: 'dali' }];
+  project.routingCables.find(cable => cable.id === 'wire').roles = [{ lineId: 'power' }];
+  project.routingCables.find(cable => cable.id === 'other').roles = [{ lineId: 'dali' }];
+  const first = routingLaidCablePath(project, 'wire', geometry, { auto: true });
+  const second = routingLaidCablePath(project, 'other', geometry, { auto: true });
+  assert.ok(Math.hypot(first.points[0].x - second.points[0].x, first.points[0].y - second.points[0].y) >= 15,
+    'ряды не накладываются друг на друга');
+  assert.equal(first.points[0].x, first.points[1].x);
+  assert.equal(first.points[0].y, first.points[1].y);
+  assert.ok(routingPreviewCabinetExits(project, geometry).problems.some(issue => issue.code === 'rowsProposed'),
+    'пользователь видит, что многорядный вывод требует проверки');
+});
+
+test('разные системы могут выйти разными рядами в противоположные стороны', () => {
+  const { project, geometry } = verticalExitFixture({ width: 20 });
+  project.routingLines = [{ id: 'power', system: 'power' }, { id: 'dali', system: 'dali' }];
+  project.routingCables.find(cable => cable.id === 'wire').roles = [{ lineId: 'power' }];
+  project.routingCables.find(cable => cable.id === 'other').roles = [{ lineId: 'dali' }];
+  project.routingSegments[1].layout = { rows: [['wire']], gapMm: 5, side: 'left' };
+  project.routingSegments.push({ id: 'other-plan', fromNodeId: 'b', toNodeId: 'd', layout: { rows: [['other']], gapMm: 5, side: 'left' } });
+  project.routingCables.find(cable => cable.id === 'other').walk[1] = { segmentId: 'other-plan' };
+  geometry.segments.push({ id: 'other-plan', schemeId: 's', toSchemeId: 's', fromNodeId: 'b', toNodeId: 'd',
+    points: [{ x: 0, y: 0, z: 2700 }, { x: 0, y: 1000, z: 2700 }] });
+  const result = routingPreviewCabinetExits(project, geometry);
+  assert.equal(result.exits.size, 2);
+  assert.ok(result.problems.some(issue => issue.code === 'rowsProposed'));
+  const a = routingLaidCablePath(project, 'wire', geometry, { auto: true }).points[0];
+  const b = routingLaidCablePath(project, 'other', geometry, { auto: true }).points[0];
+  assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 15 - 1e-6, 'ряды разделены по глубине и не пересекаются');
+});
+
+test('выход вдоль ширины щита делит место с выходом поперёк щита', () => {
+  const { project, geometry } = verticalExitFixture({ width: 20 });
+  project.routingLines = [{ id: 'power', system: 'power' }, { id: 'signal', system: 'signal' }];
+  project.routingCables.find(cable => cable.id === 'wire').roles = [{ lineId: 'power' }];
+  project.routingCables.find(cable => cable.id === 'other').roles = [{ lineId: 'signal' }];
+  project.routingSegments[1].layout = { rows: [['wire']], gapMm: 5, side: 'left' };
+  project.routingSegments.push({ id: 'other-plan', fromNodeId: 'b', toNodeId: 'd', layout: { rows: [['other']], gapMm: 5, side: 'left' } });
+  project.routingCables.find(cable => cable.id === 'other').walk[1] = { segmentId: 'other-plan' };
+  geometry.segments.push({ id: 'other-plan', schemeId: 's', toSchemeId: 's', fromNodeId: 'b', toNodeId: 'd',
+    points: [{ x: 0, y: 0, z: 2700 }, { x: 1000, y: 0, z: 2700 }] });
+  const result = routingPreviewCabinetExits(project, geometry);
+  assert.equal(result.exits.size, 2, 'оба кабеля учитываются в общем габарите');
+  const a = routingLaidCablePath(project, 'wire', geometry, { auto: true }).points[0];
+  const b = routingLaidCablePath(project, 'other', geometry, { auto: true }).points[0];
+  assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 15 - 1e-6, 'подъёмы разделены с просветом');
+  assert.ok(Math.abs(a.x) <= 5 && Math.abs(b.x) <= 5, 'подъёмы не выведены за границы щита');
+});
+
+test('выход вдоль щита не переносится за конец короткого участка', () => {
+  const { project, geometry } = verticalExitFixture({ width: 40 });
+  project.routingLines = [{ id: 'power', system: 'power' }, { id: 'signal', system: 'signal' }];
+  project.routingSegments[1].layout = { rows: [['wire', 'power2']], gapMm: 5, side: 'left' };
+  project.routingCables.find(cable => cable.id === 'wire').roles = [{ lineId: 'power' }];
+  project.routingCables.push({ id: 'power2', roles: [{ lineId: 'power' }], layout: { diameterMm: 10 }, walk: [{ segmentId: '1' }, { segmentId: '2' }] });
+  project.routingNodes.push({ id: 'source2', host: { markId: 'm' } }, { id: 'top2' }, { id: 'end2' });
+  project.routingSegments.push({ id: 'rise2', fromNodeId: 'source2', toNodeId: 'top2' },
+    { id: 'plan2', fromNodeId: 'top2', toNodeId: 'end2', layout: { rows: [['other', 'signal2']], gapMm: 5, side: 'left' } });
+  project.routingCables.find(cable => cable.id === 'other').roles = [{ lineId: 'signal' }];
+  project.routingCables.find(cable => cable.id === 'other').walk = ['rise2', 'plan2'].map(segmentId => ({ segmentId }));
+  project.routingCables.push({ id: 'signal2', roles: [{ lineId: 'signal' }], layout: { diameterMm: 10 }, walk: ['rise2', 'plan2'].map(segmentId => ({ segmentId })) });
+  geometry.segments.push(
+    { id: 'rise2', schemeId: 's', toSchemeId: 's', fromNodeId: 'source2', toNodeId: 'top2', points: [{ x: -10, y: 0, z: 1000 }, { x: -10, y: 0, z: 2700 }] },
+    { id: 'plan2', schemeId: 's', toSchemeId: 's', fromNodeId: 'top2', toNodeId: 'end2', points: [{ x: -10, y: 0, z: 2700 }, { x: 0, y: 0, z: 2700 }] });
+  const preview = routingPreviewCabinetExits(project, geometry);
+  assert.equal(preview.exits.size, 0, 'нельзя показать только часть общего вывода');
+  assert.ok(preview.problems.some(issue => issue.code === 'transition'));
+  assert.ok(!preview.problems.some(issue => issue.code === 'rowsProposed'));
+});
+
+for (const sign of [-1, 1]) test(`после подъёма вдоль щита кабель не возвращается к старой точке, направление ${sign}`, () => {
+  const { project, geometry } = verticalExitFixture({ width: 40 });
+  project.routingLines = [{ id: 'power', system: 'power' }, { id: 'signal', system: 'signal' }];
+  project.routingCables.find(cable => cable.id === 'wire').roles = [{ lineId: 'power' }];
+  project.routingCables.find(cable => cable.id === 'other').roles = [{ lineId: 'signal' }];
+  project.routingCables.push({ id: 'power2', roles: [{ lineId: 'power' }], layout: { diameterMm: 10 }, walk: [{ segmentId: '1' }, { segmentId: '2' }] });
+  project.routingSegments[1].layout = { rows: [['wire', 'power2']], gapMm: 5, side: 'left' };
+  project.routingSegments.push({ id: 'parallel', fromNodeId: 'b', toNodeId: 'd', layout: { rows: [['other', 'signal2']], gapMm: 5, side: 'left' } });
+  project.routingCables.find(cable => cable.id === 'other').walk[1] = { segmentId: 'parallel' };
+  project.routingCables.push({ id: 'signal2', roles: [{ lineId: 'signal' }], layout: { diameterMm: 10 }, walk: [{ segmentId: '1' }, { segmentId: 'parallel' }] });
+  for (const cable of project.routingCables) cable.layout = { ...cable.layout, bendRadiusMm: 30, bendBasis: 'axis' };
+  geometry.segments.push({ id: 'parallel', schemeId: 's', toSchemeId: 's', fromNodeId: 'b', toNodeId: 'd', points: [{ x: 0, y: 0, z: 2700 }, { x: 1000 * sign, y: 0, z: 2700 }] });
+  assert.equal(routingPreviewCabinetExits(project, geometry).exits.size, 4);
+  const paths = [];
+  for (const id of ['other', 'signal2']) {
+    const path = routingLaidCablePath(project, id, geometry, { auto: true }), points = path.points;
+    paths.push(points);
+    assert.ok(points.slice(1).every((point, index) => (point.x - points[index].x) * sign >= -1e-6), `кабель ${id} не разворачивается назад`);
+    assert.ok(Math.abs(points.at(-1).x - 1000 * sign) < 1e-6, 'сохранённый конец остаётся на месте');
+    assert.deepEqual(path.bendProblems, [], 'длинного прямого участка хватает для плавного перехода');
+  }
+  for (let distance = 20; distance < 800; distance += 10) {
+    const heightAt = points => {
+      const x = distance * sign;
+      for (let i = 2; i < points.length; i++) {
+        const a = points[i - 1], b = points[i];
+        if ((x - a.x) * (x - b.x) > 0 || Math.abs(b.x - a.x) < 1e-8) continue;
+        return a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x);
+      }
+      return null;
+    };
+    const [a, b] = paths.map(heightAt);
+    if (a !== null && b !== null) assert.ok(Math.abs(a - b) >= 10 - 1e-5, `на расстоянии ${distance} мм кабели не наложены`);
+  }
+});
+
+test('выходы вдоль щита занимают свои продолжения, если глубина позволяет', () => {
+  const { project, geometry } = verticalExitFixture({ width: 40 });
+  geometry.segments[1].points[1] = { x: 1000, y: 0, z: 2700 };
+  for (const id of ['other', 'wire']) {
+    const path = routingLaidCablePath(project, id, geometry, { auto: true });
+    assert.ok(Math.abs(path.points[0].y - path.points.at(-1).y) < 1e-6,
+      'при свободном месте подъём сразу начинается на своей потолочной полосе');
+  }
+  const a = routingLaidCablePath(project, 'other', geometry, { auto: true }).points[0];
+  const b = routingLaidCablePath(project, 'wire', geometry, { auto: true }).points[0];
+  assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 15 - 1e-6, 'подъёмы не накладываются');
+});
+
+test('выходы вдоль повёрнутого щита сохраняют направление и расстояние', () => {
+  const { project, geometry } = verticalExitFixture({ width: 40 });
+  project.schemeObjects[0].turnDeg = 90;
+  geometry.segments[1].points[1] = { x: 0, y: 1000, z: 2700 };
+  const paths = ['other', 'wire'].map(id => routingLaidCablePath(project, id, geometry, { auto: true }));
+  for (const { points } of paths) {
+    assert.ok(Math.abs(points[0].x - points.at(-1).x) < 1e-6);
+    assert.ok(points.slice(1).every((point, index) => point.y >= points[index].y - 1e-6));
+  }
+  assert.ok(Math.hypot(paths[0].points[0].x - paths[1].points[0].x, paths[0].points[0].y - paths[1].points[0].y) >= 15 - 1e-6);
+});
+
+test('предварительный показ отмечает пересечение чужого кабеля с подъёмом', () => {
+  const { project, geometry } = verticalExitFixture();
+  project.routingSegments.push({ id: 'block', fromNodeId: 'd', toNodeId: 'e', layout: { rows: [['blocker']], side: 'right' } });
+  project.routingCables.push({ id: 'blocker', layout: { diameterMm: 10 }, walk: [{ segmentId: 'block' }] });
+  geometry.segments.push({ id: 'block', schemeId: 's', toSchemeId: 's', fromNodeId: 'd', toNodeId: 'e',
+    points: [{ x: 5, y: -100, z: 2000 }, { x: 5, y: 100, z: 2000 }] });
+  const issues = routingPreviewRiserProblems(project, geometry);
+  const hit = issues.find(issue => issue.refs.some(ref => ref.id === 'other') && issue.refs.some(ref => ref.id === 'blocker'));
+  assert.ok(hit, 'чужая линия проходит через подъём');
+  assert.equal(hit.evidence.pointMm.z, 2000);
+  assert.equal(hit.target.schemeId, 's');
+  assert.ok(hit.evidence.axisDistanceMm < hit.evidence.touchingDistanceMm);
+  assert.equal(hit.evidence.limitMm, undefined, 'сумма радиусов не выдаётся за заданный пользователем норматив');
+  assert.ok(presentation.routingIssuePlanMarkers(issues, geometry, 's').length, 'место можно показать на плане');
+  assert.equal(presentation.routingIssueGroups(issues)[0].kind, 'place', 'пары группируются в месте пересечения');
+  assert.ok(!issues.some(issue => issue.refs.some(ref => ref.id === 'wire') && issue.refs.some(ref => ref.id === 'blocker')), 'касание при известных диаметрах не объявляется наложением');
+  const shifted = structuredClone(geometry);
+  shifted.segments.at(-1).points.forEach(point => { point.z = 2800; });
+  assert.deepEqual(routingPreviewRiserProblems(project, shifted), [], 'линия выше подъёма не попадает в его объём');
+  const nearEnd = structuredClone(geometry);
+  nearEnd.segments.at(-1).points.forEach(point => { point.z = 2705; });
+  assert.ok(routingPreviewRiserProblems(project, nearEnd).length, 'учитывается диаметр над верхним концом подъёма');
+});
+
+test('сложный первый участок не исключается молча из общего вывода щита', () => {
+  const { project, geometry } = verticalExitFixture();
+  geometry.segments[1].points.splice(1, 0, { x: 0, y: -300, z: 2700 });
+  const preview = routingPreviewCabinetExits(project, geometry);
+  assert.equal(preview.exits.size, 0);
+  assert.ok(preview.problems.some(issue => issue.code === 'transition'));
+});
+
+test('короткий выход не обещает многорядную раскладку, которую нельзя показать целиком', () => {
+  const { project, geometry } = verticalExitFixture({ width: 20 });
+  project.routingLines = [{ id: 'power', system: 'power' }, { id: 'dali', system: 'dali' }];
+  project.routingCables.find(cable => cable.id === 'wire').roles = [{ lineId: 'power' }];
+  project.routingCables.find(cable => cable.id === 'other').roles = [{ lineId: 'dali' }];
+  geometry.segments[1].points[1].y = -100;
+  const preview = routingPreviewCabinetExits(project, geometry);
+  assert.equal(preview.exits.size, 0, 'часть кабелей нельзя показать как размещённые отдельно от остальных');
+  assert.ok(preview.problems.some(issue => issue.code === 'transition'));
+  assert.ok(!preview.problems.some(issue => issue.code === 'rowsProposed'));
+});
+
+test('короткий прямой участок сохраняет заданное место даже при большом боковом смещении', () => {
+  const { project, geometry } = verticalExitFixture();
+  project.routingCables.forEach(cable => { cable.layout.diameterMm = 300; });
+  project.routingSegments[1].layout.gapMm = 0;
+  geometry.segments[1].points[1].y = -400;
+  const saved = routingLaidCablePath(project, 'wire', geometry);
+  assert.equal(saved.points.at(-1).x, 450, 'длина прямого участка не ограничивает боковое положение');
+});
+
+test('короткие рёбра плавного перехода не возвращают кабель на ось трассы', () => {
+  const project = { routingSegments: [
+    { id: 'rise', fromNodeId: 'a', toNodeId: 'b' },
+    ...['1', '2', '3'].map((id, index) => ({ id, fromNodeId: 'n' + index, toNodeId: 'n' + (index + 1),
+      layout: { rows: [['other', 'wire']], gapMm: 10, side: 'left' } })),
+  ], routingCables: ['wire', 'other'].map(id => ({ id, layout: { diameterMm: 10 },
+    walk: ['rise', '1', '2', '3'].map(segmentId => ({ segmentId })) })) };
+  const geometry = { segments: [
+    { id: 'rise', schemeId: 's', toSchemeId: 's', fromNodeId: 'a', toNodeId: 'b', points: [{ x: 0, y: 0, z: 1000 }, { x: 0, y: 0, z: 2700 }] },
+    ...[0, 1, 2].map(index => ({ id: String(index + 1), schemeId: 's', toSchemeId: 's', fromNodeId: 'n' + index, toNodeId: 'n' + (index + 1),
+      points: [{ x: index * 10, y: 0, z: 2700 + index }, { x: (index + 1) * 10, y: 0, z: 2701 + index }] })),
+  ] };
+  const saved = routingLaidCablePath(project, 'wire', geometry);
+  assert.ok(saved.points.filter(point => point.x >= 10).every(point => Math.abs(point.y - 25) < 1e-6),
+    'все рёбра перехода занимают одну полосу');
+});
 
 function bentCable(layout) {
   const made = model.addScheme(model.createProject(), { name: 'Этаж', width: 1000, height: 500 });
@@ -101,6 +613,63 @@ function bentCable(layout) {
     routingSegments: project.routingSegments.map(segment => ({ ...segment, layout: { widthMm: 40, side: 'left' } })),
   } }).project;
 }
+
+test('заданный отступ сохраняется в объекте и согласован с маршрутом и ведомостью', () => {
+  const original = bentCable();
+  const id = original.routingCables[0].id;
+  const segment = original.routingSegments[1];
+  const change = model.applyRoutingPatch(original, { put: { routingSegments: [{ ...segment,
+    layout: { ...segment.layout, rows: [[id]], extraBeforeMm: { [id]: 25 } } }] } });
+  assert.ok(change.changed);
+  assert.deepEqual(change.project.routingSegments[1].layout.extraBeforeMm, { [id]: 25 });
+  const geom = geometry.buildRoutingGeometry(change.project);
+  const path = routingLaidCablePath(change.project, id, geom);
+  assert.equal(path.points.at(-1).x, 2970, 'место по сохранённой раскладке попадает в линию кабеля');
+  const calculation = buildCalculationInput(change.project);
+  assert.equal(calculation.input.cables[0].routeMm, path.lengthMm);
+  const view = presentation.buildRoutingView(change.project);
+  const sheets = presentation.buildRoutingSheets(view, null, { schemes: change.project.schemes, schemeIds: [change.project.schemes[0].id] });
+  const table = sheets.find(sheet => sheet.kind === 'segmentLayouts');
+  assert.ok(table.rows.some(row => String(row[1]).includes('30')), 'ведомость показывает положение с учётом отступа');
+});
+
+test('перенумерация кабеля переносит порядок и дополнительные места вместе с ним', () => {
+  const original = bentCable();
+  const oldId = original.routingCables[0].id;
+  const segment = original.routingSegments[1];
+  const changed = model.applyRoutingPatch(original, { put: { routingSegments: [{ ...segment,
+    layout: { ...segment.layout, rows: [[oldId]], extraBeforeMm: { [oldId]: 25 } } }] } }).project;
+  const renamed = model.idsReplace(changed, { routingCables: { [oldId]: '901' } }).project;
+  const updated = renamed.routingSegments.find(row => row.id === segment.id);
+  assert.deepEqual(updated.layout.rows, [['901']]);
+  assert.deepEqual(updated.layout.extraBeforeMm, { '901': 25 });
+  assert.equal(renamed.routingCables[0].id, '901');
+});
+
+test('перенумерация сохраняет отдельное неразрешённое место при совпадении номеров', () => {
+  const original = bentCable();
+  const oldId = original.routingCables[0].id;
+  const segment = original.routingSegments[1];
+  const changed = model.applyRoutingPatch(original, { put: { routingSegments: [{ ...segment,
+    layout: { ...segment.layout, rows: [[oldId]], extraBeforeMm: { [oldId]: 25, '901': 30 } } }] } }).project;
+  const renamed = model.idsReplace(changed, { routingCables: { [oldId]: '901' } }).project;
+  const extras = renamed.routingSegments.find(row => row.id === segment.id).layout.extraBeforeMm;
+  assert.equal(extras['901'], 25);
+  assert.equal(extras['orphan:901'], 30, 'значение не переходит другому кабелю и не теряется');
+});
+
+test('миграция старого объекта не привязывает потерянное место к новому кабелю', () => {
+  const project = bentCable(), old = project.routingCables[0].id, segment = project.routingSegments[1];
+  const withLayout = model.applyRoutingPatch(project, { put: { routingSegments: [{ ...segment,
+    layout: { ...segment.layout, rows: [[old]], extraBeforeMm: { [old]: 25, '901': 30 } } }] } }).project;
+  const legacy = model.idsReplace(withLayout, { routingCables: { [old]: 'legacy-cable' } }).project;
+  const migrated = model.idsMigrate(legacy).project, id = migrated.routingCables[0].id;
+  const layout = migrated.routingSegments.find(row => row.layout?.extraBeforeMm)?.layout;
+  assert.deepEqual(layout.rows, [[id]]);
+  assert.equal(layout.extraBeforeMm[id], 25);
+  assert.equal(layout.extraBeforeMm['orphan:901'], 30);
+  assert.deepEqual(model.idsMigrate(migrated).project.routingSegments, migrated.routingSegments, 'повторная миграция не меняет сохранённые места');
+});
 
 test('индивидуальная ось: кабель режет угол по своей линии, а не обходит вершину', () => {
   const project = bentCable();
@@ -207,6 +776,18 @@ test('автоматическая раскладка: участок без с�
 });
 
 import { routingPlanItems } from '../src/routing/render.js';
+
+test('план не добавляет несуществующий изгиб к диагональному участку у шкафа', () => {
+  const points = [{ x: 0, y: 0, z: 1000 }, { x: 200, y: 100, z: 1000 }];
+  const built = {
+    floors: [{ schemeId: 's', originMm: { x: 0, y: 0 } }],
+    nodes: [{ id: 'a', schemeId: 's', position: { xMm: 0, yMm: 0 } }, { id: 'b', schemeId: 's', position: { xMm: 200, yMm: 100 } }],
+    segments: [{ id: '1', schemeId: 's', toSchemeId: 's', fromNodeId: 'a', toNodeId: 'b', points }], obstacles: [], problems: [],
+  };
+  const cables = [{ id: 'wire', systems: ['power'], walk: [{ segmentId: '1' }] }];
+  const items = routingPlanItems(built, cables, 's', null, [], null, null, { firstLegNodeIds: new Set(['a']) });
+  assert.deepEqual(items.segments[0].points, points, 'ось совпадает с сохранённой геометрией');
+});
 
 test('план в режиме раскладки получает линии кабелей с дугами, а не поучастковые сдвиги', () => {
   const project = bentCable();
@@ -329,6 +910,60 @@ test('прямой коридор держит место кабеля на вс
   assert.equal(second.offsets.size, 1, 'второй участок раскладывает только свой кабель');
 });
 
+test('автоматический общий коридор сохраняет кабели одного источника вместе', () => {
+  const project = { routingSegments: [
+    { id: 'a', fromNodeId: 'sourceA', toNodeId: 'join' },
+    { id: 'b', fromNodeId: 'sourceB', toNodeId: 'join' },
+    { id: 'common', fromNodeId: 'join', toNodeId: 'end' },
+  ], routingCables: [
+    ['1', 'sourceB', 'b'], ['2', 'sourceA', 'a'], ['3', 'sourceB', 'b'], ['4', 'sourceA', 'a'], ['6', 'sourceA', 'a'],
+  ].map(([id, source, first]) => ({ id, label: id, from: { nodeId: source }, layout: { diameterMm: 10 },
+    walk: [{ segmentId: first }, { segmentId: 'common' }] })) };
+  const geometry = { segments: [
+    { id: 'a', schemeId: 's', toSchemeId: 's', fromNodeId: 'sourceA', toNodeId: 'join', points: [{ x: 0, y: -100, z: 0 }, { x: 0, y: 0, z: 0 }] },
+    { id: 'b', schemeId: 's', toSchemeId: 's', fromNodeId: 'sourceB', toNodeId: 'join', points: [{ x: 0, y: 100, z: 0 }, { x: 0, y: 0, z: 0 }] },
+    { id: 'common', schemeId: 's', toSchemeId: 's', fromNodeId: 'join', toNodeId: 'end', points: [{ x: 0, y: 0, z: 0 }, { x: 1000, y: 0, z: 0 }] },
+  ] };
+  const rows = routingAutoLayout(project, 'common', geometry).rows[0];
+  const sources = rows.map(id => project.routingCables.find(cable => cable.id === id).from.nodeId);
+  assert.equal(sources.filter((source, index) => index && source !== sources[index - 1]).length, 1, 'пучки источников не перемешаны');
+});
+
+test('общий коридор не перемешивает системы разных модулей одного щита', () => {
+  const project = { routingLines: [{ id: 'power', system: 'power' }, { id: 'dali', system: 'dali' }], routingSegments: [
+    { id: 'a', fromNodeId: 'moduleA', toNodeId: 'join' },
+    { id: 'b', fromNodeId: 'moduleB', toNodeId: 'join' },
+    { id: 'common', fromNodeId: 'join', toNodeId: 'end' },
+  ], routingCables: [
+    ['1', 'moduleA', 'a', 'dali'], ['2', 'moduleA', 'a', 'power'], ['3', 'moduleA', 'a', 'dali'],
+    ['4', 'moduleB', 'b', 'power'], ['6', 'moduleB', 'b', 'power'],
+  ].map(([id, source, first, system]) => ({ id, label: id, from: { nodeId: source }, roles: [{ lineId: system }], layout: { diameterMm: 10 },
+    walk: [{ segmentId: first }, { segmentId: 'common' }] })) };
+  const geometry = { segments: [
+    { id: 'a', schemeId: 's', toSchemeId: 's', fromNodeId: 'moduleA', toNodeId: 'join', points: [{ x: 0, y: -100, z: 0 }, { x: 0, y: 0, z: 0 }] },
+    { id: 'b', schemeId: 's', toSchemeId: 's', fromNodeId: 'moduleB', toNodeId: 'join', points: [{ x: 0, y: 100, z: 0 }, { x: 0, y: 0, z: 0 }] },
+    { id: 'common', schemeId: 's', toSchemeId: 's', fromNodeId: 'join', toNodeId: 'end', points: [{ x: 0, y: 0, z: 0 }, { x: 1000, y: 0, z: 0 }] },
+  ] };
+  const row = routingAutoLayout(project, 'common', geometry).rows[0];
+  const kinds = row.map(id => project.routingCables.find(cable => cable.id === id).roles[0].lineId);
+  assert.equal(kinds.filter((kind, index) => index && kind !== kinds[index - 1]).length, 1, 'одинаковые системы идут соседними полосами');
+});
+
+test('совпадающие в плане коридоры на разных высотах раскладываются независимо', () => {
+  const project = { routingSegments: [
+    { id: 'low', fromNodeId: 'a', toNodeId: 'b' }, { id: 'high', fromNodeId: 'c', toNodeId: 'd' },
+  ], routingCables: [
+    { id: '1', layout: { diameterMm: 10 }, walk: [{ segmentId: 'low' }] },
+    { id: '2', layout: { diameterMm: 10 }, walk: [{ segmentId: 'high' }] },
+  ] };
+  const geometry = { segments: [
+    { id: 'low', schemeId: 's', toSchemeId: 's', fromNodeId: 'a', toNodeId: 'b', points: [{ x: 0, y: 0, z: 2740 }, { x: 1000, y: 0, z: 2740 }] },
+    { id: 'high', schemeId: 's', toSchemeId: 's', fromNodeId: 'c', toNodeId: 'd', points: [{ x: 0, y: 0, z: 2770 }, { x: 1000, y: 0, z: 2770 }] },
+  ] };
+  assert.equal(routingAutoLayout(project, 'low', geometry).offsets.get('1').offsetMm, 5);
+  assert.equal(routingAutoLayout(project, 'high', geometry).offsets.get('2').offsetMm, 5, 'верхняя полоса не занимает ширину нижней');
+});
+
 test('поворот по своей линии не заворачивает кабель назад на коротком участке', () => {
   const edges = [
     [{ x: 4650, y: 200, z: 2770 }, { x: 4650, y: -1200, z: 2770 }, 471],
@@ -361,4 +996,117 @@ test('радиус изгиба кабеля не даёт дуге быть к�
   assert.ok(maxR >= 59, 'дуга отвода держит радиус изгиба 60 мм, а не сходится к оси: ' + maxR);
   const last = points.at(-1);
   assert.ok(Math.abs(last.x - 300) < 60.1 && Math.abs(last.y - 300) < 1e-6, 'отвод выходит на ось повернувшего участка');
+});
+
+test('когда короткие стороны не позволяют показать паспортный радиус, это не скрывается', () => {
+  const problems = [];
+  routingOffsetPolyline([
+    [{ x: 0, y: 0, z: 1000 }, { x: 20, y: 0, z: 1000 }, 0, 60],
+    [{ x: 20, y: 0, z: 1000 }, { x: 20, y: 20, z: 1000 }, 0, 60],
+  ], { onBendProblem: problem => problems.push(problem) });
+  assert.equal(problems.length, 1);
+  assert.equal(problems[0].requiredMm, 60);
+  assert.ok(problems[0].drawnMm < 60);
+  assert.deepEqual(problems[0].point, { x: 20, y: 0, z: 1000 });
+});
+
+test('одиночный поворот использует всю доступную длину, а не половину', () => {
+  const problems = [];
+  routingOffsetPolyline([
+    [{ x: 0, y: 0, z: 1000 }, { x: 20, y: 0, z: 1000 }, 0, 10],
+    [{ x: 20, y: 0, z: 1000 }, { x: 20, y: 20, z: 1000 }, 0, 10],
+  ], { onBendProblem: problem => problems.push(problem) });
+  assert.equal(problems.length, 0, 'радиус 10 мм помещается на двух сторонах по 20 мм');
+});
+
+test('на соседних поворотах заданные радиусы важнее декоративного скругления', () => {
+  const problems = [];
+  routingOffsetPolyline([
+    [{ x: 0, y: 0, z: 1000 }, { x: 200, y: 0, z: 1000 }, 0, 80],
+    [{ x: 200, y: 0, z: 1000 }, { x: 200, y: 90, z: 1000 }, 0, 10],
+    [{ x: 200, y: 90, z: 1000 }, { x: 400, y: 90, z: 1000 }, 0, 10],
+  ], { onBendProblem: problem => problems.push(problem) });
+  assert.equal(problems.length, 0, 'два радиуса 80 и 10 мм помещаются на участке 90 мм');
+});
+
+test('смена полосы на прямом участке выполняется плавным S-изгибом заданного радиуса', () => {
+  const problems = [];
+  const points = routingOffsetPolyline([
+    [{ x: 0, y: 0, z: 1000 }, { x: 500, y: 0, z: 1000 }, 0, 60],
+    [{ x: 500, y: 0, z: 1000 }, { x: 1000, y: 0, z: 1000 }, 40, 60],
+  ], { onBendProblem: problem => problems.push(problem) });
+  assert.equal(problems.length, 0, 'места на прямой достаточно для радиуса 60 мм');
+  assert.ok(points.length > 10, 'переход состоит из плавных дуг');
+  for (let i = 1; i < points.length; i++) {
+    assert.ok(points[i].x >= points[i - 1].x - 1e-6, 'нет возврата назад по трассе');
+    assert.ok(points[i].y >= points[i - 1].y - 1e-6, 'нет обратной смены полосы');
+  }
+  for (let i = 1; i + 1 < points.length; i++) {
+    const [a, b, c] = points.slice(i - 1, i + 2);
+    const cross = Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+    if (cross < 1e-6) continue;
+    const radius = Math.hypot(a.x - b.x, a.y - b.y) * Math.hypot(b.x - c.x, b.y - c.y) * Math.hypot(c.x - a.x, c.y - a.y) / (2 * cross);
+    assert.ok(radius >= 59.9, 'показанный радиус не меньше 60 мм');
+  }
+});
+
+test('широкий переход в обратную сторону сохраняет радиус и не разворачивается', () => {
+  const problems = [];
+  const points = routingOffsetPolyline([
+    [{ x: 0, y: 0, z: 1000 }, { x: 500, y: 0, z: 1000 }, 100, 60],
+    [{ x: 500, y: 0, z: 1000 }, { x: 1000, y: 0, z: 1000 }, -80, 60],
+  ], { onBendProblem: problem => problems.push(problem) });
+  assert.equal(problems.length, 0);
+  for (let i = 1; i < points.length; i++) {
+    assert.ok(points[i].x >= points[i - 1].x - 1e-6);
+    assert.ok(points[i].y <= points[i - 1].y + 1e-6);
+  }
+  assert.equal(points.at(-1).y, -80);
+  for (let i = 1; i + 1 < points.length; i++) {
+    const [a, b, c] = points.slice(i - 1, i + 2);
+    const cross = Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+    if (cross < 1e-6) continue;
+    const radius = Math.hypot(a.x - b.x, a.y - b.y) * Math.hypot(b.x - c.x, b.y - c.y) * Math.hypot(c.x - a.x, c.y - a.y) / (2 * cross);
+    assert.ok(radius >= 59.9, 'радиус не уменьшается на прямом участке между дугами');
+  }
+});
+
+test('для короткого участка не придумывается S-переход за его концами', () => {
+  const problems = [];
+  const points = routingOffsetPolyline([
+    [{ x: 0, y: 0, z: 1000 }, { x: 20, y: 0, z: 1000 }, 0, 60],
+    [{ x: 20, y: 0, z: 1000 }, { x: 40, y: 0, z: 1000 }, 40, 60],
+  ], { onBendProblem: problem => problems.push(problem) });
+  assert.ok(problems.length, 'недостаточный радиус отмечен');
+  assert.ok(points.every(point => point.x >= -1e-6 && point.x <= 40 + 1e-6));
+});
+
+test('диагностика кабеля учитывает радиус по внутренней кромке и его диаметр', () => {
+  const project = { routingSegments: [{ id: '1' }, { id: '2' }], routingCables: [{ id: 'wire',
+    layout: { diameterMm: 20, bendRadiusMm: 60, bendBasis: 'inner' }, walk: [{ segmentId: '1' }, { segmentId: '2' }] }] };
+  const geometry = { segments: [
+    { id: '1', schemeId: 's', toSchemeId: 's', points: [{ x: 0, y: 0, z: 1000 }, { x: 20, y: 0, z: 1000 }] },
+    { id: '2', schemeId: 's', toSchemeId: 's', points: [{ x: 20, y: 0, z: 1000 }, { x: 20, y: 20, z: 1000 }] },
+  ] };
+  const path = routingLaidCablePath(project, 'wire', geometry);
+  assert.ok(Array.isArray(path.bendProblems), 'путь должен сообщать проблемы изгиба');
+  assert.ok(path.bendProblems.some(problem => problem.requiredMm === 70 && problem.drawnMm < 70));
+  assert.ok(path.bendProblems.every(problem => problem.schemeId === 's'));
+});
+
+test('предварительный изгиб с недостаточным радиусом адресуется кабелю и месту на плане', () => {
+  const project = { routingSegments: [{ id: '1' }, { id: '2' }], routingCables: [{ id: 'wire',
+    layout: { diameterMm: 20, bendRadiusMm: 60, bendBasis: 'axis' }, walk: [{ segmentId: '1' }, { segmentId: '2' }] }] };
+  const geometry = { floors: [{ schemeId: 's', originMm: { x: 100, y: 200 } }], segments: [
+    { id: '1', schemeId: 's', toSchemeId: 's', points: [{ x: 100, y: 200, z: 1000 }, { x: 120, y: 200, z: 1000 }] },
+    { id: '2', schemeId: 's', toSchemeId: 's', points: [{ x: 120, y: 200, z: 1000 }, { x: 120, y: 220, z: 1000 }] },
+  ] };
+  assert.equal(typeof layoutPreview.routingPreviewBendProblems, 'function');
+  const issues = layoutPreview.routingPreviewBendProblems(project, geometry);
+  assert.ok(issues.length);
+  assert.equal(issues[0].severity, 'incomplete');
+  assert.deepEqual(issues[0].refs, [{ collection: 'routingCables', id: 'wire' }]);
+  assert.equal(issues[0].target.schemeId, 's');
+  assert.ok(issues[0].evidence.drawnMm < issues[0].evidence.requiredMm);
+  assert.ok(presentation.routingIssuePlanMarkers(issues, geometry, 's').length, 'предварительное место доступно на плане');
 });

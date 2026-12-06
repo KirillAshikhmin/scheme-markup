@@ -89,6 +89,14 @@ test("разбор комментариев: выражения, строки и
   assert.equal(run(stripComments("return /*\n*/ 1;")), run("return /*\n*/ 1;"));
 });
 
+test("сборка убирает пробел после запятой вне строк, шаблонов и регулярных выражений", () => {
+  const source = 'const f = (a, b) => [a, b, "a, b", `x, y`, /a, b/];';
+  const stripped = stripComments(source);
+  assert.equal(stripped, 'const f = (a,b) => [a,b,"a, b",`x, y`,/a, b/];\n');
+  assert.equal(JSON.stringify(vm.runInNewContext(stripped + 'f(1, 2).slice(0, 4)')),
+    JSON.stringify(vm.runInNewContext(source + 'f(1, 2).slice(0, 4)')));
+});
+
 test("стили: комментарии и отступы уходят, строки в кавычках — как есть", () => {
   const css = '.a { /* x */\n    content: "/* не комментарий */";\n}\n\n/* блок\n*/\n.b{color:red}  \n';
   assert.equal(stripCssComments(css), '.a {\ncontent: "/* не комментарий */";\n}\n.b{color:red}\n');

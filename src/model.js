@@ -13139,6 +13139,26 @@ function idsRewrite(project, maps, aids, whole) {
       for (const [path, collection] of Object.entries(owner.paths || {})) {
         Object.assign(fresh, routingMovePath(fresh, path.split("."), collection, moveBy));
       }
+      // Ряды и дополнительные места содержат номера кабелей как значения и
+      // ключи карты. Их нужно переносить вместе с кабелями; потерянные ключи
+      // сохраняем с префиксом, чтобы они не совпали с новым номером.
+      if (owner.key === "routingSegments" && item.layout) {
+        const layout = { ...item.layout };
+        if (Array.isArray(layout.rows)) layout.rows = layout.rows.map(row => Array.isArray(row) ? row.map(id => moveBy("routingCables", id)) : row);
+        if (layout.extraBeforeMm && typeof layout.extraBeforeMm === "object" && !Array.isArray(layout.extraBeforeMm)) {
+          const entries = [];
+          const used = new Set();
+          for (const [id, value] of Object.entries(layout.extraBeforeMm)) {
+            let moved = moveBy("routingCables", id);
+            if (moved === ID_GONE && id !== ID_GONE || used.has(moved)) moved = "orphan:" + id;
+            while (used.has(moved)) moved = "orphan:" + moved;
+            used.add(moved);
+            entries.push([moved, value]);
+          }
+          layout.extraBeforeMm = Object.fromEntries(entries);
+        }
+        fresh.layout = layout;
+      }
       if (owner.nested && Array.isArray(item[owner.nested])) {
         fresh[owner.nested] = fresh[owner.nested].map((child) => ({
           ...child,

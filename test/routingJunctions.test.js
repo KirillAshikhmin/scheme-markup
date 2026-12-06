@@ -106,6 +106,47 @@ test('расстояние разреза отсчитывается от нап
   close(routingCablePath(result.project, result.cableIds[1]).lengthMm, 6000);
 });
 
+for (const reverse of [false, true]) test(`коробка сохраняет порядок и дополнительные места кабелей после разреза, reverse=${reverse}`, () => {
+  let project = fixture(); const cable = project.routingCables[0];
+  const second = { ...cable, id: '2', label: 'Попутный' };
+  const layout = { rows: [['1', '2']], gapMm: 10, extraBeforeMm: { '1': 40, '2': 15 } };
+  project = write(project, { put: { routingSegments: [{ ...project.routingSegments[0], layout }], routingCables: [reverse ? { ...cable, from: cable.to, to: cable.from, walk: [{ segmentId: '1', reverse: true }] } : cable, second] } });
+  const saved = structuredClone(project), result = success(project), [left, right] = result.cableIds;
+  for (const id of result.cableIds) {
+    const part = result.project.routingCables.find(row => row.id === id);
+    const partSegment = result.project.routingSegments.find(row => row.id === part.walk[0].segmentId);
+    assert.deepEqual(partSegment.layout.rows, [[id, '2']]);
+    assert.deepEqual(partSegment.layout.extraBeforeMm, { [id]: 40, '2': 15 });
+  }
+  assert.notEqual(left, right);
+  assert.deepEqual(project, saved);
+});
+
+test('коробка переносит место кабеля и на последующих участках', async () => {
+  const { routingEditPatch } = await import('../src/routing/editing.js');
+  let project = fixture();
+  const bend = routingEditPatch(project, { kind: 'insertBend', segmentId: '1', position: at(7000) });
+  project = write(project, bend.patch);
+  const segments = project.routingSegments.map(row => ({ ...row, layout: { rows: [['1']], gapMm: 10, extraBeforeMm: { '1': 35 } } }));
+  project = write(project, { put: { routingSegments: segments } });
+  const saved = structuredClone(project), result = success(project), right = result.cableIds[1];
+  const following = result.project.routingSegments.find(row => row.id === segments[1].id);
+  assert.deepEqual(following.layout.rows, [[right]]);
+  assert.deepEqual(following.layout.extraBeforeMm, { [right]: 35 });
+  assert.deepEqual(project, saved);
+});
+
+test('коробка не перезаписывает неоднозначную раскладку повторного прохода', () => {
+  let project = fixture(); const cable = project.routingCables[0], segment = project.routingSegments[0];
+  project = write(project, { put: { routingSegments: [{ ...segment, layout: { rows: [[cable.id]], extraBeforeMm: { [cable.id]: 30 } } }],
+    routingCables: [{ ...cable, walk: [{ segmentId: segment.id, reverse: false }, { segmentId: segment.id, reverse: true }, { segmentId: segment.id, reverse: false }] }] } });
+  const saved = structuredClone(project);
+  const result = split(project, input(project, { occurrence: { walkIndex: 1, segmentId: segment.id, alongMm: 2000 } }));
+  assert.equal(result.changed, false);
+  assert.equal(result.problems[0].code, 'junctionLayout');
+  assert.deepEqual(project, saved);
+});
+
 test('разрез на скатном потолке сохраняет две независимые тройки 3–4–5', () => {
   let project = fixture(); const schemeId = project.schemes[0].id;
   project = model.setPlanScale(project, schemeId, { a: { x: 0, y: 0 }, b: { x: 1, y: 0 }, meters: 10 }).project;

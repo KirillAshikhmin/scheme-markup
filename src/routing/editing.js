@@ -78,6 +78,7 @@ export function routingEditPatch(project, command) {
     if (!node || node.kind !== "waypoint" || node.ports?.length || adjacent.length !== 2 || (project.routingConstraints || []).some(c => c.geometry.nodeId === node.id) || cables.some(cable => [cable.from.nodeId, cable.to.nodeId].includes(node.id))) return fail("bendEndpoint");
     const [first, last] = adjacent; const outer = segment => segment.fromNodeId === node.id ? segment.toNodeId : segment.fromNodeId;
     if (outer(first) === outer(last)) return fail("bendEndpoint");
+    if (JSON.stringify(first.layout ?? null) !== JSON.stringify(last.layout ?? null)) return fail("bendLayout");
     const newCables = [];
     for (const cable of cables) {
       if (!cable.walk.some(step => adjacent.some(s => s.id === step.segmentId))) continue;

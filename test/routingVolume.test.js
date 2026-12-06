@@ -5,6 +5,19 @@ import { buildRoutingView } from '../src/routing/presentation.js';
 import { volumeScene } from '../src/volume/scene.js';
 import { volumeRoutingOverlay } from '../src/volume/routing.js';
 
+test('3D не добавляет изгиб к записанному первому участку от щита', () => {
+  let project = model.addScheme(model.createProject(), { name: 'Этаж', width: 1000, height: 1000 }).project;
+  project = model.setSchemeAnchor(project, '1', { x: 0, y: 0 }).project;
+  project = model.applyRoutingPatch(project, { settings: { floorDatums: [{ schemeId: '1', baseMm: 0, slabMm: 0 }] } }).project;
+  project = model.createRoutingLine(project, { label: 'Кабель', system: 'power',
+    source: { label: 'Щит', schemeId: '1', position: { xMm: 0, yMm: 0, zRef: 'floor', offsetMm: 1000 } },
+    recipients: [{ label: 'Точка', schemeId: '1', position: { xMm: 200, yMm: 100, zRef: 'floor', offsetMm: 1000 } }] }).project;
+  project = { ...project, equipmentUnits: [{ id: 'cabinet', kind: 'enclosure', location: { markId: 'm' } }],
+    routingNodes: project.routingNodes.map((node, index) => index ? node : { ...node, data: { ...node.data, equipmentUnitId: 'cabinet' } }) };
+  const overlay = volumeRoutingOverlay(project, '1', { view: buildRoutingView(project) });
+  assert.deepEqual(overlay.segments[0].points, [{ x: 0, y: 0, z: 1000 }, { x: 200, y: 100, z: 1000 }]);
+});
+
 test('3D overlay читает те же XYZ, возвращает локальные координаты сцены и не меняет стены/свет/проект', () => {
   let project = model.addScheme(model.createProject(),{name:'Этаж',width:1000,height:1000}).project;
   project = model.addWall(project,{schemeId:'1',aMm:{x:0,y:0},bMm:{x:6000,y:0},thicknessMm:100}).project;

@@ -1,7 +1,7 @@
-import { buildRoutingView, routingCabinetNodeIds } from "../routing/presentation.js";
+import { buildRoutingView } from "../routing/presentation.js";
 import { routingFloorStamp } from "../routing/geometry.js";
 import { routingSystemList } from "../routing/systemStyle.js";
-import { routingLaidCablePaths, routingFirstLegPath } from "../routing/layout.js";
+import { routingLaidCablePaths } from "../routing/layout.js";
 import { routingCeilingBoxes } from "../routing/boxes.js";
 import { schemeAnchorOf } from "../model.js";
 import { volumeRoomKeyAt } from "./shapes.js";
@@ -55,14 +55,10 @@ export function volumeRoutingOverlay(project, schemeId, options = {}) {
         cableIds: [cable.id], issues: [], room, foreign: focusRoom != null && room !== focusRoom };
     });
   });
-  const cabinetNodes = !origin || !Number.isFinite(baseMm) ? new Set() : routingCabinetNodeIds(project);
   const segments = !origin || !Number.isFinite(baseMm) ? [] : view.geometry.segments.filter(s=>s.points.length && floors.has(s.schemeId) && floors.has(s.toSchemeId) && visible.some(c=>c.walk.some(step=>step.segmentId === s.id))).flatMap(s=>{
     const cables = visible.filter(c=>c.walk.some(step=>step.segmentId === s.id));
     const issues = (view.geometry.problems || []).filter(issue=>issue.refs.some(ref=>ref.collection==="routingSegments" && ref.id===s.id));
-    const shownPoints = cabinetNodes.has(s.fromNodeId) ? routingFirstLegPath(s.points)
-      : cabinetNodes.has(s.toNodeId) ? routingFirstLegPath([...s.points].reverse()).reverse()
-      : s.points;
-    const points=shownPoints.map(local);
+    const points=s.points.map(local);
     const layout=layoutBySegment?.get(s.id);
     const segmentOf = (linePoints, cable) => {
       const room=options.rooms ? volumeRoomKeyAt(options.rooms,routingSegmentMiddle(linePoints)) : null;

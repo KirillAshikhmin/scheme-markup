@@ -203,7 +203,30 @@ export function routingJunctionPatch(project, input) {
   }
   const changedCables = affected.map(row => row.id === cable.id ? left : { ...structuredClone(row), walk: junctionRewriteWalk(row.walk, segment.id, secondSegmentId).steps });
   changedCables.push(right);
-  const patch = { put: { routingNodes: [junction], routingSegments: [{ ...structuredClone(segment), toNodeId: junctionId }, { ...structuredClone(segment), id: secondSegmentId, fromNodeId: junctionId }], routingCables: changedCables,
+  const leftSegments = new Set(left.walk.map(step => step.segmentId));
+  const rightSegments = new Set(right.walk.map(step => step.segmentId));
+  const splitSegments = [{ ...structuredClone(segment), toNodeId: junctionId }, { ...structuredClone(segment), id: secondSegmentId, fromNodeId: junctionId }];
+  const candidates = [...splitSegments, ...(project.routingSegments || []).filter(row => row.id !== segment.id && rightSegments.has(row.id))];
+  const changedSegments = [];
+  for (const original of candidates) {
+    const row = structuredClone(original), layout = row.layout;
+    if (layout && rightSegments.has(row.id)) {
+      const hasRow = Array.isArray(layout.rows) && layout.rows.some(items => Array.isArray(items) && items.includes(cable.id));
+      const hasExtra = layout.extraBeforeMm && Object.hasOwn(layout.extraBeforeMm, cable.id);
+      if ((hasRow || hasExtra) && leftSegments.has(row.id)) return junctionFailure('junctionLayout', 'layout');
+      if (hasRow) {
+        if (layout.rows.some(items => Array.isArray(items) && items.includes(secondCableId))) return junctionFailure('junctionLayout', 'layout.rows');
+        layout.rows = layout.rows.map(items => Array.isArray(items) ? items.map(id => id === cable.id ? secondCableId : id) : items);
+      }
+      if (hasExtra) {
+        if (Object.hasOwn(layout.extraBeforeMm, secondCableId)) return junctionFailure('junctionLayout', 'layout.extraBeforeMm');
+        layout.extraBeforeMm[secondCableId] = layout.extraBeforeMm[cable.id];
+        delete layout.extraBeforeMm[cable.id];
+      }
+    }
+    if (splitSegments.some(item => item.id === row.id) || JSON.stringify(row) !== JSON.stringify(original)) changedSegments.push(row);
+  }
+  const patch = { put: { routingNodes: [junction], routingSegments: changedSegments, routingCables: changedCables,
     ...(changedLines.length ? { routingLines: changedLines } : {}) } };
   const candidate = applyRoutingPatch(project, patch);
   if (candidate.problems.length) return junctionFailure('junctionInput', candidate.problems[0].field);

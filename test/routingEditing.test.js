@@ -10,6 +10,24 @@ function fixture() {
   return model.applyRoutingPatch(project, { put: { routingCables: [{ ...project.routingCables[0], id: '2', label: 'Вторая' }] } }).project;
 }
 
+test('удаление излома не теряет разные сохранённые раскладки участков', async () => {
+  const { routingEditPatch } = await import('../src/routing/editing.js');
+  let project = fixture();
+  const insert = routingEditPatch(project, { kind: 'insertBend', segmentId: '1', position: { xMm: 3000, yMm: 0, zRef: 'floor', offsetMm: 0 } });
+  project = model.applyRoutingPatch(project, insert.patch).project;
+  const [first, last] = project.routingSegments;
+  const layout = { rows: [['1', '2']], gapMm: 10, extraBeforeMm: { '1': 40 } };
+  project = model.applyRoutingPatch(project, { put: { routingSegments: [{ ...first, layout }, { ...last, layout: { ...layout, extraBeforeMm: { '1': 80 } } }] } }).project;
+  const saved = structuredClone(project), result = routingEditPatch(project, { kind: 'removeBend', nodeId: '3' });
+  assert.equal(result.patch, null);
+  assert.equal(result.problems[0].code, 'bendLayout');
+  assert.deepEqual(project, saved);
+  project = model.applyRoutingPatch(project, { put: { routingSegments: [{ ...last, layout }] } }).project;
+  const allowed = routingEditPatch(project, { kind: 'removeBend', nodeId: '3' });
+  assert.deepEqual(allowed.problems, []);
+  assert.deepEqual(allowed.patch.put.routingSegments[0].layout, layout);
+});
+
 test('правка: общий участок, излом, высота, фиксация и отделение ветви дают атомарные patches без мутации', async () => {
   const editing = await import('../src/routing/editing.js').catch(() => ({}));
   assert.equal(typeof editing.routingEditPatch, 'function', 'нужен публичный шов ручной правки');

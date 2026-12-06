@@ -17,6 +17,8 @@ export function routingSegmentLayoutValid(layout) {
   if (layout.heightMm != null && !layoutNumber(layout.heightMm)) return false;
   if (layout.side != null && !ROUTING_LAYOUT_SIDES.includes(layout.side)) return false;
   if (layout.rows != null && (!Array.isArray(layout.rows) || !layout.rows.every(layoutIds))) return false;
+  if (layout.extraBeforeMm != null && (typeof layout.extraBeforeMm !== "object" || Array.isArray(layout.extraBeforeMm) ||
+      !Object.entries(layout.extraBeforeMm).every(([id, value]) => layoutText(id) && layoutNumber(value)))) return false;
   if (layout.fastening != null) {
     const fastening = layout.fastening;
     if (typeof fastening !== "object" || Array.isArray(fastening)) return false;
@@ -109,32 +111,27 @@ export function routingSegmentLayout(project, segmentId) {
     .filter(row => row.length);
   const placed = new Set(rows.flat());
   const gap = layoutNumber(layout?.gapMm) ? layout.gapMm : 0;
+  const extraBefore = id => Object.hasOwn(layout?.extraBeforeMm || {}, id) && layoutNumber(layout.extraBeforeMm[id]) ? layout.extraBeforeMm[id] : 0;
   // Диаметр неизвестен — кабель всё равно занимает место по догадке 8 мм,
   // иначе он схлопывается на общую ось и на углах сходится в точку. Догадка
   // не выдаётся за паспорт: замечание «диаметр не задан» остаётся.
   const displayDiameter = info => Number.isFinite(info?.diameterMm) ? info.diameterMm : ROUTING_GUESS_DIAMETER_MM;
-  const rowWidths = rows.map(row => {
+  const offsets = new Map();
+  const rowWidths = rows.map((row, rowIndex) => {
     let width = 0;
     const unknown = [];
-    for (const id of row) {
+    for (const [index, id] of row.entries()) {
       const info = infos.get(id);
       if (info.diameterMm == null) unknown.push(id);
-      width += displayDiameter(info) + (width > 0 ? gap : 0);
+      const diameter = displayDiameter(info);
+      width += (index ? gap : 0) + extraBefore(id);
+      offsets.set(id, { row: rowIndex, offsetMm: width + diameter / 2, diameterMm: diameter, guessed: info.diameterMm == null });
+      width += diameter;
     }
     return { width, unknown };
   });
   const usedWidth = rowWidths.length ? Math.max(...rowWidths.map(row => row.width)) : 0;
   const availableWidth = layoutNumber(layout?.widthMm) ? layout.widthMm : null;
-  const offsets = new Map();
-  for (const row of rows) {
-    let at = 0;
-    for (const id of row) {
-      const info = infos.get(id);
-      const diameter = displayDiameter(info);
-      offsets.set(id, { row: rows.indexOf(row), offsetMm: at + diameter / 2, diameterMm: diameter, guessed: info.diameterMm == null });
-      at += diameter + gap;
-    }
-  }
   const unknown = [...new Set(rowWidths.flatMap(row => row.unknown))];
   const unplaced = cables.filter(cable => !placed.has(cable.id)).map(cable => ({ cableId: cable.id, reason: "notInRows" }));
   // Крепёж: монтажный габарит выбранного изделия ограничивает полосу сверху —
@@ -145,6 +142,7 @@ export function routingSegmentLayout(project, segmentId) {
   const fasteningWidth = layoutNumber(fastening?.widthMm) ? fastening.widthMm : null;
   const problems = [];
   if (!layout) problems.push({ code: "layoutMissing", segmentId: segment.id });
+  if (Object.entries(layout?.extraBeforeMm || {}).some(([id, value]) => value > 0 && !infos.has(id))) problems.push({ code: "layoutExtraUnresolved", segmentId: segment.id });
   if (unknown.length) problems.push({ code: "layoutDiameterMissing", segmentId: segment.id, cableIds: unknown });
   if (availableWidth != null && usedWidth > availableWidth + 1e-9) problems.push({
     code: "layoutWidthExceeded", segmentId: segment.id, usedMm: usedWidth, availableMm: availableWidth, deficitMm: usedWidth - availableWidth,
@@ -166,227 +164,13 @@ export function routingSegmentLayout(project, segmentId) {
   };
 }
 
-/** Первый вывод из шкафа — вертикально: наклонный первый участок
- * заменяется прямым углом, первая нога идёт вдоль стены шкафа. Остальные
- * участки остаются маршрутом объекта. */
-export function routingFirstLegPath(points) {
-  const out = [];
-  const push = point => {
-    const last = out[out.length - 1];
-    if (!last || Math.hypot(point.x - last.x, point.y - last.y) > 1e-6 || Math.abs((point.z ?? 0) - (last.z ?? 0)) > 1e-6) out.push(point);
-  };
-  if (points.length) out.push(points[0]);
-  for (let index = 1; index < points.length; index += 1) {
-    const from = points[index - 1], to = points[index];
-    const dx = to.x - from.x, dy = to.y - from.y;
-    if (Math.abs(dx) < 1e-6 || Math.abs(dy) < 1e-6) { push(to); continue; }
-    const elbow = { x: from.x, y: to.y, z: from.z };
-    push(elbow);
-    push(to);
-  }
-  return out;
-}
-
-/** Подъём к рабочему уровню переносится к началу пути: кабель выходит из
- * шкафа вертикально по его стене, а не боком. Старый вывод до подъёма
- * выбрасывается — иначе после переноса он стал бы заворотом назад, — а
- * маршрут продолжается от точки подъёма: если начало лежит на продолжении,
- * оно и становится его началом, иначе маршрут подходит прямым углом. */
-export function routingRiseAtStart(points) {
-  if (!Array.isArray(points) || points.length < 2) return points;
-  const start = points[0];
-  if (!Number.isFinite(start.z)) return points;
-  const riseAt = points.findIndex((point, index) => index > 0 && Number.isFinite(point.z) && Math.abs(point.z - start.z) > 1e-6);
-  if (riseAt < 0 || !(points[riseAt].z > start.z)) return points;
-  const level = points[riseAt].z;
-  // Начало на продолжении: кабель поднимается в узле и идёт дальше с него,
-  // не возвращаясь назад к месту прежнего подъёма.
-  const onSegment = (a, b, point) => {
-    const length = Math.hypot(b.x - a.x, b.y - a.y);
-    if (!(length > 1e-6)) return Math.hypot(point.x - a.x, point.y - a.y) < 0.5;
-    const cross = ((point.x - a.x) * (b.y - a.y) - (point.y - a.y) * (b.x - a.x)) / length;
-    if (Math.abs(cross) > 0.5) return false;
-    const along = ((point.x - a.x) * (b.x - a.x) + (point.y - a.y) * (b.y - a.y)) / length;
-    return along >= -0.5 && along <= length + 0.5;
-  };
-  const rest = points.slice(riseAt);
-  let continuation = rest;
-  for (let index = 1; index < rest.length; index += 1) {
-    if (!onSegment(rest[index - 1], rest[index], start)) continue;
-    continuation = [{ ...start, z: level }, ...rest.slice(index)];
-    break;
-  }
-  const out = [];
-  const push = point => {
-    const last = out[out.length - 1];
-    if (!last || Math.hypot(point.x - last.x, point.y - last.y) > 1e-6 || Math.abs((point.z ?? 0) - (last.z ?? 0)) > 1e-6) out.push(point);
-  };
-  push({ ...start });
-  push({ ...start, z: level });
-  if (continuation[0] !== rest[0] || continuation.length !== rest.length) {
-    for (const point of continuation) push(point);
-  } else {
-    // Начало не лежит на продолжении: подходим прямым углом, первой ногой
-    // вертикально — так же, как выходит проложенный кабель.
-    const first = rest[0];
-    push({ x: start.x, y: first.y, z: level });
-    for (const point of rest) push(point);
-  }
-  return out;
-}
-
-/** Выход из шкафа: все кабели одного шкафа получают своё место вдоль его
- * ширины и поднимаются к потолку у самого шкафа, а не выходят из одной точки
- * и не расходятся по нему боком. Карта считается один раз на редакцию. */
-const routingCabinetFanCache = new WeakMap();
-export function routingCabinetFanFor(project, cableId, geometry) {
-  if (!geometry || typeof geometry !== "object") return null;
-  let fans = routingCabinetFanCache.get(geometry);
-  if (!fans) { fans = routingCabinetFans(project, geometry); routingCabinetFanCache.set(geometry, fans); }
-  return fans.get(cableId) || null;
-}
-
-export function routingCabinetFans(project, geometry) {
-  const fans = new Map();
-  const units = (project.equipmentUnits || []).filter(unit => unit.kind === "enclosure" && unit.location?.markId != null);
-  if (!units.length || !geometry?.segments?.length) return fans;
-  const marks = new Map((project.marks || []).map(mark => [mark.id, mark]));
-  const objects = new Map((project.schemeObjects || []).map(object => [object.id, object]));
-  const nodes = new Map((project.routingNodes || []).map(node => [node.id, node]));
-  const segments = new Map(geometry.segments.map(segment => [segment.id, segment]));
-  const floors = new Map((geometry.floors || []).map(floor => [floor.schemeId, floor]));
-  const unitOfNode = node => node?.host?.markId != null ? units.find(unit => unit.location.markId === node.host.markId) || null : null;
-  const starts = new Map();
-  for (const cable of project.routingCables || []) {
-    const step = cable.walk?.[0];
-    if (!step) continue;
-    const segment = segments.get(step.segmentId);
-    if (!segment?.points?.length) continue;
-    const points = step.reverse ? [...segment.points].reverse() : segment.points;
-    const node = nodes.get(step.reverse ? segment.toNodeId : segment.fromNodeId);
-    const unit = unitOfNode(node);
-    if (!unit) continue;
-    // Уровень выхода — самый высокий в пути (потолок), а не первый подъём:
-    // кабель из шкафа может сначала подняться на слаботочный шкаф.
-    let level = -Infinity, cont = null;
-    for (const st of cable.walk || []) {
-      const sg = segments.get(st.segmentId);
-      if (!sg?.points?.length) continue;
-      for (const point of sg.points) {
-        if (!Number.isFinite(point.z) || point.z <= level) continue;
-        level = point.z;
-        cont = { x: point.x, y: point.y, z: point.z };
-      }
-    }
-    if (!cont || !(level > points[0].z)) continue;
-    if (!starts.has(unit.id)) starts.set(unit.id, []);
-    starts.get(unit.id).push({ cable, start: points[0] });
-  }
-  for (const [unitId, rows] of starts) {
-    const unit = units.find(item => item.id === unitId);
-    const mark = marks.get(unit.location.markId);
-    const object = objects.get(mark?.objectId);
-    const floor = floors.get(object?.schemeId || mark?.schemeId || nodes.get(rows[0].cable.from?.nodeId)?.schemeId);
-    if (!object || !floor?.originMm || !(object.widthMm > 0) || !(object.depthMm > 0)) continue;
-    const angle = ((Number(object.turnDeg) || 0) * Math.PI) / 180;
-    const u = { x: Math.cos(angle), y: Math.sin(angle) };
-    const v = { x: -Math.sin(angle), y: Math.cos(angle) };
-    const center = { x: Number(object.atMm?.x || 0) + floor.originMm.x, y: Number(object.atMm?.y || 0) + floor.originMm.y };
-    const inner = Math.max(0, Number(object.widthMm) - 80);
-    const maxDiameter = Math.max(8, ...rows.map(row => routingCableLayoutInfo(row.cable).diameterMm || 0));
-    const pitch = Math.max(8, Math.min(maxDiameter + 5, rows.length ? inner / rows.length : 12));
-    const order = [...rows].sort((a, b) => {
-      const ca = contOf(segments, a.cable);
-      const cb = contOf(segments, b.cable);
-      const pa = (ca.x - center.x) * u.x + (ca.y - center.y) * u.y;
-      const pb = (cb.x - center.x) * u.x + (cb.y - center.y) * u.y;
-      return pa - pb || String(a.cable.id).localeCompare(String(b.cable.id));
-    });
-    order.forEach((row, index) => {
-      const along = (index - (order.length - 1) / 2) * pitch;
-      const depth = (row.start.x - center.x) * v.x + (row.start.y - center.y) * v.y;
-      const fanStart = { x: center.x + u.x * along + v.x * depth, y: center.y + u.y * along + v.y * depth, z: row.start.z };
-      const base = Math.max(60, Number(object.depthMm) / 2 - depth + 50);
-      fans.set(row.cable.id, { start: fanStart, u, v, exitDistance: base, joinDepth: base + index * Math.max(9, pitch) });
-    });
-  }
-  return fans;
-}
-
-function contOf(segments, cable) {
-  let level = -Infinity, cont = null;
-  for (const st of cable.walk || []) {
-    const sg = segments.get(st.segmentId);
-    if (!sg?.points?.length) continue;
-    for (const point of sg.points) if (Number.isFinite(point.z) && point.z > level) { level = point.z; cont = point; }
-  }
-  return cont || { x: 0, y: 0 };
-}
-
-/** Путь выхода из шкафа: вертикальный подъём в своём месте вдоль ширины
- * шкафа, вывод из корпуса и прямой угол к продолжению маршрута. */
-export function routingCabinetExitPath(points, fan) {
-  if (!Array.isArray(points) || points.length < 2 || !fan) return points;
-  let level = -Infinity, riseAt = -1;
-  for (let index = 0; index < points.length; index += 1) {
-    if (Number.isFinite(points[index].z) && points[index].z > level) { level = points[index].z; riseAt = index; }
-  }
-  if (riseAt <= 0 || !(level > points[0].z)) return routingRiseAtStart(points);
-  const start = { x: fan.start.x, y: fan.start.y, z: points[0].z };
-  // Цель — начало первого прямого куска маршрута после подъёма: дуга угла
-  // и переход места в пучке остаются позади, и веер не идёт назад по своей
-  // же линии. Прямой кусок узнаётся по осям шкафа.
-  const axisOf = (a, b, minLength = 0) => {
-    const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
-    if (length < Math.max(1, minLength)) return null;
-    const along = Math.abs(dx * fan.u.x + dy * fan.u.y) / length;
-    const across = Math.abs(dx * fan.v.x + dy * fan.v.y) / length;
-    return along > 0.98 ? "u" : across > 0.98 ? "v" : null;
-  };
-  let cont = points[riseAt];
-  let contAt = riseAt;
-  for (const minLength of [200, 0]) {
-    let found = false;
-    for (let index = riseAt; index < points.length - 1; index += 1) {
-      if (Math.abs((points[index].z ?? 0) - level) > 1e-6) continue;
-      if (!axisOf(points[index], points[index + 1], minLength)) continue;
-      // Маршрут не должен уходить назад, к тому месту, откуда пришёл веер.
-      const vx = points[index].x - start.x, vy = points[index].y - start.y;
-      const length = Math.hypot(vx, vy);
-      const dx = points[index + 1].x - points[index].x, dy = points[index + 1].y - points[index].y;
-      const next = Math.hypot(dx, dy) || 1;
-      if (length > 1 && (dx * vx + dy * vy) / (length * next) < -0.2) continue;
-      cont = points[index]; contAt = index; found = true; break;
-    }
-    if (found) break;
-  }
-  const dx = cont.x - start.x, dy = cont.y - start.y;
-  const front = dx * fan.v.x + dy * fan.v.y;
-  const along = dx * fan.u.x + dy * fan.u.y;
-  const exit = Number.isFinite(fan.joinDepth) ? Math.min(fan.joinDepth, Math.max(front, 0)) : Math.max(front, 0);
-  const p = { x: start.x + fan.v.x * exit, y: start.y + fan.v.y * exit, z: level };
-  const q = { x: p.x + fan.u.x * along, y: p.y + fan.u.y * along, z: level };
-  const out = [];
-  const push = point => {
-    const last = out[out.length - 1];
-    if (!last || Math.hypot(point.x - last.x, point.y - last.y) > 1e-6 || Math.abs((point.z ?? 0) - (last.z ?? 0)) > 1e-6) out.push(point);
-  };
-  push({ ...start });
-  push({ ...start, z: level });
-  push(p);
-  push(q);
-  push(cont);
-  for (let index = contAt + 1; index < points.length; index += 1) push(points[index]);
-  return out;
-}
-
 /** Смещённая полилиния с дугами на углах. Каждое ребро несёт своё смещение
  * (место в пучке). Кабель идёт по своей линии: на повороте две смещённые
  * линии пересекаются, и угол скругляется дугой радиуса изгиба — кабель не
  * обходит осевую вершину петлёй и не разворачивается назад. Смена места в
  * пучке на прямой — короткий переход. Вертикальные рёбра (спуск) в плане не
  * смещаются: пучок на стене идёт тем же ровным рядом, что и на потолке. */
-export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
+export function routingOffsetPolyline(edges, { stepDeg = 10, onBendProblem = null } = {}) {
   const xy = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
   const zOf = point => Number.isFinite(point.z) ? point.z : null;
   // Радиус скругления — паспортный радиус изгиба кабеля, но не меньше
@@ -408,7 +192,11 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
       if (prevLength > 1e-6 && nextLength > 1e-6 && Math.abs(prevOffset - offsetMm) < 1e-6 && xy(prevTo, from) < 1e-6) {
         const prevDir = { x: (prevTo.x - prevFrom.x) / prevLength, y: (prevTo.y - prevFrom.y) / prevLength };
         const nextDir = { x: (to.x - from.x) / nextLength, y: (to.y - from.y) / nextLength };
-        if (prevDir.x * nextDir.x + prevDir.y * nextDir.y > 0.998) {
+        const heights = [prevFrom.z, prevTo.z, from.z, to.z];
+        const flatUnknown = heights.every(value => !Number.isFinite(value));
+        const sameSlope = heights.every(Number.isFinite) && Math.abs(prevTo.z - from.z) < 1e-6 &&
+          Math.abs((prevTo.z - prevFrom.z) / prevLength - (to.z - from.z) / nextLength) < 1e-9;
+        if (prevDir.x * nextDir.x + prevDir.y * nextDir.y > 0.998 && (flatUnknown || sameSlope)) {
           merged[merged.length - 1] = [prevFrom, to, prevOffset, Math.max(prevBend, bendMm)];
           continue;
         }
@@ -438,7 +226,7 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
       const zTo = zOf(to) ?? zFrom;
       parts.push({ a: { x: from.x + nx * offsetMm, y: from.y + ny * offsetMm, z: zFrom },
         b: { x: to.x + nx * offsetMm, y: to.y + ny * offsetMm, z: zTo },
-        dir: null, bend: bendMm, vertical: true });
+        dir: null, bend: bendMm, offset: offsetMm, vertical: true });
       continue;
     }
     const nx = -(to.y - from.y) / length, ny = (to.x - from.x) / length;
@@ -447,8 +235,29 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
     const dir = { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
     parts.push({ a: { x: from.x + nx * offsetMm, y: from.y + ny * offsetMm, z: zOf(from) ?? z },
       b: { x: to.x + nx * offsetMm, y: to.y + ny * offsetMm, z },
-      dir, bend: bendMm, vertical: false });
+      dir, bend: bendMm, offset: offsetMm, vertical: false });
     prevDir = dir;
+  }
+  // Короткое осевое ребро между двумя полосами может быть меньше их
+  // смещения. Если сами полосы пересекаются внутри обоих участков, стыкуем
+  // их в этой точке: обход такого ребра иначе разворачивает кабель на себя.
+  for (let i = 1; i + 1 < parts.length; i++) {
+    const before = parts[i - 1], middle = parts[i], after = parts[i + 1];
+    if (before.vertical || middle.vertical || after.vertical || !before.dir || !after.dir) continue;
+    const height = before.a.z;
+    if (![before.b.z, middle.a.z, middle.b.z, after.a.z, after.b.z].every(z => Number.isFinite(z) && Math.abs(z - height) < 1e-6)) continue;
+    if (xy(middle.a, middle.b) >= Math.max(Math.abs(before.offset), Math.abs(after.offset), Math.abs(middle.offset)) - 1e-6) continue;
+    const den = before.dir.x * after.dir.y - before.dir.y * after.dir.x;
+    if (Math.abs(den) < 1e-9) continue;
+    const dx = after.a.x - before.a.x, dy = after.a.y - before.a.y;
+    const first = (dx * after.dir.y - dy * after.dir.x) / den;
+    const second = (dx * before.dir.y - dy * before.dir.x) / den;
+    if (first < -1e-6 || first > xy(before.a, before.b) + 1e-6 || second < -1e-6 || second > xy(after.a, after.b) + 1e-6) continue;
+    const at = { x: before.a.x + before.dir.x * first, y: before.a.y + before.dir.y * first, z: height };
+    before.b = at;
+    after.a = at;
+    parts.splice(i, 1);
+    i--;
   }
   // Стык смещённых линий: митер — последняя точка предыдущего ребра
   // продлевается до пересечения двух смещённых линий. Кабель проходит угол
@@ -460,8 +269,46 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
     if (index === 0) { points.push({ ...part.a, bend: part.bend }, { ...part.b, bend: part.bend }); continue; }
     const previous = parts[index - 1];
     const last = points[points.length - 1];
+    if (previous.dir && part.dir && previous.dir.x * part.dir.x + previous.dir.y * part.dir.y < -0.9) last.keep = true;
+    // Две параллельные полосы соединяем двумя касательными дугами, если
+    // вдоль прямой хватает места. Иначе короткая ступенька обрезала радиус
+    // и рисовала встречные повороты у каждого кабеля пучка.
+    if (!part.vertical && !previous.vertical && part.dir && previous.dir && points.length >= 2 &&
+        previous.dir.x * part.dir.x + previous.dir.y * part.dir.y > 1 - 1e-9 &&
+        [previous.a.z, previous.b.z, part.a.z, part.b.z].every(z => Math.abs((z ?? 0) - (part.a.z ?? 0)) < 1e-6)) {
+      const u = part.dir, normal = { x: -u.y, y: u.x };
+      const dx = part.a.x - last.x, dy = part.a.y - last.y;
+      const along = dx * u.x + dy * u.y;
+      const lateral = dx * normal.x + dy * normal.y;
+      const distance = Math.abs(lateral), radius = Math.max(visualBendMm, previous.bend || 0, part.bend || 0);
+      const turn = Math.acos(Math.max(-1, 1 - Math.min(distance, 2 * radius) / (2 * radius)));
+      const length = 2 * radius * Math.sin(turn);
+      const beforePoint = points[points.length - 2];
+      const beforeAvailable = (last.x - beforePoint.x) * u.x + (last.y - beforePoint.y) * u.y;
+      const afterAvailable = (part.b.x - part.a.x) * u.x + (part.b.y - part.a.y) * u.y;
+      if (Math.abs(along) < 1e-6 && distance > 1e-6 && beforeAvailable >= 0 && afterAvailable >= 0 && length <= beforeAvailable + afterAvailable + 1e-6) {
+        const before = Math.max(length - afterAvailable, Math.min(length / 2, beforeAvailable));
+        const start = { x: last.x - u.x * before, y: last.y - u.y * before };
+        const sign = Math.sign(lateral), steps = Math.max(1, Math.ceil(turn / (stepDeg * Math.PI / 180)));
+        const add = (forward, across) => ({ x: start.x + u.x * forward + normal.x * across * sign,
+          y: start.y + u.y * forward + normal.y * across * sign, z: last.z, bend: 0, noRound: true });
+        points[points.length - 1] = add(0, 0);
+        for (let step = 1; step <= steps; step++) {
+          const angle = turn * step / steps;
+          points.push(add(radius * Math.sin(angle), radius * (1 - Math.cos(angle))));
+        }
+        if (distance > 2 * radius) points.push(add(radius, distance - radius));
+        for (let step = 1; step <= steps; step++) {
+          const angle = turn * (steps - step) / steps;
+          points.push(add(length - radius * Math.sin(angle), distance - radius * (1 - Math.cos(angle))));
+        }
+        points.push({ ...part.b, bend: part.bend });
+        continue;
+      }
+    }
     let mitred = false;
-    if (!part.vertical && !previous.vertical && part.dir && previous.dir) {
+    if (!part.vertical && !previous.vertical && part.dir && previous.dir &&
+        [previous.a.z, previous.b.z, part.a.z, part.b.z].every(z => Math.abs((z ?? 0) - (part.a.z ?? 0)) < 1e-6)) {
       const denominator = previous.dir.x * part.dir.y - previous.dir.y * part.dir.x;
       if (Math.abs(denominator) > 1e-9) {
         const qx = part.a.x - previous.a.x;
@@ -498,23 +345,6 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
       points.push({ ...part.b, bend: part.bend });
     }
   }
-  // Короткий встречный ход (игла стыка) — не поворот: точка уводит линию
-  // на десятки миллиметров и сразу возвращает её. Убираем её, пока не
-  // дошли до скругления; длинный разворот оставляем — это маршрут объекта.
-  const cleaned = [];
-  for (const point of points) {
-    while (cleaned.length >= 2) {
-      const first = cleaned[cleaned.length - 2], middle = cleaned[cleaned.length - 1];
-      const lengthIn = xy(first, middle), lengthOut = xy(middle, point);
-      if (lengthIn < 1e-6 || lengthOut < 1e-6) break;
-      const inDir = { x: (middle.x - first.x) / lengthIn, y: (middle.y - first.y) / lengthIn };
-      const outDir = { x: (point.x - middle.x) / lengthOut, y: (point.y - middle.y) / lengthOut };
-      if (inDir.x * outDir.x + inDir.y * outDir.y >= -0.9 || Math.min(lengthIn, lengthOut) >= 250) break;
-      cleaned.pop();
-    }
-    const last = cleaned[cleaned.length - 1];
-    if (!last || xy(last, point) > 0.5 || Math.abs((last.z ?? 0) - (point.z ?? 0)) > 0.5) cleaned.push(point);
-  }
   // Потолок — только горизонтали и вертикали: диагональный подвод между
   // двумя линиями заменяется прямым углом. Порядок ног выбирается по
   // направлению подхода, чтобы поворот остался один, а не два встречных.
@@ -549,6 +379,8 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
   for (const point of orthogonal) {
     while (straight.length >= 2) {
       const first = straight[straight.length - 2], middle = straight[straight.length - 1];
+      if (middle.keep) break;
+      if (Math.abs((first.z ?? 0) - (middle.z ?? 0)) > 1e-6 || Math.abs((point.z ?? 0) - (middle.z ?? 0)) > 1e-6) break;
       const lengthIn = xy(first, middle), lengthOut = xy(middle, point);
       if (lengthIn < 1e-6 || lengthOut < 1e-6) break;
       const inDir = { x: (middle.x - first.x) / lengthIn, y: (middle.y - first.y) / lengthIn };
@@ -561,24 +393,54 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
   }
   // Скругление вершин: дуга радиуса изгиба между точками касания на двух
   // сторонах угла. Разворот (180°) дугой не скругляется — там своя петля.
-  const rounded = [];
-  for (let index = 0; index < straight.length; index += 1) {
-    if (index === 0 || index === straight.length - 1) { rounded.push(straight[index]); continue; }
-    const previous = straight[index - 1], vertex = straight[index], next = straight[index + 1];
+  const turns = straight.map((vertex, index) => {
+    if (index === 0 || index === straight.length - 1 || vertex.noRound) return null;
+    const previous = straight[index - 1], next = straight[index + 1];
     const lengthIn = xy(previous, vertex);
     const lengthOut = xy(vertex, next);
-    if (lengthIn < 1e-6 || lengthOut < 1e-6) { rounded.push(vertex); continue; }
+    if (lengthIn < 1e-6 || lengthOut < 1e-6) return null;
     const inDir = { x: (vertex.x - previous.x) / lengthIn, y: (vertex.y - previous.y) / lengthIn };
     const outDir = { x: (next.x - vertex.x) / lengthOut, y: (next.y - vertex.y) / lengthOut };
     const dot = inDir.x * outDir.x + inDir.y * outDir.y;
     const cross = inDir.x * outDir.y - inDir.y * outDir.x;
-    if (dot > 1 - 1e-9 || dot < -0.99 || Math.abs(cross) < 1e-9) { rounded.push(vertex); continue; }
-    const turn = Math.acos(Math.max(-1, Math.min(1, dot)));
-    const halfTurn = Math.tan(turn / 2);
-    let radius = Math.max(vertex.bend || 0, visualBendMm);
-    let tangent = radius * halfTurn;
-    const limit = 0.45 * Math.min(lengthIn, lengthOut);
-    if (tangent > limit) { tangent = limit; radius = tangent / Math.max(halfTurn, 1e-6); }
+    if (dot > 1 - 1e-9) return null;
+    const changingHeight = Math.abs((previous.z ?? 0) - (vertex.z ?? 0)) > 1e-6 || Math.abs((next.z ?? 0) - (vertex.z ?? 0)) > 1e-6;
+    if (dot < -0.99 || Math.abs(cross) < 1e-9 || changingHeight) {
+      if (vertex.bend > 0) onBendProblem?.({ point: { x: vertex.x, y: vertex.y, z: vertex.z }, requiredMm: vertex.bend, drawnMm: 0 });
+      return null;
+    }
+    const halfTurn = Math.tan(Math.acos(Math.max(-1, Math.min(1, dot))) / 2);
+    const required = (vertex.bend || 0) * halfTurn;
+    return { inDir, outDir, cross, halfTurn, required, tangent: Math.max(vertex.bend || 0, visualBendMm) * halfTurn };
+  });
+  // Соседние дуги делят общую прямую. Сначала оставляем место заданным
+  // радиусам и только затем распределяем декоративное скругление.
+  for (let index = 0; index + 1 < straight.length; index++) {
+    const left = turns[index], right = turns[index + 1];
+    const first = left?.tangent || 0, second = right?.tangent || 0;
+    const length = xy(straight[index], straight[index + 1]);
+    if (first + second <= length + 1e-9) continue;
+    const reqLeft = Math.min(first, left?.required || 0);
+    const reqRight = Math.min(second, right?.required || 0);
+    const required = reqLeft + reqRight;
+    if (required > length) {
+      const factor = length / required;
+      if (left) left.tangent = reqLeft * factor;
+      if (right) right.tangent = reqRight * factor;
+    } else {
+      const extra = first + second - required;
+      const factor = extra > 0 ? (length - required) / extra : 0;
+      if (left) left.tangent = reqLeft + (first - reqLeft) * factor;
+      if (right) right.tangent = reqRight + (second - reqRight) * factor;
+    }
+  }
+  const rounded = [];
+  for (let index = 0; index < straight.length; index += 1) {
+    const vertex = straight[index], turn = turns[index];
+    if (!turn) { rounded.push(vertex); continue; }
+    const { inDir, outDir, cross, tangent } = turn;
+    const radius = tangent / Math.max(turn.halfTurn, 1e-6);
+    if (vertex.bend > radius + 1e-6) onBendProblem?.({ point: { x: vertex.x, y: vertex.y, z: vertex.z }, requiredMm: vertex.bend, drawnMm: radius });
     if (!(tangent > 0.5) || !(radius > 0.5)) { rounded.push(vertex); continue; }
     const from = { x: vertex.x - inDir.x * tangent, y: vertex.y - inDir.y * tangent, z: vertex.z };
     const to = { x: vertex.x + outDir.x * tangent, y: vertex.y + outDir.y * tangent, z: vertex.z };
@@ -604,6 +466,277 @@ export function routingOffsetPolyline(edges, { stepDeg = 10 } = {}) {
  * в пучке, углы скруглены дугами радиуса кабеля. Возвращает куски с этажами
  * (для плана и объёма) и полную длину, которую прокладывают. `laid` отличает
  * заданную раскладку от старого проекта с общей осью. */
+const routingPreviewExitCache = new WeakMap();
+
+/** Предварительные выходы по ширине шкафа, в порядке следующих полос.
+ * Это только показ: явная раскладка и сохранённый маршрут не меняются. */
+export function routingPreviewCabinetExits(project, geometry) {
+  let byGeometry = routingPreviewExitCache.get(project);
+  if (!byGeometry) { byGeometry = new WeakMap(); routingPreviewExitCache.set(project, byGeometry); }
+  if (byGeometry.has(geometry)) return byGeometry.get(geometry);
+  const segments = new Map((geometry.segments || []).map(item => [item.id, item]));
+  const nodes = new Map((project.routingNodes || []).map(item => [item.id, item]));
+  const marks = new Map((project.marks || []).map(item => [item.id, item]));
+  const objects = new Map((project.schemeObjects || []).map(item => [item.id, item]));
+  const floors = new Map((geometry.floors || []).map(item => [item.schemeId, item]));
+  const units = new Map((project.equipmentUnits || []).map(item => [item.id, item]));
+  const boards = new Map((project.equipmentBoards || []).map(item => [item.id, item]));
+  const systems = new Map((project.routingLines || []).map(item => [item.id, item.system]));
+  const groups = new Map(), result = { exits: new Map(), problems: [] };
+  const pointsOf = step => {
+    const points = segments.get(step?.segmentId)?.points || [];
+    return step?.reverse ? [...points].reverse() : points;
+  };
+  for (const cable of project.routingCables || []) {
+    const walk = cable.walk || [];
+    const first = segments.get(walk[0]?.segmentId);
+    const firstPoints = pointsOf(walk[0]);
+    if (!first || firstPoints.length < 2) continue;
+    const start = firstPoints[0];
+    let top = start, planarIndex = 0;
+    while (planarIndex < walk.length) {
+      const current = segments.get(walk[planarIndex].segmentId), points = pointsOf(walk[planarIndex]);
+      if (!current || current.schemeId !== first.schemeId || current.toSchemeId !== first.schemeId || points.length < 2 ||
+          !points.every(point => Math.hypot(point.x - start.x, point.y - start.y) < 1e-6)) break;
+      if (Math.abs(points[0].z - top.z) > 1e-6 || points.some((point, index) => !Number.isFinite(point.z) || index && point.z < points[index - 1].z - 1e-6)) break;
+      top = points.at(-1);
+      planarIndex++;
+    }
+    if (!planarIndex || !(top.z > start.z)) continue;
+    const planar = pointsOf(walk[planarIndex]);
+    if (planar.length < 2 || Math.hypot(planar[0].x - start.x, planar[0].y - start.y) > 1e-6 || Math.abs(planar[0].z - top.z) > 1e-6) continue;
+    const end = planar.find(point => Math.hypot(point.x - start.x, point.y - start.y) > 1);
+    if (!end) continue;
+    const dx = end.x - planar[0].x, dy = end.y - planar[0].y, length = Math.hypot(dx, dy);
+    if (!(length > 1)) continue;
+    const nodeId = walk[0].reverse ? first.toNodeId : first.fromNodeId, node = nodes.get(nodeId);
+    let unit = (project.equipmentUnits || []).find(item => item.kind === "enclosure" &&
+      (node?.host?.markId != null && item.location?.markId === node.host.markId || node?.data?.equipmentUnitId === item.id));
+    if (!unit) {
+      const componentId = node?.data?.equipmentUnitId || (project.equipmentUnits || []).find(item => item.location?.routingNodeId === nodeId)?.id;
+      const boardIds = [...new Set((project.equipmentBoardAllocations || []).filter(item => item.unitId === componentId).map(item => item.boardId))];
+      if (boardIds.length === 1) unit = units.get(boards.get(boardIds[0])?.enclosureUnitId);
+      if (unit?.kind !== "enclosure") unit = null;
+    }
+    const box = objects.get(marks.get(unit?.location?.markId)?.objectId), floor = floors.get(first.schemeId), origin = floor?.originMm;
+    if (!(box?.widthMm > 0) || !(box.depthMm > 0) || !(box.heightMm > 0) || !Number.isFinite(box.heightAboveFloorMm) ||
+        !Number.isFinite(floor?.datum?.baseMm) || !box.atMm || !origin) continue;
+    const bottom = floor.datum.baseMm + box.heightAboveFloorMm;
+    if (start.z < bottom - 1e-6 || start.z > bottom + box.heightMm + 1e-6) continue;
+    const angle = (Number(box.turnDeg) || 0) * Math.PI / 180, axis = { x: Math.cos(angle), y: Math.sin(angle) };
+    const normal = { x: -dy / length, y: dx / length };
+    const alignment = normal.x * axis.x + normal.y * axis.y;
+    const parallel = Math.abs(alignment) < .01;
+    const center = { x: box.atMm.x + origin.x, y: box.atMm.y + origin.y };
+    const diameter = routingCableLayoutInfo(cable).diameterMm ?? ROUTING_GUESS_DIAMETER_MM;
+    const depth = -(start.x - center.x) * axis.y + (start.y - center.y) * axis.x;
+    if (Math.abs(depth) + diameter / 2 > box.depthMm / 2 + 1e-6) continue;
+    const layout = routingAutoLayout(project, walk[planarIndex].segmentId, geometry), place = layout?.offsets?.get(cable.id);
+    if (!place) continue;
+    const targetOffset = (layout.side === "right" ? -1 : 1) * place.offsetMm * (walk[planarIndex].reverse ? -1 : 1);
+    const sourceAlong = (start.x - center.x) * axis.x + (start.y - center.y) * axis.y;
+    if (Math.abs(sourceAlong) + diameter / 2 > box.widthMm / 2 + 1e-6) continue;
+    const targetAlong = sourceAlong + targetOffset * alignment;
+    // Совмещённые друг над другом щиты и размещённые в них модули делят
+    // физически один ряд на совпадающем подъёме, даже если исходные узлы разные.
+    const key = [first.schemeId, center.x, center.y, angle].join("|");
+    const cabinetNode = (project.routingNodes || []).find(item => item.host?.markId != null && item.host.markId === unit.location?.markId);
+    if (!groups.has(key)) groups.set(key, []);
+    const saved = (project.routingSegments || []).find(item => item.id === first.id)?.layout;
+    const system = [...new Set((cable.roles || []).map(role => systems.get(role.lineId)).filter(Boolean))].sort().join("/") || "unknown";
+    groups.get(key).push({ cable, planarIndex, sourceAlong, targetAlong, targetOffset, alignment, length, diameter, depth, axis,
+      direction: { x: dx / length, y: dy / length }, start, normal, schemeId: first.schemeId, parallel,
+      supported: planar.length === 2 && Number.isFinite(end.z) && Math.abs(end.z - top.z) < 1e-6 && (parallel || Math.abs(alignment) > .99), system, startZ: start.z, topZ: top.z, nodeId,
+      widthMm: box.widthMm, depthMm: box.depthMm, label: cabinetNode?.label || unit.label || node?.label || "",
+      explicit: !!saved?.rows?.some(row => row.includes(cable.id)) });
+  }
+  const overlapping = [];
+  for (const entries of groups.values()) {
+    let group = null;
+    for (const entry of entries.sort((a, b) => a.startZ - b.startZ || a.topZ - b.topZ)) {
+      if (!group || entry.startZ > group.topZ + 1e-6) {
+        group = { widthMm: entry.widthMm, depthMm: entry.depthMm, nodeId: entry.nodeId, labels: new Set(), entries: [], explicit: false, topZ: entry.topZ };
+        overlapping.push(group);
+      }
+      group.topZ = Math.max(group.topZ, entry.topZ);
+      group.widthMm = Math.min(group.widthMm, entry.widthMm);
+      group.depthMm = Math.min(group.depthMm, entry.depthMm);
+      group.labels.add(entry.label);
+      group.explicit ||= entry.explicit;
+      group.entries.push(entry);
+    }
+  }
+  for (const group of overlapping) {
+    const widthOf = entries => entries.reduce((sum, item) => sum + item.diameter, 0) + Math.max(0, entries.length - 1) * 5;
+    const width = widthOf(group.entries), label = [...group.labels].filter(Boolean).join(" / ");
+    const depths = group.entries.map(entry => entry.depth).sort((a, b) => a - b);
+    const baseDepth = depths[Math.floor(depths.length / 2)];
+    if (group.explicit) {
+      if (group.entries.some(entry => !entry.explicit)) result.problems.push({ code: "partialSaved", nodeId: group.nodeId, label });
+      continue;
+    }
+    if (group.entries.some(entry => !entry.supported)) {
+      result.problems.push({ code: "transition", nodeId: group.nodeId, label });
+      continue;
+    }
+    let rows = [{ entries: group.entries, shift: 0, sign: 0 }];
+    if (width > group.widthMm + 1e-6) {
+      const bySystem = new Map();
+      for (const entry of group.entries) {
+        const sign = entry.parallel ? 0 : Math.sign(-entry.direction.x * entry.axis.y + entry.direction.y * entry.axis.x);
+        const along = entry.parallel ? Math.sign(entry.direction.x * entry.axis.x + entry.direction.y * entry.axis.y) : 0;
+        const key = entry.system + "/" + sign + "/" + along;
+        if (!bySystem.has(key)) bySystem.set(key, []);
+        bySystem.get(key).push(entry);
+      }
+      rows = [...bySystem.values()].map(entries => ({ entries, width: widthOf(entries), diameter: Math.max(...entries.map(item => item.diameter)), shift: 0, sign: 0 }))
+        .sort((a, b) => b.width - a.width);
+      const extent = [rows[0].diameter / 2, rows[0].diameter / 2];
+      for (let i = 1; i < rows.length; i++) {
+        const entry = rows[i].entries[0];
+        const depthDirection = -entry.direction.x * entry.axis.y + entry.direction.y * entry.axis.x;
+        const side = Math.abs(depthDirection) > .5 ? (depthDirection > 0 ? 1 : 0) : (extent[0] <= extent[1] ? 0 : 1);
+        rows[i].sign = side ? 1 : -1;
+        rows[i].shift = extent[side] + 5 + rows[i].diameter / 2;
+        extent[side] += 5 + rows[i].diameter;
+      }
+      if (rows.length < 2 || rows.some(row => row.width > group.widthMm + 1e-6)) {
+        result.problems.push({ code: "capacity", nodeId: group.nodeId, label, requiredMm: width, availableMm: group.widthMm });
+        continue;
+      }
+    }
+    for (const row of rows) {
+      row.entries.sort((a, b) => a.targetAlong - b.targetAlong || String(a.cable.id).localeCompare(String(b.cable.id), "ru", { numeric: true }));
+      row.fits = row.entries.every((item, index, entries) => Math.abs(item.targetAlong) + item.diameter / 2 <= group.widthMm / 2 + 1e-6 &&
+        (!index || item.targetAlong - entries[index - 1].targetAlong >= (item.diameter + entries[index - 1].diameter) / 2 + 5 - 1e-6));
+      let at = -widthOf(row.entries) / 2;
+      row.desired = row.entries.map(item => {
+        const desired = row.fits ? item.targetAlong : at + item.diameter / 2;
+        at += item.diameter + 5;
+        return desired;
+      });
+    }
+    if (rows.some(row => row.entries.some((item, index) => {
+      const depthMove = baseDepth + row.sign * row.shift - item.depth;
+      const forward = item.parallel ? (row.desired[index] - item.sourceAlong) * (item.direction.x * item.axis.x + item.direction.y * item.axis.y)
+        : depthMove * (-item.direction.x * item.axis.y + item.direction.y * item.axis.x);
+      return Math.abs(baseDepth + row.sign * row.shift) + item.diameter / 2 > group.depthMm / 2 + 1e-6 ||
+        forward >= item.length - 1 || !row.fits && !item.parallel && item.length < 200;
+    }))) {
+      result.problems.push({ code: "transition", nodeId: group.nodeId, label });
+      continue;
+    }
+    if (rows.length > 1) result.problems.push({ code: "rowsProposed", nodeId: group.nodeId, label, rows: rows.length });
+    const exitOf = (entry, desired, shift, delay, row) => {
+      const depthDelta = baseDepth + row.sign * row.shift - entry.depth;
+      if (!entry.parallel) return { offset: shift, planarIndex: entry.planarIndex, delay,
+        rowShift: { x: -entry.axis.y * depthDelta, y: entry.axis.x * depthDelta },
+        rowDistance: Math.max(0, depthDelta * (-entry.direction.x * entry.axis.y + entry.direction.y * entry.axis.x)) };
+      const axisMove = desired - entry.sourceAlong;
+      const offsetDepth = entry.targetOffset * (entry.direction.y * entry.axis.y + entry.direction.x * entry.axis.x);
+      const depthMove = depthDelta - offsetDepth;
+      return { offset: entry.targetOffset, planarIndex: entry.planarIndex, delay: 0, rowDistance: 0, parallel: true,
+        rowShift: { x: entry.axis.x * axisMove - entry.axis.y * depthMove, y: entry.axis.y * axisMove + entry.axis.x * depthMove } };
+    };
+    for (const row of rows) {
+    const entries = row.entries;
+    // Если продолжения уже помещаются в шкаф и не пересекаются, выходим
+    // сразу в тех же местах: перемена полосы и лишние повороты не нужны.
+    if (row.fits) {
+      for (const entry of entries) result.exits.set(entry.cable.id, exitOf(entry, entry.targetAlong, entry.targetOffset, 0, row));
+      continue;
+    }
+    entries.forEach((entry, index) => {
+      const desired = row.desired[index];
+      const shift = entry.parallel ? entry.targetOffset : (desired - entry.sourceAlong) / entry.alignment;
+      const rank = entry.targetAlong > desired ? entries.length - index : index + 1;
+      const delay = Math.max(0, entry.length - Math.min(60, entry.length * .15)) * rank / (entries.length + 1);
+      result.exits.set(entry.cable.id, exitOf(entry, desired, shift, delay, row));
+    });
+    }
+    // У выхода вдоль ширины шкафа ряд подъёмов иначе ложится на одну
+    // горизонтальную линию: кабели идут друг по другу до перестроения.
+    // По возможности ставим каждый подъём сразу на его продолжение,
+    // проверяя габарит и все уже предложенные соседние подъёмы.
+    const positionOf = entry => {
+      const exit = result.exits.get(entry.cable.id), shift = exit?.rowShift || { x: 0, y: 0 };
+      const x = entry.start.x + shift.x + entry.normal.x * (exit?.offset || 0);
+      const y = entry.start.y + shift.y + entry.normal.y * (exit?.offset || 0);
+      return { along: entry.sourceAlong + (x - entry.start.x) * entry.axis.x + (y - entry.start.y) * entry.axis.y,
+        depth: entry.depth - (x - entry.start.x) * entry.axis.y + (y - entry.start.y) * entry.axis.x };
+    };
+    const targetDepth = entry => entry.depth + entry.targetOffset *
+      (entry.direction.x * entry.axis.x + entry.direction.y * entry.axis.y);
+    const parallelEntries = group.entries.filter(item => item.parallel).sort((a, b) => targetDepth(a) - targetDepth(b));
+    const arranged = [];
+    for (const entry of parallelEntries) {
+      const exit = result.exits.get(entry.cable.id);
+      if (!exit) continue;
+      const current = positionOf(entry), half = entry.diameter / 2;
+      let lower = -group.depthMm / 2 + half, upper = group.depthMm / 2 - half;
+      const desired = targetDepth(entry);
+      // Соосные участки в одном направлении должны сохранять поперечный
+      // порядок от подъёма до своих полос. Одного расстояния в точках
+      // подъёма недостаточно: кабели могут наложиться сразу над щитом.
+      for (const other of arranged) {
+        if (entry.direction.x * other.direction.x + entry.direction.y * other.direction.y < .999 || Math.abs(entry.topZ - other.topZ) > 1e-6) continue;
+        const clearance = (entry.diameter + other.diameter) / 2 + 5;
+        lower = Math.max(lower, positionOf(other).depth + clearance);
+      }
+      const intervals = [];
+      for (const other of group.entries) {
+        if (other === entry || Math.min(entry.topZ, other.topZ) <= Math.max(entry.startZ, other.startZ) + 1e-6) continue;
+        const pos = positionOf(other), distance = (entry.diameter + other.diameter) / 2 + 5;
+        const along = Math.abs(current.along - pos.along);
+        if (along >= distance - 1e-6) continue;
+        const margin = Math.sqrt(Math.max(0, distance * distance - along * along));
+        intervals.push([pos.depth - margin, pos.depth + margin]);
+      }
+      const candidates = [desired, lower, upper, ...intervals.flatMap(([low, high]) => [low - 1e-5, high + 1e-5])]
+        .filter(value => value >= lower - 1e-6 && value <= upper + 1e-6 &&
+          intervals.every(([low, high]) => value <= low + 1e-6 || value >= high - 1e-6))
+        .sort((a, b) => Math.abs(a - desired) - Math.abs(b - desired));
+      if (!candidates.length) {
+        if (!result.problems.some(issue => issue.code === "transition" && issue.nodeId === group.nodeId))
+          result.problems.push({ code: "transition", nodeId: group.nodeId, label });
+        continue;
+      }
+      const delta = candidates[0] - current.depth;
+      exit.rowShift = { x: exit.rowShift.x - entry.axis.y * delta, y: exit.rowShift.y + entry.axis.x * delta };
+      arranged.push(entry);
+    }
+  }
+  // Независимые шкафы могут занимать пересекающийся объём. Сверяем готовые
+  // предложения также между группами и с неподвижными подъёмами; при
+  // конфликте не показываем частично размещённый пучок как готовый.
+  const riser = entry => {
+    const exit = result.exits.get(entry.cable.id);
+    return { exit, x: entry.start.x + (exit?.rowShift?.x || 0) + entry.normal.x * (exit?.offset || 0),
+      y: entry.start.y + (exit?.rowShift?.y || 0) + entry.normal.y * (exit?.offset || 0) };
+  };
+  const conflicting = new Set();
+  for (let i = 0; i < overlapping.length; i++) for (let j = i + 1; j < overlapping.length; j++) {
+    const first = overlapping[i], second = overlapping[j];
+    for (const a of first.entries) for (const b of second.entries) {
+      if (a.schemeId !== b.schemeId || Math.min(a.topZ, b.topZ) <= Math.max(a.startZ, b.startZ) + 1e-6) continue;
+      const x = riser(a), y = riser(b);
+      if ((!x.exit && !y.exit) || Math.hypot(x.x - y.x, x.y - y.y) + 1e-6 >= (a.diameter + b.diameter) / 2 + 5) continue;
+      if (x.exit) conflicting.add(first);
+      if (y.exit) conflicting.add(second);
+    }
+  }
+  if (conflicting.size) {
+    const nodes = new Set([...conflicting].map(group => group.nodeId));
+    result.problems = result.problems.filter(issue => issue.code !== "rowsProposed" || !nodes.has(issue.nodeId));
+    for (const group of conflicting) {
+      for (const entry of group.entries) result.exits.delete(entry.cable.id);
+      result.problems.push({ code: "transition", nodeId: group.nodeId, label: [...group.labels].filter(Boolean).join(" / ") });
+    }
+  }
+  byGeometry.set(geometry, result);
+  return result;
+}
+
 const routingLaidCableCache = new WeakMap();
 export function routingLaidCablePath(project, cableId, geometry, options = {}) {
   const cable = (project.routingCables || []).find(row => row.id === cableId);
@@ -625,13 +758,6 @@ export function routingLaidCablePath(project, cableId, geometry, options = {}) {
     return value;
   };
   const segmentById = new Map((geometry.segments || []).map(segment => [segment.id, segment]));
-  const nodesById = new Map((project.routingNodes || []).map(node => [node.id, node]));
-  const unitsById = new Map((project.equipmentUnits || []).map(unit => [unit.id, unit]));
-  const unitOfNode = nodeId => {
-    const node = nodesById.get(nodeId);
-    if (node?.data?.equipmentUnitId != null) return unitsById.get(node.data.equipmentUnitId) || null;
-    return (project.equipmentUnits || []).find(unit => unit.location?.routingNodeId === nodeId) || null;
-  };
   const layouts = new Map();
   const layoutOf = id => {
     if (!layouts.has(id)) {
@@ -643,19 +769,34 @@ export function routingLaidCablePath(project, cableId, geometry, options = {}) {
     return layouts.get(id);
   };
   const pieces = [];
+  const bendProblems = [];
   let axisLengthMm = 0;
   let laid = false;
   let current = null;
-  const bendRadiusMm = routingCableLayoutInfo(cable).bendRadiusMm ?? 0;
+  const cableInfo = routingCableLayoutInfo(cable);
+  let bendRadiusMm = cableInfo.bendRadiusMm ?? 0;
+  if (bendRadiusMm && cableInfo.bendBasis === "inner") bendRadiusMm += (cableInfo.diameterMm ?? 0) / 2;
+  if (bendRadiusMm && cableInfo.bendBasis === "outer") bendRadiusMm = Math.max(0, bendRadiusMm - (cableInfo.diameterMm ?? 0) / 2);
   const walk = cable.walk || [];
+  const orientedPoints = step => {
+    const points = segmentById.get(step?.segmentId)?.points || [];
+    return step?.reverse ? [...points].reverse() : points;
+  };
+  const planarLength = points => points.slice(1).reduce((sum, point, index) =>
+    sum + Math.hypot(point.x - points[index].x, point.y - points[index].y), 0);
+  const firstPlanarIndex = walk.findIndex(step => planarLength(orientedPoints(step)) > 1e-6);
+  const previewExit = options.auto ? routingPreviewCabinetExits(project, geometry).exits.get(cable.id) : null;
   for (let walkIndex = 0; walkIndex < walk.length; walkIndex += 1) {
     const step = walk[walkIndex];
     const segment = segmentById.get(step.segmentId);
     if (!segment?.points?.length) return remember(null);
     const raw = step.reverse ? [...segment.points].reverse() : segment.points;
-    // Первый вывод из шкафа — вертикально вдоль его стены.
-    const source = walkIndex === 0 ? routingFirstLegPath(raw) : raw;
-    axisLengthMm += source.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - source[index].x, point.y - source[index].y, point.z - source[index].z), 0);
+    const leadingRiser = firstPlanarIndex > 0 && walkIndex < firstPlanarIndex;
+    // Маршрут и длина начинаются с записанного участка. Перенос подъёма
+    // менял сохранённую геометрию даже для кабелей между двумя щитами.
+    const source = leadingRiser && previewExit?.rowShift ? raw.map(point => ({ ...point,
+      x: point.x + previewExit.rowShift.x, y: point.y + previewExit.rowShift.y })) : raw;
+    axisLengthMm += raw.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - raw[index].x, point.y - raw[index].y, point.z - raw[index].z), 0);
     const layout = layoutOf(segment.id);
     // Без заданной или автоматической раскладки старый объект остаётся на
     // общей оси: показанные смещения — ещё не принятая раскладка.
@@ -669,39 +810,49 @@ export function routingLaidCablePath(project, cableId, geometry, options = {}) {
     // Короткий вывод из шкафа (спуск по стене или стаб до коридора)
     // начинается в самом узле: провода выходят из шкафа, а не сбоку от
     // него; своё место в пучке кабель занимает на длинном участке.
-    const firstPlanarLength = source.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - source[index].x, point.y - source[index].y), 0);
-    if (walkIndex === 0 && place && walk.length > 1) offsetMm = 0;
-    // Короткий участок не вмещает своё место в пучке: смещение на нём
-    // заставило бы кабель вернуться назад. Он проходит стык по оси, а место
-    // занимает на длинном участке.
-    if (firstPlanarLength > 0 && firstPlanarLength < Math.abs(offsetMm)) offsetMm = 0;
+    if (leadingRiser && options.auto && !layout?.configured) {
+      offsetMm = previewExit?.offset ?? 0;
+    } else if (walkIndex === 0 && place && walk.length > 1) offsetMm = 0;
     if (place) laid = true;
     if (!current) current = { schemeId: step.reverse ? segment.toSchemeId : segment.schemeId, toSchemeId: step.reverse ? segment.schemeId : segment.toSchemeId, edges: [], segmentIds: [] };
     current.segmentIds.push(segment.id);
-    for (let i = 1; i < source.length; i += 1) current.edges.push([source[i - 1], source[i], offsetMm, bendRadiusMm]);
+    for (let i = 1; i < source.length; i += 1) {
+      const a = source[i - 1], b = source[i];
+      const distance = Math.hypot(b.x - a.x, b.y - a.y);
+      // На автоматическом участке переносим смену полосы от самого щита
+      // вдоль его реального продолжения. Сохранённый порядок не перезаписываем.
+      if (previewExit?.parallel && walkIndex === previewExit.planarIndex && i === 1 && distance > 1e-6) {
+        // Если подъём сдвинут вдоль первого потолочного участка, начинаем
+        // этот участок в новой точке, а не возвращаемся к старому узлу.
+        // Разницу поперечных мест распределяем плавно по прямой.
+        const dir = { x: (b.x - a.x) / distance, y: (b.y - a.y) / distance };
+        const normal = { x: -dir.y, y: dir.x }, shift = previewExit.rowShift;
+        const along = shift.x * dir.x + shift.y * dir.y;
+        const startOffset = previewExit.offset + shift.x * normal.x + shift.y * normal.y;
+        const start = { ...a, x: a.x + dir.x * along, y: a.y + dir.y * along };
+        const radius = Math.max(60, bendRadiusMm);
+        const difference = Math.abs(offsetMm - startOffset);
+        const required = 2 * radius * Math.sin(Math.acos(Math.max(-1, 1 - Math.min(difference, 2 * radius) / (2 * radius))));
+        const length = Math.hypot(b.x - start.x, b.y - start.y);
+        const fraction = Math.min(.5, Math.max(.001, required / (2 * length)));
+        const mid = { x: start.x + (b.x - start.x) * fraction, y: start.y + (b.y - start.y) * fraction, z: start.z + (b.z - start.z) * fraction };
+        current.edges.push([start, mid, startOffset, bendRadiusMm], [mid, b, offsetMm, bendRadiusMm]);
+      } else if (previewExit && walkIndex === previewExit.planarIndex && i === 1 &&
+          !layout?.layout?.rows?.some(row => row.includes(cable.id)) && previewExit.delay > (previewExit.rowDistance || 0) + 1 && distance > previewExit.delay + 1) {
+        const t = previewExit.delay / distance;
+        const mid = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
+        current.edges.push([a, mid, previewExit.offset, bendRadiusMm], [mid, b, offsetMm, bendRadiusMm]);
+      } else current.edges.push([a, b, offsetMm, bendRadiusMm]);
+    }
     const next = step.reverse ? segment.schemeId : segment.toSchemeId;
     if (next !== current.schemeId || walkIndex === walk.length - 1) {
-      pieces.push({ ...current, points: routingOffsetPolyline(current.edges) });
+      pieces.push({ ...current, points: routingOffsetPolyline(current.edges, { onBendProblem: problem => bendProblems.push({ ...problem, schemeId: current.schemeId }) }) });
       current = null;
-    }
-  }
-  // Кабель начинается в шкафу — у шкафа свой веер выхода: место вдоль
-  // ширины корпуса, вертикальный подъём и прямой угол к маршруту. Коробка
-  // без веера поднимает кабель в начале пути.
-  if (pieces.length) {
-    const firstStep = walk[0];
-    const firstSegment = firstStep ? segmentById.get(firstStep.segmentId) : null;
-    const startNodeId = firstSegment ? (firstStep.reverse ? firstSegment.toNodeId : firstSegment.fromNodeId) : null;
-    const fan = routingCabinetFanFor(project, cable.id, geometry);
-    if (fan) pieces[0] = { ...pieces[0], points: routingCabinetExitPath(pieces[0].points, fan) };
-    else if (unitOfNode(startNodeId)?.kind === "enclosure") {
-      const lifted = routingRiseAtStart(pieces[0].points);
-      if (lifted !== pieces[0].points) pieces[0] = { ...pieces[0], points: lifted };
     }
   }
   const points = pieces.flatMap(piece => piece.points);
   const lengthMm = points.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - points[index].x, point.y - points[index].y, point.z - points[index].z), 0);
-  return remember({ points, pieces, lengthMm, axisLengthMm, laid });
+  return remember({ points, pieces, lengthMm, axisLengthMm, laid, bendProblems });
 }
 
 const routingLaidPathsCache = new WeakMap();
@@ -720,6 +871,88 @@ export function routingLaidCablePaths(project, geometry, options = {}) {
     cached.set(key, { geometry, paths });
   }
   return cached.get(key).paths;
+}
+
+const routingPreviewBendCache = new WeakMap();
+/** Не утверждённые места, где показанный изгиб меньше заданного радиуса. */
+export function routingPreviewBendProblems(project, geometry) {
+  const cached = routingPreviewBendCache.get(project);
+  if (cached?.geometry === geometry) return cached.issues;
+  const issues = [];
+  for (const [cableId, path] of routingLaidCablePaths(project, geometry, { auto: true })) {
+    for (const [index, problem] of path.bendProblems.entries()) {
+      issues.push({ key: "routing:previewBend:" + cableId + ":" + index, code: "previewBend", severity: "incomplete", scope: "routing",
+        field: "layout.bendRadiusMm", messageKey: "routing.problems.previewBend", args: {},
+        refs: [{ collection: "routingCables", id: cableId }],
+        target: { selection: { kind: "cable", id: cableId }, cableId, schemeId: problem.schemeId, field: "layout.bendRadiusMm" },
+        evidence: { schemeId: problem.schemeId, pointMm: problem.point, requiredMm: problem.requiredMm, drawnMm: problem.drawnMm } });
+    }
+  }
+  routingPreviewBendCache.set(project, { geometry, issues });
+  return issues;
+}
+
+const routingPreviewRiserCache = new WeakMap();
+/** Пересечения чужих горизонтальных линий с предложенными подъёмами.
+ * Это проверка изображения по доступным диаметрам, а не приёмка монтажа. */
+export function routingPreviewRiserProblems(project, geometry) {
+  const cached = routingPreviewRiserCache.get(project);
+  if (cached?.geometry === geometry) return cached.issues;
+  const paths = routingLaidCablePaths(project, geometry, { auto: true });
+  const exits = routingPreviewCabinetExits(project, geometry).exits;
+  const cables = new Map((project.routingCables || []).map(cable => [cable.id, cable]));
+  const risers = [], spans = [];
+  for (const [id, path] of paths) {
+    const diameter = routingCableLayoutInfo(cables.get(id)).diameterMm;
+    if (!(diameter > 0)) continue;
+    for (const piece of path.pieces) {
+      if (piece.schemeId !== piece.toSchemeId) continue;
+      const points = piece.points || [];
+      if (exits.has(id) && piece === path.pieces[0] && points.length > 1) {
+        const start = points[0]; let end = start;
+        for (const point of points.slice(1)) {
+          if (Math.hypot(point.x - start.x, point.y - start.y) > 1e-6 || point.z < end.z - 1e-6) break;
+          end = point;
+        }
+        if (Number.isFinite(start.z) && Number.isFinite(end.z) && end.z > start.z + 1e-6)
+          risers.push({ id, diameter, schemeId: piece.schemeId, start, end });
+      }
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1], b = points[i];
+        if (!Number.isFinite(a.z) || !Number.isFinite(b.z) || Math.abs(a.z - b.z) > 1e-6 || Math.hypot(b.x - a.x, b.y - a.y) < 1e-6) continue;
+        spans.push({ id, diameter, schemeId: piece.schemeId, a, b });
+      }
+    }
+  }
+  const issues = [], seen = new Map();
+  for (const riser of risers) for (const span of spans) {
+    if (riser.id === span.id || riser.schemeId !== span.schemeId) continue;
+    const height = Math.max(riser.start.z, Math.min(riser.end.z, span.a.z));
+    const limit = (riser.diameter + span.diameter) / 2;
+    if (Math.abs(span.a.z - height) >= limit - 1e-6) continue;
+    const dx = span.b.x - span.a.x, dy = span.b.y - span.a.y;
+    const t = Math.max(0, Math.min(1, ((riser.start.x - span.a.x) * dx + (riser.start.y - span.a.y) * dy) / (dx * dx + dy * dy)));
+    const distance = Math.hypot(riser.start.x - span.a.x - t * dx, riser.start.y - span.a.y - t * dy, span.a.z - height);
+    if (distance >= limit - 1e-6) continue;
+    const key = [riser.id, span.id, span.schemeId, Math.round(span.a.z * 10) / 10].join(':');
+    const previous = seen.get(key);
+    if (previous) {
+      if (distance < previous.evidence.axisDistanceMm) {
+        previous.evidence.axisDistanceMm = distance;
+        previous.evidence.pointMm.z = height;
+      }
+      continue;
+    }
+    const issue = { key: 'routing:previewRiser:' + key, code: 'previewRiser', severity: 'incomplete', scope: 'routing',
+      field: 'walk', messageKey: 'routing.problems.previewRiser', args: {},
+      refs: [{ collection: 'routingCables', id: riser.id }, { collection: 'routingCables', id: span.id }],
+      target: { selection: { kind: 'cable', id: riser.id }, cableId: riser.id, schemeId: span.schemeId, field: 'walk' },
+      evidence: { schemeId: span.schemeId, pointMm: { x: riser.start.x, y: riser.start.y, z: height },
+        axisDistanceMm: distance, touchingDistanceMm: limit, cableDiametersMm: [riser.diameter, span.diameter] } };
+    issues.push(issue); seen.set(key, issue);
+  }
+  routingPreviewRiserCache.set(project, { geometry, issues });
+  return issues;
 }
 
 /** Предложение порядка кабелей в полосе от щита. Кабели группируются по
@@ -807,12 +1040,29 @@ export function routingChainPlacements(project, geometry) {
     const length = Math.hypot(to.x - from.x, to.y - from.y);
     return length > 1e-6 ? { x: (to.x - from.x) / length, y: (to.y - from.y) / length } : null;
   };
+  const sameElevation = (first, second, direction) => {
+    const projection = point => point.x * direction.x + point.y * direction.y;
+    const profile = segment => {
+      const points = segment.points, start = points[0], end = points.at(-1);
+      if (!points.every(point => Number.isFinite(point.z))) return null;
+      const a = projection(start), b = projection(end), span = b - a;
+      if (Math.abs(span) < 1e-6) return null;
+      const slope = (end.z - start.z) / span;
+      if (points.some(point => Math.abs(point.z - (start.z + slope * (projection(point) - a))) > 1)) return null;
+      return { a, b, z: start.z, slope };
+    };
+    const a = profile(first), b = profile(second);
+    if (!a || !b || Math.abs(a.slope - b.slope) > 1e-6) return false;
+    const position = (Math.max(Math.min(a.a, a.b), Math.min(b.a, b.b)) + Math.min(Math.max(a.a, a.b), Math.max(b.a, b.b))) / 2;
+    return Math.abs(a.z + a.slope * (position - a.a) - b.z - b.slope * (position - b.a)) <= 1;
+  };
   const cableIdsOf = new Map();
   for (const cable of project.routingCables || []) for (const step of cable.walk || []) {
     if (!cableIdsOf.has(step.segmentId)) cableIdsOf.set(step.segmentId, new Set());
     cableIdsOf.get(step.segmentId).add(cable.id);
   }
   const cableById = new Map((project.routingCables || []).map(cable => [cable.id, cable]));
+  const lineSystems = new Map((project.routingLines || []).map(line => [line.id, line.system]));
   const placements = new Map();
   const chained = new Set();
   for (const seed of segments) {
@@ -842,6 +1092,7 @@ export function routingChainPlacements(project, geometry) {
           if (!otherDir || Math.abs(dir.x * otherDir.x + dir.y * otherDir.y) < 0.9995) continue;
           const lineDistance = point => Math.abs((point.x - from.x) * dir.y - (point.y - from.y) * dir.x);
           if (lineDistance(other.points[0]) > 1 || lineDistance(other.points[other.points.length - 1]) > 1) continue;
+          if (!sameElevation(segment, other, dir)) continue;
           const otherLow = Math.min(project(other.points[0]), project(other.points[other.points.length - 1]));
           const otherHigh = Math.max(project(other.points[0]), project(other.points[other.points.length - 1]));
           // Стык концами — прежний прямой коридор; нахлёст — та же линия,
@@ -877,6 +1128,37 @@ export function routingChainPlacements(project, geometry) {
           const base = (proposal?.order || []).filter(id => union.includes(id));
           return [...base, ...union.filter(id => !base.includes(id)).sort((a, b) => String(a).localeCompare(String(b), "ru", { numeric: true }))];
         })();
+    // Кабели, вошедшие в общий коридор одним пучком, оставляем рядом:
+    // сортировка только по номерам перемешивала независимые источники и
+    // вынуждала их пересекаться сразу после щита. Порядок внутри источника
+    // остаётся порядком предложенных ответвлений; сохранённые места главнее.
+    const sourceOf = id => cableById.get(id)?.from?.nodeId || null;
+    const systemOf = id => [...new Set((cableById.get(id)?.roles || []).map(role => lineSystems.get(role.lineId)).filter(Boolean))].sort().join("/");
+    const sourceCounts = new Map(), systemCounts = new Map();
+    for (const id of union) {
+      const source = sourceOf(id);
+      if (source) sourceCounts.set(source, (sourceCounts.get(source) || 0) + 1);
+      const system = systemOf(id);
+      if (system) systemCounts.set(system, (systemCounts.get(system) || 0) + 1);
+    }
+    if (sourceCounts.size > 1 || systemCounts.size > 1) {
+      const originalOrder = new Map(order.map((id, index) => [id, index]));
+      const savedSources = new Set([...offsets.keys()].map(sourceOf).filter(Boolean));
+      const savedSystems = new Set([...offsets.keys()].map(systemOf).filter(Boolean));
+      order.sort((a, b) => {
+        const leftSystem = systemOf(a), rightSystem = systemOf(b);
+        if (leftSystem !== rightSystem) {
+          if (!leftSystem || !rightSystem) return leftSystem ? -1 : 1;
+          return Number(savedSystems.has(rightSystem)) - Number(savedSystems.has(leftSystem)) ||
+            systemCounts.get(rightSystem) - systemCounts.get(leftSystem) || leftSystem.localeCompare(rightSystem, "ru");
+        }
+        const left = sourceOf(a), right = sourceOf(b);
+        if (!left || !right) return left ? -1 : right ? 1 : originalOrder.get(a) - originalOrder.get(b);
+        if (left === right) return originalOrder.get(a) - originalOrder.get(b);
+        return Number(savedSources.has(right)) - Number(savedSources.has(left)) ||
+          sourceCounts.get(right) - sourceCounts.get(left) || left.localeCompare(right, "ru", { numeric: true });
+      });
+    }
     for (const id of order) {
       const info = routingCableLayoutInfo(cableById.get(id));
       const diameter = Number.isFinite(info.diameterMm) ? info.diameterMm : ROUTING_GUESS_DIAMETER_MM;
