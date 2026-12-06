@@ -301,11 +301,17 @@ function mountRouting(host, api) {
     connections.name = "plannerConnections";
     const offset = numberInput(0, "plannerOffset"); offset.min = "0";
     const resultBox = uiEl("div", { attrs: { "data-routing-proposal": "" } });
-    const progress = uiEl("p", { attrs: { role: "status", "aria-live": "polite", "data-routing-progress": "" } });
+    const progress = uiEl("p", { attrs: { role: "status", "aria-live": "polite", tabindex: "-1", "data-routing-progress": "" } });
+    const selectedCount = uiEl("p", { class: "routing-note", attrs: { "data-routing-plan-count": "", "aria-live": "polite", "aria-atomic": "true" } });
     const error = errorNode();
     const build = uiEl("button", { class: "ui-btn ui-btn--primary", type: "submit", text: words.plannerBuild });
-    const stop = uiButton(words.plannerStop, { attrs: { "data-routing-stop": "" }, on: { click: () => { stopPlanning(); build.disabled = false; progress.textContent = words.plannerCancelled; resultBox.replaceChildren(); } } });
-    const invalidate = () => { stopPlanning(); resultBox.replaceChildren(); progress.textContent = ""; build.disabled = false; };
+    const bottomBuild = uiEl("button", { class: "ui-btn ui-btn--primary", type: "submit", text: words.plannerBuild, attrs: { "data-routing-plan-bottom": "" } });
+    const setBuildDisabled = disabled => { build.disabled = disabled; bottomBuild.disabled = disabled; };
+    const stopSearch = () => { stopPlanning(); setBuildDisabled(false); progress.textContent = words.plannerCancelled; resultBox.replaceChildren(); };
+    const cancelPlanner = () => { stopPlanning(); cancelForm(); };
+    const stop = uiButton(words.plannerStop, { attrs: { "data-routing-stop": "" }, on: { click: stopSearch } });
+    const invalidate = () => { stopPlanning(); resultBox.replaceChildren(); progress.textContent = ""; setBuildDisabled(false);
+      selectedCount.textContent = text("routing.plannerSelectedCount", { count: [...choices.values()].filter(input => input.checked).length }); };
     for (const cable of source) {
       const check = uiEl("input", { type: "checkbox", attrs: { "data-routing-plan-cable": cable.id } }); check.checked = chosen.has(cable.id);
       check.addEventListener("change", invalidate); choices.set(cable.id, check);
@@ -316,18 +322,21 @@ function mountRouting(host, api) {
     connections.addEventListener("change", invalidate); profile.addEventListener("change", updateProfile); offset.addEventListener("input", invalidate); updateProfile();
     editor.append(uiEl("h3", { text: words.plannerTitle }), uiEl("p", { text: words.plannerHint }), uiEl("h4", { text: words.plannerChoose }),
       uiButton(words.plannerAll, { on: { click: () => { choices.forEach(c => { c.checked = true; }); invalidate(); } } }),
-      uiButton(words.plannerNone, { on: { click: () => { choices.forEach(c => { c.checked = false; }); invalidate(); } } }), controls,
+      uiButton(words.plannerNone, { on: { click: () => { choices.forEach(c => { c.checked = false; }); invalidate(); } } }), selectedCount,
       uiField(words.plannerProfile, profile), offsetField, uiField(words.plannerConnections, connections), uiEl("p", { text: words.plannerConnectionsFixed }), build, stop, progress, error, resultBox,
-      uiButton(words.cancel, { on: { click: () => { stopPlanning(); cancelForm(); } } }));
+      uiButton(words.cancel, { on: { click: cancelPlanner } }), uiEl("h4", { text: words.plannerList }), controls,
+      bottomBuild, uiButton(words.plannerStop, { on: { click: () => { stopSearch(); progress.scrollIntoView({ block: "start" }); progress.focus({ preventScroll: true }); } } }),
+      uiButton(words.cancel, { on: { click: cancelPlanner } }));
     editor.addEventListener("submit", async event => {
       event.preventDefault();
       if (!appAllows("editRouting", getState()) || !offset.reportValidity()) return;
+      if (event.submitter === bottomBuild) { build.scrollIntoView({ block: "start" }); progress.focus({ preventScroll: true }); }
       stopPlanning(); error.textContent = ""; resultBox.replaceChildren();
       const before = getState().project;
       const cableIds = [...choices].filter(([, c]) => c.checked).map(([id]) => id);
       const mount = profile.value === "existing" ? null : { zRef: profile.value === "ceiling" ? "ceiling" : "floor", offsetMm: numberValue(offset), ...(profile.value === "wall" ? { surface: "wall" } : {}) };
       const { input } = buildRoutingInput(before, { cableIds, connections: connections.value, ...(mount ? { mount } : {}) });
-      const job = { controller: new AbortController(), project: before }; planJob = job; build.disabled = true;
+      const job = { controller: new AbortController(), project: before }; planJob = job; setBuildDisabled(true);
       progress.textContent = text("routing.plannerProgress", { done: 0, total: cableIds.length });
       try {
         const proposal = await planRouting(input, { signal: job.controller.signal, onProgress: value => {
@@ -336,7 +345,7 @@ function mountRouting(host, api) {
           progress.textContent = text("routing.plannerProgress", { done: value.completed, total: value.total });
         } });
         if (planJob !== job || form !== editor) return;
-        build.disabled = false;
+        setBuildDisabled(false);
         if (getState().project !== before) { error.textContent = words.problems.stale; return; }
         if (proposal.status === "cancelled") { progress.textContent = words.plannerCancelled; return; }
         for (const issue of proposal.diagnostics) resultBox.append(uiButton(issueText(issue), { class: "ui-btn routing-error", on: { click: () => focusIssue(issue) } }));
@@ -374,7 +383,7 @@ function mountRouting(host, api) {
           if (result.changed) canvasCommit(state.project, result.project, words.plannerApplied); else showProperties();
         } } });
         resultBox.append(uiEl("p", { text: words.plannerGeometryOnly }), accept);
-      } catch (failure) { if (planJob === job) { error.textContent = failure.message; build.disabled = false; } }
+      } catch (failure) { if (planJob === job) { error.textContent = failure.message; setBuildDisabled(false); } }
     });
     right.replaceChildren(editor); syncPaneClose();
     if (automatic) editor.requestSubmit();

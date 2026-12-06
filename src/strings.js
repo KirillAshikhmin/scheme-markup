@@ -2464,7 +2464,7 @@ export const strings = {
     plannerCancelled: "Поиск отменён. Исходные кабели и введённые параметры сохранены.", plannerProgress: "Поиск: {done} из {total}",
     plannerPreview: "Предложение показано пунктиром; прежние маршруты сохранены до применения.", plannerHint: "Отметьте физические кабели. Общий коридор не соединяет жилы; подключения и паспорта сохраняются.",
     plannerProfile: "Способ прокладки", plannerProfiles: { existing: "Профиль каждой линии", floor: "По полу", ceiling: "По потолку", wall: "По стенам" },
-    plannerChoose: "Выбранные кабели", plannerAll: "Выбрать все видимые", plannerNone: "Снять выбор", plannerRoute: "{label}: {before} → {after} м",
+    plannerChoose: "Выбранные кабели", plannerAll: "Выбрать все видимые", plannerNone: "Снять выбор", plannerSelectedCount: "Выбрано: {count}", plannerList: "Список кабелей", plannerRoute: "{label}: {before} → {after} м",
     plannerCost: "Новый коридор {length} м · новые проходы {passages} · повороты {bends}", plannerUnrouted: "Нет пути: {label}. Уточните ограничения или снимите выбор и постройте заново.",
     plannerConfirmations: "Предлагаемые проходы", plannerPassageAt: "Вход ({x1}; {y1}) → выход ({x2}; {y2}), мм", plannerHole: "Проход {number}",
     plannerGeometryOnly: "Подтверждение относится к маршруту и проходам. Электрическая проверка не выполнялась.",

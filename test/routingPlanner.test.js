@@ -63,6 +63,70 @@ test('профиль потолка добавляет два спуска, от
   assert.ok(blocked.diagnostics.some(p=>['surface','height'].includes(p.code)));
 });
 
+test('автопрокладка сохраняет заданный ввод щита, общий с невыбранным кабелем', async () => {
+  let project = fixture();
+  const made = model.addMark(project, { schemeId: '1', typeId: project.markTypes[0].id, kind: 'point', points: [{ x: .1, y: .1 }] });
+  project = made.project;
+  const mounted = model.setEntityMounting(project, { kind: 'mark', id: made.mark.id }, {
+    mounting: { host: { kind: 'free' }, orientation: 'upright', position: {}, elevation: { reference: 'floor', anchor: 'bottom', offsetMm: 0 }, source: 'manual' },
+    connectionPoints: [{ label: 'Ввод', reference: 'floor', position: { xMm: 1500, yMm: 1000, zMm: 0 }, source: 'manual' }],
+  });
+  assert.equal(mounted.changed, true);
+  project = mounted.project;
+  const geo = await import('../src/routing/geometry.js');
+  const endpoint = geo.routingEndpointFromMark(project, made.mark.id, null, { connectionPointId: project.mountingConnections[0].id });
+  assert.deepEqual(endpoint.position, { xMm: 1500, yMm: 1000, zRef: 'floor', offsetMm: 0 });
+  project = model.applyRoutingPatch(project, { put: { routingNodes: [{ ...project.routingNodes[0], ...endpoint }],
+    routingCables: [{ ...project.routingCables[0], id: '2', label: 'Вне выбора' }] } }).project;
+  const before = structuredClone(project), result = await planner.planRouting(planner.buildRoutingInput(project, { cableIds: ['1'] }).input, {});
+  assert.ok(!result.diagnostics.some(issue => issue.code === 'plannerSharedEndpoint'), 'неподвижный общий ввод не должен считаться перенесённым');
+  assert.equal(result.status, 'ready');
+  const applied = model.applyRoutingProposal(project, result);
+  assert.deepEqual(applied.problems, []);
+  assert.deepEqual(applied.project.routingNodes.find(node => node.id === '1'), before.routingNodes.find(node => node.id === '1'));
+  assert.deepEqual(applied.project.routingCables.find(cable => cable.id === '2'), before.routingCables.find(cable => cable.id === '2'));
+  const connection = project.mountingConnections[0];
+  const moved = model.setEntityMounting(project, { kind: 'mark', id: made.mark.id }, {
+    connectionPoints: [{ ...connection, position: { ...connection.position, xMm: 1600 } }],
+  });
+  assert.equal(moved.changed, true);
+  const stale = await planner.planRouting(planner.buildRoutingInput(moved.project, { cableIds: ['1'] }).input, {});
+  assert.equal(stale.status, 'blocked');
+  assert.equal(stale.patch, null);
+  assert.ok(stale.diagnostics.some(issue => issue.code === 'plannerSharedEndpoint'), 'действительно изменённый общий ввод нельзя обновить без второго кабеля');
+  const both = await planner.planRouting(planner.buildRoutingInput(moved.project, { cableIds: ['1', '2'] }).input, {});
+  assert.equal(both.status, 'ready');
+  const changedSource = both.patch.put.routingNodes.find(node => node.id === '1');
+  assert.equal(changedSource.position.xMm, 1600);
+  assert.equal(changedSource.host.connectionPointId, connection.id);
+  assert.equal(changedSource.host.geometryContract, 'mounting');
+  const missing = structuredClone(project);
+  missing.routingNodes[0].host.connectionPointId = 'missing';
+  const unresolved = await planner.planRouting(planner.buildRoutingInput(missing, { cableIds: ['1', '2'] }).input, {});
+  assert.equal(unresolved.status, 'blocked');
+  assert.equal(unresolved.patch, null);
+  assert.ok(unresolved.diagnostics.some(issue => issue.code === 'connectionPosition'), 'удалённый ввод нельзя заменить центром метки');
+});
+
+test('узел монтажной посадки без отдельного ввода сохраняет выбранную систему отсчёта высоты', async () => {
+  let project = fixture();
+  const made = model.addMark(project, { schemeId: '1', typeId: project.markTypes[0].id, kind: 'point', points: [{ x: .1, y: .1 }] });
+  const mounted = model.setEntityMounting(made.project, { kind: 'mark', id: made.mark.id }, {
+    mounting: { host: { kind: 'free' }, orientation: 'upright', position: {}, elevation: { reference: 'floor', anchor: 'bottom', offsetMm: 600 }, source: 'manual' },
+  });
+  project = mounted.project;
+  const geo = await import('../src/routing/geometry.js');
+  const endpoint = geo.routingEndpointFromMark(project, made.mark.id, 200);
+  endpoint.position = { ...endpoint.position, zRef: 'ceiling', offsetMm: 200 };
+  project = model.applyRoutingPatch(project, { put: { routingNodes: [{ ...project.routingNodes[0], ...endpoint }] } }).project;
+  const before = structuredClone(project.routingNodes[0]);
+  const proposal = await planner.planRouting(planner.buildRoutingInput(project, { cableIds: ['1'] }).input, {});
+  assert.equal(proposal.status, 'ready');
+  const accepted = model.applyRoutingProposal(project, proposal);
+  assert.deepEqual(accepted.problems, []);
+  assert.deepEqual(accepted.project.routingNodes.find(node => node.id === '1'), before);
+});
+
 test('фиксация сохраняется в пути; перенос привязанного конца закреплённого участка даёт конфликт', async () => {
   let project=fixture();
   project=model.applyRoutingPatch(project,{put:{routingNodes:[{id:'3',label:'Поворот',kind:'waypoint',schemeId:'1',position:{xMm:1000,yMm:5000,zRef:'floor',offsetMm:0}}],routingSegments:[{id:'2',fromNodeId:'1',toNodeId:'3',locked:true},{id:'3',fromNodeId:'3',toNodeId:'2',locked:false}],routingCables:[{...project.routingCables[0],walk:[{segmentId:'2',reverse:false},{segmentId:'3',reverse:false}]}]},remove:{routingSegments:['1']}}).project;

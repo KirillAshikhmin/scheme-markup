@@ -97,6 +97,15 @@ test("сборка убирает пробел после запятой вне 
     JSON.stringify(vm.runInNewContext(source + 'f(1, 2).slice(0, 4)')));
 });
 
+test("сборка убирает пробел после двоеточия вне литералов и сохраняет смысл выражений", () => {
+  const source = 'const o = { a: 2, b: "x: y", re: /x: y/ }; const f = n => n ? o.a : 0;';
+  const stripped = stripComments(source);
+  assert.equal(stripped, 'const o = { a:2,b:"x: y",re:/x: y/ }; const f = n => n ? o.a :0;\n');
+  assert.equal(vm.runInNewContext(stripped + 'f(1) + f(0)'), vm.runInNewContext(source + 'f(1) + f(0)'));
+  const labeled = 'let n = 0; outer: for (let i=0;i<3;i++) { switch(i) { case 1: break outer; default: n++; } } n;';
+  assert.equal(vm.runInNewContext(stripComments(labeled)), vm.runInNewContext(labeled));
+});
+
 test("стили: комментарии и отступы уходят, строки в кавычках — как есть", () => {
   const css = '.a { /* x */\n    content: "/* не комментарий */";\n}\n\n/* блок\n*/\n.b{color:red}  \n';
   assert.equal(stripCssComments(css), '.a {\ncontent: "/* не комментарий */";\n}\n.b{color:red}\n');

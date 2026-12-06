@@ -356,7 +356,7 @@ export function stripComments(source) {
     }
     if (ch === " " || ch === "\t") {
       i += 1;
-      if (!lineStart && out.length > 0 && out[out.length - 1] !== " " && out[out.length - 1] !== ",") out.push(" ");
+      if (!lineStart && out.length > 0 && out[out.length - 1] !== " " && out[out.length - 1] !== "," && out[out.length - 1] !== ":") out.push(" ");
       continue;
     }
     if (ch === "/" && next === "/") {

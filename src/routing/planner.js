@@ -2,7 +2,7 @@ import { routingSeparationBetween, routingSharedSpan } from "./networkData.js";
 import { markPlace, planFractionToMm, schemeAnchorOriginMm, pointInOutline, wallHeightOf, schemeAnchorOf, applyRoutingPatch } from '../model.js';
 import { routingInputStamp, routingIssue, routingConstraintValid, routingApplyProposal } from './model.js';
 import { calculatePowerSupplyPlacement } from './calculations.js';
-import { buildRoutingGeometry, routingFloorCrossings, routingPointWorld, routingPassageStamp, routingCablePath, routingFloorStamp } from './geometry.js';
+import { buildRoutingGeometry, routingFloorCrossings, routingPointWorld, routingEndpointFromMark, routingPassageStamp, routingCablePath, routingFloorStamp } from './geometry.js';
 
 const routeEpsilon = .001;
 const routeIdOrder = (a, b) => Number(a.id) - Number(b.id);
@@ -149,9 +149,20 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
           proposal.diagnostics.push(routeIssue('connectionPosition','routingNodes',id,'data.connection'));
           continue;
         }
-        node.schemeId = mark.schemeId;
-        node.position = { ...node.position, xMm: mm.x, yMm: mm.y };
-        node.host = { ...node.host, geometryStamp: routingInputStamp(point) };
+        if (node.host.geometryContract === 'mounting') {
+          const endpoint = routingEndpointFromMark(project, mark.id, node.position?.offsetMm, { connectionPointId: node.host.connectionPointId });
+          if (!endpoint || endpoint.host.geometryContract !== 'mounting' || (endpoint.host.connectionPointId ?? null) !== (node.host.connectionPointId ?? null)) {
+            proposal.diagnostics.push(routeIssue('connectionPosition','routingNodes',id,'host.connectionPointId'));
+            continue;
+          }
+          node.schemeId = endpoint.schemeId;
+          node.position = node.host.connectionPointId ? endpoint.position : { ...node.position, xMm: endpoint.position.xMm, yMm: endpoint.position.yMm };
+          node.host = { ...node.host, ...endpoint.host };
+        } else {
+          node.schemeId = mark.schemeId;
+          node.position = { ...node.position, xMm: mm.x, yMm: mm.y };
+          node.host = { ...node.host, geometryStamp: routingInputStamp(point) };
+        }
         if (routingInputStamp(node) !== routingInputStamp(project.routingNodes.find(n=>n.id===id))) nodeUpdates.set(id,node);
       }
     }
