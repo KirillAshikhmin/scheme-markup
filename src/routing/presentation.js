@@ -11,6 +11,34 @@ import { validateRouting, routingIssueState } from "./checks.js";
 import { labelOf, planMmToFraction } from "../model.js";
 import { strings, text } from "../strings.js";
 
+/** Один проблемный участок показывается один раз, с доступом ко всем
+ * связанным кабелям. Полные исходные замечания остаются в группе. */
+export function routingPlannerIssueGroups(project, issues, selectedIds) {
+  const selected = new Set(selectedIds), groups = [], byKey = new Map(), bySegment = new Map();
+  for (const cable of project.routingCables || []) for (const step of cable.walk || []) {
+    if (!bySegment.has(step.segmentId)) bySegment.set(step.segmentId, []);
+    const list = bySegment.get(step.segmentId);
+    if (!list.includes(cable.id)) list.push(cable.id);
+  }
+  for (const issue of issues) {
+    const segment = issue.refs?.find(ref => ref.collection === 'routingSegments');
+    const grouped = segment && ['plannerLocked', 'plannerObstacleUnknown'].includes(issue.code);
+    const { refs = [], ...context } = issue;
+    const key = grouped ? JSON.stringify([context, refs.filter(ref => ref.collection !== 'routingCables')]) : null;
+    let group = key && byKey.get(key);
+    if (!group) {
+      const cables = grouped ? bySegment.get(segment.id) || [] : [];
+      group = { issues: [], segmentId: grouped ? segment.id : null, cableIds: [...cables], selectedCableIds: [] };
+      groups.push(group);
+      if (key) byKey.set(key, group);
+    }
+    group.issues.push(issue);
+    for (const ref of refs) if (ref.collection === 'routingCables' && !group.cableIds.includes(ref.id)) group.cableIds.push(ref.id);
+    group.selectedCableIds = group.cableIds.filter(id => selected.has(id));
+  }
+  return groups;
+}
+
 /** Display-only fallback: an unnamed physical node is not a missing reference. */
 export function routingNodeLabel(project, node) {
   if (!node) return null;

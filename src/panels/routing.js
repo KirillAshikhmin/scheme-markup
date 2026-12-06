@@ -33,7 +33,7 @@ import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildR
 import { routingCheckRequest, routingCheckCancel, routingCheckCached, routingReportsRequest } from "../routingCheckClient.js";
 import { busyShow, busyHide } from "./busy.js";
 import { routingSegmentLayout, routingLayoutOrderProposal, routingAutoLayout, routingAutoLayoutMap, routingLaidCablePaths, routingPreviewCabinetExits, routingPreviewBendProblems, routingPreviewRiserProblems } from "../routing/layout.js";
-import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingIssueSummary, routingIssuePlanMarkers, routingClusterIssueMarkers, routingIssuePairLabel, routingFilterIssues, routingRoomIndex, routingCableInRoom, routingIssueRooms, routingSelectionCableIds, routingLineMarks } from "../routing/presentation.js";
+import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingPlannerIssueGroups, routingIssueSummary, routingIssuePlanMarkers, routingClusterIssueMarkers, routingIssuePairLabel, routingFilterIssues, routingRoomIndex, routingCableInRoom, routingIssueRooms, routingSelectionCableIds, routingLineMarks } from "../routing/presentation.js";
 import { canvasCommit } from "../canvas.js";
 import { drawDrawing, drawMeasure, drawingUnitBridge, drawFont, draftSnap } from "../render.js";
 import { createPlanNav } from "../planNav.js";
@@ -230,6 +230,7 @@ function mountRouting(host, api) {
   let issuePoint = null;
   let issueScheme = null;
   let planJob = null;
+  let plannerResume = null;
   let proposed = null;
   let automaticProject = null;
   const fingers = new Map();
@@ -289,7 +290,10 @@ function mountRouting(host, api) {
     stopPlanning(); cancelForm(false); revealProperties();
     form = uiEl("form", { class: "routing-form", attrs: { "data-routing-planner": "" } });
     const editor = form;
-    const chosen = new Set(ids || (initial.routingSelection?.id ? [initial.routingSelection.id] : filtered().map(c => c.id)));
+    if (plannerResume && (typeof initial.project.id !== "string" || !initial.project.id || plannerResume.projectId !== initial.project.id || ids && !automatic)) plannerResume = null;
+    const resume = !ids && !automatic && plannerResume?.projectId === initial.project.id ? plannerResume : null;
+    if (resume) plannerResume = null;
+    const chosen = new Set(ids || resume?.cableIds || (initial.routingSelection?.id ? [initial.routingSelection.id] : filtered().map(c => c.id)));
     const choices = new Map();
     const visible = data.cables.filter(c => chosen.has(c.id) || filtered().some(item => item.id === c.id));
     const source = visible.length ? visible : data.cables;
@@ -300,6 +304,7 @@ function mountRouting(host, api) {
     const connections = routingSelectControl(Object.entries(words.plannerConnectionModes), selectedLines.some(l => l.system === "modbusRtu" && !l.settings.modbus?.segments?.length || l.topology === "chain") ? "auto" : "keep");
     connections.name = "plannerConnections";
     const offset = numberInput(0, "plannerOffset"); offset.min = "0";
+    if (resume) { profile.value = resume.profile; offset.value = resume.offset; connections.value = resume.connections; }
     const resultBox = uiEl("div", { attrs: { "data-routing-proposal": "" } });
     const progress = uiEl("p", { attrs: { role: "status", "aria-live": "polite", tabindex: "-1", "data-routing-progress": "" } });
     const selectedCount = uiEl("p", { class: "routing-note", attrs: { "data-routing-plan-count": "", "aria-live": "polite", "aria-atomic": "true" } });
@@ -348,7 +353,29 @@ function mountRouting(host, api) {
         setBuildDisabled(false);
         if (getState().project !== before) { error.textContent = words.problems.stale; return; }
         if (proposal.status === "cancelled") { progress.textContent = words.plannerCancelled; return; }
-        for (const issue of proposal.diagnostics) resultBox.append(uiButton(issueText(issue), { class: "ui-btn routing-error", on: { click: () => focusIssue(issue) } }));
+        const showPlannerIssue = (issue, cableId = null) => {
+          const current = getState().project;
+          if (current !== before) { error.textContent = words.problems.stale; return; }
+          const segmentRef = issue.refs?.find(ref => ref.collection === "routingSegments");
+          const cable = cableId && current.routingCables?.find(row => row.id === cableId);
+          if (segmentRef && !current.routingSegments?.some(row => row.id === segmentRef.id) || cableId && (!cable || segmentRef && !cable.walk.some(step => step.segmentId === segmentRef.id))) {
+            error.textContent = words.problems.reference; return;
+          }
+          const target = cableId ? { ...issue, refs: [...issue.refs.filter(ref => ref.collection !== "routingCables"), { collection: "routingCables", id: cableId }] } : issue;
+          plannerResume = { projectId: before.id, cableIds, profile: profile.value, offset: offset.value, connections: connections.value };
+          cancelPlanner(); focusIssue(target);
+        };
+        for (const group of routingPlannerIssueGroups(before, proposal.diagnostics, cableIds)) {
+          const issue = group.issues[0];
+          const message = group.segmentId ? text("routing.plannerSegmentIssue", { id: group.segmentId, message: issueText(issue) }) : issueText(issue);
+          if (group.segmentId && group.cableIds.length > 1) resultBox.append(uiEl("details", { class: "routing-error", attrs: { "data-routing-planner-issue": group.segmentId } }, [
+            uiEl("summary", { text: text(issue.code === "plannerObstacleUnknown" ? "routing.plannerUnknownGroup" : "routing.plannerLockedGroup", { id: group.segmentId, count: group.cableIds.length }) }),
+            uiEl("p", { text: issueText(issue) }),
+            uiButton(words.plannerShowSegment, { on: { click: () => showPlannerIssue(issue) } }),
+            ...group.cableIds.map(id => uiButton((before.routingCables.find(cable => cable.id === id)?.label || id) + (group.selectedCableIds.includes(id) ? "" : " · " + words.plannerOutsideSelection), { on: { click: () => showPlannerIssue(issue, id) } })),
+          ]));
+          else resultBox.append(uiButton(message, { class: "ui-btn routing-error", on: { click: () => showPlannerIssue(issue, group.cableIds[0] || null) } }));
+        }
         const unroutedLabel = pair => before.routingCables.find(cable => cable.id === pair.cableId)?.label || pair.cableId;
         if (proposal.unrouted.length === 1) resultBox.append(uiEl("p", { class: "routing-error", text: text("routing.plannerUnrouted", { label: unroutedLabel(proposal.unrouted[0]) }) }));
         else if (proposal.unrouted.length > 1) resultBox.append(uiEl("details", { class: "routing-error", attrs: { "data-routing-unrouted": "" } }, [
@@ -1241,7 +1268,7 @@ function mountRouting(host, api) {
     const cableRef = issue.refs.find(ref => ref.collection === "routingCables");
     const lineRef = issue.refs.find(ref => ref.collection === "routingLines");
     const affected = routingAffectedCables(project, { nodeIds: node ? [node.id] : [], segmentIds: segment ? [segment.id] : [] });
-    const cable = project.routingCables?.find(c => c.id === cableRef?.id || affected.includes(c.id) || c.roles.some(role => role.lineId === lineRef?.id));
+    const cable = project.routingCables?.find(c => c.id === cableRef?.id) || project.routingCables?.find(c => affected.includes(c.id) || c.roles.some(role => role.lineId === lineRef?.id));
     editSelection = node ? { kind: "node", id: node.id } : segment ? { kind: "segment", id: segment.id } : null;
     const schemeId = node ? project.routingNodes.find(n => n.id === node.id)?.schemeId : segment ? project.routingNodes.find(n => n.id === project.routingSegments.find(s => s.id === segment.id)?.fromNodeId)?.schemeId : null;
     if (cable) setState({ routingSelection: { kind: "cable", id: cable.id }, ...(schemeId ? { schemeId } : {}) });

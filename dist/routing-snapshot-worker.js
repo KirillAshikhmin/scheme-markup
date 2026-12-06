@@ -6544,6 +6544,7 @@ plannerProfile:"Способ прокладки",plannerProfiles:{ existing:"П�
 plannerChoose:"Выбранные кабели",plannerAll:"Выбрать все видимые",plannerNone:"Снять выбор",plannerSelectedCount:"Выбрано: {count}",plannerList:"Список кабелей",plannerRoute:"{label}: {before} → {after} м",
 plannerCost:"Новый коридор {length} м · новые проходы {passages} · повороты {bends}",plannerUnrouted:"Нет пути: {label}. Проверьте ограничения и места в сохранённых полосах или измените выбор.",
 plannerUnroutedCount:"Не найдено маршрутов: {count}",plannerUnroutedHint:"Проверьте ограничения и места в сохранённых полосах или измените выбор.",
+plannerSegmentIssue:"Участок {id} · {message}",plannerLockedGroup:"Участок {id} · проверить · кабелей: {count}",plannerUnknownGroup:"Участок {id} · нет геометрии · кабелей: {count}",plannerShowSegment:"Показать участок",plannerOutsideSelection:"вне выбора",
 plannerConfirmations:"Предлагаемые проходы",plannerPassageAt:"Вход ({x1}; {y1}) → выход ({x2}; {y2}), мм",plannerHole:"Проход {number}",
 plannerGeometryOnly:"Подтверждение относится к маршруту и проходам. Электрическая проверка не выполнялась.",
 panelActions:"Действия с кабелями",title:"Кабели",zoomOut:"Отдалить",zoomIn:"Приблизить",create:"Создать линию",newLine:"Новая линия",empty:"Физических кабелей пока нет. Укажите источник и получателей на измеренном плане.",
@@ -6645,7 +6646,7 @@ plannerSelection:"Выберите хотя бы один физический �
 plannerSurface:"На пути нет согласованной поверхности пола. Проверьте контур помещения и наличие пола.",
 plannerWall:"Для прокладки по стенам нужны измеренная высота и точки на наружной грани существующих стен (отступ от грани 1 мм).",
 plannerSharedEndpoint:"Общий конец связан с кабелем вне выбора. Выберите все затронутые кабели или сохраните прежнее положение.",
-plannerLocked:"Закреплённый участок конфликтует с новым положением или ограничением. Сохранён прежний путь; исправьте конфликт или явно снимите фиксацию.",
+plannerLocked:"Сохранённый или закреплённый участок конфликтует с положением либо ограничением. Проверьте участок и принятые решения перед изменением.",
 plannerObstacleUnknown:"Не удаётся определить положение существующего участка кабеля. Уточните его геометрию, чтобы проверить расстояния до новых маршрутов.",
 plannerNoPath:"Допустимый путь не найден. Проверьте запреты, обязательные точки, профиль, расстояния систем и места в сохранённых полосах.",
 plannerLimit:"Поиск достиг ограничения ресурсов. Ничего не применено и набор не обрезан; сузьте выбор или добавьте обязательные точки/проходы.",
@@ -36553,6 +36554,31 @@ results:{ issues:unique,applicable,electrical:"notRun" },issuedState:applicable 
 }
 
 // src/routing/presentation.js
+function routingPlannerIssueGroups(project,issues,selectedIds) {
+const selected = new Set(selectedIds),groups = [],byKey = new Map(),bySegment = new Map();
+for (const cable of project.routingCables || []) for (const step of cable.walk || []) {
+if (!bySegment.has(step.segmentId)) bySegment.set(step.segmentId,[]);
+const list = bySegment.get(step.segmentId);
+if (!list.includes(cable.id)) list.push(cable.id);
+}
+for (const issue of issues) {
+const segment = issue.refs?.find(ref => ref.collection === 'routingSegments');
+const grouped = segment && ['plannerLocked','plannerObstacleUnknown'].includes(issue.code);
+const { refs = [],...context } = issue;
+const key = grouped ? JSON.stringify([context,refs.filter(ref => ref.collection !== 'routingCables')]) :null;
+let group = key && byKey.get(key);
+if (!group) {
+const cables = grouped ? bySegment.get(segment.id) || [] :[];
+group = { issues:[],segmentId:grouped ? segment.id :null,cableIds:[...cables],selectedCableIds:[] };
+groups.push(group);
+if (key) byKey.set(key,group);
+}
+group.issues.push(issue);
+for (const ref of refs) if (ref.collection === 'routingCables' && !group.cableIds.includes(ref.id)) group.cableIds.push(ref.id);
+group.selectedCableIds = group.cableIds.filter(id => selected.has(id));
+}
+return groups;
+}
 function routingNodeLabel(project,node) {
 if (!node) return null;
 if (node.label?.trim()) return node.label;
