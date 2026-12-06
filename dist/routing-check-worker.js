@@ -778,7 +778,7 @@ groups.get(key).push({ cable,planarIndex,sourceAlong,targetAlong,targetOffset,al
 direction: { x: dx / length,y: dy / length },start,normal,schemeId: first.schemeId,parallel,
 supported: planar.length === 2 && Number.isFinite(end.z) && Math.abs(end.z - top.z) < 1e-6 && (parallel || Math.abs(alignment) > .99),system,startZ: start.z,topZ: top.z,nodeId,
 widthMm: box.widthMm,depthMm: box.depthMm,label: cabinetNode?.label || unit.label || node?.label || "",
-explicit: walk.slice(0,planarIndex).some(step => {
+explicit: !!savedSegments.get(walk[planarIndex].segmentId)?.locked || walk.slice(0,planarIndex).some(step => {
 const segment = savedSegments.get(step.segmentId);
 if (segment?.locked) return true;
 if (!segment?.layout) return false;

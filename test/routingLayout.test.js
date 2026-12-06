@@ -392,6 +392,12 @@ test('закреплённый подъём нельзя переносить п
   }
 });
 
+test('закреплённый выход к потолочному коридору не переставляется автоматически', () => {
+  const { project, geometry } = verticalExitFixture();
+  project.routingSegments[1].locked = true;
+  assert.equal(routingPreviewCabinetExits(project, geometry).exits.size, 0);
+});
+
 test('раскладка или фиксация любого звена составного подъёма защищает весь вывод', () => {
   for (const saved of [{ locked: true }, { layout: { rows: [['other', 'wire']], gapMm: 5 } }, { layout: { gapMm: 5, side: 'left' } }]) {
     const { project, geometry } = verticalExitFixture();
