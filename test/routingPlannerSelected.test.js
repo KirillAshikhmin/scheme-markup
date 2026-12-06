@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as model from '../src/model.js';
-import { buildRoutingGeometry } from '../src/routing/geometry.js';
+import { buildRoutingGeometry, routingPassageStamp } from '../src/routing/geometry.js';
 import { buildRoutingInput, planRouting } from '../src/routing/planner.js';
 import { routingDecisionStamp } from '../src/routing/model.js';
 import { routingSharedDecisionRuns } from '../src/routing/geometry.js';
@@ -222,6 +222,102 @@ test('участки принятого решения сохраняются с
   assert.equal(proposal.status, 'blocked');
   assert.ok(proposal.unrouted.some(row => row.cableId === '1'));
   assert.deepEqual(added.project.routingDecisions[0].geometryStamp, decision.geometryStamp);
+});
+
+test('заданный участок с проектным проходом можно предложить только с явным подтверждением', async () => {
+  let project = fixture();
+  const withoutPower = model.applyRoutingPatch(project, { remove: { routingCables: ['1'] } });
+  assert.deepEqual(withoutPower.problems, []);
+  project = model.addWall(withoutPower.project, { schemeId: '1', aMm: { x: 5000, y: 0 }, bMm: { x: 5000, y: 10000 }, thicknessMm: 200 }).project;
+  const passage = { id: '1', kind: 'passage', schemeId: '1', geometry: { wallId: '1',
+    entry: { xMm: 4900, yMm: 1035, zRef: 'floor', offsetMm: 0 }, exit: { xMm: 5100, yMm: 1035, zRef: 'floor', offsetMm: 0 }, widthMm: 110, heightMm: 40 },
+    settings: {}, confirmation: { confirmed: false, status: 'projected', source: 'Требуется обследование' } };
+  const updated = model.applyRoutingPatch(project, { put: { routingConstraints: [passage],
+    routingSegments: [{ ...project.routingSegments.find(row => row.id === '4'), passageId: '1', layout: { rows: [['2']], gapMm: 5 } }] } });
+  assert.deepEqual(updated.problems, []);
+  project = updated.project;
+  const before = structuredClone(project), proposal = await search(project, ['2']);
+  const missingWidth = structuredClone(project);
+  missingWidth.routingConstraints[0].geometry.widthMm = null;
+  assert.equal((await search(missingWidth, ['2'])).status, 'blocked', 'проход без размеров нельзя подтвердить неизменяемыми полями');
+  const secondWall = model.addWall(project, { schemeId: '1', aMm: { x: 7000, y: 0 }, bMm: { x: 7000, y: 10000 }, thicknessMm: 200 }).project;
+  assert.equal((await search(secondWall, ['2'])).status, 'blocked', 'один проход не разрешает пересечение второй стены');
+  assert.equal(proposal.status, 'ready', JSON.stringify(proposal.diagnostics));
+  assert.ok(proposal.patch.put.routingCables[0].walk.some(step => step.segmentId === '4'));
+  assert.equal(proposal.preview.routes[0].cost[1], 0, 'существующий проход не считается новым');
+  assert.equal(proposal.preview.routes[0].cost[0], 0, 'сохранённый участок не считается новым коридором');
+  assert.deepEqual(proposal.requiredConfirmations.map(row => row.constraintId), ['1']);
+  assert.equal(proposal.requiredConfirmations[0].existing, true);
+  assert.equal(model.applyRoutingProposal(project, proposal).changed, false, 'без подтверждения проект не меняется');
+  assert.equal(model.applyRoutingProposal(project, { ...proposal, confirmations: [{ constraintId: '1', confirmed: true, widthMm: 20, heightMm: 40 }] }).changed, false, 'существующий проход нельзя незаметно сузить');
+  assert.deepEqual(project, before);
+  const movedWall = structuredClone(project);
+  movedWall.walls[0].thicknessMm += 10;
+  assert.equal(model.applyRoutingProposal(movedWall, { ...proposal, confirmations: [{ constraintId: '1', confirmed: true, widthMm: 110, heightMm: 40 }] }).changed, false, 'изменение стены делает предложение устаревшим');
+  const changedSource = structuredClone(project);
+  changedSource.routingConstraints[0].confirmation.source = 'Другое основание';
+  assert.equal(model.applyRoutingProposal(changedSource, { ...proposal, confirmations: [{ constraintId: '1', confirmed: true, widthMm: 110, heightMm: 40 }] }).changed, false, 'изменение данных прохода делает предложение устаревшим');
+  const accepted = model.applyRoutingProposal(project, { ...proposal, confirmations: [{ constraintId: '1', confirmed: true, widthMm: 110, heightMm: 40 }] });
+  assert.deepEqual(accepted.problems, []);
+  assert.equal(accepted.project.routingConstraints.find(row => row.id === '1').confirmation.source, 'Требуется обследование');
+  assert.equal(accepted.project.routingConstraints.find(row => row.id === '1').confirmation.status, 'projected');
+  assert.equal(accepted.project.routingConstraints.find(row => row.id === '1').confirmation.confirmed, true);
+  assert.equal(accepted.project.routingConstraints.find(row => row.id === '1').confirmation.geometryStamp, routingPassageStamp(accepted.project, accepted.project.routingConstraints.find(row => row.id === '1')));
+  const repeated = await search(accepted.project, ['2']);
+  assert.equal(repeated.status, 'ready');
+  assert.equal(repeated.requiredConfirmations.length, 0, 'уже подтверждённый проход не запрашивается повторно');
+  const cable = project.routingCables.find(row => row.id === '2');
+  const reversed = model.applyRoutingPatch(project, { put: { routingCables: [{ ...cable, from: cable.to, to: cable.from,
+    walk: [...cable.walk].reverse().map(step => ({ ...step, reverse: !step.reverse })) }] } });
+  assert.deepEqual(reversed.problems, []);
+  const reverseProposal = await search(reversed.project, ['2']);
+  assert.equal(reverseProposal.status, 'ready', JSON.stringify(reverseProposal.diagnostics));
+  assert.deepEqual(reverseProposal.requiredConfirmations.map(row => row.constraintId), ['1']);
+});
+
+test('проектный проход вне геометрии сохранённого участка не подтверждается подменой', async () => {
+  let project = fixture();
+  project = model.applyRoutingPatch(project, { remove: { routingCables: ['1'] } }).project;
+  project = model.addWall(project, { schemeId: '1', aMm: { x: 5000, y: 0 }, bMm: { x: 5000, y: 10000 }, thicknessMm: 200 }).project;
+  const passage = { id: '1', kind: 'passage', schemeId: '1', geometry: { wallId: '1',
+    entry: { xMm: 4900, yMm: 3000, zRef: 'floor', offsetMm: 0 }, exit: { xMm: 5100, yMm: 3000, zRef: 'floor', offsetMm: 0 }, widthMm: 110, heightMm: 40 },
+    settings: {}, confirmation: { confirmed: false, status: 'projected', source: 'Требуется обследование' } };
+  const updated = model.applyRoutingPatch(project, { put: { routingConstraints: [passage],
+    routingSegments: [{ ...project.routingSegments.find(row => row.id === '4'), passageId: '1', layout: { rows: [['2']], gapMm: 5 } }] } });
+  assert.deepEqual(updated.problems, []);
+  const proposal = await search(updated.project, ['2']);
+  assert.equal(proposal.status, 'blocked');
+  assert.equal(proposal.patch, null);
+  assert.ok(proposal.diagnostics.some(issue => issue.code === 'plannerLocked'));
+  const wrongWall = structuredClone(updated.project);
+  wrongWall.routingConstraints[0].geometry.wallId = '999';
+  assert.equal((await search(wrongWall, ['2'])).status, 'blocked', 'проход другой стены не подменяет исходный');
+  const wrongAlong = structuredClone(updated.project);
+  wrongAlong.routingConstraints[0].geometry.entry = { xMm: 8900, yMm: 1000, zRef: 'floor', offsetMm: 0 };
+  wrongAlong.routingConstraints[0].geometry.exit = { xMm: 9100, yMm: 1000, zRef: 'floor', offsetMm: 0 };
+  assert.equal((await search(wrongAlong, ['2'])).status, 'blocked', 'проход далеко вдоль той же оси не относится к стене');
+  const invalidWidth = structuredClone(updated.project);
+  invalidWidth.routingConstraints[0].geometry.widthMm = 0;
+  assert.equal((await search(invalidWidth, ['2'])).status, 'blocked', 'нулевая ширина не считается подтверждаемым проходом');
+});
+
+test('проектный проход сохраняемого участка с концами на гранях стены предлагается на подтверждение', async () => {
+  let project = fixture();
+  project = model.applyRoutingPatch(project, { remove: { routingCables: ['1'] }, put: { routingNodes: [
+    { ...project.routingNodes.find(node => node.id === '5'), position: { xMm: 4900, yMm: 1000, zRef: 'floor', offsetMm: 0 } },
+    { ...project.routingNodes.find(node => node.id === '6'), position: { xMm: 5100, yMm: 1000, zRef: 'floor', offsetMm: 0 } },
+  ] } }).project;
+  project = model.addWall(project, { schemeId: '1', aMm: { x: 5000, y: 0 }, bMm: { x: 5000, y: 10000 }, thicknessMm: 200 }).project;
+  const passage = { id: '1', kind: 'passage', schemeId: '1', geometry: { wallId: '1',
+    entry: { xMm: 4900, yMm: 1035, zRef: 'floor', offsetMm: 0 }, exit: { xMm: 5100, yMm: 1035, zRef: 'floor', offsetMm: 0 }, widthMm: 110, heightMm: 40 },
+    settings: {}, confirmation: { confirmed: false, status: 'projected', source: 'Требуется обследование' } };
+  const updated = model.applyRoutingPatch(project, { put: { routingConstraints: [passage],
+    routingSegments: [{ ...project.routingSegments.find(row => row.id === '4'), passageId: '1', layout: { rows: [['2']], gapMm: 5 } }] } });
+  assert.deepEqual(updated.problems, []);
+  const proposal = await search(updated.project, ['2']);
+  assert.equal(proposal.status, 'ready', JSON.stringify(proposal.diagnostics));
+  assert.deepEqual(proposal.requiredConfirmations.map(row => [row.constraintId, row.existing]), [['1', true]]);
+  assert.equal(model.applyRoutingProposal(updated.project, proposal).changed, false);
 });
 
 test('непроверенный самопересекающийся маршрут не препятствует проверке следующего кабеля', async () => {

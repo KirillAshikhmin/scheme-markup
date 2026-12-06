@@ -566,7 +566,7 @@ function routingPassageWorld(project, passage, surfaces) {
   return { entry, exit };
 }
 
-function routingPassageFits(points, passage, endpoints) {
+export function routingPassageFits(points, passage, endpoints) {
   if (!endpoints.entry || !endpoints.exit) return false;
   return [endpoints.entry, endpoints.exit].every(point => points.slice(1).some((end, i) => {
     const closest = routingClosestPoint(point, points[i], end);

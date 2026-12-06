@@ -1391,6 +1391,9 @@ body {
 .routing-form [data-routing-planner-issue] { min-width: 0; max-width: 100%; margin: 8px 0; overflow-wrap: anywhere; }
 .routing-form [data-routing-planner-issue] summary { cursor: pointer; line-height: 1.4; }
 .routing-form [data-routing-planner-issue] > .ui-btn { display: block; width: 100%; max-width: 100%; margin: 4px 0; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.routing-form .routing-confirm-check { flex-direction: row-reverse; justify-content: flex-end; align-items: flex-start; gap: 10px; cursor: pointer; }
+.routing-form .routing-confirm-check .ui-field__label { flex: 1; color: var(--panel-text); line-height: 1.4; }
+.routing-form .routing-confirm-check input { flex: none; width: 18px; height: 18px; margin: 0; }
 .routing-workspace.is-plan-only { grid-template-columns: 1fr; }
 .routing-workspace.is-plan-only > .routing-pane { display: none; }
 @media (max-width: 1100px) {

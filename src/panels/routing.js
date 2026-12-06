@@ -399,9 +399,12 @@ function mountRouting(host, api) {
           const box = uiEl("fieldset");
           const width = numberInput(required.geometry.widthMm, "passageWidth" + index), height = numberInput(required.geometry.heightMm, "passageHeight" + index);
           width.min = ".001"; height.min = ".001";
+          if (required.existing) { width.readOnly = true; height.readOnly = true; box.dataset.routingExistingPassage = required.constraintId; }
           const check = uiEl("input", { type: "checkbox", attrs: { required: "", "data-routing-confirm-passage": required.constraintId } });
           const g = required.geometry;
-          box.append(uiEl("legend", { text: text("routing.plannerHole", { number: index + 1 }) }), uiEl("p", { text: text("routing.plannerPassageAt", { x1: Math.round(g.entry.xMm), y1: Math.round(g.entry.yMm), x2: Math.round(g.exit.xMm), y2: Math.round(g.exit.yMm) }) }), uiField(words.passageWidth, width), uiField(words.passageHeight, height), uiField(words.confirmPassage, check));
+          box.append(uiEl("legend", { text: text("routing.plannerHole", { number: index + 1 }) }), uiEl("p", { text: text("routing.plannerPassageAt", { x1: Math.round(g.entry.xMm), y1: Math.round(g.entry.yMm), x2: Math.round(g.exit.xMm), y2: Math.round(g.exit.yMm) }) }));
+          if (required.existing) box.append(uiEl("p", { text: words.plannerExistingPassage }));
+          box.append(uiField(words.passageWidth, width), uiField(words.passageHeight, height), uiField(words.plannerConfirmPassage, check, { class: "routing-confirm-check" }));
           resultBox.append(box); confirmations.push({ required, width, height, check });
         }
         const accept = uiButton(words.plannerApply, { class: "ui-btn ui-btn--primary", attrs: { "data-routing-accept": "" }, on: { click: () => {

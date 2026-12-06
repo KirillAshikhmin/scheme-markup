@@ -3,7 +3,7 @@ import { routingPlannerCandidatePairs } from './plannerCandidates.js';
 import { markPlace, planFractionToMm, schemeAnchorOriginMm, pointInOutline, wallHeightOf, schemeAnchorOf, applyRoutingPatch } from '../model.js';
 import { routingInputStamp, routingIssue, routingConstraintValid, routingApplyProposal } from './model.js';
 import { calculatePowerSupplyPlacement } from './calculations.js';
-import { buildRoutingGeometry, routingFloorCrossings, routingPointWorld, routingEndpointFromMark, routingPassageStamp, routingCablePath, routingFloorStamp } from './geometry.js';
+import { buildRoutingGeometry, routingFloorCrossings, routingPointWorld, routingEndpointFromMark, routingPassageStamp, routingPassageFits, routingCablePath, routingFloorStamp } from './geometry.js';
 
 const routeEpsilon = .001;
 const routeIdOrder = (a, b) => Number(a.id) - Number(b.id);
@@ -389,10 +389,15 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
         }
       }
       if(result) for(const crossing of crossings) {
-        const same=(project.routingConstraints||[]).find(c=>c.kind==='passage'&&c.schemeId===crossing.schemeId&&c.geometry.wallId===crossing.geometry.wallId&&c.geometry.toSchemeId===crossing.geometry.toSchemeId&&[c.geometry.entry,c.geometry.exit].every(Boolean)&&[c.geometry.widthMm,c.geometry.heightMm].every(Number.isFinite)&&[c.geometry.entry,c.geometry.exit].every((position,i)=>{
-          const point=routingPointWorld(project,{schemeId:i?c.geometry.toSchemeId||c.schemeId:c.schemeId,position},{surfaces}).xyzMm;
-          return point&&routePolylineDistance([crossing.entry,crossing.exit],[point,point])<=Math.min(c.geometry.widthMm,c.geometry.heightMm)/2+routeEpsilon;
-        }));
+        const same=(project.routingConstraints||[]).find(c=>{
+          if(c.kind!=='passage'||![c.geometry.entry,c.geometry.exit].every(Boolean)||![c.geometry.widthMm,c.geometry.heightMm].every(Number.isFinite))return false;
+          const sameHost = crossing.geometry.wallId ? c.schemeId===crossing.schemeId && c.geometry.wallId===crossing.geometry.wallId
+            : !c.geometry.wallId && typeof c.geometry.toSchemeId==='string' && typeof crossing.geometry.toSchemeId==='string' && c.schemeId!==c.geometry.toSchemeId && crossing.schemeId!==crossing.geometry.toSchemeId && [c.schemeId,c.geometry.toSchemeId].includes(crossing.schemeId) && [c.schemeId,c.geometry.toSchemeId].includes(crossing.geometry.toSchemeId);
+          if(!sameHost)return false;
+          const entry=routingPointWorld(project,{schemeId:c.schemeId,position:c.geometry.entry},{surfaces}).xyzMm;
+          const exit=routingPointWorld(project,{schemeId:c.geometry.toSchemeId||c.schemeId,position:c.geometry.exit},{surfaces}).xyzMm;
+          return routingPassageFits([crossing.entry,crossing.exit],c,{entry,exit});
+        });
         crossing.existing=same||null;
         crossing.confirmed=!!(same?.confirmation.confirmed&&same.confirmation.geometryStamp===routingPassageStamp(project,same));
         crossing.key=same?'existing:'+same.id:routingInputStamp({schemeId:crossing.schemeId,geometry:crossing.geometry});
@@ -441,11 +446,31 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
       passageIds.set(crossing.key,record.id);
       if(!crossing.confirmed) {
         (put.routingConstraints ||= []).push(record);
-        proposal.requiredConfirmations.push({constraintId:record.id,kind:'passage',schemeId:record.schemeId,geometry:structuredClone(record.geometry),geometryStamp:routingPassageStamp(project,record)});
+        proposal.requiredConfirmations.push({constraintId:record.id,kind:'passage',schemeId:record.schemeId,geometry:structuredClone(record.geometry),geometryStamp:routingPassageStamp(project,record),...(existing?{existing:true}:{})});
       }
       return record.id;
     };
     const usedSegments=new Set(); const materialSegments=new Map(segments);
+    const fixedGeometryCache = new Map();
+    const existingFixedGeometry = (segment, systems) => {
+      const key=segment.id+'|'+systems.join(',');
+      if(fixedGeometryCache.has(key)) return fixedGeometryCache.get(key);
+      const passage=(project.routingConstraints||[]).find(c=>c.id===segment.passageId&&c.kind==='passage');
+      const actual=existingGeometry.get(segment.id),a=nodes.get(segment.fromNodeId),b=nodes.get(segment.toNodeId);
+      let result=null;
+      const entry=passage?.geometry.entry&&routingPointWorld(project,{schemeId:passage.schemeId,position:passage.geometry.entry},{surfaces}).xyzMm;
+      const exit=passage?.geometry.exit&&routingPointWorld(project,{schemeId:passage.geometry.toSchemeId||passage.schemeId,position:passage.geometry.exit},{surfaces}).xyzMm;
+      if(passage && [passage.geometry.widthMm,passage.geometry.heightMm].every(value=>Number.isFinite(value)&&value>0) && actual?.points?.length>=2 && a?.position && b?.position && routingPassageFits(actual.points,passage,{entry,exit})) {
+        const testProject={...shell,routingNodes:[{...a,host:undefined},{...b,host:undefined}],routingSegments:[segment],
+          routingCables:[{id:'1',from:{nodeId:a.id},to:{nodeId:b.id},walk:[{segmentId:segment.id,reverse:false}],roles:systems.map((system,index)=>({lineId:String(index+1),coreMap:[]})),status:'reserve'}],
+          routingLines:systems.map((system,index)=>({id:String(index+1),system})),
+          routingConstraints:[passage,...(project.routingConstraints||[]).filter(c=>c.kind==='forbiddenZone')]};
+        const checked=buildRoutingGeometry(testProject);
+        const pending=checked.problems.filter(issue=>['passage','passageStale'].includes(issue.code)&&issue.refs.some(ref=>ref.collection==='routingConstraints'&&ref.id===passage.id));
+        if(checked.problems.length===pending.length) result={...actual,from:routePointKey(a),crossings:pending.length?[{schemeId:passage.schemeId,geometry:passage.geometry,existing:passage,confirmed:false,key:'existing:'+passage.id}]:[]};
+      }
+      fixedGeometryCache.set(key,result);return result;
+    };
     for (const cable of cables) {
       phase='routing';
       await checkpoint(true);
@@ -503,18 +528,23 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
           for(const p of polygon) vertex({schemeId,position:{xMm:p.x+(p.x>=cx?1:-1),yMm:p.y+(p.y>=cy?1:-1),...mountPosition}});
         }
       }
-      const fixed=[];
+      const fixed=[]; const fixedNodes=new Map();
       for(const step of cable.walk) {
         const segment=segments.get(step.segmentId);if(!segment)continue;
         const local=[segment.fromNodeId,segment.toNodeId].some(id=>id!==cable.from.nodeId&&id!==cable.to.nodeId&&nodes.get(id)?.data?.heightOverride);
         if(!protectedSegment(segment)&&!local)continue;
         const a=nodes.get(step.reverse?segment.toNodeId:segment.fromNodeId),b=nodes.get(step.reverse?segment.fromNodeId:segment.toNodeId);
-        if(!a?.position || !b?.position || (!edgeGeometry(a,b,systems) || edgeGeometry(a,b,systems).crossings?.some(c=>!c.confirmed))) {proposal.diagnostics.push(routeIssue('plannerLocked','routingSegments',segment.id));continue;}
-        const first=vertex(a),last=vertex(b);fixed.push({first,last,id:segment.id});
+        let geometry=a?.position&&b?.position&&edgeGeometry(a,b,systems);
+        if(!geometry || geometry.crossings?.some(c=>!c.confirmed && c.existing?.id!==segment.passageId)) geometry=existingFixedGeometry(segment,systems);
+        if(!geometry) {proposal.diagnostics.push(routeIssue('plannerLocked','routingSegments',segment.id));continue;}
+        const first=vertex(a),last=vertex(b);
+        if ([ [first,a.id], [last,b.id] ].some(([key,id])=>fixedNodes.has(key)&&fixedNodes.get(key)!==id)) {proposal.diagnostics.push(routeIssue('plannerLocked','routingSegments',segment.id));continue;}
+        fixedNodes.set(first,a.id);fixedNodes.set(last,b.id);fixed.push({first,last,id:segment.id,geometry});
       }
       if(proposal.diagnostics.length > diagnosticStart) continue;
       const onMount=n=>n.position.zRef===mount.zRef && n.position.offsetMm===mount.offsetMm;
-      const fixedKeys=new Set(fixed.map(f=>routePairKey(f.first,f.last)));
+      const fixedByKey=new Map(fixed.map(f=>[routePairKey(f.first,f.last),f]));
+      const fixedKeys=new Set(fixedByKey.keys());
       if(fast) {const edge={a:start,b:end,key:routePairKey(start,end),geometry:direct,newMm:0,passages:0};vertices.get(start).edges.push(edge);vertices.get(end).edges.push(edge);}
       const list=fast?[]:[...vertices.values()].sort((a,b)=>a.key<b.key?-1:1);
       for await (const [i,j] of routingPlannerCandidatePairs(list,onMount,fixed,node=>routingPointWorld(project,node,{surfaces}).xyzMm,{epsilon:routeEpsilon,checkpoint})) {
@@ -526,10 +556,10 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
         const vertical=a.schemeId===b.schemeId && a.position.xMm===b.position.xMm && a.position.yMm===b.position.yMm;
         if(!(onMount(a)&&onMount(b)) && !vertical && !fixedKeys.has(routePairKey(a.key,b.key))) continue;
         if(mount.surface==='wall'&&!wallAllowed(a,b)&&!fixedKeys.has(routePairKey(a.key,b.key)))continue;
-        const geometry=edgeGeometry(a,b,systems); if(!geometry) continue;
+        const geometry=fixedByKey.get(routePairKey(a.key,b.key))?.geometry || edgeGeometry(a,b,systems); if(!geometry) continue;
         if(!distanceAllowed(geometry,systems,cable.id))continue;
         const shared=occupiedByKey.get(routePairKey(a.key,b.key))?.some(compatible);
-        const edge={a:a.key,b:b.key,key:routePairKey(a.key,b.key),geometry,newMm:shared?0:geometry.lengthMm,passages:(geometry.crossings||[]).filter(c=>!c.confirmed&&!passageIds.has(c.key)).length};
+        const edge={a:a.key,b:b.key,key:routePairKey(a.key,b.key),geometry,newMm:shared||fixedKeys.has(routePairKey(a.key,b.key))?0:geometry.lengthMm,passages:(geometry.crossings||[]).filter(c=>!c.confirmed&&!c.existing&&!passageIds.has(c.key)).length};
         a.edges.push(edge);b.edges.push(edge);
       }
       async function search(startKey,endKey) {
@@ -598,6 +628,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
         const locked=fixed.find(f=>routePairKey(f.first,f.last)===edge.key);
         if(locked) {
           const segment=segments.get(locked.id),edgePoints=edge.geometry.from===a.key?edge.geometry.points:[...edge.geometry.points].reverse();
+          for(const crossing of edge.geometry.crossings||[]) if(!crossing.confirmed) passageId(crossing);
           walk.push({segmentId:segment.id,reverse:routePointKey(nodes.get(segment.fromNodeId))!==a.key});usedSegments.add(segment.id);
           points.push(...(points.length?edgePoints.slice(1):edgePoints));spans.push({schemeId:a.schemeId,toSchemeId:b.schemeId,points:edgePoints});
           pendingOccupied.push({a,b,geometry:{...edge.geometry,points:edgePoints},systems});continue;
@@ -617,7 +648,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
           const previous=unique[j-1],current=unique[j];
           const asNode=event=>{const origin=schemeAnchorOriginMm(project,event.schemeId);return {schemeId:event.schemeId,position:{xMm:event.point.x-origin.x,yMm:event.point.y-origin.y,zRef:'absolute',offsetMm:event.point.z}};};
           const an=j===1?a:asNode(previous); const bn=j===unique.length-1?b:asNode(current);
-          const fromId=materialNode(an,i===0&&j===1?cable.from.nodeId:null),toId=materialNode(bn,i===routeEdges.length-1&&j===unique.length-1?cable.to.nodeId:null);
+          const fromId=materialNode(an,i===0&&j===1?cable.from.nodeId:j===1?fixedNodes.get(a.key):null),toId=materialNode(bn,i===routeEdges.length-1&&j===unique.length-1?cable.to.nodeId:j===unique.length-1?fixedNodes.get(b.key):null);
           const passage=crossingRanges.find(c=>previous.along>=c.from-routeEpsilon&&current.along<=c.to+routeEpsilon);
           const key=routePairKey(fromId,toId)+'|'+(passage?.id||'');
           let segment=physicalEdges.get(key)||(!passage?physicalEdges.get(routePairKey(fromId,toId)):null);

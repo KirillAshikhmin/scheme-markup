@@ -280,6 +280,25 @@ function threeFloorFixture() {
  return project;
 }
 
+test('заданный проектный межэтажный проход сохраняется и при обратном направлении', async () => {
+ const geometry=await import('../src/routing/geometry.js');
+ let project=threeFloorFixture();
+ project=model.applyRoutingPatch(project,{put:{routingNodes:[{...project.routingNodes[1],schemeId:'2',position:{xMm:1000,yMm:1000,zRef:'floor',offsetMm:0}}]},settings:{floorDatums:project.schemes.map((s,i)=>({schemeId:s.id,baseMm:i*4000,slabMm:200,alignmentConfirmed:true,geometryStamp:geometry.routingFloorStamp(project,s.id)}))}}).project;
+ const run=p=>planner.planRouting(planner.buildRoutingInput(p,{cableIds:['1']}).input,{});
+ const proposal=await run(project);assert.equal(proposal.status,'ready');
+ const accepted=model.applyRoutingProposal(project,{...proposal,confirmations:proposal.requiredConfirmations.map(c=>({constraintId:c.constraintId,confirmed:true,widthMm:100,heightMm:100}))});
+ assert.deepEqual(accepted.problems,[]);
+ const passage=accepted.project.routingConstraints.find(c=>c.kind==='passage'),segment=accepted.project.routingSegments.find(s=>s.passageId===passage.id),cable=accepted.project.routingCables[0];
+ const changed=model.applyRoutingPatch(accepted.project,{put:{routingConstraints:[{...passage,confirmation:{confirmed:false,status:'projected',source:'Проверить на объекте'}}],routingSegments:[{...segment,fromNodeId:segment.toNodeId,toNodeId:segment.fromNodeId,layout:{rows:[['1']],gapMm:5}}],routingCables:[{...cable,from:cable.to,to:cable.from,walk:[...cable.walk].reverse().map(step=>({...step,reverse:step.segmentId===segment.id?step.reverse:!step.reverse}))}]}});
+ assert.deepEqual(changed.problems,[]);
+ const reversed=await run(changed.project);
+ assert.equal(reversed.status,'ready',JSON.stringify(reversed.diagnostics));
+ assert.deepEqual(reversed.requiredConfirmations.map(row=>[row.constraintId,row.existing]),[[passage.id,true]]);
+ const wrongFloor=structuredClone(changed.project);
+ wrongFloor.routingConstraints.find(c=>c.id===passage.id).geometry.toSchemeId='3';
+ assert.equal((await run(wrongFloor)).status,'blocked','проход к другому этажу не заменяет нужный');
+});
+
 test('F1 G1: маршрут 1→3 требует каждый промежуточный уровень, проход и его ограничения',async()=>{
  const geometry=await import('../src/routing/geometry.js');
  let project=threeFloorFixture();

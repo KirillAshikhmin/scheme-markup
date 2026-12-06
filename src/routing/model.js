@@ -495,12 +495,13 @@ export function routingApplyProposal(project,proposal,applyPatch) {
   for(const required of proposal.requiredConfirmations||[]) {
     const confirmation=proposal.confirmations?.find(c=>c.constraintId===required.constraintId);
     if(!confirmation?.confirmed || ![confirmation.widthMm,confirmation.heightMm].every(n=>Number.isFinite(n)&&n>0)) return fail('plannerConfirmation');
+    if(required.existing && (confirmation.widthMm!==required.geometry.widthMm || confirmation.heightMm!==required.geometry.heightMm)) return fail('plannerConfirmation');
     const passage=patch.put?.routingConstraints?.find(c=>c.id===required.constraintId);
     if(!passage) return fail('plannerChanged');
     passage.geometry={...passage.geometry,widthMm:confirmation.widthMm,heightMm:confirmation.heightMm};
     const context=JSON.parse(required.geometryStamp.slice("routing:1:".length));
     context.geometry=passage.geometry;
-    passage.confirmation={confirmed:true,geometryStamp:routingInputStamp(context)};
+    passage.confirmation={...passage.confirmation,confirmed:true,geometryStamp:routingInputStamp(context)};
   }
   const result=applyPatch(project,patch,{expectedStamp:proposal.sourceStamp});
   if(result.problems.length) return result;

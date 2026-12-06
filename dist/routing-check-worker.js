@@ -1916,12 +1916,13 @@ const patch=structuredClone(proposal.patch);
 for(const required of proposal.requiredConfirmations||[]) {
 const confirmation=proposal.confirmations?.find(c=>c.constraintId===required.constraintId);
 if(!confirmation?.confirmed || ![confirmation.widthMm,confirmation.heightMm].every(n=>Number.isFinite(n)&&n>0)) return fail('plannerConfirmation');
+if(required.existing && (confirmation.widthMm!==required.geometry.widthMm || confirmation.heightMm!==required.geometry.heightMm)) return fail('plannerConfirmation');
 const passage=patch.put?.routingConstraints?.find(c=>c.id===required.constraintId);
 if(!passage) return fail('plannerChanged');
 passage.geometry={...passage.geometry,widthMm:confirmation.widthMm,heightMm:confirmation.heightMm};
 const context=JSON.parse(required.geometryStamp.slice("routing:1:".length));
 context.geometry=passage.geometry;
-passage.confirmation={confirmed:true,geometryStamp:routingInputStamp(context)};
+passage.confirmation={...passage.confirmation,confirmed:true,geometryStamp:routingInputStamp(context)};
 }
 const result=applyPatch(project,patch,{expectedStamp:proposal.sourceStamp});
 if(result.problems.length) return result;
@@ -6542,10 +6543,10 @@ plannerCancelled:"Поиск отменён. Исходные кабели и в
 plannerPreview:"Предложение показано пунктиром; прежние маршруты сохранены до применения.",plannerHint:"Отметьте физические кабели. Общий коридор не соединяет жилы; подключения и паспорта сохраняются.",
 plannerProfile:"Способ прокладки",plannerProfiles:{ existing:"Профиль каждой линии",floor:"По полу",ceiling:"По потолку",wall:"По стенам" },
 plannerChoose:"Выбранные кабели",plannerAll:"Выбрать все видимые",plannerNone:"Снять выбор",plannerSelectedCount:"Выбрано: {count}",plannerList:"Список кабелей",plannerRoute:"{label}: {before} → {after} м",
-plannerCost:"Новый коридор {length} м · новые проходы {passages} · повороты {bends}",plannerUnrouted:"Нет пути: {label}. Проверьте ограничения и места в сохранённых полосах или измените выбор.",
-plannerUnroutedCount:"Не найдено маршрутов: {count}",plannerUnroutedHint:"Проверьте ограничения и места в сохранённых полосах или измените выбор.",
+plannerCost:"Новый коридор {length} м · новые проходы {passages} · повороты {bends}",plannerUnrouted:"Нет пути: {label}. Проверьте проходы, ограничения и места в сохранённых полосах или измените выбор.",
+plannerUnroutedCount:"Не найдено маршрутов: {count}",plannerUnroutedHint:"Проверьте проходы, ограничения и места в сохранённых полосах или измените выбор.",
 plannerSegmentIssue:"Участок {id} · {message}",plannerLockedGroup:"Участок {id} · проверить · кабелей: {count}",plannerUnknownGroup:"Участок {id} · нет геометрии · кабелей: {count}",plannerShowSegment:"Показать участок",plannerOutsideSelection:"вне выбора",
-plannerConfirmations:"Предлагаемые проходы",plannerPassageAt:"Вход ({x1}; {y1}) → выход ({x2}; {y2}), мм",plannerHole:"Проход {number}",
+plannerConfirmations:"Проходы для подтверждения",plannerPassageAt:"Вход ({x1}; {y1}) → выход ({x2}; {y2}), мм",plannerHole:"Проход {number}",plannerConfirmPassage:"Подтверждаю место и размеры прохода",plannerExistingPassage:"Подтверждаются место и размеры прохода для всех его кабелей. Вместимость и разрешение проверяются отдельно; размеры меняются в карточке.",
 plannerGeometryOnly:"Подтверждение относится к маршруту и проходам. Электрическая проверка не выполнялась.",
 panelActions:"Действия с кабелями",title:"Кабели",zoomOut:"Отдалить",zoomIn:"Приблизить",create:"Создать линию",newLine:"Новая линия",empty:"Физических кабелей пока нет. Укажите источник и получателей на измеренном плане.",
 source:"Источник",recipient:"Получатель",addRecipient:"+ Получатель",label:"Обозначение",system:"Система",status:"Состояние",connected:"Подключено",reserve:"Резерв",manual:"Точка по координатам",mark:"Метка на плане",pick:"Указать на плане",picking:"Выберите точку на плане",x:"X, мм",y:"Y, мм",height:"Высота от пола, мм",localBase:"Пол 0 — локальная база этой схемы. Координаты — от начала чертежа.",
