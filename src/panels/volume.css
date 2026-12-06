@@ -202,6 +202,8 @@
   width: min(420px, calc(100% - 24px));
   max-height: 46%;
   z-index: 2;
+  /* Прокрутка карточки не уходит на поле: докрутили до края — дальше стоит. */
+  overscroll-behavior: contain;
 }
 
 .mark-card--volume[hidden] {

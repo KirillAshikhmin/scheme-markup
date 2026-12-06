@@ -5535,6 +5535,11 @@ function createVolume({ api, hosts }) {
    * сквозь плиту нельзя.
    */
   function onWheel(event) {
+    // Карточка метки лежит поверх поля и сама прокручивается (`overflow: auto`).
+    // Курсор над ней — колесо и два пальца тачпада листают карточку, а не
+    // двигают сцену: иначе длинный комментарий не дочитать. Щипок (он приходит
+    // с `ctrlKey`) остаётся приближением сцены, как и над остальным полем.
+    if (!event.ctrlKey && event.target && card.contains(event.target)) return;
     if (view !== "around") return;
     event.preventDefault();
     const step = gestureWheel(event, wheelStreak);
