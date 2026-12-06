@@ -349,7 +349,12 @@ function mountRouting(host, api) {
         if (getState().project !== before) { error.textContent = words.problems.stale; return; }
         if (proposal.status === "cancelled") { progress.textContent = words.plannerCancelled; return; }
         for (const issue of proposal.diagnostics) resultBox.append(uiButton(issueText(issue), { class: "ui-btn routing-error", on: { click: () => focusIssue(issue) } }));
-        for (const pair of proposal.unrouted) resultBox.append(uiEl("p", { class: "routing-error", text: text("routing.plannerUnrouted", { label: before.routingCables.find(c => c.id === pair.cableId)?.label || pair.cableId }) }));
+        const unroutedLabel = pair => before.routingCables.find(cable => cable.id === pair.cableId)?.label || pair.cableId;
+        if (proposal.unrouted.length === 1) resultBox.append(uiEl("p", { class: "routing-error", text: text("routing.plannerUnrouted", { label: unroutedLabel(proposal.unrouted[0]) }) }));
+        else if (proposal.unrouted.length > 1) resultBox.append(uiEl("details", { class: "routing-error", attrs: { "data-routing-unrouted": "" } }, [
+          uiEl("summary", { text: text("routing.plannerUnroutedCount", { count: proposal.unrouted.length }) }),
+          uiEl("p", { text: words.plannerUnroutedHint }), ...proposal.unrouted.map(pair => uiEl("p", { text: unroutedLabel(pair) })),
+        ]));
         if (proposal.status !== "ready") { progress.textContent = words.problems.plannerBlocked; return; }
         proposed = proposal; paint(); progress.textContent = words.plannerPreview;
         const millimetres = value => Number.isFinite(value) ? new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(value / 1000) : words.unknown;

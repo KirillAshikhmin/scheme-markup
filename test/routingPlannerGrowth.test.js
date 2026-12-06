@@ -43,3 +43,54 @@ test('отмена и лимит ресурсов возвращают диаг�
   assert.equal(input.selection.cableIds.length,1000);
   assert.equal(limited.unrouted.length,1000,'лимит сообщает весь незавершённый набор');
 });
+
+test('множество чужих вершин на других высотах не тратит лимит на невозможные пары', async () => {
+  let project = fixture();
+  const end = x => ({ schemeId: '1', label: 'Другая линия', position: { xMm: x, yMm: 8000, zRef: 'ceiling', offsetMm: 0 } });
+  project = model.createRoutingLine(project, { label: 'Другие кабели', system: 'power', source: end(7000),
+    recipients: Array.from({ length: 60 }, (_, i) => end(7100 + i * 10)) }).project;
+  assert.equal(project.routingCables.length, 61);
+  assert.ok(project.routingCables.slice(1).every(cable => cable.walk.length > 0));
+  project = model.applyRoutingPatch(project, { put: { routingCables: [{ ...project.routingCables[0], walk: [] }] }, remove: { routingSegments: ['1'] } }).project;
+  const result = await planRouting(buildRoutingInput(project, { cableIds: ['1'] }).input, { maxOperations: 1000 });
+  assert.equal(result.status, 'ready');
+  assert.equal(result.preview.routes.length, 1);
+  assert.equal(result.preview.routes[0].lengthMm, 5000);
+});
+
+test('ход поиска учитывает обработанный кабель, даже если путь для него не найден', async () => {
+  let project = fixture();
+  project = model.applyRoutingPatch(project, { put: { routingConstraints: [{ id: '1', kind: 'forbiddenZone', schemeId: '1',
+    geometry: { pointsMm: [{ x: 0, y: 0 }, { x: 10000, y: 0 }, { x: 10000, y: 10000 }, { x: 0, y: 10000 }] },
+    settings: { fullHeight: true }, confirmation: {} }] } }).project;
+  const progress = [];
+  const result = await planRouting(buildRoutingInput(project, { cableIds: ['1'] }).input, { onProgress: value => progress.push(value) });
+  assert.equal(result.status, 'blocked');
+  assert.equal(result.unrouted.length, 1);
+  assert.ok(progress.some(value => value.phase === 'routing' && value.completed === 1 && value.total === 1), 'обработанный без пути кабель отражён в ходе поиска');
+});
+
+test('прерванный кабель не объявляется обработанным', async () => {
+  const project = fixture(), controller = new AbortController(), progress = [];
+  const result = await planRouting(buildRoutingInput(project, { cableIds: ['1'] }).input, {
+    signal: controller.signal,
+    onProgress: value => { progress.push(value); if (value.phase === 'routing' && value.completed === 0) controller.abort(); },
+  });
+  assert.equal(result.status, 'cancelled');
+  assert.equal(result.patch, null);
+  assert.ok(!progress.some(value => value.completed > 0));
+});
+
+test('отмена после первого результата не возвращает частичный patch', async () => {
+  let project = fixture();
+  project = model.applyRoutingPatch(project, { put: { routingCables: [{ ...project.routingCables[0], id: '2', label: 'Второй кабель' }] } }).project;
+  const before = JSON.stringify(project), controller = new AbortController();
+  const result = await planRouting(buildRoutingInput(project, { cableIds: ['1', '2'] }).input, {
+    signal: controller.signal,
+    onProgress: value => { if (value.phase === 'routing' && value.completed === 1) controller.abort(); },
+  });
+  assert.equal(result.status, 'cancelled');
+  assert.equal(result.patch, null);
+  assert.equal(result.unrouted.length, 2);
+  assert.equal(JSON.stringify(project), before);
+});

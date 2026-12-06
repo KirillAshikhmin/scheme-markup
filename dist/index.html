@@ -8078,7 +8078,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5173209;
+    var PAGE_BYTES = 5177423;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -15176,6 +15176,7 @@ plannerPreview:"Предложение показано пунктиром; пр
 plannerProfile:"Способ прокладки",plannerProfiles:{ existing:"Профиль каждой линии",floor:"По полу",ceiling:"По потолку",wall:"По стенам" },
 plannerChoose:"Выбранные кабели",plannerAll:"Выбрать все видимые",plannerNone:"Снять выбор",plannerSelectedCount:"Выбрано: {count}",plannerList:"Список кабелей",plannerRoute:"{label}: {before} → {after} м",
 plannerCost:"Новый коридор {length} м · новые проходы {passages} · повороты {bends}",plannerUnrouted:"Нет пути: {label}. Уточните ограничения или снимите выбор и постройте заново.",
+plannerUnroutedCount:"Не найдено маршрутов: {count}",plannerUnroutedHint:"Уточните ограничения или снимите выбор и постройте заново.",
 plannerConfirmations:"Предлагаемые проходы",plannerPassageAt:"Вход ({x1}; {y1}) → выход ({x2}; {y2}), мм",plannerHole:"Проход {number}",
 plannerGeometryOnly:"Подтверждение относится к маршруту и проходам. Электрическая проверка не выполнялась.",
 panelActions:"Действия с кабелями",title:"Кабели",zoomOut:"Отдалить",zoomIn:"Приблизить",create:"Создать линию",newLine:"Новая линия",empty:"Физических кабелей пока нет. Укажите источник и получателей на измеренном плане.",
@@ -83008,6 +83009,88 @@ content.append(uiEl("p",{ class:"routing-trace-total",attrs:{ "data-routing-trac
 render(); modal = terminalUiMount(api,{ title:w.traceTitle,body,kind:"trace" }); return modal;
 }
 
+// src/routing/plannerCandidates.js
+const candidatePairKey = (a,b) => a < b ? a + '>' + b :b + '>' + a;
+async function* routingPlannerCandidatePairs(list,onMount,fixed,pointWorld,{ epsilon = .001,checkpoint = null } = {}) {
+const mountedByScheme = new Map();
+const vertical = new Map();
+const fixedAfter = new Map();
+const indices = new Map(list.map((vertex,index) => [vertex.key,index]));
+const schemes = new Set(list.map(vertex => vertex.schemeId));
+const mounted = list.map(onMount);
+const worlds = new Map();
+const global = new Map();
+const globalMounted = [];
+let useFallback = false;
+const tick = async () => { if (checkpoint) await checkpoint(); };
+const world = index => {
+if (!worlds.has(index)) worlds.set(index,pointWorld(list[index]));
+return worlds.get(index);
+};
+const column = vertex => JSON.stringify([vertex.schemeId,vertex.position.xMm,vertex.position.yMm]);
+const bucket = (x,y) => x + '/' + y;
+const locked = new Set();
+for (const pair of fixed) {
+const key = candidatePairKey(pair.first,pair.last);
+locked.add(key);
+let first = indices.get(pair.first),last = indices.get(pair.last);
+if (first === undefined || last === undefined || first === last) continue;
+if (first > last) [first,last] = [last,first];
+if (!fixedAfter.has(first)) fixedAfter.set(first,[]);
+fixedAfter.get(first).push(last);
+}
+for (let i = 0; i < list.length; i++) {
+await tick();
+const vertex = list[i],col = column(vertex);
+if (!vertical.has(col)) vertical.set(col,[]);
+vertical.get(col).push(i);
+if (!mounted[i]) continue;
+if (!mountedByScheme.has(vertex.schemeId)) mountedByScheme.set(vertex.schemeId,[]);
+mountedByScheme.get(vertex.schemeId).push(i);
+if (schemes.size < 2) continue;
+const point = world(i);
+if (!point) continue;
+globalMounted.push(i);
+const x = Math.floor(point.x / epsilon),y = Math.floor(point.y / epsilon);
+if (![x,y].every(Number.isFinite) || Math.max(Math.abs(x),Math.abs(y)) > 2 ** 42) { useFallback = true; continue; }
+const key = bucket(x,y);
+if (!global.has(key)) global.set(key,[]);
+global.get(key).push(i);
+}
+for (let i = 0; i < list.length; i++) {
+await tick();
+const a = list[i],next = new Set(fixedAfter.get(i) || []);
+for (const j of vertical.get(column(a)) || []) if (j > i) next.add(j);
+if (mounted[i]) {
+for (const j of mountedByScheme.get(a.schemeId) || []) if (j > i) next.add(j);
+if (schemes.size > 1) {
+const point = world(i);
+if (point) {
+if (useFallback) {
+for (const j of globalMounted) if (j > i && list[j].schemeId !== a.schemeId) next.add(j);
+} else {
+const x = Math.floor(point.x / epsilon),y = Math.floor(point.y / epsilon);
+for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
+for (const j of global.get(bucket(x + dx,y + dy)) || []) if (j > i && list[j].schemeId !== a.schemeId) next.add(j);
+}
+}
+}
+}
+}
+for (const j of [...next].sort((a,b) => a - b)) {
+await tick();
+const b = list[j];
+if (a.schemeId !== b.schemeId) {
+const first = world(i),last = world(j);
+if (!first || !last || Math.hypot(first.x - last.x,first.y - last.y) > epsilon) continue;
+}
+const sameColumn = a.schemeId === b.schemeId && a.position.xMm === b.position.xMm && a.position.yMm === b.position.yMm;
+if (!(mounted[i] && mounted[j]) && !sameColumn && !locked.has(candidatePairKey(a.key,b.key))) continue;
+yield [i,j];
+}
+}
+}
+
 // src/routing/planner.js
 const routeEpsilon = .001;
 const routeIdOrder = (a,b) => Number(a.id) - Number(b.id);
@@ -83424,6 +83507,9 @@ const usedSegments=new Set(); const materialSegments=new Map(segments);
 for (const cable of cables) {
 phase='routing';
 await checkpoint(true);
+let interrupted = false;
+const attempted = proposal.diagnostics.length === 0;
+try {
 const mount=methods.get(cable.id),systems=systemsOf(cable),vertices=new Map();
 const mountPosition={zRef:mount.zRef,offsetMm:mount.offsetMm};
 function vertex(node) {
@@ -83487,8 +83573,7 @@ const onMount=n=>n.position.zRef===mount.zRef && n.position.offsetMm===mount.off
 const fixedKeys=new Set(fixed.map(f=>routePairKey(f.first,f.last)));
 if(fast) {const edge={a:start,b:end,key:routePairKey(start,end),geometry:direct,newMm:0,passages:0};vertices.get(start).edges.push(edge);vertices.get(end).edges.push(edge);}
 const list=fast?[]:[...vertices.values()].sort((a,b)=>a.key<b.key?-1:1);
-for(let i=0;i<list.length;i++) for(let j=i+1;j<list.length;j++) {
-await checkpoint();
+for await (const [i,j] of routingPlannerCandidatePairs(list,onMount,fixed,node=>routingPointWorld(project,node,{surfaces}).xyzMm,{epsilon:routeEpsilon,checkpoint})) {
 const a=list[i],b=list[j];
 if(a.schemeId!==b.schemeId) {
 const first=routingPointWorld(project,a,{surfaces}).xyzMm,last=routingPointWorld(project,b,{surfaces}).xyzMm;
@@ -83601,7 +83686,16 @@ if(faults.length) {proposal.unrouted.push({cableId:cable.id,from:cable.from,to:c
 put.routingCables.push(candidateCable);
 routeCost[2]=points.slice(2).reduce((sum,p,i)=>sum+routeTurn(points[i],points[i+1],p),0);
 proposal.preview.routes.push({cableId:cable.id,lengthMm:routeCost[3],cost:routeCost,points,spans});
+} catch (error) {
+interrupted = true;
+throw error;
+} finally {
+if (!interrupted && attempted) {
 completed++;
+onProgress?.({ completed,total,operations,phase,chunkMs:performance.now() - sliceStart });
+if (signal?.aborted) throw 'cancelled';
+}
+}
 }
 if(proposal.unrouted.length || proposal.diagnostics.length) {proposal.status='blocked';return proposal;}
 phase='seal';
@@ -103367,7 +103461,12 @@ setBuildDisabled(false);
 if (getState().project !== before) { error.textContent = words.problems.stale; return; }
 if (proposal.status === "cancelled") { progress.textContent = words.plannerCancelled; return; }
 for (const issue of proposal.diagnostics) resultBox.append(uiButton(issueText(issue),{ class:"ui-btn routing-error",on:{ click:() => focusIssue(issue) } }));
-for (const pair of proposal.unrouted) resultBox.append(uiEl("p",{ class:"routing-error",text:text("routing.plannerUnrouted",{ label:before.routingCables.find(c => c.id === pair.cableId)?.label || pair.cableId }) }));
+const unroutedLabel = pair => before.routingCables.find(cable => cable.id === pair.cableId)?.label || pair.cableId;
+if (proposal.unrouted.length === 1) resultBox.append(uiEl("p",{ class:"routing-error",text:text("routing.plannerUnrouted",{ label:unroutedLabel(proposal.unrouted[0]) }) }));
+else if (proposal.unrouted.length > 1) resultBox.append(uiEl("details",{ class:"routing-error",attrs:{ "data-routing-unrouted":"" } },[
+uiEl("summary",{ text:text("routing.plannerUnroutedCount",{ count:proposal.unrouted.length }) }),
+uiEl("p",{ text:words.plannerUnroutedHint }),...proposal.unrouted.map(pair => uiEl("p",{ text:unroutedLabel(pair) })),
+]));
 if (proposal.status !== "ready") { progress.textContent = words.problems.plannerBlocked; return; }
 proposed = proposal; paint(); progress.textContent = words.plannerPreview;
 const millimetres = value => Number.isFinite(value) ? new Intl.NumberFormat("ru-RU",{ maximumFractionDigits:3 }).format(value / 1000) :words.unknown;

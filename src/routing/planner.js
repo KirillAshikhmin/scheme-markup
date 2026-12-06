@@ -1,4 +1,5 @@
 import { routingSeparationBetween, routingSharedSpan } from "./networkData.js";
+import { routingPlannerCandidatePairs } from './plannerCandidates.js';
 import { markPlace, planFractionToMm, schemeAnchorOriginMm, pointInOutline, wallHeightOf, schemeAnchorOf, applyRoutingPatch } from '../model.js';
 import { routingInputStamp, routingIssue, routingConstraintValid, routingApplyProposal } from './model.js';
 import { calculatePowerSupplyPlacement } from './calculations.js';
@@ -430,6 +431,9 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
     for (const cable of cables) {
       phase='routing';
       await checkpoint(true);
+      let interrupted = false;
+      const attempted = proposal.diagnostics.length === 0;
+      try {
       const mount=methods.get(cable.id),systems=systemsOf(cable), vertices=new Map();
       const mountPosition={zRef:mount.zRef,offsetMm:mount.offsetMm};
       function vertex(node) {
@@ -495,8 +499,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
       const fixedKeys=new Set(fixed.map(f=>routePairKey(f.first,f.last)));
       if(fast) {const edge={a:start,b:end,key:routePairKey(start,end),geometry:direct,newMm:0,passages:0};vertices.get(start).edges.push(edge);vertices.get(end).edges.push(edge);}
       const list=fast?[]:[...vertices.values()].sort((a,b)=>a.key<b.key?-1:1);
-      for(let i=0;i<list.length;i++) for(let j=i+1;j<list.length;j++) {
-        await checkpoint();
+      for await (const [i,j] of routingPlannerCandidatePairs(list,onMount,fixed,node=>routingPointWorld(project,node,{surfaces}).xyzMm,{epsilon:routeEpsilon,checkpoint})) {
         const a=list[i],b=list[j];
         if(a.schemeId!==b.schemeId) {
           const first=routingPointWorld(project,a,{surfaces}).xyzMm,last=routingPointWorld(project,b,{surfaces}).xyzMm;
@@ -613,7 +616,16 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
       put.routingCables.push(candidateCable);
       routeCost[2]=points.slice(2).reduce((sum,p,i)=>sum+routeTurn(points[i],points[i+1],p),0);
       proposal.preview.routes.push({cableId:cable.id,lengthMm:routeCost[3],cost:routeCost,points,spans});
-      completed++;
+      } catch (error) {
+        interrupted = true;
+        throw error;
+      } finally {
+        if (!interrupted && attempted) {
+          completed++;
+          onProgress?.({ completed, total, operations, phase, chunkMs: performance.now() - sliceStart });
+          if (signal?.aborted) throw 'cancelled';
+        }
+      }
     }
     if(proposal.unrouted.length || proposal.diagnostics.length) {proposal.status='blocked';return proposal;}
     phase='seal';

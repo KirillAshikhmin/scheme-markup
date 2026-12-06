@@ -2466,6 +2466,7 @@ export const strings = {
     plannerProfile: "Способ прокладки", plannerProfiles: { existing: "Профиль каждой линии", floor: "По полу", ceiling: "По потолку", wall: "По стенам" },
     plannerChoose: "Выбранные кабели", plannerAll: "Выбрать все видимые", plannerNone: "Снять выбор", plannerSelectedCount: "Выбрано: {count}", plannerList: "Список кабелей", plannerRoute: "{label}: {before} → {after} м",
     plannerCost: "Новый коридор {length} м · новые проходы {passages} · повороты {bends}", plannerUnrouted: "Нет пути: {label}. Уточните ограничения или снимите выбор и постройте заново.",
+    plannerUnroutedCount: "Не найдено маршрутов: {count}", plannerUnroutedHint: "Уточните ограничения или снимите выбор и постройте заново.",
     plannerConfirmations: "Предлагаемые проходы", plannerPassageAt: "Вход ({x1}; {y1}) → выход ({x2}; {y2}), мм", plannerHole: "Проход {number}",
     plannerGeometryOnly: "Подтверждение относится к маршруту и проходам. Электрическая проверка не выполнялась.",
     panelActions: "Действия с кабелями", title: "Кабели", zoomOut: "Отдалить", zoomIn: "Приблизить", create: "Создать линию", newLine: "Новая линия", empty: "Физических кабелей пока нет. Укажите источник и получателей на измеренном плане.",
