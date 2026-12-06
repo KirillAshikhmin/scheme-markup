@@ -136,6 +136,13 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
     const nodes = new Map((project.routingNodes || []).map(n => [n.id, structuredClone(n)]));
     const lines = new Map((project.routingLines || []).map(l => [l.id, l]));
     const segments = new Map((project.routingSegments || []).map(s => [s.id, s]));
+    // Подпись принятого решения охватывает весь путь обоих кабелей, а не
+    // только непосредственно пересекающиеся участки.
+    const acceptedDecisions = (project.routingDecisions || []).filter(decision => decision.project?.status === 'accepted');
+    const decidedCables = new Set(acceptedDecisions.flatMap(decision => decision.cableIds || []));
+    const decidedSegments = new Set(acceptedDecisions.flatMap(decision => decision.segmentIds || []));
+    for (const cable of project.routingCables || []) if (decidedCables.has(cable.id)) for (const step of cable.walk) decidedSegments.add(step.segmentId);
+    const protectedSegment = segment => !!segment && (segment.locked || !!segment.layout || decidedSegments.has(segment.id));
     const endpointIds = new Set(cables.flatMap(c => [c.from.nodeId, c.to.nodeId]));
     const nodeUpdates = new Map();
     for (const id of [...endpointIds, ...(selection.draftIds || [])]) {
@@ -267,7 +274,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
       for(const target of order.slice(1)) {
         const cable=byTarget.get(endpointKey(target)),source=parent.get(endpointKey(target));
         if(sameEnd(cable.from,source)) continue;
-        const incompatible=cable.walk.some(step=>segments.get(step.segmentId)?.locked) || cable.roles[0].coreMap.some(core=>core.from&&!sameEnd(core.from,cable.from)||core.to&&!sameEnd(core.to,cable.to));
+        const incompatible=decidedCables.has(cable.id) || cable.walk.some(step=>protectedSegment(segments.get(step.segmentId))) || cable.roles[0].coreMap.some(core=>core.from&&!sameEnd(core.from,cable.from)||core.to&&!sameEnd(core.to,cable.to));
         if(incompatible) {proposal.diagnostics.push(routeIssue('plannerConnections','routingCables',cable.id));continue;}
         const roles=cable.roles.map(role=>({...role,coreMap:role.coreMap.map(core=>({...core,...(core.from?{from:{...core.from,...source}}:{}),...(core.to?{to:{...core.to,...target}}:{})}))}));
         const next={...cable,from:{...source},to:{...target},roles};
@@ -319,7 +326,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
     const physicalEdges = new Map();
     for(const segment of segments.values()) {const key=routePairKey(segment.fromNodeId,segment.toNodeId);physicalEdges.set(key+'|'+(segment.passageId||''),segment);if(!segment.passageId)physicalEdges.set(key,segment);}
     const occupied = []; const occupiedByKey=new Map(); const occupiedSpatial=routeSpatialIndex();
-    const occupy=span=>{occupied.push(span);occupiedSpatial.add(span,span.geometry.points);const key=routePairKey(routePointKey(span.a),routePointKey(span.b));if(!occupiedByKey.has(key)) occupiedByKey.set(key,[]);occupiedByKey.get(key).push(span);};
+    const occupy=span=>{occupied.push(span);if(!span.reusableOnly) occupiedSpatial.add(span,span.geometry.points);const key=routePairKey(routePointKey(span.a),routePointKey(span.b));if(!occupiedByKey.has(key)) occupiedByKey.set(key,[]);occupiedByKey.get(key).push(span);};
     const systemsCache=new Map();
     const systemsOf = cable => {if(!systemsCache.has(cable.id)) systemsCache.set(cable.id,[...new Set(cable.roles.map(r=>lines.get(r.lineId)?.system).filter(Boolean))]);return systemsCache.get(cable.id);};
     const differentSystems = (a,b) => a.some(x=>b.some(y=>x!==y));
@@ -328,7 +335,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
       proposal.diagnostics.push(routingIssue('distanceMissing','systemDistanceMm'));proposal.status='blocked';return proposal;
     }
     for(const cable of cables) {const systems=systemsOf(cable);if(systems.some((a,i)=>systems.slice(i+1).some(b=>routingSeparationBetween(project,[a],[b]).sharedCable==="forbidden")))proposal.diagnostics.push(routeIssue("sharedCableForbidden","routingCables",cable.id));}
-    for (const segment of segments.values()) if(segment.locked && [segment.fromNodeId,segment.toNodeId].some(id=>nodeUpdates.has(id))) proposal.diagnostics.push(routeIssue('plannerLocked','routingSegments',segment.id));
+    for (const segment of segments.values()) if(protectedSegment(segment) && [segment.fromNodeId,segment.toNodeId].some(id=>nodeUpdates.has(id))) proposal.diagnostics.push(routeIssue('plannerLocked','routingSegments',segment.id));
     if(proposal.diagnostics.length) {proposal.status='blocked';return proposal;}
     const edgeCache = new Map();
     const edgeGeometry = (a,b,systems) => {
@@ -396,14 +403,18 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
       if(edgeCache.size>=maxEdges) throw 'resourceLimit';
       edgeCache.set(key,result); return result;
     };
-    // Existing acceptable corridors remain available even when their physical cable is not selected.
+    // Старый путь выбранного кабеля можно использовать повторно, но он не
+    // должен блокировать совместную перепрокладку других выбранных линий.
+    // Ручные раскладки и принятые решения остаются на своих участках.
     phase='corridors';
     for (const cable of project.routingCables || []) for(const step of cable.walk) {
       await checkpoint();
       const segment=segments.get(step.segmentId),a=segment&&nodes.get(segment.fromNodeId),b=segment&&nodes.get(segment.toNodeId);
       if(!a?.position || !b?.position) continue;
       const geometry=edgeGeometry(a,b,systemsOf(cable));
-      if(geometry && !geometry.crossings?.some(c=>!c.confirmed)) occupy({a,b,geometry,systems:systemsOf(cable)});
+      const manualHeight = [segment.fromNodeId,segment.toNodeId].some(id=>id!==cable.from.nodeId&&id!==cable.to.nodeId&&nodes.get(id)?.data?.heightOverride);
+      const reusableOnly = selected.has(cable.id) && !protectedSegment(segment) && !manualHeight;
+      if(geometry && !geometry.crossings?.some(c=>!c.confirmed)) occupy({a,b,geometry,systems:systemsOf(cable),reusableOnly});
     }
     function materialNode(node, preferred) {
       if(preferred) { if(nodeUpdates.has(preferred)) return preferred; return preferred; }
@@ -432,7 +443,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
       phase='routing';
       await checkpoint(true);
       let interrupted = false;
-      const attempted = proposal.diagnostics.length === 0;
+      const diagnosticStart = proposal.diagnostics.length;
       try {
       const mount=methods.get(cable.id),systems=systemsOf(cable), vertices=new Map();
       const mountPosition={zRef:mount.zRef,offsetMm:mount.offsetMm};
@@ -458,7 +469,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
         if(!point.xyzMm) proposal.diagnostics.push(...point.problems);
         else if(mount.zRef==='floor' && !routeOnSurface({x:node.position.xMm,y:node.position.yMm},{x:node.position.xMm,y:node.position.yMm},floors.get(node.schemeId).surfaces,'hasFloor')) proposal.diagnostics.push(routeIssue('plannerSurface','routingCables',cable.id));
       }
-      if(proposal.diagnostics.length) continue;
+      if(proposal.diagnostics.length > diagnosticStart) continue;
       for (const c of project.routingConstraints||[]) if(c.kind==='requiredPoint' && [from.schemeId,to.schemeId].includes(c.schemeId) && (!c.settings.system || systems.includes(c.settings.system))) {
         const node=c.geometry.nodeId?nodes.get(c.geometry.nodeId):{schemeId:c.schemeId,position:c.geometry.position};
         if(node?.position) must.push(vertex(node)); else proposal.diagnostics.push(routeIssue('position','routingConstraints',c.id));
@@ -467,7 +478,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
       const direct=edgeGeometry(from,to,systems);
       // A straight, already occupied corridor reaches the lexicographic lower bound
       // (0 new mm, 0 holes, 0 bends, Euclidean length). No quadratic graph is needed.
-      const fast=(mount.surface!=='wall'||wallAllowed(from,to)) && must.length===1 && mountStart===start && mountEnd===end && direct?.points.length===2 && !direct.crossings?.length && !cable.walk.some(step=>{const s=segments.get(step.segmentId);return s?.locked||[s?.fromNodeId,s?.toNodeId].some(id=>id!==cable.from.nodeId&&id!==cable.to.nodeId&&nodes.get(id)?.data?.heightOverride);}) && occupiedByKey.get(routePairKey(start,end))?.some(compatible) && distanceAllowed(direct,systems);
+      const fast=(mount.surface!=='wall'||wallAllowed(from,to)) && must.length===1 && mountStart===start && mountEnd===end && direct?.points.length===2 && !direct.crossings?.length && !cable.walk.some(step=>{const s=segments.get(step.segmentId);return protectedSegment(s)||[s?.fromNodeId,s?.toNodeId].some(id=>id!==cable.from.nodeId&&id!==cable.to.nodeId&&nodes.get(id)?.data?.heightOverride);}) && occupiedByKey.get(routePairKey(start,end))?.some(compatible) && distanceAllowed(direct,systems);
       if(!fast) for(const span of occupied) if([from.schemeId,to.schemeId].includes(span.a.schemeId)) { vertex(span.a);vertex(span.b); }
       if(mount.surface==='wall') {
         if(!wallAllowed(from,from)||!wallAllowed(to,to)) {proposal.diagnostics.push(routeIssue('plannerWall','routingCables',cable.id));continue;}
@@ -489,12 +500,12 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
       for(const step of cable.walk) {
         const segment=segments.get(step.segmentId);if(!segment)continue;
         const local=[segment.fromNodeId,segment.toNodeId].some(id=>id!==cable.from.nodeId&&id!==cable.to.nodeId&&nodes.get(id)?.data?.heightOverride);
-        if(!segment.locked&&!local)continue;
+        if(!protectedSegment(segment)&&!local)continue;
         const a=nodes.get(step.reverse?segment.toNodeId:segment.fromNodeId),b=nodes.get(step.reverse?segment.fromNodeId:segment.toNodeId);
         if(!a?.position || !b?.position || (!edgeGeometry(a,b,systems) || edgeGeometry(a,b,systems).crossings?.some(c=>!c.confirmed))) {proposal.diagnostics.push(routeIssue('plannerLocked','routingSegments',segment.id));continue;}
         const first=vertex(a),last=vertex(b);fixed.push({first,last,id:segment.id});
       }
-      if(proposal.diagnostics.length) continue;
+      if(proposal.diagnostics.length > diagnosticStart) continue;
       const onMount=n=>n.position.zRef===mount.zRef && n.position.offsetMm===mount.offsetMm;
       const fixedKeys=new Set(fixed.map(f=>routePairKey(f.first,f.last)));
       if(fast) {const edge={a:start,b:end,key:routePairKey(start,end),geometry:direct,newMm:0,passages:0};vertices.get(start).edges.push(edge);vertices.get(end).edges.push(edge);}
@@ -554,6 +565,14 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
         routeCost=routeCost.map((v,i)=>i===4?v+path.cost[i]:v+path.cost[i]);
       }
       if(failed || new Set(routeKeys).size!==routeKeys.length) { proposal.unrouted.push({cableId:cable.id,from:cable.from,to:cable.to,code:'plannerNoPath'});continue; }
+      // Маршрут становится общим коридором только после проверки целого
+      // пути. Если проверка не прошла, промежуточные узлы и проходы не
+      // должны влиять на поиск следующих кабелей.
+      const snapshot = { nodes: put.routingNodes.length, segments: put.routingSegments.length, constraints: put.routingConstraints?.length ?? -1,
+        confirmations: proposal.requiredConfirmations.length, materialNodes: new Map(materialNodes), physicalEdges: new Map(physicalEdges),
+        materialSegments: new Map(materialSegments), usedSegments: new Set(usedSegments), passageIds: new Map(passageIds), counters: new Map(counters) };
+      const restore = (target, saved) => { target.clear(); for (const item of saved) target instanceof Map ? target.set(item[0],item[1]) : target.add(item); };
+      const pendingOccupied=[];
       const walk=[],points=[],spans=[];
       if(!routeEdges.length) {
         const geometry=edgeGeometry(from,to,systems),key=routePairKey(cable.from.nodeId,cable.to.nodeId);
@@ -562,6 +581,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
         if(!segment){segment={id:mint('routingSegments'),fromNodeId:cable.from.nodeId,toNodeId:cable.to.nodeId,locked:false};put.routingSegments.push(segment);materialSegments.set(segment.id,segment);physicalEdges.set(key,segment);}
         walk.push({segmentId:segment.id,reverse:segment.fromNodeId!==cable.from.nodeId});usedSegments.add(segment.id);
         points.push(...geometry.points);spans.push({schemeId:from.schemeId,toSchemeId:to.schemeId,points:geometry.points});
+        pendingOccupied.push({a:from,b:to,geometry,systems});
       }
       // Recheck the whole walk; separately routed mandatory legs may touch again.
       // A failed heuristic remains an addressed dead end, never a partial write.
@@ -572,7 +592,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
           const segment=segments.get(locked.id),edgePoints=edge.geometry.from===a.key?edge.geometry.points:[...edge.geometry.points].reverse();
           walk.push({segmentId:segment.id,reverse:routePointKey(nodes.get(segment.fromNodeId))!==a.key});usedSegments.add(segment.id);
           points.push(...(points.length?edgePoints.slice(1):edgePoints));spans.push({schemeId:a.schemeId,toSchemeId:b.schemeId,points:edgePoints});
-          occupy({a,b,geometry:{...edge.geometry,points:edgePoints},systems});continue;
+          pendingOccupied.push({a,b,geometry:{...edge.geometry,points:edgePoints},systems});continue;
         }
         const edgePoints=edge.geometry.from===a.key?edge.geometry.points:[...edge.geometry.points].reverse();
         const events=[];let along=0;
@@ -598,7 +618,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
         }
         points.push(...(points.length?edgePoints.slice(1):edgePoints));
         spans.push({schemeId:a.schemeId,toSchemeId:b.schemeId,points:edgePoints});
-        occupy({a,b,geometry:{...edge.geometry,points:edgePoints},systems});
+        pendingOccupied.push({a,b,geometry:{...edge.geometry,points:edgePoints},systems});
       }
       const candidateCable={...cable,walk};
       const routeSegmentList=walk.map(step=>materialSegments.get(step.segmentId));
@@ -612,7 +632,15 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
       const routeProject={...shell,routingNodes:[...nodes.values(),...put.routingNodes].filter(n=>routeNodeIds.has(n.id)).map(({host,...n})=>n),routingSegments:routeSegmentList,routingCables:[candidateCable],routingLines:[...lines.values()].filter(l=>cable.roles.some(r=>r.lineId===l.id)).map(l=>({id:l.id,system:l.system})),routingConstraints:constraints};
       const checked=buildRoutingGeometry(routeProject);
       const faults=[...checked.problems,...routingCablePath(routeProject,cable.id,checked).problems];
-      if(faults.length) {proposal.unrouted.push({cableId:cable.id,from:cable.from,to:cable.to,code:'plannerNoPath'});proposal.diagnostics.push(...faults);continue;}
+      if(faults.length) {
+        put.routingNodes.length=snapshot.nodes;put.routingSegments.length=snapshot.segments;
+        if(snapshot.constraints<0) delete put.routingConstraints; else put.routingConstraints.length=snapshot.constraints;
+        proposal.requiredConfirmations.length=snapshot.confirmations;
+        restore(materialNodes,snapshot.materialNodes);restore(physicalEdges,snapshot.physicalEdges);restore(materialSegments,snapshot.materialSegments);
+        restore(usedSegments,snapshot.usedSegments);restore(passageIds,snapshot.passageIds);restore(counters,snapshot.counters);
+        proposal.unrouted.push({cableId:cable.id,from:cable.from,to:cable.to,code:'plannerNoPath'});proposal.diagnostics.push(...faults);continue;
+      }
+      for (const span of pendingOccupied) occupy(span);
       put.routingCables.push(candidateCable);
       routeCost[2]=points.slice(2).reduce((sum,p,i)=>sum+routeTurn(points[i],points[i+1],p),0);
       proposal.preview.routes.push({cableId:cable.id,lengthMm:routeCost[3],cost:routeCost,points,spans});
@@ -620,7 +648,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
         interrupted = true;
         throw error;
       } finally {
-        if (!interrupted && attempted) {
+        if (!interrupted) {
           completed++;
           onProgress?.({ completed, total, operations, phase, chunkMs: performance.now() - sliceStart });
           if (signal?.aborted) throw 'cancelled';
