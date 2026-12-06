@@ -380,6 +380,32 @@ test('частично сохранённые выводы не выглядят
   assert.equal(routingLaidCablePath(project, 'wire', geometry, { auto: true }).points[0].x, 0);
 });
 
+test('закреплённый подъём нельзя переносить предварительной раскладкой', () => {
+  const { project, geometry } = verticalExitFixture();
+  project.routingSegments[0].locked = true;
+  const result = routingPreviewCabinetExits(project, geometry);
+  assert.equal(result.exits.size, 0);
+  for (const id of ['wire', 'other']) {
+    const points = routingLaidCablePath(project, id, geometry, { auto: true }).points;
+    assert.equal(points[0].x, 0);
+    assert.equal(points[0].y, 0);
+  }
+});
+
+test('раскладка или фиксация любого звена составного подъёма защищает весь вывод', () => {
+  for (const saved of [{ locked: true }, { layout: { rows: [['other', 'wire']], gapMm: 5 } }, { layout: { gapMm: 5, side: 'left' } }]) {
+    const { project, geometry } = verticalExitFixture();
+    project.routingSegments[0].toNodeId = 'mid';
+    project.routingSegments.push({ id: 'upper', fromNodeId: 'mid', toNodeId: 'b', ...saved });
+    project.routingCables.forEach(cable => cable.walk.splice(1, 0, { segmentId: 'upper' }));
+    geometry.segments[0].toNodeId = 'mid';
+    geometry.segments[0].points[1] = { x: 0, y: 0, z: 1800 };
+    geometry.segments.push({ id: 'upper', schemeId: 's', toSchemeId: 's', fromNodeId: 'mid', toNodeId: 'b',
+      points: [{ x: 0, y: 0, z: 1800 }, { x: 0, y: 0, z: 2700 }] });
+    assert.equal(routingPreviewCabinetExits(project, geometry).exits.size, 0, 'составной подъём не переносится');
+  }
+});
+
 test('выходы на разные уровни, имеющие общий участок подъёма, не накладываются', () => {
   const { project, geometry } = verticalExitFixture();
   project.routingNodes.push({ id: 'source2', host: { markId: 'm' } }, { id: 'top2' }, { id: 'end2' });

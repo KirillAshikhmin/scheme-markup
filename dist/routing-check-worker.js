@@ -707,6 +707,7 @@ let byGeometry = routingPreviewExitCache.get(project);
 if (!byGeometry) { byGeometry = new WeakMap(); routingPreviewExitCache.set(project,byGeometry); }
 if (byGeometry.has(geometry)) return byGeometry.get(geometry);
 const segments = new Map((geometry.segments || []).map(item => [item.id,item]));
+const savedSegments = new Map((project.routingSegments || []).map(item => [item.id,item]));
 const nodes = new Map((project.routingNodes || []).map(item => [item.id,item]));
 const marks = new Map((project.marks || []).map(item => [item.id,item]));
 const objects = new Map((project.schemeObjects || []).map(item => [item.id,item]));
@@ -772,13 +773,18 @@ const targetAlong = sourceAlong + targetOffset * alignment;
 const key = [first.schemeId,center.x,center.y,angle].join("|");
 const cabinetNode = (project.routingNodes || []).find(item => item.host?.markId != null && item.host.markId === unit.location?.markId);
 if (!groups.has(key)) groups.set(key,[]);
-const saved = (project.routingSegments || []).find(item => item.id === first.id)?.layout;
 const system = [...new Set((cable.roles || []).map(role => systems.get(role.lineId)).filter(Boolean))].sort().join("/") || "unknown";
 groups.get(key).push({ cable,planarIndex,sourceAlong,targetAlong,targetOffset,alignment,length,diameter,depth,axis,
 direction: { x: dx / length,y: dy / length },start,normal,schemeId: first.schemeId,parallel,
 supported: planar.length === 2 && Number.isFinite(end.z) && Math.abs(end.z - top.z) < 1e-6 && (parallel || Math.abs(alignment) > .99),system,startZ: start.z,topZ: top.z,nodeId,
 widthMm: box.widthMm,depthMm: box.depthMm,label: cabinetNode?.label || unit.label || node?.label || "",
-explicit: !!saved?.rows?.some(row => row.includes(cable.id)) });
+explicit: walk.slice(0,planarIndex).some(step => {
+const segment = savedSegments.get(step.segmentId);
+if (segment?.locked) return true;
+if (!segment?.layout) return false;
+const rows = segment.layout.rows;
+return !Array.isArray(rows) || !rows.length || rows.some(row => Array.isArray(row) && row.includes(cable.id));
+}) });
 }
 const overlapping = [];
 for (const entries of groups.values()) {
