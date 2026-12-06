@@ -8072,7 +8072,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5179626;
+    var PAGE_BYTES = 5180992;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -15003,8 +15003,8 @@ plannerCancelled:"Поиск отменён. Исходные кабели и в
 plannerPreview:"Предложение показано пунктиром; прежние маршруты сохранены до применения.",plannerHint:"Отметьте физические кабели. Общий коридор не соединяет жилы; подключения и паспорта сохраняются.",
 plannerProfile:"Способ прокладки",plannerProfiles:{ existing:"Профиль каждой линии",floor:"По полу",ceiling:"По потолку",wall:"По стенам" },
 plannerChoose:"Выбранные кабели",plannerAll:"Выбрать все видимые",plannerNone:"Снять выбор",plannerSelectedCount:"Выбрано: {count}",plannerList:"Список кабелей",plannerRoute:"{label}: {before} → {after} м",
-plannerCost:"Новый коридор {length} м · новые проходы {passages} · повороты {bends}",plannerUnrouted:"Нет пути: {label}. Уточните ограничения или снимите выбор и постройте заново.",
-plannerUnroutedCount:"Не найдено маршрутов: {count}",plannerUnroutedHint:"Уточните ограничения или снимите выбор и постройте заново.",
+plannerCost:"Новый коридор {length} м · новые проходы {passages} · повороты {bends}",plannerUnrouted:"Нет пути: {label}. Проверьте ограничения и места в сохранённых полосах или измените выбор.",
+plannerUnroutedCount:"Не найдено маршрутов: {count}",plannerUnroutedHint:"Проверьте ограничения и места в сохранённых полосах или измените выбор.",
 plannerConfirmations:"Предлагаемые проходы",plannerPassageAt:"Вход ({x1}; {y1}) → выход ({x2}; {y2}), мм",plannerHole:"Проход {number}",
 plannerGeometryOnly:"Подтверждение относится к маршруту и проходам. Электрическая проверка не выполнялась.",
 panelActions:"Действия с кабелями",title:"Кабели",zoomOut:"Отдалить",zoomIn:"Приблизить",create:"Создать линию",newLine:"Новая линия",empty:"Физических кабелей пока нет. Укажите источник и получателей на измеренном плане.",
@@ -15107,7 +15107,8 @@ plannerSurface:"На пути нет согласованной поверхно
 plannerWall:"Для прокладки по стенам нужны измеренная высота и точки на наружной грани существующих стен (отступ от грани 1 мм).",
 plannerSharedEndpoint:"Общий конец связан с кабелем вне выбора. Выберите все затронутые кабели или сохраните прежнее положение.",
 plannerLocked:"Закреплённый участок конфликтует с новым положением или ограничением. Сохранён прежний путь; исправьте конфликт или явно снимите фиксацию.",
-plannerNoPath:"Допустимый путь не найден. Проверьте запреты, обязательные точки, профиль и расстояния систем.",
+plannerObstacleUnknown:"Не удаётся определить положение существующего участка кабеля. Уточните его геометрию, чтобы проверить расстояния до новых маршрутов.",
+plannerNoPath:"Допустимый путь не найден. Проверьте запреты, обязательные точки, профиль, расстояния систем и места в сохранённых полосах.",
 plannerLimit:"Поиск достиг ограничения ресурсов. Ничего не применено и набор не обрезан; сузьте выбор или добавьте обязательные точки/проходы.",
 placementPlaces:"Нет разрешённых мест БП. Отметьте их на плане.",placementSections:"Нет ручных участков лент.",placementZone:"Проверьте точку установки и границы разрешённого места.",placementConditions:"У места не подтверждены доступ, температура или подходящее охлаждение.",placementDimensions:"Габариты БП неизвестны или не помещаются в разрешённом месте.",placementPassport:"Нужен совместимый паспорт CV-БП с источником, мощностью, током, запасом, температурой и габаритами.",placementTemplate:"Для нового БП выберите существующий образец с отдельным входом AC.",placementCapacity:"В указанных местах не найден набор БП для полной нагрузки и закреплённых назначений.",placementLoad:"Нагрузка ручного участка или контроллера неизвестна, либо закреплённые назначения несовместимы.",placementAc:"Образец должен иметь один отдельный AC-кабель от существующей силовой линии.",placementWiring:"Перераспределение требует отдельных заданных DC-кабелей к подачам или контроллеру. Общую ветвь разделите вручную.",placementInstallation:"Для нового пути нужен один одинаковый паспорт прокладки на всём исходном кабеле.",placementCalculation:"Электрический расчёт варианта содержит ошибки или недостающие данные.",placementInvariant:"Предложение меняет ручную геометрию, фиксацию или не соответствует показанным назначениям.",
 plannerCancelled:"Поиск отменён; проект не изменён.",plannerBlocked:"Предложение не завершено или содержит непроходимые пары. Ничего не применено.",
@@ -83049,6 +83050,7 @@ const decidedCables = new Set(acceptedDecisions.flatMap(decision => decision.cab
 const decidedSegments = new Set(acceptedDecisions.flatMap(decision => decision.segmentIds || []));
 for (const cable of project.routingCables || []) if (decidedCables.has(cable.id)) for (const step of cable.walk) decidedSegments.add(step.segmentId);
 const protectedSegment = segment => !!segment && (segment.locked || !!segment.layout || decidedSegments.has(segment.id));
+const segmentAcceptsCable = (segment,cableId) => !segment?.layout?.rows?.length || segment.layout.rows.some(row => row.includes(cableId));
 const endpointIds = new Set(cables.flatMap(c => [c.from.nodeId,c.to.nodeId]));
 const nodeUpdates = new Map();
 for (const id of [...endpointIds,...(selection.draftIds || [])]) {
@@ -83229,7 +83231,7 @@ for (const node of nodes.values()) if(node.position && !materialNodes.has(routeP
 const physicalEdges = new Map();
 for(const segment of segments.values()) {const key=routePairKey(segment.fromNodeId,segment.toNodeId);physicalEdges.set(key+'|'+(segment.passageId||''),segment);if(!segment.passageId)physicalEdges.set(key,segment);}
 const occupied = []; const occupiedByKey=new Map(); const occupiedSpatial=routeSpatialIndex();
-const occupy=span=>{occupied.push(span);if(!span.reusableOnly) occupiedSpatial.add(span,span.geometry.points);const key=routePairKey(routePointKey(span.a),routePointKey(span.b));if(!occupiedByKey.has(key)) occupiedByKey.set(key,[]);occupiedByKey.get(key).push(span);};
+const occupy=span=>{occupied.push(span);if(!span.reusableOnly) occupiedSpatial.add(span,span.geometry.points);if(!span.reuseForbidden){const key=routePairKey(routePointKey(span.a),routePointKey(span.b));if(!occupiedByKey.has(key)) occupiedByKey.set(key,[]);occupiedByKey.get(key).push(span);}};
 const systemsCache=new Map();
 const systemsOf = cable => {if(!systemsCache.has(cable.id)) systemsCache.set(cable.id,[...new Set(cable.roles.map(r=>lines.get(r.lineId)?.system).filter(Boolean))]);return systemsCache.get(cable.id);};
 const differentSystems = (a,b) => a.some(x=>b.some(y=>x!==y));
@@ -83307,24 +83309,30 @@ if(edgeCache.size>=maxEdges) throw 'resourceLimit';
 edgeCache.set(key,result); return result;
 };
 phase='corridors';
+const existingGeometry = new Map(buildRoutingGeometry(project,{ constraints:false }).segments.map(segment => [segment.id,segment]));
 for (const cable of project.routingCables || []) for(const step of cable.walk) {
 await checkpoint();
 const segment=segments.get(step.segmentId),a=segment&&nodes.get(segment.fromNodeId),b=segment&&nodes.get(segment.toNodeId);
-if(!a?.position || !b?.position) continue;
-const geometry=edgeGeometry(a,b,systemsOf(cable));
-const manualHeight = [segment.fromNodeId,segment.toNodeId].some(id=>id!==cable.from.nodeId&&id!==cable.to.nodeId&&nodes.get(id)?.data?.heightOverride);
+const manualHeight = segment && [segment.fromNodeId,segment.toNodeId].some(id=>id!==cable.from.nodeId&&id!==cable.to.nodeId&&nodes.get(id)?.data?.heightOverride);
 const reusableOnly = selected.has(cable.id) && !protectedSegment(segment) && !manualHeight;
-if(geometry && !geometry.crossings?.some(c=>!c.confirmed)) occupy({a,b,geometry,systems:systemsOf(cable),reusableOnly});
+if(!a?.position || !b?.position) { if(!reusableOnly) proposal.diagnostics.push(routeIssue('plannerObstacleUnknown','routingSegments',step.segmentId)); continue; }
+const geometry=edgeGeometry(a,b,systemsOf(cable));
+const reusable=geometry && !geometry.crossings?.some(c=>!c.confirmed);
+if(reusableOnly) { if(reusable) occupy({a,b,geometry,systems:systemsOf(cable),segment,reusableOnly:true}); continue; }
+const actual=existingGeometry.get(segment.id);
+if(!actual?.points || actual.points.length<2 || !actual.points.every(point=>[point.x,point.y,point.z].every(Number.isFinite))) {proposal.diagnostics.push(routeIssue('plannerObstacleUnknown','routingSegments',segment.id));continue;}
+occupy({a,b,geometry:actual,systems:systemsOf(cable),segment,reuseForbidden:!reusable});
 }
+if(proposal.diagnostics.length) {proposal.status='blocked';return proposal;}
 function materialNode(node,preferred) {
 if(preferred) { if(nodeUpdates.has(preferred)) return preferred; return preferred; }
 const key=routePointKey(node);
 if(!materialNodes.has(key)) { const id=mint('routingNodes'); materialNodes.set(key,id); put.routingNodes.push({id,label:'',kind:'waypoint',schemeId:node.schemeId,position:node.position}); }
 return materialNodes.get(key);
 }
-const distanceAllowed=(geometry,systems)=>{
+const distanceAllowed=(geometry,systems,cableId)=>{
 const radius=Math.max(routeEpsilon,routingSeparationBetween(project,systems,allSystems).distanceMm||0);
-return !occupiedSpatial.query(geometry.points,radius).some(span=>{const rule=routingSeparationBetween(project,systems,span.systems);return !Number.isFinite(rule.distanceMm)||routePolylineDistance(geometry.points,span.geometry.points)+routeEpsilon<rule.distanceMm||rule.sharedPath!=="allowed"&&routingSharedSpan(geometry.points,span.geometry.points);});
+return !occupiedSpatial.query(geometry.points,radius).some(span=>{const rule=routingSeparationBetween(project,systems,span.systems),shared=routingSharedSpan(geometry.points,span.geometry.points);return !Number.isFinite(rule.distanceMm)||routePolylineDistance(geometry.points,span.geometry.points)+routeEpsilon<rule.distanceMm||shared&&(rule.sharedPath!=="allowed"||!segmentAcceptsCable(span.segment,cableId));});
 };
 const passageIds=new Map();
 const passageId=crossing=>{
@@ -83376,7 +83384,7 @@ if(node?.position) must.push(vertex(node)); else proposal.diagnostics.push(route
 }
 const compatible=span=>{const rule=routingSeparationBetween(project,systems,span.systems);return rule.distanceMm===0&&rule.sharedPath==='allowed';};
 const direct=edgeGeometry(from,to,systems);
-const fast=(mount.surface!=='wall'||wallAllowed(from,to)) && must.length===1 && mountStart===start && mountEnd===end && direct?.points.length===2 && !direct.crossings?.length && !cable.walk.some(step=>{const s=segments.get(step.segmentId);return protectedSegment(s)||[s?.fromNodeId,s?.toNodeId].some(id=>id!==cable.from.nodeId&&id!==cable.to.nodeId&&nodes.get(id)?.data?.heightOverride);}) && occupiedByKey.get(routePairKey(start,end))?.some(compatible) && distanceAllowed(direct,systems);
+const fast=(mount.surface!=='wall'||wallAllowed(from,to)) && must.length===1 && mountStart===start && mountEnd===end && direct?.points.length===2 && !direct.crossings?.length && !cable.walk.some(step=>{const s=segments.get(step.segmentId);return protectedSegment(s)||[s?.fromNodeId,s?.toNodeId].some(id=>id!==cable.from.nodeId&&id!==cable.to.nodeId&&nodes.get(id)?.data?.heightOverride);}) && occupiedByKey.get(routePairKey(start,end))?.some(compatible) && distanceAllowed(direct,systems,cable.id);
 if(!fast) for(const span of occupied) if([from.schemeId,to.schemeId].includes(span.a.schemeId)) { vertex(span.a);vertex(span.b); }
 if(mount.surface==='wall') {
 if(!wallAllowed(from,from)||!wallAllowed(to,to)) {proposal.diagnostics.push(routeIssue('plannerWall','routingCables',cable.id));continue;}
@@ -83418,7 +83426,7 @@ const vertical=a.schemeId===b.schemeId && a.position.xMm===b.position.xMm && a.p
 if(!(onMount(a)&&onMount(b)) && !vertical && !fixedKeys.has(routePairKey(a.key,b.key))) continue;
 if(mount.surface==='wall'&&!wallAllowed(a,b)&&!fixedKeys.has(routePairKey(a.key,b.key)))continue;
 const geometry=edgeGeometry(a,b,systems); if(!geometry) continue;
-if(!distanceAllowed(geometry,systems))continue;
+if(!distanceAllowed(geometry,systems,cable.id))continue;
 const shared=occupiedByKey.get(routePairKey(a.key,b.key))?.some(compatible);
 const edge={a:a.key,b:b.key,key:routePairKey(a.key,b.key),geometry,newMm:shared?0:geometry.lengthMm,passages:(geometry.crossings||[]).filter(c=>!c.confirmed&&!passageIds.has(c.key)).length};
 a.edges.push(edge);b.edges.push(edge);
@@ -83469,8 +83477,9 @@ const pendingOccupied=[];
 const walk=[],points=[],spans=[];
 if(!routeEdges.length) {
 const geometry=edgeGeometry(from,to,systems),key=routePairKey(cable.from.nodeId,cable.to.nodeId);
-if(!geometry||!distanceAllowed(geometry,systems)) {proposal.unrouted.push({cableId:cable.id,from:cable.from,to:cable.to,code:'plannerNoPath'});continue;}
+if(!geometry||!distanceAllowed(geometry,systems,cable.id)) {proposal.unrouted.push({cableId:cable.id,from:cable.from,to:cable.to,code:'plannerNoPath'});continue;}
 let segment=physicalEdges.get(key);
+if(!segmentAcceptsCable(segment,cable.id)) segment=null;
 if(!segment){segment={id:mint('routingSegments'),fromNodeId:cable.from.nodeId,toNodeId:cable.to.nodeId,locked:false};put.routingSegments.push(segment);materialSegments.set(segment.id,segment);physicalEdges.set(key,segment);}
 walk.push({segmentId:segment.id,reverse:segment.fromNodeId!==cable.from.nodeId});usedSegments.add(segment.id);
 points.push(...geometry.points);spans.push({schemeId:from.schemeId,toSchemeId:to.schemeId,points:geometry.points});
@@ -83504,6 +83513,7 @@ const fromId=materialNode(an,i===0&&j===1?cable.from.nodeId:null),toId=materialN
 const passage=crossingRanges.find(c=>previous.along>=c.from-routeEpsilon&&current.along<=c.to+routeEpsilon);
 const key=routePairKey(fromId,toId)+'|'+(passage?.id||'');
 let segment=physicalEdges.get(key)||(!passage?physicalEdges.get(routePairKey(fromId,toId)):null);
+if(!segmentAcceptsCable(segment,cable.id)) segment=null;
 if(!segment) {segment={id:mint('routingSegments'),fromNodeId:fromId,toNodeId:toId,locked:false,...(passage?{passageId:passage.id}:{})};physicalEdges.set(key,segment);materialSegments.set(segment.id,segment);put.routingSegments.push(segment);}
 walk.push({segmentId:segment.id,reverse:segment.fromNodeId!==fromId});usedSegments.add(segment.id);
 }

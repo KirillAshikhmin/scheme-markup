@@ -5,6 +5,7 @@ import { buildRoutingGeometry } from '../src/routing/geometry.js';
 import { buildRoutingInput, planRouting } from '../src/routing/planner.js';
 import { routingDecisionStamp } from '../src/routing/model.js';
 import { routingSharedDecisionRuns } from '../src/routing/geometry.js';
+import { routingSharedSpan } from '../src/routing/networkData.js';
 
 function fixture() {
   const made = model.addScheme(model.createProject(), { name: 'Этаж', width: 1000, height: 1000 });
@@ -45,6 +46,96 @@ test('невыбранный путь остаётся препятствием 
   assert.equal(proposal.patch, null);
   assert.ok(proposal.unrouted.some(row => row.cableId === '1'));
   assert.deepEqual(project, before);
+});
+
+test('невыбранный кабель с неподтверждённым проходом остаётся препятствием', async () => {
+  let project = fixture();
+  const updated = model.applyRoutingPatch(project, { put: { routingNodes: [
+    { ...project.routingNodes.find(node => node.id === '5'), position: { xMm: 5000, yMm: 0, zRef: 'floor', offsetMm: 0 } },
+    { ...project.routingNodes.find(node => node.id === '6'), position: { xMm: 5000, yMm: 9000, zRef: 'floor', offsetMm: 0 } },
+  ] } });
+  assert.deepEqual(updated.problems, []);
+  project = model.addWall(updated.project, { schemeId: '1', aMm: { x: 0, y: 4500 }, bMm: { x: 10000, y: 4500 }, thicknessMm: 200 }).project;
+  const proposal = await search(project, ['1']);
+  if (proposal.status === 'ready') {
+    proposal.confirmations = proposal.requiredConfirmations.map(row => ({ constraintId: row.constraintId, confirmed: true, widthMm: 200, heightMm: 200 }));
+    const accepted = model.applyRoutingProposal(project, proposal);
+    assert.deepEqual(accepted.problems, []);
+    const conflicts = buildRoutingGeometry(accepted.project).problems.filter(issue => ['systemDistance', 'distanceCrossing', 'sharedPathForbidden'].includes(issue.code)
+      && ['1', '2'].every(id => issue.refs.some(ref => ref.collection === 'routingCables' && ref.id === id)));
+    assert.deepEqual(conflicts, [], 'новый маршрут сохраняет расстояние до существующего кабеля');
+  } else assert.equal(proposal.patch, null);
+});
+
+test('неизвестное положение существующего участка блокирует поиск с понятной диагностикой', async () => {
+  for (const position of [null, { xMm: Infinity, yMm: 1000, zRef: 'floor', offsetMm: 0 }]) {
+  const project = fixture();
+  project.routingNodes.find(node => node.id === '5').position = position;
+  const before = structuredClone(project), proposal = await search(project, ['1']);
+  assert.equal(proposal.status, 'blocked');
+  assert.equal(proposal.patch, null);
+  assert.ok(proposal.diagnostics.some(issue => issue.code === 'plannerObstacleUnknown' && issue.refs.some(ref => ref.collection === 'routingSegments')));
+  assert.deepEqual(project, before);
+  }
+});
+
+test('автоматический маршрут не добавляет кабель в ручную полосу без места', async () => {
+  for (const rows of [[['1']], [[]]]) {
+  let project = fixture();
+  const signal = project.routingCables[1], power = project.routingCables[0];
+  const updated = model.applyRoutingPatch(project, { put: {
+    routingSegments: [{ ...project.routingSegments.find(row => row.id === '1'), layout: { rows, gapMm: 5 } }],
+    routingCables: [{ ...signal, from: power.from, to: power.to, walk: [] }],
+  }, settings: { systemDistanceMm: 0 } });
+  assert.deepEqual(updated.problems, []);
+  project = updated.project;
+  const proposal = await search(project, ['2']);
+  if (proposal.status === 'ready') {
+    const accepted = model.applyRoutingProposal(project, proposal);
+    assert.deepEqual(accepted.problems, []);
+    const cable = accepted.project.routingCables.find(row => row.id === '2');
+    for (const step of cable.walk) {
+      const segment = accepted.project.routingSegments.find(row => row.id === step.segmentId);
+      if (segment.layout?.rows?.length) assert.ok(segment.layout.rows.some(row => row.includes('2')), 'в сохранённом ряду есть место для нового кабеля');
+    }
+  } else assert.equal(proposal.patch, null);
+  }
+});
+
+test('пустой сохранённый участок с чужим рядом не присваивается новому кабелю', async () => {
+  const project = fixture(), signal = project.routingCables[1];
+  const updated = model.applyRoutingPatch(project, { put: {
+    routingSegments: [{ id: '6', fromNodeId: signal.from.nodeId, toNodeId: signal.to.nodeId, locked: false, layout: { rows: [['1']], gapMm: 5 } }],
+    routingCables: [{ ...signal, walk: [] }],
+  }, settings: { systemDistanceMm: 0 } });
+  assert.deepEqual(updated.problems, []);
+  const proposal = await search(updated.project, ['2']);
+  assert.equal(proposal.status, 'ready');
+  assert.ok(proposal.patch.put.routingCables[0].walk.every(step => step.segmentId !== '6'));
+  const accepted = model.applyRoutingProposal(updated.project, proposal);
+  assert.deepEqual(accepted.problems, []);
+  assert.deepEqual(accepted.project.routingSegments.find(row => row.id === '6').layout, { rows: [['1']], gapMm: 5 });
+});
+
+test('новый кабель не занимает часть чужого ручного ряда через другие узлы', async () => {
+  const project = fixture(), signal = project.routingCables[1];
+  const updated = model.applyRoutingPatch(project, { put: {
+    routingNodes: [
+      { ...project.routingNodes.find(node => node.id === '3'), position: { xMm: 2000, yMm: 1000, zRef: 'floor', offsetMm: 0 } },
+      { ...project.routingNodes.find(node => node.id === '4'), position: { xMm: 8000, yMm: 1000, zRef: 'floor', offsetMm: 0 } },
+    ],
+    routingSegments: [{ ...project.routingSegments.find(row => row.id === '1'), layout: { rows: [['1']], gapMm: 5 } }],
+    routingCables: [{ ...signal, walk: [] }],
+  }, settings: { systemDistanceMm: 0 } });
+  assert.deepEqual(updated.problems, []);
+  const proposal = await search(updated.project, ['2']);
+  if (proposal.status === 'ready') {
+    const accepted = model.applyRoutingProposal(updated.project, proposal);
+    assert.deepEqual(accepted.problems, []);
+    const geometry = buildRoutingGeometry(accepted.project), segments = new Map(geometry.segments.map(segment => [segment.id, segment]));
+    const manual = segments.get('1').points, cable = accepted.project.routingCables.find(row => row.id === '2');
+    assert.ok(cable.walk.every(step => !routingSharedSpan(manual, segments.get(step.segmentId).points)));
+  } else assert.equal(proposal.patch, null);
 });
 
 test('общий участок невыбранного кабеля остаётся препятствием даже при выборе другого кабеля', async () => {

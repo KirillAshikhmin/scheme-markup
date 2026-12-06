@@ -143,6 +143,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
     const decidedSegments = new Set(acceptedDecisions.flatMap(decision => decision.segmentIds || []));
     for (const cable of project.routingCables || []) if (decidedCables.has(cable.id)) for (const step of cable.walk) decidedSegments.add(step.segmentId);
     const protectedSegment = segment => !!segment && (segment.locked || !!segment.layout || decidedSegments.has(segment.id));
+    const segmentAcceptsCable = (segment, cableId) => !segment?.layout?.rows?.length || segment.layout.rows.some(row => row.includes(cableId));
     const endpointIds = new Set(cables.flatMap(c => [c.from.nodeId, c.to.nodeId]));
     const nodeUpdates = new Map();
     for (const id of [...endpointIds, ...(selection.draftIds || [])]) {
@@ -326,7 +327,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
     const physicalEdges = new Map();
     for(const segment of segments.values()) {const key=routePairKey(segment.fromNodeId,segment.toNodeId);physicalEdges.set(key+'|'+(segment.passageId||''),segment);if(!segment.passageId)physicalEdges.set(key,segment);}
     const occupied = []; const occupiedByKey=new Map(); const occupiedSpatial=routeSpatialIndex();
-    const occupy=span=>{occupied.push(span);if(!span.reusableOnly) occupiedSpatial.add(span,span.geometry.points);const key=routePairKey(routePointKey(span.a),routePointKey(span.b));if(!occupiedByKey.has(key)) occupiedByKey.set(key,[]);occupiedByKey.get(key).push(span);};
+    const occupy=span=>{occupied.push(span);if(!span.reusableOnly) occupiedSpatial.add(span,span.geometry.points);if(!span.reuseForbidden){const key=routePairKey(routePointKey(span.a),routePointKey(span.b));if(!occupiedByKey.has(key)) occupiedByKey.set(key,[]);occupiedByKey.get(key).push(span);}};
     const systemsCache=new Map();
     const systemsOf = cable => {if(!systemsCache.has(cable.id)) systemsCache.set(cable.id,[...new Set(cable.roles.map(r=>lines.get(r.lineId)?.system).filter(Boolean))]);return systemsCache.get(cable.id);};
     const differentSystems = (a,b) => a.some(x=>b.some(y=>x!==y));
@@ -407,24 +408,30 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
     // должен блокировать совместную перепрокладку других выбранных линий.
     // Ручные раскладки и принятые решения остаются на своих участках.
     phase='corridors';
+    const existingGeometry = new Map(buildRoutingGeometry(project, { constraints: false }).segments.map(segment => [segment.id, segment]));
     for (const cable of project.routingCables || []) for(const step of cable.walk) {
       await checkpoint();
       const segment=segments.get(step.segmentId),a=segment&&nodes.get(segment.fromNodeId),b=segment&&nodes.get(segment.toNodeId);
-      if(!a?.position || !b?.position) continue;
-      const geometry=edgeGeometry(a,b,systemsOf(cable));
-      const manualHeight = [segment.fromNodeId,segment.toNodeId].some(id=>id!==cable.from.nodeId&&id!==cable.to.nodeId&&nodes.get(id)?.data?.heightOverride);
+      const manualHeight = segment && [segment.fromNodeId,segment.toNodeId].some(id=>id!==cable.from.nodeId&&id!==cable.to.nodeId&&nodes.get(id)?.data?.heightOverride);
       const reusableOnly = selected.has(cable.id) && !protectedSegment(segment) && !manualHeight;
-      if(geometry && !geometry.crossings?.some(c=>!c.confirmed)) occupy({a,b,geometry,systems:systemsOf(cable),reusableOnly});
+      if(!a?.position || !b?.position) { if(!reusableOnly) proposal.diagnostics.push(routeIssue('plannerObstacleUnknown','routingSegments',step.segmentId)); continue; }
+      const geometry=edgeGeometry(a,b,systemsOf(cable));
+      const reusable=geometry && !geometry.crossings?.some(c=>!c.confirmed);
+      if(reusableOnly) { if(reusable) occupy({a,b,geometry,systems:systemsOf(cable),segment,reusableOnly:true}); continue; }
+      const actual=existingGeometry.get(segment.id);
+      if(!actual?.points || actual.points.length<2 || !actual.points.every(point=>[point.x,point.y,point.z].every(Number.isFinite))) {proposal.diagnostics.push(routeIssue('plannerObstacleUnknown','routingSegments',segment.id));continue;}
+      occupy({a,b,geometry:actual,systems:systemsOf(cable),segment,reuseForbidden:!reusable});
     }
+    if(proposal.diagnostics.length) {proposal.status='blocked';return proposal;}
     function materialNode(node, preferred) {
       if(preferred) { if(nodeUpdates.has(preferred)) return preferred; return preferred; }
       const key=routePointKey(node);
       if(!materialNodes.has(key)) { const id=mint('routingNodes'); materialNodes.set(key,id); put.routingNodes.push({id,label:'',kind:'waypoint',schemeId:node.schemeId,position:node.position}); }
       return materialNodes.get(key);
     }
-    const distanceAllowed=(geometry,systems)=>{
+    const distanceAllowed=(geometry,systems,cableId)=>{
       const radius=Math.max(routeEpsilon,routingSeparationBetween(project,systems,allSystems).distanceMm||0);
-      return !occupiedSpatial.query(geometry.points,radius).some(span=>{const rule=routingSeparationBetween(project,systems,span.systems);return !Number.isFinite(rule.distanceMm)||routePolylineDistance(geometry.points,span.geometry.points)+routeEpsilon<rule.distanceMm||rule.sharedPath!=="allowed"&&routingSharedSpan(geometry.points,span.geometry.points);});
+      return !occupiedSpatial.query(geometry.points,radius).some(span=>{const rule=routingSeparationBetween(project,systems,span.systems),shared=routingSharedSpan(geometry.points,span.geometry.points);return !Number.isFinite(rule.distanceMm)||routePolylineDistance(geometry.points,span.geometry.points)+routeEpsilon<rule.distanceMm||shared&&(rule.sharedPath!=="allowed"||!segmentAcceptsCable(span.segment,cableId));});
     };
     const passageIds=new Map();
     const passageId=crossing=>{
@@ -478,7 +485,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
       const direct=edgeGeometry(from,to,systems);
       // A straight, already occupied corridor reaches the lexicographic lower bound
       // (0 new mm, 0 holes, 0 bends, Euclidean length). No quadratic graph is needed.
-      const fast=(mount.surface!=='wall'||wallAllowed(from,to)) && must.length===1 && mountStart===start && mountEnd===end && direct?.points.length===2 && !direct.crossings?.length && !cable.walk.some(step=>{const s=segments.get(step.segmentId);return protectedSegment(s)||[s?.fromNodeId,s?.toNodeId].some(id=>id!==cable.from.nodeId&&id!==cable.to.nodeId&&nodes.get(id)?.data?.heightOverride);}) && occupiedByKey.get(routePairKey(start,end))?.some(compatible) && distanceAllowed(direct,systems);
+      const fast=(mount.surface!=='wall'||wallAllowed(from,to)) && must.length===1 && mountStart===start && mountEnd===end && direct?.points.length===2 && !direct.crossings?.length && !cable.walk.some(step=>{const s=segments.get(step.segmentId);return protectedSegment(s)||[s?.fromNodeId,s?.toNodeId].some(id=>id!==cable.from.nodeId&&id!==cable.to.nodeId&&nodes.get(id)?.data?.heightOverride);}) && occupiedByKey.get(routePairKey(start,end))?.some(compatible) && distanceAllowed(direct,systems,cable.id);
       if(!fast) for(const span of occupied) if([from.schemeId,to.schemeId].includes(span.a.schemeId)) { vertex(span.a);vertex(span.b); }
       if(mount.surface==='wall') {
         if(!wallAllowed(from,from)||!wallAllowed(to,to)) {proposal.diagnostics.push(routeIssue('plannerWall','routingCables',cable.id));continue;}
@@ -520,7 +527,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
         if(!(onMount(a)&&onMount(b)) && !vertical && !fixedKeys.has(routePairKey(a.key,b.key))) continue;
         if(mount.surface==='wall'&&!wallAllowed(a,b)&&!fixedKeys.has(routePairKey(a.key,b.key)))continue;
         const geometry=edgeGeometry(a,b,systems); if(!geometry) continue;
-        if(!distanceAllowed(geometry,systems))continue;
+        if(!distanceAllowed(geometry,systems,cable.id))continue;
         const shared=occupiedByKey.get(routePairKey(a.key,b.key))?.some(compatible);
         const edge={a:a.key,b:b.key,key:routePairKey(a.key,b.key),geometry,newMm:shared?0:geometry.lengthMm,passages:(geometry.crossings||[]).filter(c=>!c.confirmed&&!passageIds.has(c.key)).length};
         a.edges.push(edge);b.edges.push(edge);
@@ -576,8 +583,9 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
       const walk=[],points=[],spans=[];
       if(!routeEdges.length) {
         const geometry=edgeGeometry(from,to,systems),key=routePairKey(cable.from.nodeId,cable.to.nodeId);
-        if(!geometry||!distanceAllowed(geometry,systems)) {proposal.unrouted.push({cableId:cable.id,from:cable.from,to:cable.to,code:'plannerNoPath'});continue;}
+        if(!geometry||!distanceAllowed(geometry,systems,cable.id)) {proposal.unrouted.push({cableId:cable.id,from:cable.from,to:cable.to,code:'plannerNoPath'});continue;}
         let segment=physicalEdges.get(key);
+        if(!segmentAcceptsCable(segment,cable.id)) segment=null;
         if(!segment){segment={id:mint('routingSegments'),fromNodeId:cable.from.nodeId,toNodeId:cable.to.nodeId,locked:false};put.routingSegments.push(segment);materialSegments.set(segment.id,segment);physicalEdges.set(key,segment);}
         walk.push({segmentId:segment.id,reverse:segment.fromNodeId!==cable.from.nodeId});usedSegments.add(segment.id);
         points.push(...geometry.points);spans.push({schemeId:from.schemeId,toSchemeId:to.schemeId,points:geometry.points});
@@ -613,6 +621,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
           const passage=crossingRanges.find(c=>previous.along>=c.from-routeEpsilon&&current.along<=c.to+routeEpsilon);
           const key=routePairKey(fromId,toId)+'|'+(passage?.id||'');
           let segment=physicalEdges.get(key)||(!passage?physicalEdges.get(routePairKey(fromId,toId)):null);
+          if(!segmentAcceptsCable(segment,cable.id)) segment=null;
           if(!segment) {segment={id:mint('routingSegments'),fromNodeId:fromId,toNodeId:toId,locked:false,...(passage?{passageId:passage.id}:{})};physicalEdges.set(key,segment);materialSegments.set(segment.id,segment);put.routingSegments.push(segment);}
           walk.push({segmentId:segment.id,reverse:segment.fromNodeId!==fromId});usedSegments.add(segment.id);
         }
