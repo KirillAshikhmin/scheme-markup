@@ -1044,7 +1044,9 @@ export async function buildPage() {
     .map((file) => {
       const own = stripComments(sources.get(file).source);
       const source = file === workerSourceFile ? withWorkerSource(own, worker.source) : own;
-      return "// " + path.relative(root, file) + "\n" + stripModuleSyntax(source, file);
+      // Имена модулей нужны сборщику для ошибок, но не исполняемому бандлу.
+      // Повторные заголовки файлов съедают сетевой бюджет страницы.
+      return stripModuleSyntax(source, file);
     })
     .join("\n\n");
   assertParses("(function () {\n" + script + "\n})();", "страница");
