@@ -1410,7 +1410,10 @@ function mountRouting(host, api) {
     const token = ++checksToken;
     routingCheckRequest(project, null, result => {
       if (token !== checksToken || checksCancelled || getState().project !== project) return;
-      if (result.error) { checksPending = false; checksProject = null; render(); return; }
+      // Отказ worker запоминаем для этой редакции. Сброс checksProject
+      // запускал новый запрос из render, а синхронный отказ — новую render
+      // до переполнения стека. Явная «Проверить» по-прежнему доступна.
+      if (result.error) { checksPending = false; render(); return; }
       checksIssues = result.issues; checksPending = false; render();
     });
     return null;

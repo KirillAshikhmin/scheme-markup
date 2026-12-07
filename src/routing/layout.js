@@ -1,4 +1,5 @@
 import { routingSeparationBetween } from './networkData.js';
+import { routingConcentricBendGroups } from './bundleBendGroups.js';
 
 // Физическая раскладка кабелей на участке: каждый кабель получает своё место
 // в полосе, а не одну общую линию на всех. Наружный диаметр берётся из
@@ -172,7 +173,7 @@ export function routingSegmentLayout(project, segmentId) {
  * обходит осевую вершину петлёй и не разворачивается назад. Смена места в
  * пучке на прямой — короткий переход. Вертикальные рёбра (спуск) в плане не
  * смещаются: пучок на стене идёт тем же ровным рядом, что и на потолке. */
-export function routingOffsetPolyline(edges, { stepDeg = 10, onBendProblem = null } = {}) {
+export function routingOffsetPolyline(edges, { stepDeg = 10, onBendProblem = null, desiredRadiusAt = null, onBend = null } = {}) {
   const xy = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
   const zOf = point => Number.isFinite(point.z) ? point.z : null;
   // Радиус скругления — паспортный радиус изгиба кабеля, но не меньше
@@ -413,7 +414,9 @@ export function routingOffsetPolyline(edges, { stepDeg = 10, onBendProblem = nul
     }
     const halfTurn = Math.tan(Math.acos(Math.max(-1, Math.min(1, dot))) / 2);
     const required = (vertex.bend || 0) * halfTurn;
-    return { inDir, outDir, cross, halfTurn, required, tangent: Math.max(vertex.bend || 0, visualBendMm) * halfTurn };
+    const desired = desiredRadiusAt?.({ point: { x: vertex.x, y: vertex.y, z: vertex.z }, turn: cross > 0 ? 'left' : 'right' });
+    const radius = Number.isFinite(desired) && desired >= (vertex.bend || 0) ? desired : Math.max(vertex.bend || 0, visualBendMm);
+    return { inDir, outDir, cross, halfTurn, required, tangent: radius * halfTurn };
   });
   // Соседние дуги делят общую прямую. Сначала оставляем место заданным
   // радиусам и только затем распределяем декоративное скругление.
@@ -442,6 +445,7 @@ export function routingOffsetPolyline(edges, { stepDeg = 10, onBendProblem = nul
     if (!turn) { rounded.push(vertex); continue; }
     const { inDir, outDir, cross, tangent } = turn;
     const radius = tangent / Math.max(turn.halfTurn, 1e-6);
+    onBend?.({ point: { x: vertex.x, y: vertex.y, z: vertex.z }, turn: cross > 0 ? 'left' : 'right', radiusMm: radius });
     if (vertex.bend > radius + 1e-6) onBendProblem?.({ point: { x: vertex.x, y: vertex.y, z: vertex.z }, requiredMm: vertex.bend, drawnMm: radius });
     if (!(tangent > 0.5) || !(radius > 0.5)) { rounded.push(vertex); continue; }
     const from = { x: vertex.x - inDir.x * tangent, y: vertex.y - inDir.y * tangent, z: vertex.z };
@@ -746,7 +750,7 @@ export function routingPreviewCabinetExits(project, geometry) {
 }
 
 const routingLaidCableCache = new WeakMap();
-export function routingLaidCablePath(project, cableId, geometry, options = {}) {
+function routingUnbundledCablePath(project, cableId, geometry, options = {}) {
   const cable = (project.routingCables || []).find(row => row.id === cableId);
   if (!cable) return null;
   // Один и тот же путь спрашивают карточка кабеля, расчёт длины и выдача.
@@ -873,12 +877,74 @@ export function routingLaidCablePaths(project, geometry, options = {}) {
   if (!cached.get(key) || cached.get(key).geometry !== geometry) {
     const paths = new Map();
     for (const cable of project.routingCables || []) {
-      const laid = routingLaidCablePath(project, cable.id, geometry, options);
+      const laid = routingUnbundledCablePath(project, cable.id, geometry, options);
       if (laid) paths.set(cable.id, laid);
     }
-    cached.set(key, { geometry, paths });
+    cached.set(key, { geometry, paths: routingBundlePaths(paths, geometry) });
   }
   return cached.get(key).paths;
+}
+
+/** Одиночный запрос получает тот же второй проход, что план и ведомость. */
+export function routingLaidCablePath(project, cableId, geometry, options = {}) {
+  if (!(project.routingCables || []).some(cable => cable.id === cableId)) return null;
+  return routingLaidCablePaths(project, geometry, options).get(cableId) || null;
+}
+
+// Порядок/паспорта объекта не меняются. Согласуем только доказанные плоские
+// углы с одинаковым взаимным порядком. При обрезке хотя бы одной дуги вся
+// группа возвращается к исходной геометрии — не оставляем половину пучка.
+function routingBundlePaths(paths, geometry) {
+  const segmentsById = new Map((geometry.segments || []).map(segment => [segment.id, segment]));
+  const input = [...paths].flatMap(([cableId, path]) => path.laid ? path.pieces.map(piece => ({
+    cableId, schemeId: piece.schemeId, toSchemeId: piece.toSchemeId, pieces: [piece],
+  })) : []);
+  if (!input.length) return paths;
+  const plan = routingConcentricBendGroups(input, { visualMinimumMm: 60, segmentsById });
+  if (!plan.complete || !plan.groups.length) return paths;
+  let groups = plan.groups;
+  const close = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z ?? 0) - (b.z ?? 0)) < 1e-4;
+  // Каждый повтор удаляет непоместившуюся группу; число повторов ограничено.
+  while (groups.length) {
+    const members = new Map();
+    for (const group of groups) for (const member of group.members) {
+      if (!members.has(member.cableId)) members.set(member.cableId, []);
+      members.get(member.cableId).push({ ...member, group });
+    }
+    const failed = new Set(), result = new Map(paths);
+    for (const [id, proposals] of members) {
+      const old = paths.get(id);
+      // Части без предложений остаются прежними вместе с их предупреждениями.
+      // На затронутых схемах пересчитываем все части и собираем их заново.
+      const bendProblems = old.bendProblems.filter(problem =>
+        !proposals.some(member => member.group.schemeId === problem.schemeId));
+      const matched = new Map();
+      const pieces = old.pieces.map(piece => {
+        const eligible = proposals.filter(member => member.group.schemeId === piece.schemeId);
+        if (!eligible.length) return piece;
+        const find = bend => eligible.find(member => member.turn === bend.turn && close(member.pointMm, bend.point));
+        const points = routingOffsetPolyline(piece.edges, {
+          desiredRadiusAt: bend => find(bend)?.radiusMm,
+          onBend: bend => {
+            const member = find(bend);
+            if (!member) return;
+            matched.set(member, (matched.get(member) || 0) + 1);
+            if (Math.abs(bend.radiusMm - member.radiusMm) > 1e-4) failed.add(member.group);
+          },
+          onBendProblem: problem => bendProblems.push({ ...problem, schemeId: piece.schemeId }),
+        });
+        return { ...piece, points };
+      });
+      for (const member of proposals) if (matched.get(member) !== 1) failed.add(member.group);
+      const points = pieces.flatMap(piece => piece.points);
+      const lengthMm = points.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - points[index].x,
+        point.y - points[index].y, point.z - points[index].z), 0);
+      result.set(id, { ...old, pieces, points, lengthMm, bendProblems });
+    }
+    if (!failed.size) return result;
+    groups = groups.filter(group => !failed.has(group));
+  }
+  return paths;
 }
 
 const routingPreviewBendCache = new WeakMap();
@@ -1171,9 +1237,11 @@ export function routingChainPlacements(project, geometry) {
     let offsets = new Map();
     const unknown = [];
     let side = "left";
+    let normalDirection = direction;
     let at = 0;
     if (saved) {
       side = saved.side === "right" ? "right" : "left";
+      normalDirection = directionOf(byId.get(saved.segmentId)) || direction;
       for (const [id, place] of saved.offsets) if (union.includes(id)) offsets.set(id, { ...place });
       at = Math.max(0, ...[...offsets.values()].map(place => place.offsetMm + place.diameterMm / 2)) + 5;
     }
@@ -1181,6 +1249,7 @@ export function routingChainPlacements(project, geometry) {
       ? [...union.filter(id => !offsets.has(id)).sort((a, b) => String(a).localeCompare(String(b), "ru", { numeric: true }))]
       : (() => {
           const representative = chain.map(id => ({ id, count: cableIdsOf.get(id)?.size || 0 })).sort((a, b) => b.count - a.count)[0].id;
+          normalDirection = directionOf(byId.get(representative)) || direction;
           const proposal = routingLayoutOrderProposal(project, representative, geometry);
           const base = (proposal?.order || []).filter(id => union.includes(id));
           return [...base, ...union.filter(id => !base.includes(id)).sort((a, b) => String(a).localeCompare(String(b), "ru", { numeric: true }))];
@@ -1223,7 +1292,14 @@ export function routingChainPlacements(project, geometry) {
       offsets.set(id, { row: 0, offsetMm: at + diameter / 2, diameterMm: diameter, guessed: !Number.isFinite(info.diameterMm) });
       at += diameter + 5;
     }
-    for (const id of chain) placements.set(id, { offsets, unknown, side });
+    for (const id of chain) {
+      // side задан относительно сохранённой оси представителя. Обратная
+      // запись соседней оси не должна переносить кабель через весь пучок.
+      const axis = directionOf(byId.get(id));
+      const opposite = axis && normalDirection.x * axis.x + normalDirection.y * axis.y < 0;
+      const localSide = opposite ? (side === "left" ? "right" : "left") : side;
+      placements.set(id, { offsets, unknown, side: localSide });
+    }
   }
   byGeometry.set(geometry, placements);
   return placements;

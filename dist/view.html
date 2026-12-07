@@ -8079,7 +8079,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5189523;
+    var PAGE_BYTES = 5200637;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -9304,6 +9304,141 @@ if(pc.distance<=tolerance&&pd.distance<=tolerance&&Math.min(length,Math.max(pc.a
 return false;
 }
 
+// src/routing/bundleBends.js
+function routingConcentricBendRadii(rows,options = {}) {
+if (!options || typeof options !== 'object' || Array.isArray(options)) return { complete:false,reason:'input' };
+const { turn,visualMinimumMm = 0 } = options;
+if (!Array.isArray(rows) || !rows.length || rows.length > 20000 ||
+!['left','right'].includes(turn) || !Number.isFinite(visualMinimumMm) || visualMinimumMm < 0)
+return { complete:false,reason:'input' };
+const ids = new Set();
+for (const row of rows) {
+if (typeof row?.cableId !== 'string' || !row.cableId || ids.has(row.cableId) ||
+!Number.isFinite(row.offsetMm) || !Number.isFinite(row.minimumMm) || row.minimumMm < 0 ||
+!Number.isFinite(row.beforeMm) || row.beforeMm < 0 || !Number.isFinite(row.afterMm) || row.afterMm < 0)
+return { complete:false,reason:'input' };
+ids.add(row.cableId);
+}
+const sign = turn === 'left' ? 1 :-1;
+let axisRadiusMm = -Infinity;
+for (const row of rows) axisRadiusMm = Math.max(axisRadiusMm,Math.max(row.minimumMm,visualMinimumMm) + sign * row.offsetMm);
+const radii = rows.map(row => ({ cableId:row.cableId,radiusMm:axisRadiusMm - sign * row.offsetMm }));
+if (radii.some((value,i) => value.radiusMm > rows[i].beforeMm + 1e-6 || value.radiusMm > rows[i].afterMm + 1e-6))
+return { complete:false,reason:'insufficientSpace' };
+return { complete:true,radii };
+}
+
+// src/routing/bundleBendGroups.js
+const bundleGroupEpsilon = 1e-6;
+const bundleGroupNumber = n => Number.isFinite(n) && Math.abs(n) <= 1e9;
+const bundleGroupFinite = p => p && [p.x,p.y,p.z].every(bundleGroupNumber);
+const bundleGroupClose = (a,b) => Math.hypot(a.x - b.x,a.y - b.y,a.z - b.z) <= bundleGroupEpsilon;
+const bundleGroupRound = n => Math.round(n * 1e6) / 1e6;
+const bundleGroupPlanarRanges = (path,segmentsById) => {
+const out = [];
+if (!path || typeof path !== 'object') return out;
+if (Array.isArray(path.pieces)) {
+for (const piece of path.pieces) {
+const knownFloor = piece?.schemeId && piece.schemeId === piece.toSchemeId &&
+Array.isArray(piece.segmentIds) && piece.segmentIds.length && segmentsById instanceof Map &&
+piece.segmentIds.every(id => {
+const segment = segmentsById.get(id);
+return segment?.schemeId === piece.schemeId && segment.toSchemeId === piece.schemeId;
+});
+if (!knownFloor) {
+out.push({ edges:[],piece,skipped:'floorTransition' });
+continue;
+}
+let edges = [];
+const flush = () => { if (edges.length) out.push({ edges }); edges = []; };
+for (const edge of piece.edges || []) {
+if (!Array.isArray(edge) || edge.length < 4 || !bundleGroupFinite(edge[0]) || !bundleGroupFinite(edge[1]) ||
+!bundleGroupNumber(edge[2]) || !bundleGroupNumber(edge[3]) || edge[3] < 0 ||
+Math.abs(edge[0].z - edge[1].z) > bundleGroupEpsilon) {
+flush();
+out.push({ edges:[],piece,skipped:'riserPiece' });
+} else edges.push(edge);
+}
+flush();
+}
+return out;
+}
+if (!Array.isArray(path.edges)) return out;
+return [{ edges:path.edges }];
+};
+function routingConcentricBendGroups(paths,options = {}) {
+if (!Array.isArray(paths) || paths.length > 20000 || !options || typeof options !== 'object' || Array.isArray(options))
+return { complete:false,reason:'input',groups:[],skipped:[] };
+const { visualMinimumMm = 0,segmentsById = null } = options;
+if (!bundleGroupNumber(visualMinimumMm) || visualMinimumMm < 0) return { complete:false,reason:'input',groups:[],skipped:[] };
+const buckets = new Map();
+const skipped = [];
+let edgeCount = 0;
+const usable = path => {
+const hasFlat = Array.isArray(path.edges) && path.edges.length;
+const hasPieces = Array.isArray(path.pieces) && path.pieces.some(piece => Array.isArray(piece?.edges) && piece.edges.length);
+return hasFlat || hasPieces;
+};
+for (const path of paths) {
+if (typeof path?.cableId !== 'string' || !path.cableId || typeof path.schemeId !== 'string' || !path.schemeId ||
+typeof path.toSchemeId !== 'string' || !path.toSchemeId || !usable(path))
+return { complete:false,reason:'input',groups:[],skipped:[] };
+let pathEdges = Array.isArray(path.edges) ? path.edges :[];
+edgeCount += pathEdges.length;
+if (edgeCount > 200000) return { complete:false,reason:'budget',groups:[],skipped:[] };
+for (const edge of pathEdges) if (!Array.isArray(edge) || edge.length < 4 || !bundleGroupFinite(edge[0]) || !bundleGroupFinite(edge[1]) ||
+!bundleGroupNumber(edge[2]) || !bundleGroupNumber(edge[3]) || edge[3] < 0)
+return { complete:false,reason:'input',groups:[],skipped:[] };
+if (path.schemeId !== path.toSchemeId) { skipped.push({ reason:'floorTransition',cableId:path.cableId }); continue; }
+const ranges = bundleGroupPlanarRanges(path,segmentsById);
+let rangeEdges = 0;
+for (const range of ranges) {
+if (range.skipped) { skipped.push({ reason:range.skipped,cableId:path.cableId,cornerMm:range.piece?.cornerMm }); continue; }
+const edges = range.edges;
+rangeEdges += edges.length;
+for (let i = 1; i < edges.length; i += 1) {
+const previous = edges[i - 1],next = edges[i],a = previous[0],vertex = previous[1],b = next[1];
+if (!bundleGroupClose(vertex,next[0]) || Math.abs(a.z - vertex.z) > bundleGroupEpsilon || Math.abs(b.z - vertex.z) > bundleGroupEpsilon) continue;
+const inLength = Math.hypot(vertex.x - a.x,vertex.y - a.y);
+const outLength = Math.hypot(b.x - vertex.x,b.y - vertex.y);
+if (!(inLength > bundleGroupEpsilon && outLength > bundleGroupEpsilon)) continue;
+const inDir = { x:(vertex.x - a.x) / inLength,y:(vertex.y - a.y) / inLength };
+const outDir = { x:(b.x - vertex.x) / outLength,y:(b.y - vertex.y) / outLength };
+const cross = inDir.x * outDir.y - inDir.y * outDir.x,dot = inDir.x * outDir.x + inDir.y * outDir.y;
+if (Math.abs(dot) > 1e-9 || Math.abs(Math.abs(cross) - 1) > 1e-9 ||
+Math.min(Math.abs(inDir.x),Math.abs(inDir.y)) > 1e-9 || Math.min(Math.abs(outDir.x),Math.abs(outDir.y)) > 1e-9) continue;
+const forward = [inDir.x,inDir.y,outDir.x,outDir.y].map(bundleGroupRound);
+const backward = [-outDir.x,-outDir.y,-inDir.x,-inDir.y].map(bundleGroupRound);
+const reverse = JSON.stringify(backward) < JSON.stringify(forward);
+const incomingOffset = reverse ? -next[2] :previous[2];
+const outgoingOffset = reverse ? -previous[2] :next[2];
+const firstLength = reverse ? outLength :inLength,secondLength = reverse ? inLength :outLength;
+const sign = (reverse ? -cross :cross) > 0 ? 1 :-1;
+const beforeMm = (firstLength - sign * outgoingOffset) / 2;
+const afterMm = (secondLength - sign * incomingOffset) / 2;
+const key = JSON.stringify([path.schemeId,bundleGroupRound(vertex.x),bundleGroupRound(vertex.y),bundleGroupRound(vertex.z),
+reverse ? backward :forward,bundleGroupRound(incomingOffset - outgoingOffset)]);
+const pointMm = { x:vertex.x - inDir.y * previous[2] - inDir.x * cross * next[2],
+y:vertex.y + inDir.x * previous[2] - inDir.y * cross * next[2],z:vertex.z };
+if (!buckets.has(key)) buckets.set(key,{ schemeId:path.schemeId,turn:sign > 0 ? 'left' :'right',cornerMm:{ ...vertex },rows:[] });
+buckets.get(key).rows.push({ cableId:path.cableId,offsetMm:incomingOffset,minimumMm:Math.max(previous[3],next[3]),beforeMm,afterMm,
+pointMm,turn:cross > 0 ? 'left' :'right' });
+}
+}
+}
+const groups = [];
+for (const bucket of buckets.values()) {
+if (bucket.rows.length < 2) continue;
+if (new Set(bucket.rows.map(row => row.cableId)).size !== bucket.rows.length) { skipped.push({ reason:'ambiguous',cornerMm:bucket.cornerMm }); continue; }
+if (bucket.rows.some(row => row.beforeMm < 0 || row.afterMm < 0)) { skipped.push({ reason:'insufficientSpace',cornerMm:bucket.cornerMm }); continue; }
+const plan = routingConcentricBendRadii(bucket.rows,{ turn:bucket.turn,visualMinimumMm });
+if (!plan.complete) { skipped.push({ reason:plan.reason,cornerMm:bucket.cornerMm }); continue; }
+groups.push({ schemeId:bucket.schemeId,cornerMm:bucket.cornerMm,turn:bucket.turn,
+members:plan.radii.map((radius,i) => ({ ...radius,pointMm:bucket.rows[i].pointMm,turn:bucket.rows[i].turn })) });
+}
+return { complete:true,groups,skipped };
+}
+
 // src/routing/layout.js
 const ROUTING_LAYOUT_SIDES = Object.freeze(["left","right"]);
 const ROUTING_BEND_BASES = Object.freeze(["axis","inner","outer"]);
@@ -9441,7 +9576,7 @@ fasteningWidth,
 fasteningDeficitMm:fasteningWidth != null ? Math.max(0,usedWidth - fasteningWidth) :null,
 };
 }
-function routingOffsetPolyline(edges,{ stepDeg = 10,onBendProblem = null } = {}) {
+function routingOffsetPolyline(edges,{ stepDeg = 10,onBendProblem = null,desiredRadiusAt = null,onBend = null } = {}) {
 const xy = (a,b) => Math.hypot(b.x - a.x,b.y - a.y);
 const zOf = point => Number.isFinite(point.z) ? point.z :null;
 const visualBendMm = 60;
@@ -9650,7 +9785,9 @@ return null;
 }
 const halfTurn = Math.tan(Math.acos(Math.max(-1,Math.min(1,dot))) / 2);
 const required = (vertex.bend || 0) * halfTurn;
-return { inDir,outDir,cross,halfTurn,required,tangent:Math.max(vertex.bend || 0,visualBendMm) * halfTurn };
+const desired = desiredRadiusAt?.({ point:{ x:vertex.x,y:vertex.y,z:vertex.z },turn:cross > 0 ? 'left' :'right' });
+const radius = Number.isFinite(desired) && desired >= (vertex.bend || 0) ? desired :Math.max(vertex.bend || 0,visualBendMm);
+return { inDir,outDir,cross,halfTurn,required,tangent:radius * halfTurn };
 });
 for (let index = 0; index + 1 < straight.length; index++) {
 const left = turns[index],right = turns[index + 1];
@@ -9677,6 +9814,7 @@ const vertex = straight[index],turn = turns[index];
 if (!turn) { rounded.push(vertex); continue; }
 const { inDir,outDir,cross,tangent } = turn;
 const radius = tangent / Math.max(turn.halfTurn,1e-6);
+onBend?.({ point:{ x:vertex.x,y:vertex.y,z:vertex.z },turn:cross > 0 ? 'left' :'right',radiusMm:radius });
 if (vertex.bend > radius + 1e-6) onBendProblem?.({ point:{ x:vertex.x,y:vertex.y,z:vertex.z },requiredMm:vertex.bend,drawnMm:radius });
 if (!(tangent > 0.5) || !(radius > 0.5)) { rounded.push(vertex); continue; }
 const from = { x:vertex.x - inDir.x * tangent,y:vertex.y - inDir.y * tangent,z:vertex.z };
@@ -9958,7 +10096,7 @@ byGeometry.set(geometry,result);
 return result;
 }
 const routingLaidCableCache = new WeakMap();
-function routingLaidCablePath(project,cableId,geometry,options = {}) {
+function routingUnbundledCablePath(project,cableId,geometry,options = {}) {
 const cable = (project.routingCables || []).find(row => row.id === cableId);
 if (!cable) return null;
 const cacheKey = cableId + (options.auto ? "|auto" :"|saved");
@@ -10061,12 +10199,65 @@ if (!cached) { cached = new Map(); routingLaidPathsCache.set(project,cached); }
 if (!cached.get(key) || cached.get(key).geometry !== geometry) {
 const paths = new Map();
 for (const cable of project.routingCables || []) {
-const laid = routingLaidCablePath(project,cable.id,geometry,options);
+const laid = routingUnbundledCablePath(project,cable.id,geometry,options);
 if (laid) paths.set(cable.id,laid);
 }
-cached.set(key,{ geometry,paths });
+cached.set(key,{ geometry,paths:routingBundlePaths(paths,geometry) });
 }
 return cached.get(key).paths;
+}
+function routingLaidCablePath(project,cableId,geometry,options = {}) {
+if (!(project.routingCables || []).some(cable => cable.id === cableId)) return null;
+return routingLaidCablePaths(project,geometry,options).get(cableId) || null;
+}
+function routingBundlePaths(paths,geometry) {
+const segmentsById = new Map((geometry.segments || []).map(segment => [segment.id,segment]));
+const input = [...paths].flatMap(([cableId,path]) => path.laid ? path.pieces.map(piece => ({
+cableId,schemeId:piece.schemeId,toSchemeId:piece.toSchemeId,pieces:[piece],
+})) :[]);
+if (!input.length) return paths;
+const plan = routingConcentricBendGroups(input,{ visualMinimumMm:60,segmentsById });
+if (!plan.complete || !plan.groups.length) return paths;
+let groups = plan.groups;
+const close = (a,b) => Math.hypot(a.x - b.x,a.y - b.y,(a.z ?? 0) - (b.z ?? 0)) < 1e-4;
+while (groups.length) {
+const members = new Map();
+for (const group of groups) for (const member of group.members) {
+if (!members.has(member.cableId)) members.set(member.cableId,[]);
+members.get(member.cableId).push({ ...member,group });
+}
+const failed = new Set(),result = new Map(paths);
+for (const [id,proposals] of members) {
+const old = paths.get(id);
+const bendProblems = old.bendProblems.filter(problem =>
+!proposals.some(member => member.group.schemeId === problem.schemeId));
+const matched = new Map();
+const pieces = old.pieces.map(piece => {
+const eligible = proposals.filter(member => member.group.schemeId === piece.schemeId);
+if (!eligible.length) return piece;
+const find = bend => eligible.find(member => member.turn === bend.turn && close(member.pointMm,bend.point));
+const points = routingOffsetPolyline(piece.edges,{
+desiredRadiusAt:bend => find(bend)?.radiusMm,
+onBend:bend => {
+const member = find(bend);
+if (!member) return;
+matched.set(member,(matched.get(member) || 0) + 1);
+if (Math.abs(bend.radiusMm - member.radiusMm) > 1e-4) failed.add(member.group);
+},
+onBendProblem:problem => bendProblems.push({ ...problem,schemeId:piece.schemeId }),
+});
+return { ...piece,points };
+});
+for (const member of proposals) if (matched.get(member) !== 1) failed.add(member.group);
+const points = pieces.flatMap(piece => piece.points);
+const lengthMm = points.slice(1).reduce((sum,point,index) => sum + Math.hypot(point.x - points[index].x,
+point.y - points[index].y,point.z - points[index].z),0);
+result.set(id,{ ...old,pieces,points,lengthMm,bendProblems });
+}
+if (!failed.size) return result;
+groups = groups.filter(group => !failed.has(group));
+}
+return paths;
 }
 const routingPreviewBendCache = new WeakMap();
 function routingPreviewBendProblems(project,geometry) {
@@ -10324,9 +10515,11 @@ const saved = chain.map(id => routingSegmentLayout(project,id)).filter(layout =>
 let offsets = new Map();
 const unknown = [];
 let side = "left";
+let normalDirection = direction;
 let at = 0;
 if (saved) {
 side = saved.side === "right" ? "right" :"left";
+normalDirection = directionOf(byId.get(saved.segmentId)) || direction;
 for (const [id,place] of saved.offsets) if (union.includes(id)) offsets.set(id,{ ...place });
 at = Math.max(0,...[...offsets.values()].map(place => place.offsetMm + place.diameterMm / 2)) + 5;
 }
@@ -10334,6 +10527,7 @@ const order = saved
 ? [...union.filter(id => !offsets.has(id)).sort((a,b) => String(a).localeCompare(String(b),"ru",{ numeric:true }))]
 :(() => {
 const representative = chain.map(id => ({ id,count:cableIdsOf.get(id)?.size || 0 })).sort((a,b) => b.count - a.count)[0].id;
+normalDirection = directionOf(byId.get(representative)) || direction;
 const proposal = routingLayoutOrderProposal(project,representative,geometry);
 const base = (proposal?.order || []).filter(id => union.includes(id));
 return [...base,...union.filter(id => !base.includes(id)).sort((a,b) => String(a).localeCompare(String(b),"ru",{ numeric:true }))];
@@ -10372,7 +10566,12 @@ if (!Number.isFinite(info.diameterMm)) unknown.push(id);
 offsets.set(id,{ row:0,offsetMm:at + diameter / 2,diameterMm:diameter,guessed:!Number.isFinite(info.diameterMm) });
 at += diameter + 5;
 }
-for (const id of chain) placements.set(id,{ offsets,unknown,side });
+for (const id of chain) {
+const axis = directionOf(byId.get(id));
+const opposite = axis && normalDirection.x * axis.x + normalDirection.y * axis.y < 0;
+const localSide = opposite ? (side === "left" ? "right" :"left") :side;
+placements.set(id,{ offsets,unknown,side:localSide });
+}
 }
 byGeometry.set(geometry,placements);
 return placements;
@@ -79229,7 +79428,7 @@ function busyPaintModel(state,now) {
 const canvas = state.canvas;
 const ctx = canvas.getContext("2d");
 if (!ctx) return;
-const elapsed = (now - state.started) / 1000;
+const elapsed = Math.max(0,(now - state.started) / 1000);
 const slot = Math.floor(elapsed / BUSY_TURN_SECONDS) % BUSY_MODELS.length;
 const inside = (elapsed % BUSY_TURN_SECONDS) / BUSY_TURN_SECONDS;
 const alpha = Math.min(1,inside / 0.12,(1 - inside) / 0.12);
@@ -104369,7 +104568,7 @@ checksProject = project; checksIssues = null; checksPending = true; checksCancel
 const token = ++checksToken;
 routingCheckRequest(project,null,result => {
 if (token !== checksToken || checksCancelled || getState().project !== project) return;
-if (result.error) { checksPending = false; checksProject = null; render(); return; }
+if (result.error) { checksPending = false; render(); return; }
 checksIssues = result.issues; checksPending = false; render();
 });
 return null;

@@ -155,7 +155,10 @@ function busyPaintModel(state, now) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   // Модель меняется ровно после полного оборота: один оборот — одна вещь.
-  const elapsed = (now - state.started) / 1000;
+  // rAF передаёт время начала кадра: busyShow может запуститься позже
+  // внутри того же кадра. До первого полного кадра прошедшее время — ноль,
+  // иначе отрицательный индекс модели роняет анимацию ожидания.
+  const elapsed = Math.max(0, (now - state.started) / 1000);
   const slot = Math.floor(elapsed / BUSY_TURN_SECONDS) % BUSY_MODELS.length;
   const inside = (elapsed % BUSY_TURN_SECONDS) / BUSY_TURN_SECONDS;
   const alpha = Math.min(1, inside / 0.12, (1 - inside) / 0.12);
