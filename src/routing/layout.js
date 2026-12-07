@@ -771,17 +771,26 @@ export function routingLayoutOrderProposal(project, segmentId, geometry = null) 
   const exits = cables.map(cable => ({
     cableId: cable.id,
     label: String(cable.label || cable.id),
+    // Системы кабеля: силовая идёт отдельным рядом от слаботочных — линии
+    // разных систем не лежат в одном пучке и не пересекают друг друга при
+    // уходе в свои стороны. Кабель без ролей ложится к слаботочным.
+    power: Boolean(cable.roles?.length) && cable.roles.every(role => (project.routingLines || []).find(line => line.id === role.lineId)?.system === "power"),
     ...turnOf(cable),
     ends: (cable.walk || []).findIndex(step => step.segmentId === segmentId) === (cable.walk || []).length - 1,
   }));
-  // Прямые — по центру, направо и налево — по своим сторонам пучка.
+  // Прямые — по центру, направо и налево — по своим сторонам пучка: кабели
+  // расходятся по очереди в свои стороны, не пересекая соседей.
   const rank = turn => turn === "straight" ? 1 : turn === "right" ? 0 : 2;
-  exits.sort((left, right) => rank(left.turn) - rank(right.turn)
+  exits.sort((left, right) => (left.power === right.power ? 0 : left.power ? -1 : 1)
+    || rank(left.turn) - rank(right.turn)
     || right.remainingMm - left.remainingMm
     || left.label.localeCompare(right.label, "ru"));
+  const powerRow = exits.filter(row => row.power).map(row => row.cableId);
+  const signalRow = exits.filter(row => !row.power).map(row => row.cableId);
+  const rows = [powerRow, signalRow].filter(row => row.length);
   const neighbors = [...new Set([segment.fromNodeId, segment.toNodeId].flatMap(nodeId =>
     (project.routingSegments || []).filter(row => row.id !== segmentId && (row.fromNodeId === nodeId || row.toNodeId === nodeId)).map(row => row.id)))];
-  return { segmentId, order: exits.map(row => row.cableId), rows: [exits.map(row => row.cableId)], exits, neighbors };
+  return { segmentId, order: [...powerRow, ...signalRow], rows, exits, neighbors };
 }
 
 // Диаметр для показа, когда паспорт и тип неизвестны: кабель всё равно должен
@@ -914,21 +923,29 @@ export function routingAutoLayout(project, segmentId, geometry = null) {
       problems: [], side: chain.side || "left", gapMm: 5, heightMm: null };
   }
   const proposal = routingLayoutOrderProposal(project, segmentId, geometry);
+  const rows = (proposal?.rows?.length ? proposal.rows : [cables.map(cable => cable.id)]).map(row => row.filter(id => cables.some(cable => cable.id === id))).filter(row => row.length);
   const order = proposal?.order?.length ? proposal.order : cables.map(cable => cable.id).sort();
   const infos = new Map(cables.map(cable => [cable.id, routingCableLayoutInfo(cable)]));
   const gap = 5;
-  const placed = [...order];
-  const unknown = order.filter(id => !Number.isFinite(infos.get(id)?.diameterMm));
-  let at = 0;
+  // Силовая и слаботочные системы лежат отдельными полосами: второй ряд
+  // смещён за ширину первого, линии систем не пересекаются в пучке.
   const offsets = new Map();
-  for (const id of placed) {
-    const info = infos.get(id);
-    const diameter = Number.isFinite(info?.diameterMm) ? info.diameterMm : ROUTING_GUESS_DIAMETER_MM;
-    offsets.set(id, { row: 0, offsetMm: at + diameter / 2, diameterMm: diameter, guessed: !Number.isFinite(info?.diameterMm) });
-    at += diameter + gap;
+  let baseOffset = 0;
+  for (const row of rows) {
+    const placed = row;
+    let at = 0;
+    const rowWidth = placed.reduce((sum, id) => sum + (Number.isFinite(infos.get(id)?.diameterMm) ? infos.get(id).diameterMm : ROUTING_GUESS_DIAMETER_MM) + gap, 0);
+    for (const id of placed) {
+      const info = infos.get(id);
+      const diameter = Number.isFinite(info?.diameterMm) ? info.diameterMm : ROUTING_GUESS_DIAMETER_MM;
+      offsets.set(id, { row: rows.indexOf(row), offsetMm: baseOffset + at + diameter / 2, diameterMm: diameter, guessed: !Number.isFinite(info?.diameterMm) });
+      at += diameter + gap;
+    }
+    baseOffset += rowWidth;
   }
-  const usedWidth = placed.length ? at - gap : 0;
-  return { segmentId, layout: null, auto: true, rows: [placed], rowWidths: [{ width: usedWidth, unknown }], usedWidth, availableWidth: null,
+  const unknown = order.filter(id => !Number.isFinite(infos.get(id)?.diameterMm));
+  const usedWidth = baseOffset - gap;
+  return { segmentId, layout: null, auto: true, rows, rowWidths: rows.map(row => ({ width: row.reduce((sum, id) => sum + (Number.isFinite(infos.get(id)?.diameterMm) ? infos.get(id).diameterMm : ROUTING_GUESS_DIAMETER_MM) + gap, 0), unknown: row.filter(id => !Number.isFinite(infos.get(id)?.diameterMm)) })), usedWidth, availableWidth: null,
     deficitMm: null, offsets, unplaced: [], unknown, configured: false,
     problems: [], side: "left", gapMm: gap, heightMm: null };
 }

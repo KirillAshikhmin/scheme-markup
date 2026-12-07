@@ -110,7 +110,7 @@ class RouteQueue {
 }
 
 /** Pure, deterministic heuristic. Progress timing belongs to the session, never to the proposal. */
-export async function planRouting(input, { signal, onProgress, maxOperations = 2000000, maxVertices = 12000, maxEdges = 40000 } = {}) {
+export async function planRouting(input, { signal, onProgress, maxOperations = 2000000, maxVertices = 12000, maxEdges = 120000 } = {}) {
   const project = input.project, selection = input.selection;
   const proposal = { sourceStamp: input.sourceStamp, status: 'ready', patch: null, preview: { routes: [], orders: [], connections: [] }, requiredConfirmations: [], unrouted: [], diagnostics: [...input.problems] };
   let phase='prepare';
@@ -560,7 +560,33 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
           points.push(...(points.length?edgePoints.slice(1):edgePoints));spans.push({schemeId:a.schemeId,toSchemeId:b.schemeId,points:edgePoints});
           occupy({a,b,geometry:{...edge.geometry,points:edgePoints},systems});continue;
         }
-        const edgePoints=edge.geometry.from===a.key?edge.geometry.points:[...edge.geometry.points].reverse();
+        let edgePoints=edge.geometry.from===a.key?edge.geometry.points:[...edge.geometry.points].reverse();
+        // Ортогонализация диагонального куска: прямая в плане заменяется
+        // L-ломаной из двух строго осевых кусков, если оба допустимы по
+        // геометрии и расстояниям между системами. Проходы и препятствия
+        // проверяются на каждом куске; недоступная замена оставляет прямую,
+        // наклонные подъёмы (z меняется вдоль диагонали) не трогаются.
+        if (edgePoints.length===2 && Math.abs((edgePoints[1].z??0)-(edgePoints[0].z??0))<routeEpsilon) {
+          const [p,q]=edgePoints;
+          const dx=q.x-p.x,dy=q.y-p.y;
+          if (Math.abs(dx)>routeEpsilon && Math.abs(dy)>routeEpsilon) {
+            const origin=schemeAnchorOriginMm(project,a.schemeId);
+            const elbowNodeAt=(x,y)=>({schemeId:a.schemeId,position:{xMm:x-origin.x,yMm:y-origin.y,zRef:'absolute',offsetMm:p.z}});
+            let best=null;
+            for (const [ex,ey] of [[q.x,p.y],[p.x,q.y]]) {
+              const elbowNode=elbowNodeAt(ex,ey);
+              const firstGeom=edgeGeometry(a,elbowNode,systems);
+              if(!firstGeom||!distanceAllowed(firstGeom,systems))continue;
+              const secondGeom=edgeGeometry(elbowNode,b,systems);
+              if(!secondGeom||!distanceAllowed(secondGeom,systems))continue;
+              const crossings=[...(firstGeom.crossings||[]),...(secondGeom.crossings||[])];
+              const passages=crossings.filter(c=>!c.confirmed&&!passageIds.has(c.key)).length;
+              const candidate={...edge.geometry,points:[p,{x:ex,y:ey,z:p.z},q],crossings,lengthMm:firstGeom.lengthMm+secondGeom.lengthMm};
+              if(!best||passages<best.passages||passages===best.passages&&candidate.lengthMm<best.candidate.lengthMm) best={candidate,passages};
+            }
+            if(best){edgePoints=best.candidate.points;edge.geometry={...edge.geometry,points:best.candidate.points,crossings:best.candidate.crossings};}
+          }
+        }
         const events=[];let along=0;
         for(let j=0;j<edgePoints.length;j++) {if(j) along+=routeDistance(edgePoints[j-1],edgePoints[j]);events.push({along,point:edgePoints[j],schemeId:j===edgePoints.length-1?b.schemeId:a.schemeId});}
         const alongOf=point=>{let distance=0;for(let j=1;j<edgePoints.length;j++){const span=routeDistance(edgePoints[j-1],edgePoints[j]);if(Math.abs(routeDistance(edgePoints[j-1],point)+routeDistance(point,edgePoints[j])-span)<routeEpsilon)return distance+routeDistance(edgePoints[j-1],point);distance+=span;}return null;};
@@ -601,6 +627,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
       if(faults.length) {proposal.unrouted.push({cableId:cable.id,from:cable.from,to:cable.to,code:'plannerNoPath'});proposal.diagnostics.push(...faults);continue;}
       put.routingCables.push(candidateCable);
       routeCost[2]=points.slice(2).reduce((sum,p,i)=>sum+routeTurn(points[i],points[i+1],p),0);
+      routeCost[3]=points.slice(1).reduce((sum,point,index)=>sum+routeDistance(points[index],point),0);
       proposal.preview.routes.push({cableId:cable.id,lengthMm:routeCost[3],cost:routeCost,points,spans});
       completed++;
     }

@@ -17,7 +17,7 @@ export function fixture() {
   return project;
 }
 
-test('планировщик предлагает детерминированный путь 3–4–5 без записи и без изменения кабельных ролей', async () => {
+test('планировщик предлагает детерминированный ортогональный путь без записи и без изменения кабельных ролей', async () => {
   assert.equal(typeof planner.buildRoutingInput, 'function', 'нет публичного входа автопрокладки');
   assert.equal(typeof planner.planRouting, 'function', 'нет отменяемого планировщика');
   const project = fixture(); const before = structuredClone(project);
@@ -28,11 +28,12 @@ test('планировщик предлагает детерминированн
   assert.deepEqual(project, before);
   assert.equal(first.unrouted.length, 0);
   assert.equal(first.preview.routes.length, 1);
-  assert.equal(first.preview.routes[0].lengthMm, 5000);
+  // Диагональ 3–4–5 заменена L-образным ортогональным путём: 3000 по X + 4000 по Y.
+  assert.equal(first.preview.routes[0].lengthMm, 7000);
   assert.deepEqual(first.patch.put.routingCables[0].roles, project.routingCables[0].roles);
   const candidate = model.applyRoutingPatch(project, first.patch);
   assert.deepEqual(candidate.problems, []);
-  assert.equal(routingCablePath(candidate.project, '1').lengthMm, 5000);
+  assert.equal(routingCablePath(candidate.project, '1').lengthMm, 7000);
 });
 
 test('поиск обходит запретную зону и включает обязательную точку, прежний прямой путь не принимается', async () => {
@@ -55,7 +56,7 @@ test('профиль потолка добавляет два спуска, от
   const project = fixture();
   const result = await planner.planRouting(planner.buildRoutingInput(project, { cableIds:['1'], mount:{zRef:'ceiling',offsetMm:0} }).input, {});
   assert.equal(result.status,'ready');
-  assert.equal(result.preview.routes[0].lengthMm,11000);
+  assert.equal(result.preview.routes[0].lengthMm,13000);
   assert.ok(result.preview.routes[0].points.some(p=>p.z===3000));
   const unmeasured={...project, schemes:project.schemes.map(({wallHeightMm,...s})=>s),outlines:[]};
   const blocked=await planner.planRouting(planner.buildRoutingInput(unmeasured,{cableIds:['1'],mount:{zRef:'ceiling',offsetMm:0}}).input,{});
