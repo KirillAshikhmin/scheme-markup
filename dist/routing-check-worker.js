@@ -950,16 +950,21 @@ return { turn, remainingMm };
 const exits = cables.map(cable => ({
 cableId: cable.id,
 label: String(cable.label || cable.id),
+power: Boolean(cable.roles?.length) && cable.roles.every(role => (project.routingLines || []).find(line => line.id === role.lineId)?.system === "power"),
 ...turnOf(cable),
 ends: (cable.walk || []).findIndex(step => step.segmentId === segmentId) === (cable.walk || []).length - 1,
 }));
 const rank = turn => turn === "straight" ? 1 : turn === "right" ? 0 : 2;
-exits.sort((left, right) => rank(left.turn) - rank(right.turn)
+exits.sort((left, right) => (left.power === right.power ? 0 : left.power ? -1 : 1)
+|| rank(left.turn) - rank(right.turn)
 || right.remainingMm - left.remainingMm
 || left.label.localeCompare(right.label, "ru"));
+const powerRow = exits.filter(row => row.power).map(row => row.cableId);
+const signalRow = exits.filter(row => !row.power).map(row => row.cableId);
+const rows = [powerRow, signalRow].filter(row => row.length);
 const neighbors = [...new Set([segment.fromNodeId, segment.toNodeId].flatMap(nodeId =>
 (project.routingSegments || []).filter(row => row.id !== segmentId && (row.fromNodeId === nodeId || row.toNodeId === nodeId)).map(row => row.id)))];
-return { segmentId, order: exits.map(row => row.cableId), rows: [exits.map(row => row.cableId)], exits, neighbors };
+return { segmentId, order: [...powerRow, ...signalRow], rows, exits, neighbors };
 }
 const ROUTING_GUESS_DIAMETER_MM = 8;
 const routingChainCache = new WeakMap();
@@ -1068,21 +1073,27 @@ deficitMm: null, offsets, unplaced: [], unknown, configured: false,
 problems: [], side: chain.side || "left", gapMm: 5, heightMm: null };
 }
 const proposal = routingLayoutOrderProposal(project, segmentId, geometry);
+const rows = (proposal?.rows?.length ? proposal.rows : [cables.map(cable => cable.id)]).map(row => row.filter(id => cables.some(cable => cable.id === id))).filter(row => row.length);
 const order = proposal?.order?.length ? proposal.order : cables.map(cable => cable.id).sort();
 const infos = new Map(cables.map(cable => [cable.id, routingCableLayoutInfo(cable)]));
 const gap = 5;
-const placed = [...order];
-const unknown = order.filter(id => !Number.isFinite(infos.get(id)?.diameterMm));
-let at = 0;
 const offsets = new Map();
+let baseOffset = 0;
+for (const row of rows) {
+const placed = row;
+let at = 0;
+const rowWidth = placed.reduce((sum, id) => sum + (Number.isFinite(infos.get(id)?.diameterMm) ? infos.get(id).diameterMm : ROUTING_GUESS_DIAMETER_MM) + gap, 0);
 for (const id of placed) {
 const info = infos.get(id);
 const diameter = Number.isFinite(info?.diameterMm) ? info.diameterMm : ROUTING_GUESS_DIAMETER_MM;
-offsets.set(id, { row: 0, offsetMm: at + diameter / 2, diameterMm: diameter, guessed: !Number.isFinite(info?.diameterMm) });
+offsets.set(id, { row: rows.indexOf(row), offsetMm: baseOffset + at + diameter / 2, diameterMm: diameter, guessed: !Number.isFinite(info?.diameterMm) });
 at += diameter + gap;
 }
-const usedWidth = placed.length ? at - gap : 0;
-return { segmentId, layout: null, auto: true, rows: [placed], rowWidths: [{ width: usedWidth, unknown }], usedWidth, availableWidth: null,
+baseOffset += rowWidth;
+}
+const unknown = order.filter(id => !Number.isFinite(infos.get(id)?.diameterMm));
+const usedWidth = baseOffset - gap;
+return { segmentId, layout: null, auto: true, rows, rowWidths: rows.map(row => ({ width: row.reduce((sum, id) => sum + (Number.isFinite(infos.get(id)?.diameterMm) ? infos.get(id).diameterMm : ROUTING_GUESS_DIAMETER_MM) + gap, 0), unknown: row.filter(id => !Number.isFinite(infos.get(id)?.diameterMm)) })), usedWidth, availableWidth: null,
 deficitMm: null, offsets, unplaced: [], unknown, configured: false,
 problems: [], side: "left", gapMm: gap, heightMm: null };
 }
@@ -7748,10 +7759,10 @@ objectsClearHint:
 linkArrows: "Стрелки связей",
 linkArrowsHint:
 "Стрелки «чем управляет» от выделенной метки к её нагрузкам — те же, что на плане. Снимите галку — кадр останется чистым: выделение видно рамкой, связи — в строке метки и на плане.",
-hideCard: "Не показывать карточку метки",
-hideCardHint:
-"Карточка выделенной метки перестаёт появляться в поле «Объёма» — выделение остаётся рамкой на самой вещи и строкой в списке. " +
-"В «Схеме» и «Чертеже» карточка показывается как прежде.",
+showCard: "Показывать карточку метки",
+showCardHint:
+"Карточка выделенной метки появляется в поле «Объёма». Снимите галку — карточка не будет появляться автоматически; " +
+"выделение останется рамкой на самой вещи и строкой в списке. В «Схеме» и «Чертеже» карточка показывается как прежде.",
 action: "Действие",
 actionHint: "Действие — то же, что клавиша E: открыть дверь или штору под прицелом, при запущенном доме — щёлкнуть устройство. Держите — долгое нажатие клавиши.",
 homeHint:

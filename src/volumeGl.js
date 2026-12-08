@@ -99,10 +99,9 @@ export function volumeGlMake(THREE) {
   renderer.toneMappingExposure = 1.1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  // Карты теней пересчитываются не каждый кадр, а когда меняется то, что их
-  // определяет: сцена, набор и места ламп, солнце (`shadowKey`). Тень теперь у
-  // каждой лампы — иначе свет проходит сквозь стены (дефект заказчика:
-  // «включил свет в туалете за глухой стеной, а свет попадает и в гостиную»).
+  // Карты теней обновляются отдельно у каждого источника. Изменение одной
+  // лампы не должно перерисовывать остальные, особенно шесть граней куба
+  // каждой точечной лампы. Нулевая сила сама по себе Three.js не останавливает.
   renderer.shadowMap.autoUpdate = false;
   renderer.setClearColor(0x000000, 0);
   renderer.setPixelRatio(1);
@@ -479,7 +478,13 @@ export function volumeGlMake(THREE) {
     world.add(lamp);
     points.push(lamp);
   }
-  let shadowKey = "";
+  // Погашенные источники сохраняют карту: повторное включение не меняет
+  // геометрию тени. Смена сцены инвалидирует её через sceneStamp.
+  const shadowKeys = new WeakMap();
+  for (const node of [...spots, ...points, sun]) {
+    node.shadow.autoUpdate = false;
+    node.shadow.needsUpdate = false;
+  }
 
   let sceneWas = null;
   let sceneStamp = 0;
@@ -778,14 +783,42 @@ export function volumeGlMake(THREE) {
     }
   }
 
+  const lampSlots = new WeakMap();
+  // Порядок ближайших ламп меняется при ходьбе. Оставляем тот же источник
+  // в его GPU-слоте, пока он выбран: иначе простая перестановка двух ламп
+  // уничтожает обе готовые карты. Два уровня разрешения конусных карт
+  // сохраняются — ближайшие две по-прежнему получают подробные тени.
+  function lampSlotItems(nodes, items, detailed) {
+    const slots = new Array(nodes.length).fill(null);
+    const keyOf = (item) => {
+      const shape = volumeGlLampShape(item);
+      return [...shape.position, ...shape.target, shape.angle].map(value => value.toFixed(6)).join("|");
+    };
+    for (const [from, to] of [[0, detailed], [detailed, nodes.length]]) {
+      const pending = items.slice(from, to).map((item) => ({ item, key: keyOf(item) }));
+      for (let at = from; at < to; at += 1) {
+        const match = pending.findIndex((entry) => entry.key === lampSlots.get(nodes[at]));
+        if (match >= 0) slots[at] = pending.splice(match, 1)[0];
+      }
+      for (let at = from; at < to && pending.length; at += 1) {
+        if (!slots[at]) slots[at] = pending.shift();
+      }
+    }
+    return slots.map((entry, at) => {
+      if (entry) lampSlots.set(nodes[at], entry.key);
+      return entry && entry.item;
+    });
+  }
+
   function lampsPlace(list, eye, roomLight = null) {
     const lamps = list || [];
     const pick = volumeMeshLampPick(lamps, eye, { spots: VOLUME_GL_SPOTS, points: VOLUME_GL_POINTS });
     roomLighting.update(pick, volumeMeshRibbonSegments(lamps), roomIndex, roomBases, lampWays, roomLight);
     for (const [nodes, items] of [[spots, pick.spots], [points, pick.points]]) {
+      const assigned = lampSlotItems(nodes, items, nodes === spots ? VOLUME_GL_SHADOWED : nodes.length);
       for (let at = 0; at < nodes.length; at += 1) {
         const node = nodes[at];
-        const item = items[at];
+        const item = assigned[at];
         if (!item) { node.intensity = 0; continue; }
         const shape = volumeGlLampShape(item);
         node.position.set(...shape.position);
@@ -855,13 +888,18 @@ export function volumeGlMake(THREE) {
     // «Вверх» — как у `volumeBasis`: при взгляде отвесно вниз кадр не переворачивается.
     camera.up.set(-Math.sin(pitch) * Math.cos(yaw), cp, -Math.sin(pitch) * Math.sin(yaw));
     camera.lookAt(px + Math.cos(yaw) * cp, py + Math.sin(pitch), pz + Math.sin(yaw) * cp);
-    // Что определяет тени: сцена, где стоят и горят ли источники, где солнце.
-    let lit = String(sceneStamp);
+    // Цвет и сила карту глубины не меняют. Направление и угол конуса —
+    // меняют, даже если источник остался на прежнем месте. Точность ключа —
+    // тысячная миллиметра: шум деления при смешении ламп не меняет карту,
+    // а прежнее округление до 20 мм пропускало реальные сдвиги у стены.
     for (const node of [...spots, ...points, sun]) {
-      lit += "|" + (node.intensity > 0 ? Math.round(node.position.x * 50) + "," + Math.round(node.position.y * 50) + "," + Math.round(node.position.z * 50) : "-");
-    }
-    if (lit !== shadowKey) {
-      shadowKey = lit;
+      if (!(node.intensity > 0)) continue;
+      const key = sceneStamp + "|" + [...node.position.toArray(),
+        ...(node.target ? node.target.position.toArray() : []), node.angle || 0]
+        .map(value => value.toFixed(6)).join("|");
+      if (shadowKeys.get(node) === key) continue;
+      shadowKeys.set(node, key);
+      node.shadow.needsUpdate = true;
       renderer.shadowMap.needsUpdate = true;
     }
     renderer.render(world, camera);

@@ -95,8 +95,8 @@ function nodesOf(root) {
 }
 const withClass = (root, name) => nodesOf(root).filter((node) => node.classList.contains(name));
 
-function mount(extra = {}) {
-  return createVolumeParamsFields({
+function mount(extra = {}, createFields = createVolumeParamsFields) {
+  return createFields({
     now: () => Date.now(),
     hour: () => ({ minutes: 21 * 60 + 34, phase: "evening", weather: { season: "autumn", sky: "overcast", tempC: 6.2, humidity: 84 } }),
     times: () => ({ riseMin: 7 * 60, setMin: 17 * 60, bySite: false }),
@@ -165,6 +165,61 @@ test("ряды разложены по группам: заголовок сво
     window.dispose();
     volumeParamsGroupSet("scene", false);
     volumeParamsGroupSet("time", true);
+    delete globalThis.document;
+  }
+});
+
+test("«Показывать карточку метки»: checked показывает, старый volumeHideCard сохраняет смысл", async () => {
+  assert.equal(strings.volume.showCard, "Показывать карточку метки");
+  assert.equal(await getSetting("volumeHideCard"), null, "новый браузер — без настройки");
+  globalThis.document = fakeDocument();
+  try {
+    for (const saved of [null, false, true]) {
+      if (saved !== null) await setSetting("volumeHideCard", saved);
+      const fresh = await import(`../src/panels/volumeParams.js?show-card-${saved}`);
+      fresh.volumeParamsLoad();
+      await fresh.volumeParamsReady();
+      const initial = saved !== true;
+      const column = mount({}, fresh.createVolumeParamsFields);
+      const window = mount({ window: true }, fresh.createVolumeParamsFields);
+      const cardCheck = (surface) => {
+        const rows = withClass(surface.node, "ui-check").filter((row) =>
+          row.children.some((node) => node.textContent === strings.volume.showCard),
+        );
+        assert.equal(rows.length, 1, "ровно один переключатель карточки на поверхность");
+        assert.equal(rows[0].title, strings.volume.showCardHint);
+        return rows[0].children.find((node) => node.tagName === "INPUT");
+      };
+      const change = (surface, checked) => {
+        const input = cardCheck(surface);
+        input.checked = checked;
+        for (const listener of input.listeners.change || []) listener({ target: input });
+      };
+      try {
+        assert.equal(cardCheck(column).checked, initial, `колонка: старое ${saved}`);
+        assert.equal(cardCheck(window).checked, initial, `окно: старое ${saved}`);
+        assert.equal(fresh.volumeParamsRead().hideCard, !initial);
+        assert.equal(await getSetting("volumeHideCard"), saved, "загрузка не переписывает старую настройку");
+        // Колонка меняет окно и наоборот: оба направления инвертированы.
+        for (const [surface, checked] of [[column, !initial], [window, initial]]) {
+          change(surface, checked);
+          assert.equal(cardCheck(column).checked, checked);
+          assert.equal(cardCheck(window).checked, checked);
+          assert.equal(fresh.volumeParamsRead().hideCard, !checked);
+          await settled();
+          assert.equal(await getSetting("volumeHideCard"), !checked, "ключ и смысл хранения прежние");
+          const reloaded = await import(`../src/panels/volumeParams.js?show-card-reload-${saved}-${checked}`);
+          reloaded.volumeParamsLoad();
+          await reloaded.volumeParamsReady();
+          assert.equal(reloaded.volumeParamsRead().hideCard, !checked, "выбор переживает перезагрузку");
+        }
+      } finally {
+        column.dispose();
+        window.dispose();
+      }
+    }
+  } finally {
+    await setSetting("volumeHideCard", undefined);
     delete globalThis.document;
   }
 });

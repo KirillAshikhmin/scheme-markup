@@ -7789,7 +7789,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5177360;
+    var PAGE_BYTES = 5180967;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -9802,16 +9802,21 @@ return { turn, remainingMm };
 const exits = cables.map(cable => ({
 cableId: cable.id,
 label: String(cable.label || cable.id),
+power: Boolean(cable.roles?.length) && cable.roles.every(role => (project.routingLines || []).find(line => line.id === role.lineId)?.system === "power"),
 ...turnOf(cable),
 ends: (cable.walk || []).findIndex(step => step.segmentId === segmentId) === (cable.walk || []).length - 1,
 }));
 const rank = turn => turn === "straight" ? 1 : turn === "right" ? 0 : 2;
-exits.sort((left, right) => rank(left.turn) - rank(right.turn)
+exits.sort((left, right) => (left.power === right.power ? 0 : left.power ? -1 : 1)
+|| rank(left.turn) - rank(right.turn)
 || right.remainingMm - left.remainingMm
 || left.label.localeCompare(right.label, "ru"));
+const powerRow = exits.filter(row => row.power).map(row => row.cableId);
+const signalRow = exits.filter(row => !row.power).map(row => row.cableId);
+const rows = [powerRow, signalRow].filter(row => row.length);
 const neighbors = [...new Set([segment.fromNodeId, segment.toNodeId].flatMap(nodeId =>
 (project.routingSegments || []).filter(row => row.id !== segmentId && (row.fromNodeId === nodeId || row.toNodeId === nodeId)).map(row => row.id)))];
-return { segmentId, order: exits.map(row => row.cableId), rows: [exits.map(row => row.cableId)], exits, neighbors };
+return { segmentId, order: [...powerRow, ...signalRow], rows, exits, neighbors };
 }
 const ROUTING_GUESS_DIAMETER_MM = 8;
 const routingChainCache = new WeakMap();
@@ -9920,21 +9925,27 @@ deficitMm: null, offsets, unplaced: [], unknown, configured: false,
 problems: [], side: chain.side || "left", gapMm: 5, heightMm: null };
 }
 const proposal = routingLayoutOrderProposal(project, segmentId, geometry);
+const rows = (proposal?.rows?.length ? proposal.rows : [cables.map(cable => cable.id)]).map(row => row.filter(id => cables.some(cable => cable.id === id))).filter(row => row.length);
 const order = proposal?.order?.length ? proposal.order : cables.map(cable => cable.id).sort();
 const infos = new Map(cables.map(cable => [cable.id, routingCableLayoutInfo(cable)]));
 const gap = 5;
-const placed = [...order];
-const unknown = order.filter(id => !Number.isFinite(infos.get(id)?.diameterMm));
-let at = 0;
 const offsets = new Map();
+let baseOffset = 0;
+for (const row of rows) {
+const placed = row;
+let at = 0;
+const rowWidth = placed.reduce((sum, id) => sum + (Number.isFinite(infos.get(id)?.diameterMm) ? infos.get(id).diameterMm : ROUTING_GUESS_DIAMETER_MM) + gap, 0);
 for (const id of placed) {
 const info = infos.get(id);
 const diameter = Number.isFinite(info?.diameterMm) ? info.diameterMm : ROUTING_GUESS_DIAMETER_MM;
-offsets.set(id, { row: 0, offsetMm: at + diameter / 2, diameterMm: diameter, guessed: !Number.isFinite(info?.diameterMm) });
+offsets.set(id, { row: rows.indexOf(row), offsetMm: baseOffset + at + diameter / 2, diameterMm: diameter, guessed: !Number.isFinite(info?.diameterMm) });
 at += diameter + gap;
 }
-const usedWidth = placed.length ? at - gap : 0;
-return { segmentId, layout: null, auto: true, rows: [placed], rowWidths: [{ width: usedWidth, unknown }], usedWidth, availableWidth: null,
+baseOffset += rowWidth;
+}
+const unknown = order.filter(id => !Number.isFinite(infos.get(id)?.diameterMm));
+const usedWidth = baseOffset - gap;
+return { segmentId, layout: null, auto: true, rows, rowWidths: rows.map(row => ({ width: row.reduce((sum, id) => sum + (Number.isFinite(infos.get(id)?.diameterMm) ? infos.get(id).diameterMm : ROUTING_GUESS_DIAMETER_MM) + gap, 0), unknown: row.filter(id => !Number.isFinite(infos.get(id)?.diameterMm)) })), usedWidth, availableWidth: null,
 deficitMm: null, offsets, unplaced: [], unknown, configured: false,
 problems: [], side: "left", gapMm: gap, heightMm: null };
 }
@@ -16071,10 +16082,10 @@ objectsClearHint:
 linkArrows: "Стрелки связей",
 linkArrowsHint:
 "Стрелки «чем управляет» от выделенной метки к её нагрузкам — те же, что на плане. Снимите галку — кадр останется чистым: выделение видно рамкой, связи — в строке метки и на плане.",
-hideCard: "Не показывать карточку метки",
-hideCardHint:
-"Карточка выделенной метки перестаёт появляться в поле «Объёма» — выделение остаётся рамкой на самой вещи и строкой в списке. " +
-"В «Схеме» и «Чертеже» карточка показывается как прежде.",
+showCard: "Показывать карточку метки",
+showCardHint:
+"Карточка выделенной метки появляется в поле «Объёма». Снимите галку — карточка не будет появляться автоматически; " +
+"выделение останется рамкой на самой вещи и строкой в списке. В «Схеме» и «Чертеже» карточка показывается как прежде.",
 action: "Действие",
 actionHint: "Действие — то же, что клавиша E: открыть дверь или штору под прицелом, при запущенном доме — щёлкнуть устройство. Держите — долгое нажатие клавиши.",
 homeHint:
@@ -81927,7 +81938,7 @@ this.items[i]=end;
 return result;
 }
 }
-async function planRouting(input, { signal, onProgress, maxOperations = 2000000, maxVertices = 12000, maxEdges = 40000 } = {}) {
+async function planRouting(input, { signal, onProgress, maxOperations = 2000000, maxVertices = 12000, maxEdges = 120000 } = {}) {
 const project = input.project, selection = input.selection;
 const proposal = { sourceStamp: input.sourceStamp, status: 'ready', patch: null, preview: { routes: [], orders: [], connections: [] }, requiredConfirmations: [], unrouted: [], diagnostics: [...input.problems] };
 let phase='prepare';
@@ -82367,7 +82378,28 @@ walk.push({segmentId:segment.id,reverse:routePointKey(nodes.get(segment.fromNode
 points.push(...(points.length?edgePoints.slice(1):edgePoints));spans.push({schemeId:a.schemeId,toSchemeId:b.schemeId,points:edgePoints});
 occupy({a,b,geometry:{...edge.geometry,points:edgePoints},systems});continue;
 }
-const edgePoints=edge.geometry.from===a.key?edge.geometry.points:[...edge.geometry.points].reverse();
+let edgePoints=edge.geometry.from===a.key?edge.geometry.points:[...edge.geometry.points].reverse();
+if (edgePoints.length===2 && Math.abs((edgePoints[1].z??0)-(edgePoints[0].z??0))<routeEpsilon) {
+const [p,q]=edgePoints;
+const dx=q.x-p.x,dy=q.y-p.y;
+if (Math.abs(dx)>routeEpsilon && Math.abs(dy)>routeEpsilon) {
+const origin=schemeAnchorOriginMm(project,a.schemeId);
+const elbowNodeAt=(x,y)=>({schemeId:a.schemeId,position:{xMm:x-origin.x,yMm:y-origin.y,zRef:'absolute',offsetMm:p.z}});
+let best=null;
+for (const [ex,ey] of [[q.x,p.y],[p.x,q.y]]) {
+const elbowNode=elbowNodeAt(ex,ey);
+const firstGeom=edgeGeometry(a,elbowNode,systems);
+if(!firstGeom||!distanceAllowed(firstGeom,systems))continue;
+const secondGeom=edgeGeometry(elbowNode,b,systems);
+if(!secondGeom||!distanceAllowed(secondGeom,systems))continue;
+const crossings=[...(firstGeom.crossings||[]),...(secondGeom.crossings||[])];
+const passages=crossings.filter(c=>!c.confirmed&&!passageIds.has(c.key)).length;
+const candidate={...edge.geometry,points:[p,{x:ex,y:ey,z:p.z},q],crossings,lengthMm:firstGeom.lengthMm+secondGeom.lengthMm};
+if(!best||passages<best.passages||passages===best.passages&&candidate.lengthMm<best.candidate.lengthMm) best={candidate,passages};
+}
+if(best){edgePoints=best.candidate.points;edge.geometry={...edge.geometry,points:best.candidate.points,crossings:best.candidate.crossings};}
+}
+}
 const events=[];let along=0;
 for(let j=0;j<edgePoints.length;j++) {if(j) along+=routeDistance(edgePoints[j-1],edgePoints[j]);events.push({along,point:edgePoints[j],schemeId:j===edgePoints.length-1?b.schemeId:a.schemeId});}
 const alongOf=point=>{let distance=0;for(let j=1;j<edgePoints.length;j++){const span=routeDistance(edgePoints[j-1],edgePoints[j]);if(Math.abs(routeDistance(edgePoints[j-1],point)+routeDistance(point,edgePoints[j])-span)<routeEpsilon)return distance+routeDistance(edgePoints[j-1],point);distance+=span;}return null;};
@@ -82408,6 +82440,7 @@ const faults=[...checked.problems,...routingCablePath(routeProject,cable.id,chec
 if(faults.length) {proposal.unrouted.push({cableId:cable.id,from:cable.from,to:cable.to,code:'plannerNoPath'});proposal.diagnostics.push(...faults);continue;}
 put.routingCables.push(candidateCable);
 routeCost[2]=points.slice(2).reduce((sum,p,i)=>sum+routeTurn(points[i],points[i+1],p),0);
+routeCost[3]=points.slice(1).reduce((sum,point,index)=>sum+routeDistance(points[index],point),0);
 proposal.preview.routes.push({cableId:cable.id,lengthMm:routeCost[3],cost:routeCost,points,spans});
 completed++;
 }
@@ -92888,8 +92921,8 @@ volumeParamsFlag("objectsClear", on),
 checkRow(strings.volume.linkArrows, chosen.linkArrows, strings.volume.linkArrowsHint, (on) =>
 volumeParamsFlag("linkArrows", on),
 ),
-checkRow(strings.volume.hideCard, chosen.hideCard, strings.volume.hideCardHint, (on) =>
-volumeParamsFlag("hideCard", on),
+checkRow(strings.volume.showCard, !chosen.hideCard, strings.volume.showCardHint, (on) =>
+volumeParamsFlag("hideCard", !on),
 ),
 checkRow(strings.volume.minimap, chosen.minimap, strings.volume.minimapHint, (on) =>
 volumeParamsMinimap(on),
@@ -97396,7 +97429,11 @@ lamp.shadow.camera.far = 14;
 world.add(lamp);
 points.push(lamp);
 }
-let shadowKey = "";
+const shadowKeys = new WeakMap();
+for (const node of [...spots, ...points, sun]) {
+node.shadow.autoUpdate = false;
+node.shadow.needsUpdate = false;
+}
 let sceneWas = null;
 let sceneStamp = 0;
 let lampWays = [];
@@ -97631,14 +97668,37 @@ roomLighting.uniforms.fogMm.value = Math.max(1, Number(fog.mm) || 1);
 roomLighting.uniforms.fogShare.value = 0;
 }
 }
+const lampSlots = new WeakMap();
+function lampSlotItems(nodes, items, detailed) {
+const slots = new Array(nodes.length).fill(null);
+const keyOf = (item) => {
+const shape = volumeGlLampShape(item);
+return [...shape.position, ...shape.target, shape.angle].map(value => value.toFixed(6)).join("|");
+};
+for (const [from, to] of [[0, detailed], [detailed, nodes.length]]) {
+const pending = items.slice(from, to).map((item) => ({ item, key: keyOf(item) }));
+for (let at = from; at < to; at += 1) {
+const match = pending.findIndex((entry) => entry.key === lampSlots.get(nodes[at]));
+if (match >= 0) slots[at] = pending.splice(match, 1)[0];
+}
+for (let at = from; at < to && pending.length; at += 1) {
+if (!slots[at]) slots[at] = pending.shift();
+}
+}
+return slots.map((entry, at) => {
+if (entry) lampSlots.set(nodes[at], entry.key);
+return entry && entry.item;
+});
+}
 function lampsPlace(list, eye, roomLight = null) {
 const lamps = list || [];
 const pick = volumeMeshLampPick(lamps, eye, { spots: VOLUME_GL_SPOTS, points: VOLUME_GL_POINTS });
 roomLighting.update(pick, volumeMeshRibbonSegments(lamps), roomIndex, roomBases, lampWays, roomLight);
 for (const [nodes, items] of [[spots, pick.spots], [points, pick.points]]) {
+const assigned = lampSlotItems(nodes, items, nodes === spots ? VOLUME_GL_SHADOWED : nodes.length);
 for (let at = 0; at < nodes.length; at += 1) {
 const node = nodes[at];
-const item = items[at];
+const item = assigned[at];
 if (!item) { node.intensity = 0; continue; }
 const shape = volumeGlLampShape(item);
 node.position.set(...shape.position);
@@ -97695,12 +97755,14 @@ const pz = eye.at.y * S;
 camera.position.set(px, py, pz);
 camera.up.set(-Math.sin(pitch) * Math.cos(yaw), cp, -Math.sin(pitch) * Math.sin(yaw));
 camera.lookAt(px + Math.cos(yaw) * cp, py + Math.sin(pitch), pz + Math.sin(yaw) * cp);
-let lit = String(sceneStamp);
 for (const node of [...spots, ...points, sun]) {
-lit += "|" + (node.intensity > 0 ? Math.round(node.position.x * 50) + "," + Math.round(node.position.y * 50) + "," + Math.round(node.position.z * 50) : "-");
-}
-if (lit !== shadowKey) {
-shadowKey = lit;
+if (!(node.intensity > 0)) continue;
+const key = sceneStamp + "|" + [...node.position.toArray(),
+...(node.target ? node.target.position.toArray() : []), node.angle || 0]
+.map(value => value.toFixed(6)).join("|");
+if (shadowKeys.get(node) === key) continue;
+shadowKeys.set(node, key);
+node.shadow.needsUpdate = true;
 renderer.shadowMap.needsUpdate = true;
 }
 renderer.render(world, camera);

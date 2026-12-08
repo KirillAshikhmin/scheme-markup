@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Стенд WebGL «Объёма»</title>
+<script type="module">
+try {
+  if (location.port !== "8476") throw new Error("Чужой адрес стенда");
+  const errors = [];
+  const reportError = console.error.bind(console);
+  console.error = (...args) => { errors.push(args.map(String).join(" ")); reportError(...args); };
+  const THREE = await import("/web/vendor/three/three.module.min.js");
+  const M = await import("/src/model.js");
+  const V = await import("/src/volume.js");
+  const { volumeGlMake } = await import("/src/volumeGl.js");
+  const project = await (await fetch("/input.json")).json();
+  const schemeId = project.schemes.find(s => project.walls.some(w => w.schemeId === s.id))?.id || project.schemes[0].id;
+  const scene = V.volumeScene(project, schemeId, { roofOff: false, roundSides: 24 });
+  let renderer, stats;
+  class Meter extends THREE.WebGLRenderer {
+    constructor(opts) {
+      super(opts); renderer = this;
+      const render = this.render.bind(this);
+      this.render = (world, camera) => {
+        this.info.autoReset = false;
+        this.info.reset();
+        let passes = 0;
+        world.traverse(node => { if (node.isMesh && node.castShadow) node.onBeforeShadow = () => { passes++; }; });
+        render(world, camera);
+        const gl = this.getContext();
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        stats = { calls: this.info.render.calls, triangles: this.info.render.triangles, shadowDraws: passes };
+      };
+    }
+  }
+  const painter = volumeGlMake({ ...THREE, WebGLRenderer: Meter });
+  const center = scene.rooms?.find(room => room.pointsMm?.length)?.pointsMm;
+  const b = scene.boundsMm;
+  const eye = { at: { x: center ? center.reduce((s,p)=>s+p.x,0)/center.length : (b.minX+b.maxX)/2, y: center ? center.reduce((s,p)=>s+p.y,0)/center.length : (b.minY+b.maxY)/2, z: 1600 }, yaw: 0.6, pitch: 0 };
+  const live = new Map(project.marks.filter(mark => mark.schemeId === schemeId && M.markDeviceOf(project, mark.id)?.kind === "light").map(mark => [mark.id, { on: true, level: 1, kind: "light" }]));
+  const light = V.volumeLiveLight(scene, live, { physical: false });
+  const lamps = V.volumeMeshLamps(scene, light, live);
+  const frame = { scene, eye, box: { width: 844, height: 390 }, ratio: 1, inside: true, mood: V.volumeMood({ minutes: 23*60 }), lamps: [], glow: light.glow };
+  const measure = (change) => {
+    const times = [], samples = [];
+    for (let at=0; at<5; at++) { change(at); const start=performance.now(); painter.draw(frame); times.push(performance.now()-start); samples.push(stats.shadowDraws); }
+    return { ms: times.sort((a,b)=>a-b)[2], ...stats, shadowSamples: samples };
+  };
+  const out = { faces: scene.faces.length, lamps: lamps.length, gpu: renderer.getContext().getParameter(renderer.getContext().RENDERER) };
+  out.dark = measure(()=>{});
+  out.firstLight = measure(at=>{ frame.lamps = at%2 ? [] : lamps.slice(0,1); });
+  out.lit = measure(()=>{ frame.lamps = lamps; });
+  out.fade = measure(at=>{ frame.lamps = lamps.map(l=>({...l,power:l.power*(0.5+at/20)})); });
+  out.turn = measure(at=>{ frame.lamps=lamps; frame.eye={...eye,yaw:at/10}; });
+  out.walk = measure(at=>{ frame.eye={...eye,at:{...eye.at,x:eye.at.x+at*80}}; });
+  painter.draw(frame);
+  out.image = painter.canvas.toDataURL();
+  out.errors = errors;
+  painter.drop();
+  await fetch("/result", { method: "POST", body: JSON.stringify(out) });
+} catch(error) { await fetch("/result", {method:"POST",body:JSON.stringify({error:String(error.stack||error)})}); }
+</script>
