@@ -135,11 +135,12 @@ export const VOLUME_GHOST_SETTING = "volumeThroughWalls";
 // вход в «Объём» запускает дом; без неё «Объём» ведёт себя как до имитации.
 // Живёт в настройках браузера: это выбор показа, а не свойство дома (G68).
 export const VOLUME_SIMULATION_SETTING = "volumeSimulation";
-// ——— «Не показывать карточку метки» (таск 09 сценариев, G22, история 8.7) ———
+// ——— карточка метки (таск 09 сценариев, G22, история 8.7) ————————————————
 //
-// Слова заказчика: «А ещё в настройках добавь параметр — не показывать эту
-// панель в 3д виде». Отметка **отрицательная**: умолчание снято, карточка
-// видна; читается правилом отметок таска 192 (`saved !== true` — не ставили).
+// В интерфейсе — «Показывать карточку метки», checked означает «показывать».
+// Внутренний hideCard и ключ volumeHideCard сохраняют прежний отрицательный
+// смысл: true скрывает карточку, false или отсутствие настройки показывает.
+// Инверсия только у строки интерфейса — прежний выбор браузера не меняется.
 // Действует только в «Объёме»: у «Схемы» и «Чертежа» карточка своя.
 export const VOLUME_HIDE_CARD_SETTING = "volumeHideCard";
 // ——— «Физический свет» (правка после сборки сценариев) ——————————————————————
@@ -888,10 +889,9 @@ export function createVolumeParamsFields(options) {
         checkRow(strings.volume.linkArrows, chosen.linkArrows, strings.volume.linkArrowsHint, (on) =>
           volumeParamsFlag("linkArrows", on),
         ),
-        // Карточка выделенной метки (таск 09 сценариев, G22): отметка убирает
-        // её из поля «Объёма», и только оттуда.
-        checkRow(strings.volume.hideCard, chosen.hideCard, strings.volume.hideCardHint, (on) =>
-          volumeParamsFlag("hideCard", on),
+        // Положительная отметка; сохранённый hideCard остаётся отрицательным.
+        checkRow(strings.volume.showCard, !chosen.hideCard, strings.volume.showCardHint, (on) =>
+          volumeParamsFlag("hideCard", !on),
         ),
         checkRow(strings.volume.minimap, chosen.minimap, strings.volume.minimapHint, (on) =>
           volumeParamsMinimap(on),

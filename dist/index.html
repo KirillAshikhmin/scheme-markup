@@ -8085,7 +8085,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5194418;
+    var PAGE_BYTES = 5195936;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -16955,10 +16955,10 @@ objectsClearHint:
 linkArrows:"Стрелки связей",
 linkArrowsHint:
 "Стрелки «чем управляет» от выделенной метки к её нагрузкам — те же, что на плане. Снимите галку — кадр останется чистым: выделение видно рамкой, связи — в строке метки и на плане.",
-hideCard:"Не показывать карточку метки",
-hideCardHint:
-"Карточка выделенной метки перестаёт появляться в поле «Объёма» — выделение остаётся рамкой на самой вещи и строкой в списке. " +
-"В «Схеме» и «Чертеже» карточка показывается как прежде.",
+showCard:"Показывать карточку метки",
+showCardHint:
+"Карточка выделенной метки появляется в поле «Объёма». Снимите галку — карточка не будет появляться автоматически; " +
+"выделение останется рамкой на самой вещи и строкой в списке. В «Схеме» и «Чертеже» карточка показывается как прежде.",
 action:"Действие",
 actionHint:"Действие — то же, что клавиша E: открыть дверь или штору под прицелом, при запущенном доме — щёлкнуть устройство. Держите — долгое нажатие клавиши.",
 homeHint:
@@ -94702,19 +94702,28 @@ const avg = autoCost / autoFrames;
 autoPicked = avg > 30 ? "fast" :avg > 18 ? "normal" :"full";
 }
 function shadowRig(level,plan) {
-const key = level.near + "/" + level.spot + "/" + level.point + ":" + plan.spots + "x" + plan.points;
-if (shadowLevel === key) return;
-shadowLevel = key;
-for (const node of [...spots,...points]) {
+const key = level.near + "/" + level.spot + "/" + level.point;
+const release = (nodes,keep) => {
+for (const node of nodes.splice(keep)) {
 world.remove(node);
 if (node.isSpotLight) world.remove(node.target);
 node.dispose();
 }
-spots.length = 0;
-points.length = 0;
-for (let at = 0; at < plan.spots; at += 1) {
+};
+if (shadowLevel !== key) {
+release(spots,0);
+release(points,0);
+shadowLevel = key;
+} else if (spots.length >= plan.spots && points.length >= plan.points) return;
+if (Math.max(spots.length,plan.spots) + Math.max(points.length,plan.points) > level.total) {
+release(spots,plan.spots);
+release(points,plan.points);
+}
+for (let at = spots.length; at < plan.spots; at += 1) {
 const lamp = new THREE.SpotLight(0xffe6c4,0,0,VOLUME_GL_SPOT_ANGLE,0.9,2);
 lamp.castShadow = true;
+lamp.shadow.autoUpdate = false;
+lamp.shadow.needsUpdate = false;
 const size = at < VOLUME_GL_SHADOWED ? level.near :level.spot;
 lamp.shadow.mapSize.set(size,size);
 lamp.shadow.bias = -0.003;
@@ -94724,9 +94733,11 @@ lamp.shadow.camera.far = 12;
 world.add(lamp,lamp.target);
 spots.push(lamp);
 }
-for (let at = 0; at < plan.points; at += 1) {
+for (let at = points.length; at < plan.points; at += 1) {
 const lamp = new THREE.PointLight(0xffe6c4,0,0,2);
 lamp.castShadow = true;
+lamp.shadow.autoUpdate = false;
+lamp.shadow.needsUpdate = false;
 lamp.shadow.mapSize.set(level.point,level.point);
 lamp.shadow.bias = -0.003;
 lamp.shadow.normalBias = 0.03;
@@ -94736,7 +94747,11 @@ world.add(lamp);
 points.push(lamp);
 }
 }
-let shadowKey = "";
+const shadowKeys = new WeakMap();
+for (const node of [...spots,...points,sun]) {
+node.shadow.autoUpdate = false;
+node.shadow.needsUpdate = false;
+}
 let sceneWas = null;
 let sceneStamp = 0;
 let lampWays = [];
@@ -95003,6 +95018,29 @@ roomLighting.uniforms.fogMm.value = Math.max(1,Number(fog.mm) || 1);
 roomLighting.uniforms.fogShare.value = 0;
 }
 }
+const lampSlots = new WeakMap();
+function lampSlotItems(nodes,items,detailed) {
+detailed = Math.min(detailed,nodes.length);
+const slots = new Array(nodes.length).fill(null);
+const keyOf = (item) => {
+const shape = volumeGlLampShape(item);
+return [...shape.position,...shape.target,shape.angle].map(value => value.toFixed(6)).join("|");
+};
+for (const [from,to] of [[0,detailed],[detailed,nodes.length]]) {
+const pending = items.slice(from,to).map((item) => ({ item,key:keyOf(item) }));
+for (let at = from; at < to; at += 1) {
+const match = pending.findIndex((entry) => entry.key === lampSlots.get(nodes[at]));
+if (match >= 0) slots[at] = pending.splice(match,1)[0];
+}
+for (let at = from; at < to && pending.length; at += 1) {
+if (!slots[at]) slots[at] = pending.shift();
+}
+}
+return slots.map((entry,at) => {
+if (entry) lampSlots.set(nodes[at],entry.key);
+return entry && entry.item;
+});
+}
 function lampsPlace(list,eye,roomLight = null,plan = null) {
 const lamps = list || [];
 const limits = plan || volumeGlShadowPlan(volumeGlShadowLevel(VOLUME_GL_SHADOW_DEFAULT),lamps);
@@ -95019,9 +95057,10 @@ const size = 0.2 + Math.min(0.35,Math.sqrt(Math.max(0,power)) * 0.18);
 sprite.scale.set(size,size,1);
 };
 for (const [nodes,items] of [[spots,pick.spots],[points,pick.points]]) {
+const assigned = lampSlotItems(nodes,items,nodes === spots ? VOLUME_GL_SHADOWED :nodes.length);
 for (let at = 0; at < nodes.length; at += 1) {
 const node = nodes[at];
-const item = items[at];
+const item = assigned[at];
 if (!item) { node.intensity = 0; continue; }
 const shape = volumeGlLampShape(item);
 node.position.set(...shape.position);
@@ -95085,12 +95124,14 @@ const pz = eye.at.y * S;
 camera.position.set(px,py,pz);
 camera.up.set(-Math.sin(pitch) * Math.cos(yaw),cp,-Math.sin(pitch) * Math.sin(yaw));
 camera.lookAt(px + Math.cos(yaw) * cp,py + Math.sin(pitch),pz + Math.sin(yaw) * cp);
-let lit = String(sceneStamp) + "|" + spots.length + "x" + points.length + "|" + level.near + "," + level.spot + "," + level.point;
 for (const node of [...spots,...points,sun]) {
-lit += "|" + (node.intensity > 0 ? Math.round(node.position.x * 50) + "," + Math.round(node.position.y * 50) + "," + Math.round(node.position.z * 50) :"-");
-}
-if (lit !== shadowKey) {
-shadowKey = lit;
+if (!(node.intensity > 0)) continue;
+const key = sceneStamp + "|" + [...node.position.toArray(),
+...(node.target ? node.target.position.toArray() :[]),node.angle || 0]
+.map(value => value.toFixed(6)).join("|");
+if (shadowKeys.get(node) === key) continue;
+shadowKeys.set(node,key);
+node.shadow.needsUpdate = true;
 renderer.shadowMap.needsUpdate = true;
 }
 renderer.render(world,camera);
@@ -95572,8 +95613,8 @@ volumeParamsFlag("objectsClear",on),
 checkRow(strings.volume.linkArrows,chosen.linkArrows,strings.volume.linkArrowsHint,(on) =>
 volumeParamsFlag("linkArrows",on),
 ),
-checkRow(strings.volume.hideCard,chosen.hideCard,strings.volume.hideCardHint,(on) =>
-volumeParamsFlag("hideCard",on),
+checkRow(strings.volume.showCard,!chosen.hideCard,strings.volume.showCardHint,(on) =>
+volumeParamsFlag("hideCard",!on),
 ),
 checkRow(strings.volume.minimap,chosen.minimap,strings.volume.minimapHint,(on) =>
 volumeParamsMinimap(on),
