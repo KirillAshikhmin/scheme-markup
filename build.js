@@ -1058,6 +1058,9 @@ export async function buildPage() {
   // этой же подстановкой — различается только разметка.
   const pageFrom = (template) =>
     template
+      // Комментарии шаблона нужны разработчику, но не браузеру. Снимаем их
+      // ДО вклейки JS/CSS, чтобы не затронуть строки программ и выгрузок.
+      .replace(/[ \t]*<!--[\s\S]*?-->/g, (comment) => SPLASH_SLOT.test(comment) ? comment : "")
       .replace(/[ \t]*<link[^>]+rel="stylesheet"[^>]*>\s*/i, "    <style>\n" + css + "\n    </style>\n")
       .replace(
         /[ \t]*<script[^>]+src="app\.js"[^>]*><\/script>\s*/i,

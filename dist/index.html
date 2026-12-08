@@ -4,21 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title data-text="app.title"></title>
-    <!-- Значок вкладки: план из двух помещений и метка на нём — то, что делает
-         сам инструмент. Нарисован здесь же: страница самодостаточна, внешних
-         ссылок в ней нет, поэтому рисунок лежит в самом адресе `data:`.
-         Проверен в размере вкладки (16×16), а не только крупно. -->
+
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='7'%20fill='%230d1117'/%3E%3Crect%20x='6'%20y='6.5'%20width='20'%20height='19'%20fill='none'%20stroke='%23e6edf3'%20stroke-width='2.4'/%3E%3Cpath%20d='M6%2014h20'%20fill='none'%20stroke='%23e6edf3'%20stroke-width='2.4'/%3E%3Ccircle%20cx='18.5'%20cy='19.8'%20r='3.9'%20fill='%231f6feb'%20stroke='%230d1117'%20stroke-width='1.4'/%3E%3C/svg%3E" />
-    <!-- Цвет шапки браузера и системной полосы в установленном приложении:
-         тот же, что у шапки страницы. -->
+
     <meta name="theme-color" content="#0d1117" />
-    <!-- Манифест нужен только для установки с сайта: со страницы на диске
-         браузер его не достанет и просто не предложит установку — всё остальное
-         работает как работало. Единственной ссылкой на соседний файл он быть
-         перестал (ADR 006: рядом лежит ещё шрифт), но остался обязательным —
-         пропади он, и установку перестанут предлагать молча, поэтому `build.js`
-         проверяет его наличие отдельно. Все ссылки страницы по-прежнему
-         относительные и ведут только в `dist/`. -->
+
     <link rel="manifest" href="manifest.webmanifest" />
     <style>
 .canvas {
@@ -8357,21 +8347,13 @@ transition: opacity 0.18s ease;
       <header id="app-header">
         <div id="header-start">
         <span id="app-title" data-text="app.title"></span>
-        <!-- Имя объекта в шапке не пишется: рядом стоит список объектов, и
-             текстом оно повторяло бы выбранную строку списка. -->
+
         <div id="project-actions" class="mount"></div>
-        <!-- Имени открытой схемы в шапке больше нет (таск 175, G271): «в
-             мобильном интерфейсе в шапке убери надпись». Стояло оно только на
-             узком экране и только там и мешало — на 360 точках ему доставалось
-             полсотни, то есть «Схема до…». Названа открытая схема в листе
-             «Схемы», который на телефоне открывается кнопкой снизу. -->
-        <!-- Поиск по всему объекту и отмена: и то, и другое относится ко
-             всему сразу, поэтому живёт в шапке, а не в разделе «Метки». -->
+
+
         <div id="header-search" class="mount"></div>
         <div id="header-history" class="mount"></div>
-        <!-- Место счётчика предупреждений (таск 52): последний в левой группе,
-             перед отступом, который разводит шапку на две стороны. Пустая точка
-             монтирования ничего не занимает — правило `:empty` в styles.css. -->
+
         <div id="header-warnings" class="mount"></div>
         <div id="header-secondary" class="header-group">
           <div id="header-review" class="mount"></div>
@@ -8389,23 +8371,12 @@ transition: opacity 0.18s ease;
           <div id="header-measure" class="mount"></div>
           <div id="header-links" class="mount"></div>
         </div>
-        <!-- Переход к полной версии показывается только там, где экран сам
-             выбрал просмотр: на десктопе кнопки нет. -->
+
         <button id="layout-toggle" class="ui-btn" type="button" hidden></button>
         </div>
       </header>
 
-      <!-- Разделы обеих колонок устроены одинаково: кликабельный заголовок
-           сворачивает раздел, заголовок липнет к верху колонки, тело листается
-           под ним. Растущий раздел в колонке один — список, которому нужно
-           место: слева схемы, справа метки.
 
-           Кнопок в заголовке две (таск 198). Галочка слева сворачивает раздел —
-           всегда, где бы заголовок ни был нарисован. Имя сворачивает, пока
-           заголовок стоит на своём месте, и **перелистывает к разделу**, когда
-           он нарисован у кромки колонки: там он указатель, а не кнопка
-           («нажал — прыгнуло туда»). Решает это `panels/rail.js` — разметка о
-           прокрутке не знает ничего. -->
       <aside id="panel-left" class="panel">
         <section class="panel__section panel__section--grow" data-section-id="schemes">
           <h2 class="panel__head">
@@ -8419,9 +8390,7 @@ transition: opacity 0.18s ease;
           </h2>
           <div id="panel-schemes" class="panel__body mount"></div>
         </section>
-        <!-- Что сейчас рисуется — короткая сводка, только в «Чертеже». Режим и
-             инструмент стоят ещё на плашке внизу поля, но её видно, лишь когда
-             смотришь в поле; здесь ответ под рукой у списка схем и помещений. -->
+
         <section class="panel__section panel__section--screen" data-section-id="drawNow">
           <h2 class="panel__head">
             <button class="panel__fold" type="button" data-section-fold="drawNow" aria-expanded="true">
@@ -8433,8 +8402,7 @@ transition: opacity 0.18s ease;
           </h2>
           <div id="panel-draw-now" class="panel__body mount"></div>
         </section>
-        <!-- Режимные инструменты. На настольном плане их узлы переезжают к
-             полю; эти разделы остаются местами возврата для других раскладок. -->
+
         <section class="panel__section panel__section--screen" data-section-id="drawTools">
           <h2 class="panel__head">
             <button class="panel__fold" type="button" data-section-fold="drawTools" aria-expanded="true">
@@ -8471,8 +8439,7 @@ transition: opacity 0.18s ease;
           </h2>
           <div id="panel-tools" class="panel__body mount"></div>
         </section>
-        <!-- Справочник типов — про метки: в Чертеже и в Объёме править типы
-             незачем, и место в колонке дороже. -->
+
         <section class="panel__section panel__section--screen" data-section-id="properties">
           <h2 class="panel__head">
             <button class="panel__fold" type="button" data-section-fold="properties" aria-expanded="true">
@@ -8515,29 +8482,18 @@ transition: opacity 0.18s ease;
 
       <main id="canvas-area">
         <div id="canvas-host" class="mount"></div>
-        <!-- Чертёж и объём — содержимое основного экрана, а не окна (таск 153).
-             Лежат там же, где план, и видна ровно одна поверхность: невидимые
-             не прячутся из раскладки, а только гаснут (`visibility`), и поэтому
-             держат свой размер — вернувшись, человек находит тот же кадр, а не
-             пересчитанный с нуля. -->
+
         <div id="screen-drawing" class="screen mount"></div>
         <div id="screen-volume" class="screen mount"></div>
-        <!-- Четвёртый режим — «Сценарии» (таск 10): список, редактор, мини-план и
-             журнал лежат в этом поле и сами решают, как поделить его. -->
+
         <div id="screen-scenarios" class="screen mount"></div>
         <div id="screen-routing" class="screen mount"></div>
         <div id="canvas-overlay" class="mount"></div>
-        <!-- Карточка выделенной метки в просмотре: снизу, поверх плана.
-             Верхние углы заняты подсказкой и полным экраном, и драться с ними
-             ей незачем. -->
+
         <div id="canvas-card" class="mount"></div>
-        <!-- Окно свойств выделенной метки (2026-12-05): снизу по центру поверх
-             поля и не на весь экран — щёлкать по списку меток и по плану оно
-             не мешает. Содержимое — тот же инспектор свойств, что раньше стоял
-             в правой колонке; колонка теперь остаётся списком. -->
+
         <div id="mark-window" class="mark-window" hidden></div>
-        <!-- Имитация умного дома (таск 08): полоса запуска и часов сверху
-             плана, журнал в нижнем углу. Видны только в «Схеме». -->
+
         <div id="sim-journal" class="mount"></div>
         <div id="workspace-tool-dock" hidden>
           <div id="workspace-dock-tools"></div>
@@ -8552,21 +8508,11 @@ transition: opacity 0.18s ease;
           <p class="workspace__empty" data-text="workspace.empty"></p>
           <div id="workspace-room-properties"></div>
           <div id="workspace-mark-properties"></div>
-          <!-- «Сменить тип» — после полей метки: в окне свойств кнопка стоит
-               под группами, а не над головой метки. -->
+
           <div id="workspace-mark-actions"></div>
           <div id="workspace-card"></div>
         </section>
-        <!-- Правая колонка своя в каждом режиме (таск 153): в Чертеже — три
-             списка элементов, в Схеме и в Объёме — тот же список меток
-             (выделение у них общее).
 
-             Три раздела, а не один с группами внутри (таск 187, G280): слова
-             заказчика — «справа раздели в 3 отдельных списка раскрывающихся и
-             не объединяй в группу Элементы чертежа». Сворачиваются и помнятся
-             они как все остальные, счётчик в заголовке говорит, сколько там
-             строк, а параметры выделенного раскрываются прямо в его строке —
-             ровно как у метки в списке меток. -->
         <section class="panel__section panel__section--screen" data-section-id="drawWalls">
           <h2 class="panel__head">
             <button class="panel__fold" type="button" data-section-fold="drawWalls" aria-expanded="true">
@@ -8617,13 +8563,11 @@ transition: opacity 0.18s ease;
         </section>
       </aside>
 
-      <!-- Ручки управляют каждой колонкой отдельно. Кнопка «Только план» в
-           шапке временно скрывает обе и возвращает их прежнее состояние. -->
+
       <button class="panel-handle panel-handle--left" type="button" data-panel-toggle="left"></button>
       <button class="panel-handle panel-handle--right" type="button" data-panel-toggle="right"></button>
 
-      <!-- Узкий экран: план во весь экран, колонки приходят листом снизу по
-           одной. Кнопки крупные — с телефоном в одной руке иначе не попасть. -->
+
       <nav id="mobile-bar">
         <button class="mobile-bar__btn" type="button" data-sheet-button="none" data-text="mobile.plan"></button>
         <button class="mobile-bar__btn" type="button" data-sheet-button="schemes" data-text="mobile.schemes"></button>

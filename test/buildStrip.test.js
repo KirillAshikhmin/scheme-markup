@@ -135,6 +135,7 @@ test("собранная страница и поток: без коммента
   const script = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>"));
   const splash = html.slice(html.indexOf("<script>") + 8, html.indexOf("</script>"));
   assert.doesNotThrow(() => new vm.Script(splash));
+  assert.ok(!html.slice(0, html.lastIndexOf("<script>")).includes("<!--"), "служебные HTML-комментарии не должны ехать в страницу");
   assert.ok(!/^\s*\/\/ /m.test(splash), "в скрипте заставки остался строчный комментарий");
   assert.doesNotThrow(() => new vm.Script(script));
   // 5,5 МБ: слои выделения линии, статичных подписей и карточки цепи (main) и
