@@ -30,7 +30,7 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.url === "/compare.png" && process.env.GL_BENCH_COMPARE) { res.setHeader("content-type", "image/png"); res.end(readFileSync(process.env.GL_BENCH_COMPARE)); return; }
-  if (req.url === "/input.json") { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ project: input, motion: process.env.GL_BENCH_MOTION === "1", ratio: Number(process.env.GL_BENCH_RATIO) || 1, camera: process.env.GL_BENCH_CAMERA ? JSON.parse(process.env.GL_BENCH_CAMERA) : null, compare: Boolean(process.env.GL_BENCH_COMPARE), size: process.env.GL_BENCH_SIZE ? JSON.parse(process.env.GL_BENCH_SIZE) : null })); return; }
+  if (req.url === "/input.json") { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ project: input, fastLight: process.env.GL_BENCH_FAST === "1", motion: process.env.GL_BENCH_MOTION === "1", ratio: Number(process.env.GL_BENCH_RATIO) || 1, camera: process.env.GL_BENCH_CAMERA ? JSON.parse(process.env.GL_BENCH_CAMERA) : null, compare: Boolean(process.env.GL_BENCH_COMPARE), size: process.env.GL_BENCH_SIZE ? JSON.parse(process.env.GL_BENCH_SIZE) : null })); return; }
   const path = req.url === "/" ? "/tools/bench/gl.html" : req.url;
   if (!/^\/(src\/|web\/vendor\/three\/|tools\/bench\/gl.html$)/.test(path) || path.includes("..")) { res.writeHead(404).end(); return; }
   try { res.setHeader("content-type", types[extname(path)] || "application/octet-stream"); res.setHeader("cache-control", "no-store"); res.end(readFileSync(path === "/src/volumeGl.js" && process.env.GL_BENCH_RENDERER ? process.env.GL_BENCH_RENDERER : path === "/src/volumeGlLighting.js" && process.env.GL_BENCH_LIGHTING ? process.env.GL_BENCH_LIGHTING : join(root, path))); }

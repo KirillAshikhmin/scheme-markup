@@ -49,6 +49,7 @@ import {
 } from "./volume.js";
 import { volumeGlLampShape, volumeGlLightingMake, VOLUME_GL_SPOT_ANGLE } from "./volumeGlLighting.js";
 import { routingSystemList, routingSystemPaint, routingSystemRgb } from "./routing/systemStyle.js";
+import { volumeGlFastMesh } from "./volumeGlFastLight.js";
 import { drawFont } from "./render.js";
 
 /** Копия three.js рядом со страницей (`web/vendor/three/`, версия — в README там же). */
@@ -336,6 +337,7 @@ export function volumeGlMake(THREE) {
     if (data.tagOther) out.setAttribute("aRoomOther", new THREE.BufferAttribute(data.tagOther, 1));
     if (data.outside) out.setAttribute("aOutside", new THREE.BufferAttribute(data.outside, 1));
     if (data.finish) out.setAttribute("aFinish", new THREE.BufferAttribute(data.finish, 1));
+    out.setAttribute("aFastLight", new THREE.BufferAttribute(data.fast || new Float32Array(data.pos.length / 3), 1));
     out.setAttribute("color", new THREE.BufferAttribute(data.col, size));
     return out;
   };
@@ -710,6 +712,7 @@ export function volumeGlMake(THREE) {
   }
 
   let sceneWas = null;
+  let fastLightOn = false;
   let sceneStamp = 0;
   // Открытые границы помещений этой сцены — для клина света в соседнюю комнату.
   let lampWays = [];
@@ -860,6 +863,7 @@ export function volumeGlMake(THREE) {
       // рисовальщика (`volume/frame.js`). Внутри дома тумана нет.
       outside: volumeGlOutside,
     });
+    if (fastLightOn) mesh.solid = volumeGlFastMesh(mesh.solid);
     swap(solid, geometry(mesh.solid, 3));
     glassMeshBuild(scene);
     // Прозрачные вещи — в карту теней, но не в цвет: тюль и стекло тени не
@@ -875,13 +879,14 @@ export function volumeGlMake(THREE) {
     }).solid, 3));
     swap(lines, geometry(mesh.lines, 3));
     swap(led, geometry(volumeMeshBuild(scene.faces, { keep: isLed, alpha: () => 1 }).solid, 3));
-    swap(fixtures, geometry(volumeMeshBuild(scene.faces, { keep: (face) => isFixture(face) && !isLed(face) && !isScreen(face), tag: roomOf, tagOther: roomOther, shift: volumeMeshThingShift }).solid, 3));
+    const fixtureMesh = volumeMeshBuild(scene.faces, { keep: (face) => isFixture(face) && !isLed(face) && !isScreen(face), tag: roomOf, tagOther: roomOther, shift: volumeMeshThingShift }).solid;
+    swap(fixtures, geometry(fastLightOn ? volumeGlFastMesh(fixtureMesh, { extraVertices: 0 }) : fixtureMesh, 3));
     swap(land, geometry(volumeMeshBuild(scene.faces, { keep: isLand, alpha: () => 1, lift: () => -4 }).solid, 3));
     litFaces = scene.faces.filter((face) => !face.line && (face.lit || isScreen(face)) && face.markId);
     // Проёмы и границы без стены — раз на сцену: по ним дополнительный свет
     // кладёт клин в соседнюю комнату (`volumeGlLightTable`).
     lampWays = volumeLampOpenings(scene);
-    triangles = mesh.triangles;
+    triangles = (mesh.solid.pos.length + mesh.clear.pos.length) / 9;
     contactMesh(scene);
     glowKey = "";
     // Тень солнца — на весь габарит сцены.
@@ -1157,7 +1162,9 @@ export function volumeGlMake(THREE) {
     // Толщина выделенной линии — в точках экрана, а не в метрах.
     routingPickedMaterial.uniforms.resolution.value.set(width, height);
     routingPickedMaterial.uniforms.halfWidth.value = 5 * (frame.ratio || 1);
-    if (scene !== sceneWas) {
+    if (scene !== sceneWas || fastLightOn !== (frame.fastLight === true)) {
+      fastLightOn = frame.fastLight === true;
+      roomLighting.uniforms.fastLight.value = fastLightOn;
       sceneWas = scene;
       sceneMesh(scene);
       sceneStamp += 1;

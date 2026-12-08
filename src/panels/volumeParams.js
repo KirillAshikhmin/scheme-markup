@@ -146,6 +146,8 @@ export const VOLUME_HIDE_CARD_SETTING = "volumeHideCard";
 // Счётчик кадра — диагностическая накладка, по умолчанию выключена. Это вид
 // «Объёма», поэтому выбор живёт в браузере и не попадает в объект (G68).
 export const VOLUME_FPS_SETTING = "volumeFps";
+// Экспериментальная интерполяция света матовых граней, только в браузере.
+export const VOLUME_FAST_LIGHT_SETTING = "volumeFastLight";
 // ——— «Физический свет» (правка после сборки сценариев) ——————————————————————
 //
 // Слова заказчика: «опциональный, включенный по умолчанию физический свет, что
@@ -260,6 +262,7 @@ const params = {
   hideCard: false,
   // Счётчик кадра: умолчание выключено, пока его не включили вручную или адресом.
   fps: false,
+  fastLight: false,
   // Физический свет ламп (правка после сборки сценариев): умолчание — включён.
   physical: true,
   // Отрисовка видеокартой (ADR 042): умолчание — включена.
@@ -390,6 +393,7 @@ export function volumeParamsLoad() {
     [VOLUME_GHOST_SETTING, "ghost"],
     [VOLUME_HIDE_CARD_SETTING, "hideCard"],
     [VOLUME_FPS_SETTING, "fps"],
+    [VOLUME_FAST_LIGHT_SETTING, "fastLight"],
     [VOLUME_LOOK_INVERT_SETTING, "lookInvert"],
   ]) {
     waits.push(
@@ -428,6 +432,7 @@ export function volumeParamsRead() {
     simulation: params.simulation,
     hideCard: params.hideCard,
     fps: params.fps,
+    fastLight: params.fastLight,
     physical: params.physical,
     gl: params.gl,
     shadows: params.shadows,
@@ -513,6 +518,7 @@ export function volumeParamsFlag(name, on) {
     simulation: VOLUME_SIMULATION_SETTING,
     hideCard: VOLUME_HIDE_CARD_SETTING,
     fps: VOLUME_FPS_SETTING,
+    fastLight: VOLUME_FAST_LIGHT_SETTING,
     physical: VOLUME_PHYSICAL_SETTING,
     gl: VOLUME_GL_SETTING,
     lookInvert: VOLUME_LOOK_INVERT_SETTING,
@@ -869,6 +875,7 @@ export function createVolumeParamsFields(options) {
         // Отрисовка видеокартой (ADR 042): свет, тени и круглые тела. Снята —
         // прежняя отрисовка, она же запасной путь.
         checkRow(strings.volume.glRender, chosen.gl, strings.volume.glRenderHint, (on) => volumeParamsFlag("gl", on)),
+        checkRow(strings.volume.fastLight, chosen.fastLight, strings.volume.fastLightHint, (on) => volumeParamsFlag("fastLight", on)),
         // Подробность теней (правка 2026-12-05): «Подробно» даёт собственную
         // карту каждой лампе квартиры, «Быстро» — только ближайшим, для
         // слабого железа. Ряд стоит у самой отметки отрисовки: он про неё.

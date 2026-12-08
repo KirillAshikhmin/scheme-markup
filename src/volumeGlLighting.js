@@ -1,5 +1,6 @@
 // Дополняющий свет WebGL. Бюджет подробных теней не должен гасить лампы:
 // остальные источники и все ленты считаются на поверхностях своей комнаты.
+import { volumeGlFastLightShader } from "./volumeGlFastLight.js";
 import { volumeMeshLinear, VOLUME_MESH_SCALE } from "./volume.js";
 
 export const VOLUME_GL_LAMP_GAIN = 3.6;
@@ -141,6 +142,7 @@ export function volumeGlLightingMake(THREE, material) {
   const uniforms = {
     roomLights: { value: null },
     roomLightRows: { value: 1 },
+    fastLight: { value: false },
     fogColor: { value: new THREE.Color(0, 0, 0) },
     fogShare: { value: 0 },
     fogMm: { value: 1 },
@@ -170,6 +172,9 @@ export function volumeGlLightingMake(THREE, material) {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nattribute float aRoom;\nattribute float aRoomOther;\nattribute float aOutside;\nattribute float aFinish;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;\nvarying float vFinish;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRooms = vec2(aRoom, aRoomOther);\nvLightPoint = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvOutside = aOutside;\nvFinish = aFinish;");
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\n" + volumeGlFastLightShader(THREE))
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvolumeFastLight((modelMatrix * vec4(transformed, 1.0)).xyz, normalize(mat3(modelMatrix) * normal), vec2(aRoom, aRoomOther));");
     // На отвернутой от источника поверхности прямой свет равен нулю.
     // Не читаем для неё 9–17 texel карты тени и не считаем BRDF. Косвенный
     // свет остаётся прежним. Работаем только со стандартным материалом,
@@ -181,7 +186,7 @@ export function volumeGlLightingMake(THREE, material) {
         "if (directLight.visible) { RE_Direct( directLight,$1; }");
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <lights_fragment_begin>", direct)
-      .replace("#include <common>", "#include <common>\nuniform sampler2D roomLights;\nuniform float roomLightRows;\nuniform vec3 fogColor;\nuniform float fogShare;\nuniform float fogMm;\nuniform float floorAO;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;\nvarying float vFinish;")
+      .replace("#include <common>", "#include <common>\nuniform bool fastLight;\nvarying float vFastLight; varying vec3 vFastDiffuse; varying vec3 vFastDiffuseBack; varying vec3 vFastSpec; varying vec3 vFastSpecBack;\nuniform sampler2D roomLights;\nuniform float roomLightRows;\nuniform vec3 fogColor;\nuniform float fogShare;\nuniform float fogMm;\nuniform float floorAO;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;\nvarying float vFinish;")
       // **Металл не меловой** (правка 2026-12-05): у тела модели материал
       // доезжает до вершины (`aFinish`), и сталь ручек, смесителей и перил
       // получает свою шероховатость с металличностью, а не общую 0.95/0.
@@ -203,6 +208,10 @@ export function volumeGlLightingMake(THREE, material) {
       )
       .replace("#include <lights_fragment_end>", [
         "#include <lights_fragment_end>",
+        "if (vFastLight > 0.5) {",
+        "  reflectedLight.directDiffuse += (gl_FrontFacing ? vFastDiffuse : vFastDiffuseBack) * BRDF_Lambert(material.diffuseColor);",
+        "  reflectedLight.directSpecular += gl_FrontFacing ? vFastSpec : vFastSpecBack;",
+        "} else {",
         "vec3 roomNormal = inverseTransformDirection(normal, viewMatrix);",
         "vec3 roomViewDir = inverseTransformDirection(geometryViewDir, viewMatrix);",
         "for (int side = 0; side < 2; side++) {",
@@ -245,6 +254,7 @@ export function volumeGlLightingMake(THREE, material) {
         "      reflectedLight.directDiffuse += color * (attenuation * max(dot(roomNormal, direction), 0.0)) * BRDF_Lambert(material.diffuseColor);",
         "    }",
         "  }",
+        "}",
         "}",
       ].join("\n"))
       .replace(

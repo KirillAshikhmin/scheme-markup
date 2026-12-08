@@ -8073,7 +8073,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5199740;
+    var PAGE_BYTES = 5206557;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -16732,6 +16732,8 @@ dprOneHalf:"1,5×",
 dprTwo:"2×",
 shadowsNormal:"Обычно",
 shadowsFast:"Быстро",
+fastLight:"Ускоренный свет (эксперимент)",
+fastLightHint:"Только для новой отрисовки. Свет матовых плоских поверхностей рассчитывается по сетке и плавно смешивается: пятна могут стать мягче. Металл, глянец, солнце и подробные тени остаются прежними. Снимите галку, чтобы вернуть точный расчёт. По умолчанию выключено; выбор хранится только в этом браузере.",
 physicalLight:"Физический свет",
 physicalLightHint:
 "Лампа светит пятном вокруг себя — на пол, стены и потолок, — через открытые проёмы ложится в соседнюю комнату " +
@@ -93847,6 +93849,87 @@ Array.isArray(item.scenario.targets),
 .map((item) => treeDeep(item));
 }
 
+function volumeGlFastMesh(mesh,{ step = 0.5,extraVertices = 1500000 } = {}) {
+const names = Object.keys(mesh).filter(key => ArrayBuffer.isView(mesh[key]));
+const widths = Object.fromEntries(names.map(key => [key,mesh[key].length / (mesh.pos.length / 3)]));
+const out = Object.fromEntries(names.map(key => [key,[]]));
+out.fast = [];
+let budget = Math.max(0,extraVertices);
+const emit = (vertices,fast) => {
+for (const vertex of vertices) {
+for (const key of names) out[key].push(...vertex[key]);
+out.fast.push(fast ? 1 :0);
+}
+};
+const split = (vertices,depth) => {
+const edges = [[0,1],[1,2],[2,0]].map(([a,b]) => Math.hypot(...vertices[a].pos.map((value,at) => value - vertices[b].pos[at])));
+const longest = Math.max(...edges);
+if (longest <= step) { emit(vertices,true); return; }
+if (depth >= 12 || budget < 3) { emit(vertices,false); return; }
+budget -= 3;
+const edge = edges.indexOf(longest),a = edge,b = (edge + 1) % 3,c = (edge + 2) % 3;
+const middle = Object.fromEntries(names.map(key => [key,vertices[a][key].map((value,at) => (value + vertices[b][key][at]) / 2)]));
+split([vertices[a],middle,vertices[c]],depth + 1);
+split([middle,vertices[b],vertices[c]],depth + 1);
+};
+for (let i = 0; i < mesh.pos.length / 3; i += 3) {
+const vertices = [i,i + 1,i + 2].map(index => Object.fromEntries(names.map(key => [key,Array.from(mesh[key].slice(index * widths[key],(index + 1) * widths[key]))])));
+const eligible = Boolean(mesh.nor) && vertices.every(vertex => (!vertex.finish || vertex.finish[0] === 0) &&
+vertex.nor.every((value,at) => Math.abs(value - vertices[0].nor[at]) < 0.000001) &&
+["tag","tagOther","outside"].every(key => !vertex[key] || vertex[key][0] === vertices[0][key][0]));
+if (eligible) split(vertices,0); else emit(vertices,false);
+}
+return Object.fromEntries(Object.entries(out).map(([key,values]) => [key,new Float32Array(values)]));
+}
+function volumeGlFastLightShader(THREE) {
+const chunk = THREE.ShaderChunk.lights_physical_pars_fragment;
+const definition = (name) => {
+const match = new RegExp("float " + name + "\\s*\\(").exec(chunk);
+if (!match) throw new Error("Нет штатной формулы " + name);
+const start = chunk.indexOf("{",match.index);
+let depth = 1,end = start + 1;
+while (depth && end < chunk.length) { if (chunk[end] === "{") depth++; if (chunk[end] === "}") depth--; end++; }
+return chunk.slice(match.index,end);
+};
+return [
+"uniform sampler2D roomLights; uniform float roomLightRows; uniform bool fastLight;",
+"attribute float aFastLight;",
+"varying float vFastLight; varying vec3 vFastDiffuse; varying vec3 vFastDiffuseBack; varying vec3 vFastSpec; varying vec3 vFastSpecBack;",
+definition("D_GGX"),definition("V_GGX_SmithCorrelated"),
+"vec3 volumeFastSpec(vec3 direction, vec3 view, vec3 normal) {",
+"  vec3 halfDir = normalize(direction + view);",
+"  float nl = saturate(dot(normal, direction)); float nv = saturate(dot(normal, view));",
+"  float nh = saturate(dot(normal, halfDir)); float vh = saturate(dot(view, halfDir));",
+"  return F_Schlick(vec3(0.04), 1.0, vh) * (V_GGX_SmithCorrelated(0.9025, nl, nv) * D_GGX(0.9025, nh));",
+"}",
+"void volumeFastLight(vec3 point, vec3 normal, vec2 rooms) {",
+"  vFastLight = fastLight ? aFastLight : 0.0;",
+"  vFastDiffuse=vec3(0.0); vFastDiffuseBack=vec3(0.0); vFastSpec=vec3(0.0); vFastSpecBack=vec3(0.0);",
+"  if (vFastLight < 0.5) return;",
+"  vec3 view = normalize(cameraPosition - point);",
+"  for (int side=0; side<2; side++) {",
+"    float room = side==0 ? rooms.x : rooms.y; if (room < -0.5) continue;",
+"    vec2 range = texture2D(roomLights,vec2(0.125,(floor(room+0.5)+0.5)/roomLightRows)).xy;",
+"    for (int i=0; i<int(range.y); i++) {",
+"      float row=(range.x+float(i)+0.5)/roomLightRows;",
+"      vec4 a=texture2D(roomLights,vec2(0.125,row));",
+"      vec3 b=texture2D(roomLights,vec2(0.375,row)).xyz;",
+"      vec3 color=texture2D(roomLights,vec2(0.625,row)).rgb;",
+"      if (a.w>3.5) { vFastDiffuse+=color; vFastDiffuseBack+=color; continue; }",
+"      vec3 origin=a.xyz;",
+"      if(a.w<0.5) { vec3 segment=b-origin; origin+=segment*clamp(dot(point-origin,segment)/max(dot(segment,segment),0.000001),0.0,1.0); }",
+"      vec3 delta=origin-point; float distance=length(delta); vec3 direction=delta/max(distance,0.0001);",
+"      float attenuation=a.w<0.5 ? 1.0/(0.3+distance+0.3*distance*distance) : 1.0/max(distance*distance,0.01);",
+"      if(a.w>1.5 && a.w<2.5) {vec2 cone=texture2D(roomLights,vec2(0.875,row)).xy;attenuation*=smoothstep(cone.x,cone.y,dot(direction,b));}",
+"      float facing=dot(normal,direction);vec3 irradiance=color*(attenuation*abs(facing));",
+"      if(facing>0.0) {vFastDiffuse+=irradiance; if(a.w>0.5 && a.w<2.5) vFastSpec+=irradiance*volumeFastSpec(direction,view,normal);}",
+"      else {vFastDiffuseBack+=irradiance; if(a.w>0.5 && a.w<2.5) vFastSpecBack+=irradiance*volumeFastSpec(direction,view,-normal);}",
+"    }",
+"  }",
+"}",
+].join("\n");
+}
+
 const VOLUME_GL_LAMP_GAIN = 3.6;
 const VOLUME_GL_RIBBON_GAIN = 2.2;
 const VOLUME_GL_SPOT_ANGLE = 1.25;
@@ -93949,6 +94032,7 @@ function volumeGlLightingMake(THREE,material) {
 const uniforms = {
 roomLights:{ value:null },
 roomLightRows:{ value:1 },
+fastLight:{ value:false },
 fogColor:{ value:new THREE.Color(0,0,0) },
 fogShare:{ value:0 },
 fogMm:{ value:1 },
@@ -93976,6 +94060,9 @@ Object.assign(shader.uniforms,uniforms);
 shader.vertexShader = shader.vertexShader
 .replace("#include <common>","#include <common>\nattribute float aRoom;\nattribute float aRoomOther;\nattribute float aOutside;\nattribute float aFinish;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;\nvarying float vFinish;")
 .replace("#include <begin_vertex>","#include <begin_vertex>\nvRooms = vec2(aRoom, aRoomOther);\nvLightPoint = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvOutside = aOutside;\nvFinish = aFinish;");
+shader.vertexShader = shader.vertexShader
+.replace("#include <common>","#include <common>\n" + volumeGlFastLightShader(THREE))
+.replace("#include <begin_vertex>","#include <begin_vertex>\nvolumeFastLight((modelMatrix * vec4(transformed, 1.0)).xyz, normalize(mat3(modelMatrix) * normal), vec2(aRoom, aRoomOther));");
 const direct = THREE.ShaderChunk.lights_fragment_begin
 .replace(/(get(?:Point|Spot|Directional)LightInfo\([^;]+;)/g,
 "$1\ndirectLight.visible = directLight.visible && dot(geometryNormal, directLight.direction) > 0.0;")
@@ -93983,7 +94070,7 @@ const direct = THREE.ShaderChunk.lights_fragment_begin
 "if (directLight.visible) { RE_Direct( directLight,$1; }");
 shader.fragmentShader = shader.fragmentShader
 .replace("#include <lights_fragment_begin>",direct)
-.replace("#include <common>","#include <common>\nuniform sampler2D roomLights;\nuniform float roomLightRows;\nuniform vec3 fogColor;\nuniform float fogShare;\nuniform float fogMm;\nuniform float floorAO;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;\nvarying float vFinish;")
+.replace("#include <common>","#include <common>\nuniform bool fastLight;\nvarying float vFastLight; varying vec3 vFastDiffuse; varying vec3 vFastDiffuseBack; varying vec3 vFastSpec; varying vec3 vFastSpecBack;\nuniform sampler2D roomLights;\nuniform float roomLightRows;\nuniform vec3 fogColor;\nuniform float fogShare;\nuniform float fogMm;\nuniform float floorAO;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;\nvarying float vFinish;")
 .replace("#include <roughnessmap_fragment>","#include <roughnessmap_fragment>\nif (vFinish > 0.5) roughnessFactor = vFinish > 2.5 ? 0.18 : (vFinish > 1.5 ? 0.8 : 0.34);")
 .replace("#include <metalnessmap_fragment>","#include <metalnessmap_fragment>\nif (vFinish > 0.5) metalnessFactor = vFinish > 2.5 ? 0.2 : (vFinish > 1.5 ? 0.0 : 0.55);")
 .replace(
@@ -93998,6 +94085,10 @@ shader.fragmentShader = shader.fragmentShader
 )
 .replace("#include <lights_fragment_end>",[
 "#include <lights_fragment_end>",
+"if (vFastLight > 0.5) {",
+"  reflectedLight.directDiffuse += (gl_FrontFacing ? vFastDiffuse : vFastDiffuseBack) * BRDF_Lambert(material.diffuseColor);",
+"  reflectedLight.directSpecular += gl_FrontFacing ? vFastSpec : vFastSpecBack;",
+"} else {",
 "vec3 roomNormal = inverseTransformDirection(normal, viewMatrix);",
 "vec3 roomViewDir = inverseTransformDirection(geometryViewDir, viewMatrix);",
 "for (int side = 0; side < 2; side++) {",
@@ -94040,6 +94131,7 @@ shader.fragmentShader = shader.fragmentShader
 "      reflectedLight.directDiffuse += color * (attenuation * max(dot(roomNormal, direction), 0.0)) * BRDF_Lambert(material.diffuseColor);",
 "    }",
 "  }",
+"}",
 "}",
 ].join("\n"))
 .replace(
@@ -94251,6 +94343,7 @@ if (data.tag) out.setAttribute("aRoom",new THREE.BufferAttribute(data.tag,1));
 if (data.tagOther) out.setAttribute("aRoomOther",new THREE.BufferAttribute(data.tagOther,1));
 if (data.outside) out.setAttribute("aOutside",new THREE.BufferAttribute(data.outside,1));
 if (data.finish) out.setAttribute("aFinish",new THREE.BufferAttribute(data.finish,1));
+out.setAttribute("aFastLight",new THREE.BufferAttribute(data.fast || new Float32Array(data.pos.length / 3),1));
 out.setAttribute("color",new THREE.BufferAttribute(data.col,size));
 return out;
 };
@@ -94566,6 +94659,7 @@ node.shadow.autoUpdate = false;
 node.shadow.needsUpdate = false;
 }
 let sceneWas = null;
+let fastLightOn = false;
 let sceneStamp = 0;
 let lampWays = [];
 let litFaces = [];
@@ -94676,6 +94770,7 @@ shift:volumeMeshThingShift,
 sink:(face) => (!face.markId && !face.thing && face.n && Math.abs(face.n.z) < 0.5 && !String(face.doorId || "").startsWith("thing:") ? 120 :0),
 outside:volumeGlOutside,
 });
+if (fastLightOn) mesh.solid = volumeGlFastMesh(mesh.solid);
 swap(solid,geometry(mesh.solid,3));
 glassMeshBuild(scene);
 swap(clearShadow,geometry(volumeMeshBuild(scene.faces,{
@@ -94685,11 +94780,12 @@ shift:volumeMeshThingShift,
 }).solid,3));
 swap(lines,geometry(mesh.lines,3));
 swap(led,geometry(volumeMeshBuild(scene.faces,{ keep:isLed,alpha:() => 1 }).solid,3));
-swap(fixtures,geometry(volumeMeshBuild(scene.faces,{ keep:(face) => isFixture(face) && !isLed(face) && !isScreen(face),tag:roomOf,tagOther:roomOther,shift:volumeMeshThingShift }).solid,3));
+const fixtureMesh = volumeMeshBuild(scene.faces,{ keep:(face) => isFixture(face) && !isLed(face) && !isScreen(face),tag:roomOf,tagOther:roomOther,shift:volumeMeshThingShift }).solid;
+swap(fixtures,geometry(fastLightOn ? volumeGlFastMesh(fixtureMesh,{ extraVertices:0 }) :fixtureMesh,3));
 swap(land,geometry(volumeMeshBuild(scene.faces,{ keep:isLand,alpha:() => 1,lift:() => -4 }).solid,3));
 litFaces = scene.faces.filter((face) => !face.line && (face.lit || isScreen(face)) && face.markId);
 lampWays = volumeLampOpenings(scene);
-triangles = mesh.triangles;
+triangles = (mesh.solid.pos.length + mesh.clear.pos.length) / 9;
 contactMesh(scene);
 glowKey = "";
 const b = scene.boundsMm;
@@ -94907,7 +95003,9 @@ camera.updateProjectionMatrix();
 }
 routingPickedMaterial.uniforms.resolution.value.set(width,height);
 routingPickedMaterial.uniforms.halfWidth.value = 5 * (frame.ratio || 1);
-if (scene !== sceneWas) {
+if (scene !== sceneWas || fastLightOn !== (frame.fastLight === true)) {
+fastLightOn = frame.fastLight === true;
+roomLighting.uniforms.fastLight.value = fastLightOn;
 sceneWas = scene;
 sceneMesh(scene);
 sceneStamp += 1;
@@ -94995,6 +95093,7 @@ const VOLUME_GHOST_SETTING = "volumeThroughWalls";
 const VOLUME_SIMULATION_SETTING = "volumeSimulation";
 const VOLUME_HIDE_CARD_SETTING = "volumeHideCard";
 const VOLUME_FPS_SETTING = "volumeFps";
+const VOLUME_FAST_LIGHT_SETTING = "volumeFastLight";
 const VOLUME_PHYSICAL_SETTING = "volumePhysicalLight";
 const VOLUME_GL_SETTING = "volumeGl";
 const VOLUME_SHADOWS_SETTING = "volumeShadows";
@@ -95036,6 +95135,7 @@ ghost:false,
 simulation:true,
 hideCard:false,
 fps:false,
+fastLight:false,
 physical:true,
 gl:true,
 shadows:VOLUME_GL_SHADOW_DEFAULT,
@@ -95136,6 +95236,7 @@ for (const [key,name] of [
 [VOLUME_GHOST_SETTING,"ghost"],
 [VOLUME_HIDE_CARD_SETTING,"hideCard"],
 [VOLUME_FPS_SETTING,"fps"],
+[VOLUME_FAST_LIGHT_SETTING,"fastLight"],
 [VOLUME_LOOK_INVERT_SETTING,"lookInvert"],
 ]) {
 waits.push(
@@ -95167,6 +95268,7 @@ ghost:params.ghost,
 simulation:params.simulation,
 hideCard:params.hideCard,
 fps:params.fps,
+fastLight:params.fastLight,
 physical:params.physical,
 gl:params.gl,
 shadows:params.shadows,
@@ -95219,6 +95321,7 @@ ghost:VOLUME_GHOST_SETTING,
 simulation:VOLUME_SIMULATION_SETTING,
 hideCard:VOLUME_HIDE_CARD_SETTING,
 fps:VOLUME_FPS_SETTING,
+fastLight:VOLUME_FAST_LIGHT_SETTING,
 physical:VOLUME_PHYSICAL_SETTING,
 gl:VOLUME_GL_SETTING,
 lookInvert:VOLUME_LOOK_INVERT_SETTING,
@@ -95410,6 +95513,7 @@ on:{ click:() => volumeParamsKind(kind) },
 ]),
 group("frame","",[
 checkRow(strings.volume.glRender,chosen.gl,strings.volume.glRenderHint,(on) => volumeParamsFlag("gl",on)),
+checkRow(strings.volume.fastLight,chosen.fastLight,strings.volume.fastLightHint,(on) => volumeParamsFlag("fastLight",on)),
 uiEl("div",{ class:"volume__paramsRow" },[
 uiEl("span",{ class:"volume__paramsName",text:strings.volume.shadows }),
 ...Object.keys(VOLUME_GL_SHADOW_LEVELS).map((level) =>
@@ -101095,6 +101199,7 @@ lamps:lights.setting && lights.light ? volumeMeshLamps(scene,lights.light,lights
 glow:lights.light ? lights.light.glow :null,
 roomLight:lights.roomLight,
 physical:lights.setting,
+fastLight:volumeParamsRead().fastLight === true,
 shadows:volumeParamsRead().shadows,
 skyDecals:lights.skyDecals || null,
 skyWindows:lights.skyWindows || null,

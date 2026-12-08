@@ -39,7 +39,7 @@ try {
   const live = new Map(project.marks.filter(mark => mark.schemeId === schemeId && M.markDeviceOf(project, mark.id)?.kind === "light").map(mark => [mark.id, { on: true, level: 1, kind: "light" }]));
   const light = V.volumeLiveLight(scene, live, { physical: false });
   const lamps = V.volumeMeshLamps(scene, light, live);
-  const frame = { scene, eye, box: input.size || { width: 844, height: 390 }, ratio: input.ratio, inside: true, mood: V.volumeMood({ minutes: 23*60 }), lamps: [], glow: light.glow };
+  const frame = { fastLight: input.fastLight, scene, eye, box: input.size || { width: 844, height: 390 }, ratio: input.ratio, inside: true, mood: V.volumeMood({ minutes: 23*60 }), lamps: [], glow: light.glow };
   const measure = (change) => {
     const times = [], samples = [];
     for (let at=0; at<15; at++) { change(at); const start=performance.now(); painter.draw(frame); times.push(performance.now()-start); samples.push(stats.shadowDraws); }
