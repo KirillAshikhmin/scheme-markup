@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -15,11 +16,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      artifact-name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,12 +29,51 @@ jobs:
         run: npm test
       - name: Сборка
         run: npm run build
-      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+          name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # Повторять можно только эту работу: успешная сборка не загружает дубль.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Дождаться доступности артефакта Pages
+        uses: actions/github-script@v7
+        timeout-minutes: 3
+        env:
+          PAGES_ARTIFACT: ${{ needs.build.outputs.artifact-name }}
+        with:
+          script: |
+            const name = process.env.PAGES_ARTIFACT;
+            for (let attempt = 0; attempt < 25; attempt++) {
+              const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: context.runId,
+                per_page: 100,
+              });
+              const matches = artifacts.filter(artifact => artifact.name === name && !artifact.expired);
+              if (matches.length === 1) {
+                core.info(`Артефакт ${name} доступен (id ${matches[0].id})`);
+                return;
+              }
+              if (matches.length > 1) {
+                core.setFailed(`Найдено несколько артефактов ${name}: ${matches.length}`);
+                return;
+              }
+              if (attempt < 24) await new Promise(resolve => setTimeout(resolve, 5000));
+            }
+            core.setFailed(`Артефакт ${name} не стал доступен за 120 секунд. Повторите только job deploy.`);
+      - uses: actions/configure-pages@v5
       - id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact-name }}
 
   # dist/ лежит в git ради запуска с диска (file://), а прод собирается заново.
   # Правка src/ без пересборки dist/ на проде не видна, а у того, кто открыл
