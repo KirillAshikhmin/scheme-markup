@@ -879,8 +879,7 @@ export function volumeGlMake(THREE) {
     }).solid, 3));
     swap(lines, geometry(mesh.lines, 3));
     swap(led, geometry(volumeMeshBuild(scene.faces, { keep: isLed, alpha: () => 1 }).solid, 3));
-    const fixtureMesh = volumeMeshBuild(scene.faces, { keep: (face) => isFixture(face) && !isLed(face) && !isScreen(face), tag: roomOf, tagOther: roomOther, shift: volumeMeshThingShift }).solid;
-    swap(fixtures, geometry(fastLightOn ? volumeGlFastMesh(fixtureMesh, { extraVertices: 0 }) : fixtureMesh, 3));
+    swap(fixtures, geometry(volumeMeshBuild(scene.faces, { keep: (face) => isFixture(face) && !isLed(face) && !isScreen(face), tag: roomOf, tagOther: roomOther, shift: volumeMeshThingShift }).solid, 3));
     swap(land, geometry(volumeMeshBuild(scene.faces, { keep: isLand, alpha: () => 1, lift: () => -4 }).solid, 3));
     litFaces = scene.faces.filter((face) => !face.line && (face.lit || isScreen(face)) && face.markId);
     // Проёмы и границы без стены — раз на сцену: по ним дополнительный свет

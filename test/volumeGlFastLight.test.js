@@ -41,7 +41,7 @@ test("GLSL использует штатные GGX, обе стороны и а�
   const shader = volumeGlFastLightShader(THREE);
   assert.match(shader, /cameraPosition - point/);
   assert.match(shader, /float D_GGX/); assert.match(shader, /float V_GGX_SmithCorrelated/);
-  assert.match(shader, /vFastSpecBack/); assert.match(shader, /vFastDiffuseBack/);
+  assert.match(shader, /vFastSB/); assert.match(shader, /vFastDB/);
   assert.equal((shader.match(/uniform sampler2D/g) || []).length, 1);
 });
 test("быстрый свет выключен по умолчанию, выбор переживает перезагрузку только в настройках браузера", async () => {

@@ -1,7 +1,7 @@
 // Дополняющий свет WebGL. Бюджет подробных теней не должен гасить лампы:
 // остальные источники и все ленты считаются на поверхностях своей комнаты.
-import { volumeGlFastLightShader } from "./volumeGlFastLight.js";
 import { volumeMeshLinear, VOLUME_MESH_SCALE } from "./volume.js";
+import { volumeGlFastLightShader } from "./volumeGlFastLight.js";
 
 export const VOLUME_GL_LAMP_GAIN = 3.6;
 export const VOLUME_GL_RIBBON_GAIN = 2.2;
@@ -186,7 +186,7 @@ export function volumeGlLightingMake(THREE, material) {
         "if (directLight.visible) { RE_Direct( directLight,$1; }");
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <lights_fragment_begin>", direct)
-      .replace("#include <common>", "#include <common>\nuniform bool fastLight;\nvarying float vFastLight; varying vec3 vFastDiffuse; varying vec3 vFastDiffuseBack; varying vec3 vFastSpec; varying vec3 vFastSpecBack;\nuniform sampler2D roomLights;\nuniform float roomLightRows;\nuniform vec3 fogColor;\nuniform float fogShare;\nuniform float fogMm;\nuniform float floorAO;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;\nvarying float vFinish;")
+      .replace("#include <common>", "#include <common>\nuniform bool fastLight;\nvarying float vFastLight; varying vec3 vFastD; varying vec3 vFastDB; varying vec3 vFastS; varying vec3 vFastSB;\nuniform sampler2D roomLights;\nuniform float roomLightRows;\nuniform vec3 fogColor;\nuniform float fogShare;\nuniform float fogMm;\nuniform float floorAO;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;\nvarying float vFinish;")
       // **Металл не меловой** (правка 2026-12-05): у тела модели материал
       // доезжает до вершины (`aFinish`), и сталь ручек, смесителей и перил
       // получает свою шероховатость с металличностью, а не общую 0.95/0.
@@ -209,8 +209,8 @@ export function volumeGlLightingMake(THREE, material) {
       .replace("#include <lights_fragment_end>", [
         "#include <lights_fragment_end>",
         "if (vFastLight > 0.5) {",
-        "  reflectedLight.directDiffuse += (gl_FrontFacing ? vFastDiffuse : vFastDiffuseBack) * BRDF_Lambert(material.diffuseColor);",
-        "  reflectedLight.directSpecular += gl_FrontFacing ? vFastSpec : vFastSpecBack;",
+        "  reflectedLight.directDiffuse += (gl_FrontFacing ? vFastD : vFastDB) * BRDF_Lambert(material.diffuseColor);",
+        "  reflectedLight.directSpecular += gl_FrontFacing ? vFastS : vFastSB;",
         "} else {",
         "vec3 roomNormal = inverseTransformDirection(normal, viewMatrix);",
         "vec3 roomViewDir = inverseTransformDirection(geometryViewDir, viewMatrix);",
