@@ -167,7 +167,17 @@ export function volumeGlLightingMake(THREE, material) {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nattribute float aRoom;\nattribute float aRoomOther;\nattribute float aOutside;\nattribute float aFinish;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;\nvarying float vFinish;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRooms = vec2(aRoom, aRoomOther);\nvLightPoint = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvOutside = aOutside;\nvFinish = aFinish;");
+    // На отвернутой от источника поверхности прямой свет равен нулю.
+    // Не читаем для неё 9–17 texel карты тени и не считаем BRDF. Косвенный
+    // свет остаётся прежним. Работаем только со стандартным материалом,
+    // без clearcoat/transmission; библиотечные шейдеры не изменяем глобально.
+    const direct = THREE.ShaderChunk.lights_fragment_begin
+      .replace(/(get(?:Point|Spot|Directional)LightInfo\([^;]+;)/g,
+        "$1\ndirectLight.visible = directLight.visible && dot(geometryNormal, directLight.direction) > 0.0;")
+      .replace(/RE_Direct\( directLight,([^;]+);/g,
+        "if (directLight.visible) { RE_Direct( directLight,$1; }");
     shader.fragmentShader = shader.fragmentShader
+      .replace("#include <lights_fragment_begin>", direct)
       .replace("#include <common>", "#include <common>\nuniform sampler2D roomLights;\nuniform float roomLightRows;\nuniform vec3 fogColor;\nuniform float fogShare;\nuniform float fogMm;\nuniform float floorAO;\nvarying vec2 vRooms;\nvarying vec3 vLightPoint;\nvarying float vOutside;\nvarying float vFinish;")
       // **Металл не меловой** (правка 2026-12-05): у тела модели материал
       // доезжает до вершины (`aFinish`), и сталь ручек, смесителей и перил
@@ -199,8 +209,8 @@ export function volumeGlLightingMake(THREE, material) {
         "    float row = (roomRange.x + float(i) + 0.5) / roomLightRows;",
         "    vec4 a = texture2D(roomLights, vec2(0.125, row));",
         "    vec3 b = texture2D(roomLights, vec2(0.375, row)).xyz;",
-        "    vec3 color = texture2D(roomLights, vec2(0.625, row)).rgb;",
         "    if (a.w > 3.5) {",
+        "      vec3 color = texture2D(roomLights, vec2(0.625, row)).rgb;",
         "      reflectedLight.directDiffuse += color * BRDF_Lambert(material.diffuseColor);",
         "      continue;",
         "    }",
@@ -212,11 +222,15 @@ export function volumeGlLightingMake(THREE, material) {
         "    vec3 delta = origin - vLightPoint;",
         "    float distanceToLight = length(delta);",
         "    vec3 direction = delta / max(distanceToLight, 0.0001);",
+        "    float facing = dot(roomNormal, direction);",
+        "    if (facing <= 0.0) continue;",
         "    float attenuation = a.w < 0.5 ? 1.0 / (0.3 + distanceToLight + 0.3 * distanceToLight * distanceToLight) : getDistanceAttenuation(distanceToLight, 0.0, 2.0);",
         "    if (a.w > 1.5 && a.w < 2.5) {",
         "      vec2 cone = texture2D(roomLights, vec2(0.875, row)).xy;",
         "      attenuation *= getSpotAttenuation(cone.x, cone.y, dot(direction, normalize(origin - b)));",
         "    }",
+        "    if (attenuation <= 0.0) continue;",
+        "    vec3 color = texture2D(roomLights, vec2(0.625, row)).rgb;",
         "    if (a.w > 0.5 && a.w < 2.5) {",
         "      IncidentLight roomIncident;",
         "      roomIncident.color = color * attenuation;",

@@ -178,7 +178,7 @@ import {
   volumeStart,
   volumeStep,
 } from "../volume.js";
-import { createFpsMeter, fpsMeterOn } from "../fpsMeter.js";
+import { createFpsMeter, fpsMeterShown } from "../fpsMeter.js";
 import { volumeGlLoad, volumeGlMake } from "../volumeGl.js";
 import { markCardModel, markCardParts } from "./markCard.js";
 import { deviceCardView, deviceClickPlan, deviceLiveKinds, devicePresserOf } from "./deviceCard.js";
@@ -2186,33 +2186,61 @@ function createVolume({ api, hosts }) {
     refreshHour();
     redraw();
   });
-  // Счётчик кадров по адресу `?fps` (`fpsMeter.js`): замер на живом телефоне.
-  // Без адреса его нет вовсе — ни узла, ни таймера, ни вызова часов на кадр.
-  const fpsMeter = typeof location !== "undefined" && fpsMeterOn(location.search, location.hash) ? createFpsMeter() : null;
-  const fpsNode = fpsMeter ? uiEl("div", { class: "volume__fps", attrs: { "aria-hidden": "true" } }) : null;
-  const fpsTimer =
-    fpsMeter && typeof setInterval === "function"
-      ? setInterval(() => {
-          if (closed || !fpsNode) return;
-          const read = fpsMeter.read(performance.now());
-          const ratio = backingRatio || screenRatio();
-          // Дробь по-русски — запятой, как во всех числах сборки.
-          const num = (value, digits) => value.toFixed(digits).replace(".", ",");
-          const said =
-            read.fps === null
-              ? text("volume.fpsIdle", { w: node.width, h: node.height, ratio: num(ratio, 2) })
-              : text("volume.fps", {
-                  fps: Math.round(read.fps),
-                  ms: num(read.ms, 1),
-                  max: num(read.maxMs, 1),
-                  polygons: read.polygons,
-                  w: node.width,
-                  h: node.height,
-                  ratio: num(ratio, 2),
-                });
+  // Счётчик кадров включается настройкой браузера или прежней быстрой дверью
+  // `?fps`. Таймер существует только пока его видно; кадры он не заказывает.
+  let fpsMeter = null;
+  let fpsNode = null;
+  let fpsTimer = null;
+
+  function fpsEnabled() {
+    return fpsMeterShown(
+      volumeParamsRead().fps,
+      typeof location !== "undefined" ? location.search : "",
+      typeof location !== "undefined" ? location.hash : "",
+    );
+  }
+
+  function fpsText() {
+    const read = fpsMeter.read(performance.now());
+    const ratio = backingRatio || screenRatio();
+    // Дробь по-русски — запятой, как во всех числах сборки.
+    const num = (value, digits) => value.toFixed(digits).replace(".", ",");
+    return read.fps === null
+      ? text("volume.fpsIdle", { w: node.width, h: node.height, ratio: num(ratio, 2) })
+      : text("volume.fps", {
+          fps: Math.round(read.fps),
+          ms: num(read.ms, 1),
+          max: num(read.maxMs, 1),
+          polygons: read.polygons,
+          w: node.width,
+          h: node.height,
+          ratio: num(ratio, 2),
+        });
+  }
+
+  function syncFpsMeter() {
+    if (fpsEnabled()) {
+      if (!fpsMeter) fpsMeter = createFpsMeter();
+      if (!fpsNode) {
+        fpsNode = uiEl("div", { class: "volume__fps", attrs: { "aria-hidden": "true" } });
+        stage.append(fpsNode);
+      }
+      if (fpsTimer === null && typeof setInterval === "function") {
+        fpsTimer = setInterval(() => {
+          if (closed || !fpsNode || !fpsMeter) return;
+          const said = fpsText();
           if (fpsNode.textContent !== said) fpsNode.textContent = said;
-        }, 250)
-      : null;
+        }, 250);
+      }
+      return;
+    }
+    if (fpsTimer !== null && typeof clearInterval === "function") clearInterval(fpsTimer);
+    fpsTimer = null;
+    if (fpsNode) fpsNode.remove();
+    fpsNode = null;
+    fpsMeter = null;
+  }
+
   const savedField = createSavedViewControls("field");
   const savedColumn = createSavedViewControls("column");
   if (!volumeSavedPlateState.ready) {
@@ -2241,8 +2269,8 @@ function createVolume({ api, hosts }) {
     clockNode,
     hintPlate.node,
     askBox,
-    ...(fpsNode ? [fpsNode] : []),
   ]);
+  syncFpsMeter();
   const ctx = node.getContext ? node.getContext("2d") : null;
 
   // ——— поле меряется по своему прямоугольнику (таск 231, дефект D79) ————
@@ -3289,6 +3317,7 @@ function createVolume({ api, hosts }) {
     // переводят часто, а пересобирать карточку-пульт на каждый перевод нельзя
     // — под пальцем ползунок.
     const chosen = volumeParamsRead();
+    syncFpsMeter();
     if (chosen.linkArrows !== linkArrowsShown) {
       linkArrowsShown = chosen.linkArrows;
       rebuildOverlay();
@@ -3378,7 +3407,7 @@ function createVolume({ api, hosts }) {
     if (!ctx || closed) return;
     const paintFrom = fpsMeter ? performance.now() : 0;
     paintScene();
-    if (fpsMeter) fpsMeter.frame(paintFrom, performance.now(), shownStale && gl ? gl.triangles() : shown.length);
+    if (fpsMeter) fpsMeter.frame(paintFrom, performance.now(), shownStale && gl ? gl.triangles() : shown.length, moving());
   }
 
   // Плотность этого кадра (`volumeMotionRatio`): на ходу пальцем — пониже, и

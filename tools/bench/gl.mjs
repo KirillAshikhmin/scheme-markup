@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 // WebGL: настоящие GPU-проходы, включая карты теней; свой Chrome и профиль.
 // node tools/bench/gl.mjs [путь/к/project.json]
+// GL_BENCH_CAMERA='{"at":{"x":0,"y":0,"z":1600},"yaw":0,"pitch":0}'
+// GL_BENCH_SIZE='{"width":1600,"height":1000}' — ракурс и размер кадра.
+// GL_BENCH_IMAGE=/tmp/after.png — снимок, GL_BENCH_COMPARE=/tmp/before.png —
+// пиксельная сверка того же последнего кадра. Исходный объект не меняется.
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -24,7 +28,8 @@ const server = createServer(async (req, res) => {
     res.end("ok");
     return;
   }
-  if (req.url === "/input.json") { res.setHeader("content-type", "application/json"); res.end(JSON.stringify(input)); return; }
+  if (req.url === "/compare.png" && process.env.GL_BENCH_COMPARE) { res.setHeader("content-type", "image/png"); res.end(readFileSync(process.env.GL_BENCH_COMPARE)); return; }
+  if (req.url === "/input.json") { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ project: input, camera: process.env.GL_BENCH_CAMERA ? JSON.parse(process.env.GL_BENCH_CAMERA) : null, compare: Boolean(process.env.GL_BENCH_COMPARE), size: process.env.GL_BENCH_SIZE ? JSON.parse(process.env.GL_BENCH_SIZE) : null })); return; }
   const path = req.url === "/" ? "/tools/bench/gl.html" : req.url;
   if (!/^\/(src\/|web\/vendor\/three\/|tools\/bench\/gl.html$)/.test(path) || path.includes("..")) { res.writeHead(404).end(); return; }
   try { res.setHeader("content-type", types[extname(path)] || "application/octet-stream"); res.setHeader("cache-control", "no-store"); res.end(readFileSync(path === "/src/volumeGl.js" && process.env.GL_BENCH_RENDERER ? process.env.GL_BENCH_RENDERER : join(root, path))); }

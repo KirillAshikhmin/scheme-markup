@@ -27,3 +27,28 @@ test("цвет и выключение ленты обновляют свет, �
   assert.equal(off.data[1], 0);
   assert.equal(off.data[17], 0);
 });
+
+test("попиксельный свет пропускает нулевой вклад до чтения теней и расчёта BRDF", async () => {
+  const THREE = await import("../web/vendor/three/three.module.min.js");
+  const { volumeGlLightingMake } = await import("../src/volumeGlLighting.js");
+  const material = new THREE.MeshStandardMaterial();
+  const lighting = volumeGlLightingMake(THREE, material);
+  const original = THREE.ShaderChunk.lights_fragment_begin;
+  try {
+    const shader = { ...THREE.ShaderLib.standard, uniforms: {} };
+    material.onBeforeCompile(shader);
+    assert.equal(THREE.ShaderChunk.lights_fragment_begin, original, "общая библиотека не мутирует");
+    for (const kind of ["Point", "Spot", "Directional"]) {
+      assert.match(shader.fragmentShader, new RegExp(`get${kind}LightInfo\\([^;]+;\\s*directLight.visible = directLight.visible && dot\\(geometryNormal, directLight.direction\\) > 0.0;`));
+    }
+    assert.equal((shader.fragmentShader.match(/if \(directLight.visible\) \{ RE_Direct/g) || []).length, 3);
+    const facing = shader.fragmentShader.indexOf("if (facing <= 0.0) continue;");
+    const attenuation = shader.fragmentShader.indexOf("if (attenuation <= 0.0) continue;", facing);
+    const color = shader.fragmentShader.indexOf("vec3 color = texture2D", attenuation);
+    const brdf = shader.fragmentShader.indexOf("RE_Direct(roomIncident", color);
+    assert.ok(facing > 0 && facing < attenuation && attenuation < color && color < brdf);
+    assert.match(shader.fragmentShader, /if \(a.w > 3.5\) \{\s*vec3 color = texture2D/,
+      "ровная заливка не зависит от направления поверхности");
+    assert.match(shader.fragmentShader, /#include <lights_fragment_end>/, "косвенный свет сохраняется");
+  } finally { lighting.drop(); material.dispose(); }
+});

@@ -1060,14 +1060,12 @@
    тёмное, а плашки светлые — те же, что над планом: инструмент один, и читаться
    они должны одинаково. */
 
-/* Счётчик кадров по адресу `?fps` (`fpsMeter.js`): замер на живом телефоне.
-   По центру под переключателем режимов, мелко и сквозь пальцы: углы заняты
-   кнопками, а он не должен мешать ходить, которым и меряется. */
+/* Диагностика FPS: левый угол под двумя рядами кнопок. Не перехватывает
+   мышь и касания, не занимает центр с сохранёнными видами. */
 .volume__fps {
   position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  top: calc(var(--canvas-corner-edge) + 48px);
+  left: var(--canvas-corner-edge);
+  top: calc(var(--canvas-corner-edge) + 80px);
   max-width: calc(100% - 2 * var(--canvas-corner-edge));
   overflow: hidden;
   text-overflow: ellipsis;

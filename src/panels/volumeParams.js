@@ -143,6 +143,9 @@ export const VOLUME_SIMULATION_SETTING = "volumeSimulation";
 // Инверсия только у строки интерфейса — прежний выбор браузера не меняется.
 // Действует только в «Объёме»: у «Схемы» и «Чертежа» карточка своя.
 export const VOLUME_HIDE_CARD_SETTING = "volumeHideCard";
+// Счётчик кадра — диагностическая накладка, по умолчанию выключена. Это вид
+// «Объёма», поэтому выбор живёт в браузере и не попадает в объект (G68).
+export const VOLUME_FPS_SETTING = "volumeFps";
 // ——— «Физический свет» (правка после сборки сценариев) ——————————————————————
 //
 // Слова заказчика: «опциональный, включенный по умолчанию физический свет, что
@@ -255,6 +258,8 @@ const params = {
   simulation: true,
   // Карточка выделенной метки в «Объёме» (G22): умолчание — видна.
   hideCard: false,
+  // Счётчик кадра: умолчание выключено, пока его не включили вручную или адресом.
+  fps: false,
   // Физический свет ламп (правка после сборки сценариев): умолчание — включён.
   physical: true,
   // Отрисовка видеокартой (ADR 042): умолчание — включена.
@@ -384,6 +389,7 @@ export function volumeParamsLoad() {
     [VOLUME_SMOOTH_SETTING, "smooth"],
     [VOLUME_GHOST_SETTING, "ghost"],
     [VOLUME_HIDE_CARD_SETTING, "hideCard"],
+    [VOLUME_FPS_SETTING, "fps"],
     [VOLUME_LOOK_INVERT_SETTING, "lookInvert"],
   ]) {
     waits.push(
@@ -421,6 +427,7 @@ export function volumeParamsRead() {
     ghost: params.ghost,
     simulation: params.simulation,
     hideCard: params.hideCard,
+    fps: params.fps,
     physical: params.physical,
     gl: params.gl,
     shadows: params.shadows,
@@ -491,11 +498,11 @@ export function volumeParamsMinimap(shown) {
  *
  * `smooth` — «Плавные светила» (фон в 30 кадров в секунду вместо раза в
  * секунду), `ghost` — «Проходить сквозь стены», `floorsAll` — «Все этажи»
- * (таск 202), `simulation` — «Имитация умного дома» и `hideCard` — «Не
- * показывать карточку метки» (таск 09 сценариев), `physical` — «Физический
- * свет» (правка после сборки сценариев). Дверь одна на все, потому что устроены они одинаково до буквы:
- * прочесть, записать, сказать полю. Три близнеца-функции разошлись бы на
- * первой же правке.
+ * (таск 202), `simulation` — «Имитация умного дома», `hideCard` — «Не
+ * показывать карточку метки», `fps` — счётчик кадров (таск 09 сценариев),
+ * `physical` — «Физический свет» (правка после сборки сценариев). Дверь одна
+ * на все, потому что устроены они одинаково до буквы: прочесть, записать,
+ * сказать полю. Три близнеца-функции разошлись бы на первой же правке.
  */
 export function volumeParamsFlag(name, on) {
   const keys = {
@@ -505,6 +512,7 @@ export function volumeParamsFlag(name, on) {
     ghost: VOLUME_GHOST_SETTING,
     simulation: VOLUME_SIMULATION_SETTING,
     hideCard: VOLUME_HIDE_CARD_SETTING,
+    fps: VOLUME_FPS_SETTING,
     physical: VOLUME_PHYSICAL_SETTING,
     gl: VOLUME_GL_SETTING,
     lookInvert: VOLUME_LOOK_INVERT_SETTING,
@@ -893,6 +901,7 @@ export function createVolumeParamsFields(options) {
         checkRow(strings.volume.showCard, !chosen.hideCard, strings.volume.showCardHint, (on) =>
           volumeParamsFlag("hideCard", !on),
         ),
+        checkRow(strings.volume.showFps, chosen.fps, strings.volume.showFpsHint, (on) => volumeParamsFlag("fps", on)),
         checkRow(strings.volume.minimap, chosen.minimap, strings.volume.minimapHint, (on) =>
           volumeParamsMinimap(on),
         ),

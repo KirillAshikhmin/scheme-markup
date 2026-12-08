@@ -11,7 +11,8 @@ try {
   const M = await import("/src/model.js");
   const V = await import("/src/volume.js");
   const { volumeGlMake } = await import("/src/volumeGl.js");
-  const project = await (await fetch("/input.json")).json();
+  const input = await (await fetch("/input.json")).json();
+  const project = input.project;
   const schemeId = project.schemes.find(s => project.walls.some(w => w.schemeId === s.id))?.id || project.schemes[0].id;
   const scene = V.volumeScene(project, schemeId, { roofOff: false, roundSides: 24 });
   let renderer, stats;
@@ -34,15 +35,15 @@ try {
   const painter = volumeGlMake({ ...THREE, WebGLRenderer: Meter });
   const center = scene.rooms?.find(room => room.pointsMm?.length)?.pointsMm;
   const b = scene.boundsMm;
-  const eye = { at: { x: center ? center.reduce((s,p)=>s+p.x,0)/center.length : (b.minX+b.maxX)/2, y: center ? center.reduce((s,p)=>s+p.y,0)/center.length : (b.minY+b.maxY)/2, z: 1600 }, yaw: 0.6, pitch: 0 };
+  const eye = input.camera || { at: { x: center ? center.reduce((s,p)=>s+p.x,0)/center.length : (b.minX+b.maxX)/2, y: center ? center.reduce((s,p)=>s+p.y,0)/center.length : (b.minY+b.maxY)/2, z: 1600 }, yaw: 0.6, pitch: 0 };
   const live = new Map(project.marks.filter(mark => mark.schemeId === schemeId && M.markDeviceOf(project, mark.id)?.kind === "light").map(mark => [mark.id, { on: true, level: 1, kind: "light" }]));
   const light = V.volumeLiveLight(scene, live, { physical: false });
   const lamps = V.volumeMeshLamps(scene, light, live);
-  const frame = { scene, eye, box: { width: 844, height: 390 }, ratio: 1, inside: true, mood: V.volumeMood({ minutes: 23*60 }), lamps: [], glow: light.glow };
+  const frame = { scene, eye, box: input.size || { width: 844, height: 390 }, ratio: 1, inside: true, mood: V.volumeMood({ minutes: 23*60 }), lamps: [], glow: light.glow };
   const measure = (change) => {
     const times = [], samples = [];
-    for (let at=0; at<5; at++) { change(at); const start=performance.now(); painter.draw(frame); times.push(performance.now()-start); samples.push(stats.shadowDraws); }
-    return { ms: times.sort((a,b)=>a-b)[2], ...stats, shadowSamples: samples };
+    for (let at=0; at<15; at++) { change(at); const start=performance.now(); painter.draw(frame); times.push(performance.now()-start); samples.push(stats.shadowDraws); }
+    return { ms: times.sort((a,b)=>a-b)[7], ...stats, shadowSamples: samples };
   };
   const out = { faces: scene.faces.length, lamps: lamps.length, gpu: renderer.getContext().getParameter(renderer.getContext().RENDERER) };
   out.dark = measure(()=>{});
@@ -53,6 +54,24 @@ try {
   out.walk = measure(at=>{ frame.eye={...eye,at:{...eye.at,x:eye.at.x+at*80}}; });
   painter.draw(frame);
   out.image = painter.canvas.toDataURL();
+  if (input.compare) {
+    const previous = await createImageBitmap(await (await fetch("/compare.png")).blob());
+    const canvas = document.createElement("canvas");
+    canvas.width = painter.canvas.width; canvas.height = painter.canvas.height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(previous, 0, 0);
+    const before = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(painter.canvas, 0, 0);
+    const after = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    let max = 0, total = 0, changed = 0;
+    for (let at = 0; at < before.length; at += 4) {
+      let different = false;
+      for (let c = 0; c < 4; c++) { const delta = Math.abs(before[at+c]-after[at+c]); max=Math.max(max,delta);total+=delta;different ||= delta>0; }
+      if (different) changed++;
+    }
+    out.pixels = { max, mean: total/before.length, changed, count: before.length/4 };
+  }
   out.errors = errors;
   painter.drop();
   await fetch("/result", { method: "POST", body: JSON.stringify(out) });

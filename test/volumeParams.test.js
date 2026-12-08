@@ -11,6 +11,7 @@ import { getSetting, setSetting } from "../src/store.js";
 import { volumeClockStamp, volumeDayNumberOf } from "../src/clockMath.js";
 import { appClockNow, appClockPause, appClockSimMs, appClockSpeed, appClockStep } from "../src/appClock.js";
 import {
+  VOLUME_FPS_SETTING,
   VOLUME_HIDE_CARD_SETTING,
   VOLUME_SIMULATION_SETTING,
   VOLUME_SPEED_SETTING,
@@ -127,6 +128,22 @@ test("2.2: снятая отметка поднимается из настро�
   await fresh.volumeParamsReady();
   assert.equal(fresh.volumeParamsRead().simulation, false, "снятая отметка забыта после перезагрузки");
   await setSetting("volumeSimulation", true);
+});
+
+test("FPS выключен по умолчанию и запоминается в браузере", async () => {
+  assert.equal(VOLUME_FPS_SETTING, "volumeFps");
+  assert.equal(volumeParamsRead().fps, false, "умолчание — FPS скрыт");
+  volumeParamsFlag("fps", true);
+  assert.equal(volumeParamsRead().fps, true);
+  await settled();
+  assert.equal(await getSetting("volumeFps"), true, "включённый FPS не записан в настройки браузера");
+  const fresh = await import("../src/panels/volumeParams.js?fps-setting");
+  fresh.volumeParamsLoad();
+  await fresh.volumeParamsReady();
+  assert.equal(fresh.volumeParamsRead().fps, true, "включённый FPS забывается после перезагрузки");
+  volumeParamsFlag("fps", false);
+  await settled();
+  assert.equal(await getSetting("volumeFps"), false);
 });
 
 // ——— «Не показывать карточку метки» (таск 09 сценариев, G22, история 8.7) ————
