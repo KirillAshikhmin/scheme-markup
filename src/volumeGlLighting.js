@@ -31,7 +31,7 @@ export function volumeGlLampShape(item) {
 
 /**
  * Текстура шириной 4 RGBA texel. Сначала диапазоны помещений (0 = все),
- * затем источники: A = xyz/вид, B = цель или конец отрезка, C = линейный
+ * затем источники: A = xyz/вид, B = единичная ось конуса или конец отрезка, C = линейный
  * цвет × сила, D = параметры конуса. Координаты — мировые метры Three.js.
  * От камеры таблица зависит только долей света, отданной подробным теням.
  */
@@ -93,7 +93,7 @@ export function volumeGlLightTable(pick, ribbons, roomIndex, bases = new Map(), 
         angle = Math.max(angle, Math.acos(Math.max(-1, Math.min(1, dot))));
       }
       angle = Math.min(0.9, angle * 1.05);
-      add(into, [...origin, 2], [...target, 0], rgb, gain * VOLUME_GL_WEDGE_SHARE, [Math.cos(angle), Math.cos(angle * 0.15), 0, 0]);
+      add(into, [...origin, 2], [...axis.map(value => -value), 0], rgb, gain * VOLUME_GL_WEDGE_SHARE, [Math.cos(angle), Math.cos(angle * 0.15), 0, 0]);
     }
   };
   for (const seg of ribbons) {
@@ -103,7 +103,10 @@ export function volumeGlLightTable(pick, ribbons, roomIndex, bases = new Map(), 
   }
   for (const item of pick.rest) {
     const shape = volumeGlLampShape(item);
-    add(item.room, [...shape.position, item.down ? 2 : 1], [...shape.target, 0], item.rgb, shape.gain * item.power, [Math.cos(shape.angle), Math.cos(shape.angle * (1 - shape.penumbra)), 0, 0]);
+    // Ось конуса постоянна на источник: не нормализуем её на каждом пикселе.
+    const axis = shape.position.map((value, at) => value - shape.target[at]);
+    const length = Math.hypot(...axis) || 1;
+    add(item.room, [...shape.position, item.down ? 2 : 1], [...axis.map(value => value / length), 0], item.rgb, shape.gain * item.power, [Math.cos(shape.angle), Math.cos(shape.angle * (1 - shape.penumbra)), 0, 0]);
     wedge(item.room, shape.position, item.rgb, shape.gain * item.power);
   }
   for (const item of pick.fills) {
@@ -200,11 +203,12 @@ export function volumeGlLightingMake(THREE, material) {
       )
       .replace("#include <lights_fragment_end>", [
         "#include <lights_fragment_end>",
+        "vec3 roomNormal = inverseTransformDirection(normal, viewMatrix);",
+        "vec3 roomViewDir = inverseTransformDirection(geometryViewDir, viewMatrix);",
         "for (int side = 0; side < 2; side++) {",
         "  float room = side == 0 ? vRooms.x : vRooms.y;",
         "  if (room < -0.5) continue;",
         "  vec2 roomRange = texture2D(roomLights, vec2(0.125, (floor(room + 0.5) + 0.5) / roomLightRows)).xy;",
-        "  vec3 roomNormal = inverseTransformDirection(normal, viewMatrix);",
         "  for (int i = 0; i < int(roomRange.y); i++) {",
         "    float row = (roomRange.x + float(i) + 0.5) / roomLightRows;",
         "    vec4 a = texture2D(roomLights, vec2(0.125, row));",
@@ -227,16 +231,16 @@ export function volumeGlLightingMake(THREE, material) {
         "    float attenuation = a.w < 0.5 ? 1.0 / (0.3 + distanceToLight + 0.3 * distanceToLight * distanceToLight) : getDistanceAttenuation(distanceToLight, 0.0, 2.0);",
         "    if (a.w > 1.5 && a.w < 2.5) {",
         "      vec2 cone = texture2D(roomLights, vec2(0.875, row)).xy;",
-        "      attenuation *= getSpotAttenuation(cone.x, cone.y, dot(direction, normalize(origin - b)));",
+        "      attenuation *= getSpotAttenuation(cone.x, cone.y, dot(direction, b));",
         "    }",
         "    if (attenuation <= 0.0) continue;",
         "    vec3 color = texture2D(roomLights, vec2(0.625, row)).rgb;",
         "    if (a.w > 0.5 && a.w < 2.5) {",
         "      IncidentLight roomIncident;",
         "      roomIncident.color = color * attenuation;",
-        "      roomIncident.direction = transformDirection(direction, viewMatrix);",
+        "      roomIncident.direction = direction;",
         "      roomIncident.visible = true;",
-        "      RE_Direct(roomIncident, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);",
+        "      RE_Direct(roomIncident, geometryPosition, roomNormal, roomViewDir, roomNormal, material, reflectedLight);",
         "    } else {",
         "      reflectedLight.directDiffuse += color * (attenuation * max(dot(roomNormal, direction), 0.0)) * BRDF_Lambert(material.diffuseColor);",
         "    }",

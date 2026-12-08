@@ -39,7 +39,7 @@ try {
   const live = new Map(project.marks.filter(mark => mark.schemeId === schemeId && M.markDeviceOf(project, mark.id)?.kind === "light").map(mark => [mark.id, { on: true, level: 1, kind: "light" }]));
   const light = V.volumeLiveLight(scene, live, { physical: false });
   const lamps = V.volumeMeshLamps(scene, light, live);
-  const frame = { scene, eye, box: input.size || { width: 844, height: 390 }, ratio: 1, inside: true, mood: V.volumeMood({ minutes: 23*60 }), lamps: [], glow: light.glow };
+  const frame = { scene, eye, box: input.size || { width: 844, height: 390 }, ratio: input.ratio, inside: true, mood: V.volumeMood({ minutes: 23*60 }), lamps: [], glow: light.glow };
   const measure = (change) => {
     const times = [], samples = [];
     for (let at=0; at<15; at++) { change(at); const start=performance.now(); painter.draw(frame); times.push(performance.now()-start); samples.push(stats.shadowDraws); }
@@ -50,8 +50,27 @@ try {
   out.firstLight = measure(at=>{ frame.lamps = at%2 ? [] : lamps.slice(0,1); });
   out.lit = measure(()=>{ frame.lamps = lamps; });
   out.fade = measure(at=>{ frame.lamps = lamps.map(l=>({...l,power:l.power*(0.5+at/20)})); });
-  out.turn = measure(at=>{ frame.lamps=lamps; frame.eye={...eye,yaw:at/10}; });
+  out.turn = measure(at=>{ frame.lamps=lamps; frame.eye={...eye,yaw:eye.yaw+at/100}; });
   out.walk = measure(at=>{ frame.eye={...eye,at:{...eye.at,x:eye.at.x+at*80}}; });
+  if (input.motion) {
+    const { volumeGlResolutionMake } = await import("/src/volumeGlResolution.js");
+    const resolution = volumeGlResolutionMake();
+    const times = [], ratios = [];
+    for (let at = 0; at < 45; at++) {
+      await new Promise(requestAnimationFrame);
+      frame.eye = { ...eye, yaw: eye.yaw + at / 500 };
+      frame.ratio = resolution.read({ full: input.ratio, automatic: true, moving: true, time: performance.now() });
+      const start = performance.now();
+      painter.draw(frame);
+      times.push(performance.now() - start);
+      ratios.push(frame.ratio);
+    }
+    out.autoMotion = { ms: times.slice(-15).sort((a,b)=>a-b)[7], ratios };
+    frame.ratio = resolution.read({ full: input.ratio, automatic: true, moving: false, time: performance.now() });
+    painter.draw(frame);
+    out.autoMotion.stopped = { ratio: frame.ratio, width: painter.canvas.width, height: painter.canvas.height };
+  }
+  frame.eye = eye;
   painter.draw(frame);
   out.image = painter.canvas.toDataURL();
   if (input.compare) {

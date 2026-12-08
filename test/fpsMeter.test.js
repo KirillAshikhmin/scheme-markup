@@ -51,3 +51,15 @@ test("начало ходьбы после простоя не считает п
   meter.frame(5500, 5504, 600, true);
   assert.equal(meter.read(5504).fps, 2);
 });
+
+test("10 FPS и 16 мс JS подписаны отдельно от интервала 100 мс", async () => {
+  const { text } = await import("../src/strings.js");
+  const meter = createFpsMeter();
+  for (let i = 0; i < 5; i++) meter.frame(i * 100, i * 100 + 16, 100, true);
+  const read = meter.read(416);
+  assert.equal(read.fps, 10);
+  assert.equal(read.ms, 16);
+  const label = text("volume.fps", { fps: read.fps, interval: 1000 / read.fps, ms: read.ms, max: read.maxMs, polygons: 100, w: 1600, h: 1000, ratio: 1 });
+  assert.match(label, /интервал 100 мс/);
+  assert.match(label, /JS 16 мс/);
+});

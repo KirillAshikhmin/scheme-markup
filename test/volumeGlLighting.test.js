@@ -49,6 +49,19 @@ test("попиксельный свет пропускает нулевой вк
     assert.ok(facing > 0 && facing < attenuation && attenuation < color && color < brdf);
     assert.match(shader.fragmentShader, /if \(a.w > 3.5\) \{\s*vec3 color = texture2D/,
       "ровная заливка не зависит от направления поверхности");
+    assert.doesNotMatch(shader.fragmentShader, /normalize\(origin - b\)/, "ось конуса подготовлена на CPU");
+    assert.match(shader.fragmentShader, /roomIncident.direction = direction;/, "свет считается в едином мировом базисе");
     assert.match(shader.fragmentShader, /#include <lights_fragment_end>/, "косвенный свет сохраняется");
   } finally { lighting.drop(); material.dispose(); }
+});
+
+test("ось конуса в таблице единичная и направлена от цели к источнику", () => {
+  const item = { room: "a", x: 1000, y: 2000, z: 3000, down: true, power: 1, rgb: [255,255,255], aim: { x: 4000, y: 2000, z: 0 } };
+  const table = volumeGlLightTable({ rest: [item], fills: [] }, [], new Map([["a",1]]));
+  const row = table.data[16];
+  const axis = Array.from(table.data.slice(row * 16 + 4, row * 16 + 7));
+  assert.ok(Math.abs(Math.hypot(...axis) - 1) < 1e-6);
+  assert.ok(Math.abs(axis[0] + Math.SQRT1_2) < 1e-6);
+  assert.ok(Math.abs(axis[1] - Math.SQRT1_2) < 1e-6);
+  assert.equal(axis[2], 0);
 });

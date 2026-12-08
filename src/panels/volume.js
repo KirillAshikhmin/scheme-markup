@@ -179,6 +179,7 @@ import {
   volumeStep,
 } from "../volume.js";
 import { createFpsMeter, fpsMeterShown } from "../fpsMeter.js";
+import { volumeGlResolutionMake } from "../volumeGlResolution.js";
 import { volumeGlLoad, volumeGlMake } from "../volumeGl.js";
 import { markCardModel, markCardParts } from "./markCard.js";
 import { deviceCardView, deviceClickPlan, deviceLiveKinds, devicePresserOf } from "./deviceCard.js";
@@ -2188,6 +2189,7 @@ function createVolume({ api, hosts }) {
   });
   // Счётчик кадров включается настройкой браузера или прежней быстрой дверью
   // `?fps`. Таймер существует только пока его видно; кадры он не заказывает.
+  const glResolution = volumeGlResolutionMake();
   let fpsMeter = null;
   let fpsNode = null;
   let fpsTimer = null;
@@ -2202,18 +2204,20 @@ function createVolume({ api, hosts }) {
 
   function fpsText() {
     const read = fpsMeter.read(performance.now());
-    const ratio = backingRatio || screenRatio();
+    const target = glOn() && gl ? gl.canvas : node;
+    const ratio = target.width / Math.max(1, viewport().width);
     // Дробь по-русски — запятой, как во всех числах сборки.
     const num = (value, digits) => value.toFixed(digits).replace(".", ",");
     return read.fps === null
-      ? text("volume.fpsIdle", { w: node.width, h: node.height, ratio: num(ratio, 2) })
+      ? text("volume.fpsIdle", { w: target.width, h: target.height, ratio: num(ratio, 2) })
       : text("volume.fps", {
           fps: Math.round(read.fps),
+          interval: num(1000 / read.fps, 1),
           ms: num(read.ms, 1),
           max: num(read.maxMs, 1),
           polygons: read.polygons,
-          w: node.width,
-          h: node.height,
+          w: target.width,
+          h: target.height,
           ratio: num(ratio, 2),
         });
   }
@@ -3483,11 +3487,27 @@ function createVolume({ api, hosts }) {
     let picture = null;
     if (byGl) {
       shownExtra = [...overlay, ...marker, ...lights.signs];
+      const chosenDpr = volumeParamsRead().dpr;
+      const glRatio = glResolution.read({
+        full: ratio,
+        automatic: chosenDpr === "auto" || chosenDpr === undefined,
+        moving: moving() || Boolean(look) || now() - lastCameraMoveAt < VOLUME_MOTION_SETTLE_MS,
+        time: now(),
+      });
+      // Накладки рисуются в полной плотности. Уменьшается только тяжёлая
+      // 3D-сцена; после прекращения движения нужен один чёткий кадр.
+      if (glRatio < ratio && typeof setTimeout === "function") {
+        if (settleTimer !== null) clearTimeout(settleTimer);
+        settleTimer = setTimeout(() => {
+          settleTimer = null;
+          if (!closed) redraw();
+        }, VOLUME_MOTION_SETTLE_MS);
+      }
       picture = gl.draw({
         scene,
         eye: spot,
         box,
-        ratio,
+        ratio: glRatio,
         mood: at,
         // Без «Физического света» подробные источники молчат: помещение
         // светлеет ровной заливкой (roomLight), как в запасном рисовальщике.

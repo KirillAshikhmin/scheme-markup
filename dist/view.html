@@ -8073,7 +8073,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5197677;
+    var PAGE_BYTES = 5199740;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -16438,7 +16438,7 @@ pick:"Клик по стене чертежа открывает её развё
 },
 volume:{
 title:"Объём · {name}",
-fps:"{fps} к/с · кадр {ms} мс, макс {max} · граней {polygons} · холст {w}×{h} ×{ratio}",
+fps:"{fps} к/с · интервал {interval} мс · JS {ms} мс, макс {max} · граней {polygons} · холст {w}×{h} ×{ratio}",
 fpsIdle:"кадров нет — поле ждёт движения · холст {w}×{h} ×{ratio}",
 titleFloor:"Объём · {name} · этаж {floor}",
 open:"Объём",
@@ -16724,8 +16724,8 @@ shadowsAuto:"Авто",
 shadowsFull:"Подробно",
 dpr:"Плотность холста",
 dprHint:
-"Сколько точек экрана приходится на точку кадра. «Авто» — до двух, но не больше плотности экрана; " +
-"«1×» — вдвое дешевле по заливке, картинка мягче; «2×» — чётче, но дороже. На телефоне на ходу плотность и так снижается сама.",
+"Сколько точек экрана приходится на точку кадра. «Авто» — до двух, но не больше плотности экрана. В новой отрисовке на тяжёлом движении плотность 3D-сцены временно снижается по интервалу кадров, после остановки чёткость возвращается; подписи и миникарта остаются чёткими. " +
+"«1×» — вчетверо меньше пикселей, чем при 2×, картинка мягче; «2×» — чётче, но дороже. На телефоне на ходу плотность и так снижается сама.",
 dprAuto:"Авто",
 dprOne:"1×",
 dprOneHalf:"1,5×",
@@ -93913,7 +93913,7 @@ const dot = (px * axis[0] + py * axis[1] + pz * axis[2]) / size;
 angle = Math.max(angle,Math.acos(Math.max(-1,Math.min(1,dot))));
 }
 angle = Math.min(0.9,angle * 1.05);
-add(into,[...origin,2],[...target,0],rgb,gain * VOLUME_GL_WEDGE_SHARE,[Math.cos(angle),Math.cos(angle * 0.15),0,0]);
+add(into,[...origin,2],[...axis.map(value => -value),0],rgb,gain * VOLUME_GL_WEDGE_SHARE,[Math.cos(angle),Math.cos(angle * 0.15),0,0]);
 }
 };
 for (const seg of ribbons) {
@@ -93923,7 +93923,9 @@ wedge(seg.room,[middle[0] * S,middle[1] * S,middle[2] * S],seg.rgb,VOLUME_GL_RIB
 }
 for (const item of pick.rest) {
 const shape = volumeGlLampShape(item);
-add(item.room,[...shape.position,item.down ? 2 :1],[...shape.target,0],item.rgb,shape.gain * item.power,[Math.cos(shape.angle),Math.cos(shape.angle * (1 - shape.penumbra)),0,0]);
+const axis = shape.position.map((value,at) => value - shape.target[at]);
+const length = Math.hypot(...axis) || 1;
+add(item.room,[...shape.position,item.down ? 2 :1],[...axis.map(value => value / length),0],item.rgb,shape.gain * item.power,[Math.cos(shape.angle),Math.cos(shape.angle * (1 - shape.penumbra)),0,0]);
 wedge(item.room,shape.position,item.rgb,shape.gain * item.power);
 }
 for (const item of pick.fills) {
@@ -93996,11 +93998,12 @@ shader.fragmentShader = shader.fragmentShader
 )
 .replace("#include <lights_fragment_end>",[
 "#include <lights_fragment_end>",
+"vec3 roomNormal = inverseTransformDirection(normal, viewMatrix);",
+"vec3 roomViewDir = inverseTransformDirection(geometryViewDir, viewMatrix);",
 "for (int side = 0; side < 2; side++) {",
 "  float room = side == 0 ? vRooms.x : vRooms.y;",
 "  if (room < -0.5) continue;",
 "  vec2 roomRange = texture2D(roomLights, vec2(0.125, (floor(room + 0.5) + 0.5) / roomLightRows)).xy;",
-"  vec3 roomNormal = inverseTransformDirection(normal, viewMatrix);",
 "  for (int i = 0; i < int(roomRange.y); i++) {",
 "    float row = (roomRange.x + float(i) + 0.5) / roomLightRows;",
 "    vec4 a = texture2D(roomLights, vec2(0.125, row));",
@@ -94023,16 +94026,16 @@ shader.fragmentShader = shader.fragmentShader
 "    float attenuation = a.w < 0.5 ? 1.0 / (0.3 + distanceToLight + 0.3 * distanceToLight * distanceToLight) : getDistanceAttenuation(distanceToLight, 0.0, 2.0);",
 "    if (a.w > 1.5 && a.w < 2.5) {",
 "      vec2 cone = texture2D(roomLights, vec2(0.875, row)).xy;",
-"      attenuation *= getSpotAttenuation(cone.x, cone.y, dot(direction, normalize(origin - b)));",
+"      attenuation *= getSpotAttenuation(cone.x, cone.y, dot(direction, b));",
 "    }",
 "    if (attenuation <= 0.0) continue;",
 "    vec3 color = texture2D(roomLights, vec2(0.625, row)).rgb;",
 "    if (a.w > 0.5 && a.w < 2.5) {",
 "      IncidentLight roomIncident;",
 "      roomIncident.color = color * attenuation;",
-"      roomIncident.direction = transformDirection(direction, viewMatrix);",
+"      roomIncident.direction = direction;",
 "      roomIncident.visible = true;",
-"      RE_Direct(roomIncident, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);",
+"      RE_Direct(roomIncident, geometryPosition, roomNormal, roomViewDir, roomNormal, material, reflectedLight);",
 "    } else {",
 "      reflectedLight.directDiffuse += color * (attenuation * max(dot(roomNormal, direction), 0.0)) * BRDF_Lambert(material.diffuseColor);",
 "    }",
@@ -99438,6 +99441,52 @@ sync();
 };
 }
 
+function volumeGlResolutionMake() {
+let ratio = null;
+let previous = null;
+let samples = [];
+let cooldown = 0;
+return {
+read({ full = 1,automatic = false,moving = false,time = 0 } = {}) {
+full = Number.isFinite(full) && full > 0 ? full :1;
+if (!automatic) {
+ratio = null;
+previous = null;
+samples = [];
+cooldown = 0;
+return full;
+}
+ratio = Math.min(full,ratio === null ? full :ratio);
+if (!moving) {
+previous = null;
+samples = [];
+return full;
+}
+const gap = previous === null ? 0 :time - previous;
+previous = time;
+if (cooldown > 0) {
+cooldown -= 1;
+return ratio;
+}
+if (!(gap > 0) || gap > 1000) return ratio;
+samples.push(gap);
+const mean = samples.reduce((sum,value) => sum + value,0) / samples.length;
+let next = ratio;
+if (samples.length >= 3 && mean > 45) {
+next = Math.min(full,Math.max(0.5,Math.floor(ratio * Math.sqrt(30 / mean) * 4) / 4));
+} else if (samples.length >= 12 && mean < 22) {
+next = Math.min(full,ratio + 0.25);
+}
+if (next !== ratio) {
+ratio = next;
+samples = [];
+cooldown = 6;
+} else if (samples.length >= 12) samples = [];
+return ratio;
+},
+};
+}
+
 const VOLUME_HINT_SETTING = "volumeHintCollapsed";
 const VOLUME_SUMMARY_SETTING = "volumeSummaryCollapsed";
 const VOLUME_SAVED_SETTING = "volumeSavedViewsCollapsed";
@@ -100139,6 +100188,7 @@ if (closed) return;
 refreshHour();
 redraw();
 });
+const glResolution = volumeGlResolutionMake();
 let fpsMeter = null;
 let fpsNode = null;
 let fpsTimer = null;
@@ -100151,17 +100201,19 @@ typeof location !== "undefined" ? location.hash :"",
 }
 function fpsText() {
 const read = fpsMeter.read(performance.now());
-const ratio = backingRatio || screenRatio();
+const target = glOn() && gl ? gl.canvas :node;
+const ratio = target.width / Math.max(1,viewport().width);
 const num = (value,digits) => value.toFixed(digits).replace(".",",");
 return read.fps === null
-? text("volume.fpsIdle",{ w:node.width,h:node.height,ratio:num(ratio,2) })
+? text("volume.fpsIdle",{ w:target.width,h:target.height,ratio:num(ratio,2) })
 :text("volume.fps",{
 fps:Math.round(read.fps),
+interval:num(1000 / read.fps,1),
 ms:num(read.ms,1),
 max:num(read.maxMs,1),
 polygons:read.polygons,
-w:node.width,
-h:node.height,
+w:target.width,
+h:target.height,
 ratio:num(ratio,2),
 });
 }
@@ -101019,11 +101071,25 @@ const roofGone = volumeParamsRead().roofOff === true;
 let picture = null;
 if (byGl) {
 shownExtra = [...overlay,...marker,...lights.signs];
+const chosenDpr = volumeParamsRead().dpr;
+const glRatio = glResolution.read({
+full:ratio,
+automatic:chosenDpr === "auto" || chosenDpr === undefined,
+moving:moving() || Boolean(look) || now() - lastCameraMoveAt < VOLUME_MOTION_SETTLE_MS,
+time:now(),
+});
+if (glRatio < ratio && typeof setTimeout === "function") {
+if (settleTimer !== null) clearTimeout(settleTimer);
+settleTimer = setTimeout(() => {
+settleTimer = null;
+if (!closed) redraw();
+},VOLUME_MOTION_SETTLE_MS);
+}
 picture = gl.draw({
 scene,
 eye:spot,
 box,
-ratio,
+ratio:glRatio,
 mood:at,
 lamps:lights.setting && lights.light ? volumeMeshLamps(scene,lights.light,lights.live) :[],
 glow:lights.light ? lights.light.glow :null,
