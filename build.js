@@ -304,6 +304,9 @@ const STRIP_REGEX_AFTER_WORDS = new Set([
   "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await",
 ]);
 const STRIP_WORD = /[A-Za-z0-9_$\u0080-\uffff]/;
+// \u042d\u0442\u0438 \u0437\u043d\u0430\u043a\u0438 \u043d\u0435 \u0441\u043a\u043b\u0435\u0438\u0432\u0430\u044e\u0442\u0441\u044f \u0441 \u0441\u043e\u0441\u0435\u0434\u044f\u043c\u0438 \u0432 \u0434\u0440\u0443\u0433\u043e\u0439 \u0442\u043e\u043a\u0435\u043d. \u041f\u0435\u0440\u0435\u043d\u043e\u0441\u044b \u0441\u0442\u0440\u043e\u043a
+// \u043d\u0435 \u0442\u0440\u043e\u0433\u0430\u0435\u043c: \u043e\u043d\u0438 \u043c\u043e\u0433\u0443\u0442 \u0432\u043b\u0438\u044f\u0442\u044c \u043d\u0430 ASI.
+const STRIP_SPACE_NEAR = new Set([",", ":", ";", "(", ")", "[", "]"]);
 
 export function stripComments(source) {
   const out = [];
@@ -356,9 +359,10 @@ export function stripComments(source) {
     }
     if (ch === " " || ch === "\t") {
       i += 1;
-      if (!lineStart && out.length > 0 && out[out.length - 1] !== " " && out[out.length - 1] !== "," && out[out.length - 1] !== ":") out.push(" ");
+      if (!lineStart && out.length > 0 && out[out.length - 1] !== " " && !STRIP_SPACE_NEAR.has(out[out.length - 1])) out.push(" ");
       continue;
     }
+    if (STRIP_SPACE_NEAR.has(ch) && out[out.length - 1] === " ") out.pop();
     if (ch === "/" && next === "/") {
       while (i < source.length && source[i] !== "\n" && source[i] !== "\r") i += 1;
       continue;

@@ -78,8 +78,8 @@ test("разбор комментариев: выражения, строки и
     ['const url = "http://a/*b*/"; /* c */ const n = 1;', 'const url = "http://a/*b*/"; const n = 1;\n'],
     ["const t = `a // ${b /* c */ + `d ${'/*'}`} //e`;", "const t = `a // ${b + `d ${'/*'}`} //e`;\n"],
     ["const half = a / b / c; // деление", "const half = a / b / c;\n"],
-    ["if (x) return /[/]/.test(y);", "if (x) return /[/]/.test(y);\n"],
-    ["function f() {\n  return /*\n*/ 1;\n}", "function f() {\nreturn\n1;\n}\n"],
+    ['if (x) return /[/]/.test(y);', 'if(x)return /[/]/.test(y);\n'],
+    ["function f() {\n  return /*\n*/ 1;\n}", "function f(){\nreturn\n1;\n}\n"],
     ["const a = 1;\n\n\n    // одна\n    const b = 2;   \n", "const a = 1;\nconst b = 2;\n"],
     ["x = y\n/re/.test(z)", "x = y\n/re/.test(z)\n"],
   ];
@@ -92,7 +92,7 @@ test("разбор комментариев: выражения, строки и
 test("сборка убирает пробел после запятой вне строк, шаблонов и регулярных выражений", () => {
   const source = 'const f = (a, b) => [a, b, "a, b", `x, y`, /a, b/];';
   const stripped = stripComments(source);
-  assert.equal(stripped, 'const f = (a,b) => [a,b,"a, b",`x, y`,/a, b/];\n');
+  assert.equal(stripped, 'const f =(a,b)=>[a,b,"a, b",`x, y`,/a, b/];\n');
   assert.equal(JSON.stringify(vm.runInNewContext(stripped + 'f(1, 2).slice(0, 4)')),
     JSON.stringify(vm.runInNewContext(source + 'f(1, 2).slice(0, 4)')));
 });
@@ -100,10 +100,18 @@ test("сборка убирает пробел после запятой вне 
 test("сборка убирает пробел после двоеточия вне литералов и сохраняет смысл выражений", () => {
   const source = 'const o = { a: 2, b: "x: y", re: /x: y/ }; const f = n => n ? o.a : 0;';
   const stripped = stripComments(source);
-  assert.equal(stripped, 'const o = { a:2,b:"x: y",re:/x: y/ }; const f = n => n ? o.a :0;\n');
+  assert.equal(stripped, 'const o = { a:2,b:"x: y",re:/x: y/ };const f = n => n ? o.a:0;\n');
   assert.equal(vm.runInNewContext(stripped + 'f(1) + f(0)'), vm.runInNewContext(source + 'f(1) + f(0)'));
   const labeled = 'let n = 0; outer: for (let i=0;i<3;i++) { switch(i) { case 1: break outer; default: n++; } } n;';
   assert.equal(vm.runInNewContext(stripComments(labeled)), vm.runInNewContext(labeled));
+});
+
+test("упаковка скобок сохраняет переносы, разные операторы и пробелы в литералах", () => {
+  const source = 'const f = () => { return\n[ 1 ]; }; const n = 3;\n[ f() === undefined, n + +n, " ( ) ", ` [ ] `, /[ ]/.test(" ") ];';
+  const stripped = stripComments(source);
+  assert.ok(stripped.includes('return\n[1]'));
+  assert.ok(stripped.includes('n + +n'));
+  assert.deepEqual(Array.from(vm.runInNewContext(stripped)), Array.from(vm.runInNewContext(source)));
 });
 
 test("стили: комментарии и отступы уходят, строки в кавычках — как есть", () => {
