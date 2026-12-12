@@ -1,123 +1,121 @@
 import { routingConcentricBendRadii } from './bundleBends.js';
+import { routingOffsetBendGeometry } from './offsetGeometry.js';
 
 const bundleGroupEpsilon = 1e-6;
 const bundleGroupNumber = n => Number.isFinite(n) && Math.abs(n) <= 1e9;
 const bundleGroupFinite = p => p && [p.x, p.y, p.z].every(bundleGroupNumber);
-const bundleGroupClose = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= bundleGroupEpsilon;
 const bundleGroupRound = n => Math.round(n * 1e6) / 1e6;
 
-/** Части готового пути, которые вообще имеют право образовать плоский поворот:
- * доказанно одноэтажная часть без вертикального перехода. Проверяются ВСЕ
- * segmentIds части по исходной геометрии — piece.schemeId === piece.toSchemeId
- * не достаточно: после обычного сегмента внутри части может лежать межэтажный
- * переход с меткой первого сегмента (передача 7 декабря, пункт 4). */
-const bundleGroupPlanarRanges = (path, segmentsById) => {
-  const out = [];
-  if (!path || typeof path !== 'object') return out;
-  if (Array.isArray(path.pieces)) {
-    for (const piece of path.pieces) {
-      const knownFloor = piece?.schemeId && piece.schemeId === piece.toSchemeId &&
-        Array.isArray(piece.segmentIds) && piece.segmentIds.length && segmentsById instanceof Map &&
-        piece.segmentIds.every(id => {
-          const segment = segmentsById.get(id);
-          return segment?.schemeId === piece.schemeId && segment.toSchemeId === piece.schemeId;
-        });
-      if (!knownFloor) {
-        out.push({ edges: [], piece, skipped: 'floorTransition' });
-        continue;
-      }
-      // Подъём разрывает диапазон, но не запрещает следующие за ним
-      // потолочные углы. Не склеиваем этажи по устаревшей метке piece.
-      let edges = [];
-      const flush = () => { if (edges.length) out.push({ edges }); edges = []; };
-      for (const edge of piece.edges || []) {
-        if (!Array.isArray(edge) || edge.length < 4 || !bundleGroupFinite(edge[0]) || !bundleGroupFinite(edge[1]) ||
-            !bundleGroupNumber(edge[2]) || !bundleGroupNumber(edge[3]) || edge[3] < 0 ||
-            Math.abs(edge[0].z - edge[1].z) > bundleGroupEpsilon) {
-          flush();
-          out.push({ edges: [], piece, skipped: 'riserPiece' });
-        } else edges.push(edge);
-      }
-      flush();
-    }
-    return out;
-  }
-  if (!Array.isArray(path.edges)) return out;
-  return [{ edges: path.edges }];
-};
-
-/** Предварительный план согласованных прямых углов по осям и смещениям.
- * Не применяет план и не проверяет другие трассы, препятствия и монтаж.
- * Половина длины каждой стороны зарезервирована соседнему повороту. */
+/** Согласуем реальные вершины смещённых линий, а не сырые рёбра маршрута.
+ * Плоские полосы одного этажа могут идти на разных высотах: согласуем их
+ * центры в XY, сохраняя Z каждой жилы. Иначе наложение независимых дуг
+ * разных высот выглядит на плане как переплетение одного коридора.
+ * У параллельных прямоугольных поворотов общий центр тогда и только тогда,
+ * когда в ортонормированном базисе входа/выхода совпадает сумма координат
+ * вершины. Радиусы отличаются на смещение по нормали, а не равны численно.
+ * Доступное место берётся ПОСЛЕ склейки и митеров; совместное потребление
+ * прямой соседними углами проверяет второй проход routingBundlePaths. */
 export function routingConcentricBendGroups(paths, options = {}) {
   if (!Array.isArray(paths) || paths.length > 20000 || !options || typeof options !== 'object' || Array.isArray(options))
     return { complete: false, reason: 'input', groups: [], skipped: [] };
   const { visualMinimumMm = 0, segmentsById = null } = options;
   if (!bundleGroupNumber(visualMinimumMm) || visualMinimumMm < 0) return { complete: false, reason: 'input', groups: [], skipped: [] };
-  const buckets = new Map();
-  const skipped = [];
+  const buckets = new Map(), skipped = [];
   let edgeCount = 0;
-  const usable = path => {
-    const hasFlat = Array.isArray(path.edges) && path.edges.length;
-    const hasPieces = Array.isArray(path.pieces) && path.pieces.some(piece => Array.isArray(piece?.edges) && piece.edges.length);
-    return hasFlat || hasPieces;
-  };
   for (const path of paths) {
+    const pieces = Array.isArray(path?.pieces) ? path.pieces : [{ edges: path?.edges }];
     if (typeof path?.cableId !== 'string' || !path.cableId || typeof path.schemeId !== 'string' || !path.schemeId ||
-        typeof path.toSchemeId !== 'string' || !path.toSchemeId || !usable(path))
-      return { complete: false, reason: 'input', groups: [], skipped: [] };
-    let pathEdges = Array.isArray(path.edges) ? path.edges : [];
-    edgeCount += pathEdges.length;
-    if (edgeCount > 200000) return { complete: false, reason: 'budget', groups: [], skipped: [] };
-    for (const edge of pathEdges) if (!Array.isArray(edge) || edge.length < 4 || !bundleGroupFinite(edge[0]) || !bundleGroupFinite(edge[1]) ||
-      !bundleGroupNumber(edge[2]) || !bundleGroupNumber(edge[3]) || edge[3] < 0)
+        typeof path.toSchemeId !== 'string' || !path.toSchemeId || !pieces.some(piece => piece?.edges?.length))
       return { complete: false, reason: 'input', groups: [], skipped: [] };
     if (path.schemeId !== path.toSchemeId) { skipped.push({ reason: 'floorTransition', cableId: path.cableId }); continue; }
-    const ranges = bundleGroupPlanarRanges(path, segmentsById);
-    let rangeEdges = 0;
-    for (const range of ranges) {
-      if (range.skipped) { skipped.push({ reason: range.skipped, cableId: path.cableId, cornerMm: range.piece?.cornerMm }); continue; }
-      const edges = range.edges;
-      rangeEdges += edges.length;
-      for (let i = 1; i < edges.length; i += 1) {
-        const previous = edges[i - 1], next = edges[i], a = previous[0], vertex = previous[1], b = next[1];
-        if (!bundleGroupClose(vertex, next[0]) || Math.abs(a.z - vertex.z) > bundleGroupEpsilon || Math.abs(b.z - vertex.z) > bundleGroupEpsilon) continue;
-        const inLength = Math.hypot(vertex.x - a.x, vertex.y - a.y);
-        const outLength = Math.hypot(b.x - vertex.x, b.y - vertex.y);
-        if (!(inLength > bundleGroupEpsilon && outLength > bundleGroupEpsilon)) continue;
-        const inDir = { x: (vertex.x - a.x) / inLength, y: (vertex.y - a.y) / inLength };
-        const outDir = { x: (b.x - vertex.x) / outLength, y: (b.y - vertex.y) / outLength };
-        const cross = inDir.x * outDir.y - inDir.y * outDir.x, dot = inDir.x * outDir.x + inDir.y * outDir.y;
-        if (Math.abs(dot) > 1e-9 || Math.abs(Math.abs(cross) - 1) > 1e-9 ||
+    for (const piece of pieces) {
+      const edges = piece?.edges;
+      if (!Array.isArray(edges)) return { complete: false, reason: 'input', groups: [], skipped: [] };
+      edgeCount += edges.length;
+      if (edgeCount > 200000) return { complete: false, reason: 'budget', groups: [], skipped: [] };
+      if (Array.isArray(path.pieces) && !(piece.schemeId === path.schemeId && piece.toSchemeId === path.schemeId &&
+          piece.segmentIds?.length && segmentsById instanceof Map && piece.segmentIds.every(id => {
+            const segment = segmentsById.get(id);
+            return segment?.schemeId === path.schemeId && segment.toSchemeId === path.schemeId;
+          }))) {
+        skipped.push({ reason: 'floorTransition', cableId: path.cableId });
+        continue;
+      }
+      if (edges.some(edge => !Array.isArray(edge) || edge.length < 4 || !bundleGroupFinite(edge[0]) || !bundleGroupFinite(edge[1]) ||
+          !bundleGroupNumber(edge[2]) || !bundleGroupNumber(edge[3]) || edge[3] < 0)) {
+        if (!Array.isArray(path.pieces)) return { complete: false, reason: 'input', groups: [], skipped: [] };
+        skipped.push({ reason: 'riserPiece', cableId: path.cableId });
+        continue;
+      }
+      if (edges.some(edge => Math.abs(edge[0].z - edge[1].z) > bundleGroupEpsilon))
+        skipped.push({ reason: 'riserPiece', cableId: path.cableId });
+      const { turns } = routingOffsetBendGeometry(edges);
+      for (const bend of turns) {
+        if (!bend || bend.spatial) continue;
+        const { inDir, outDir, cross, point } = bend;
+        if (Math.abs(inDir.x * outDir.x + inDir.y * outDir.y) > 1e-9 ||
             Math.min(Math.abs(inDir.x), Math.abs(inDir.y)) > 1e-9 || Math.min(Math.abs(outDir.x), Math.abs(outDir.y)) > 1e-9) continue;
         const forward = [inDir.x, inDir.y, outDir.x, outDir.y].map(bundleGroupRound);
         const backward = [-outDir.x, -outDir.y, -inDir.x, -inDir.y].map(bundleGroupRound);
         const reverse = JSON.stringify(backward) < JSON.stringify(forward);
-        const incomingOffset = reverse ? -next[2] : previous[2];
-        const outgoingOffset = reverse ? -previous[2] : next[2];
-        const firstLength = reverse ? outLength : inLength, secondLength = reverse ? inLength : outLength;
+        const [ux, uy, vx, vy] = reverse ? backward : forward;
         const sign = (reverse ? -cross : cross) > 0 ? 1 : -1;
-        const beforeMm = (firstLength - sign * outgoingOffset) / 2;
-        const afterMm = (secondLength - sign * incomingOffset) / 2;
-        const key = JSON.stringify([path.schemeId, bundleGroupRound(vertex.x), bundleGroupRound(vertex.y), bundleGroupRound(vertex.z),
-          reverse ? backward : forward, bundleGroupRound(incomingOffset - outgoingOffset)]);
-        const pointMm = { x: vertex.x - inDir.y * previous[2] - inDir.x * cross * next[2],
-          y: vertex.y + inDir.x * previous[2] - inDir.y * cross * next[2], z: vertex.z };
-        if (!buckets.has(key)) buckets.set(key, { schemeId: path.schemeId, turn: sign > 0 ? 'left' : 'right', cornerMm: { ...vertex }, rows: [] });
-        buckets.get(key).rows.push({ cableId: path.cableId, offsetMm: incomingOffset, minimumMm: Math.max(previous[3], next[3]), beforeMm, afterMm,
-          pointMm, turn: cross > 0 ? 'left' : 'right' });
+        const incoming = point.x * ux + point.y * uy, outgoing = point.x * vx + point.y * vy;
+        const key = JSON.stringify([path.schemeId, reverse ? backward : forward, bundleGroupRound(incoming + outgoing)]);
+        if (!buckets.has(key)) buckets.set(key, { schemeId: path.schemeId, turn: sign > 0 ? 'left' : 'right', cornerMm: { ...point }, rows: [] });
+        // Соседний паспортный изгиб нельзя вытеснить декоративным радиусом
+        // пучка. Остаток реальной прямой — верхняя граница этого поворота.
+        const before = turns[bend.index - 1], after = turns[bend.index + 1];
+        buckets.get(key).rows.push({ cableId: path.cableId, offsetMm: sign * outgoing, minimumMm: bend.minimumMm,
+          beforeMm: Math.max(0, bend.beforeMm - (before ? before.minimumMm * before.halfTurn : 0)),
+          afterMm: Math.max(0, bend.afterMm - (after ? after.minimumMm * after.halfTurn : 0)),
+          pointMm: point, turn: bend.turn, bendIndex: bend.index,
+          incomingRange: [incoming - (reverse ? bend.afterMm : bend.beforeMm), incoming],
+          outgoingRange: [outgoing, outgoing + (reverse ? bend.beforeMm : bend.afterMm)],
+          piece: Array.isArray(path.pieces) ? piece : null });
       }
     }
   }
-  const groups = [];
+  // Диагональный ключ задаёт возможный общий центр, но не общий коридор:
+  // независимый угол в нескольких метрах может иметь ровно тот же ключ.
+  // Связываем только углы с перекрывающимися входными И выходными прямыми.
+  // Берём полные прямые, до вычитания радиусов: реальную нехватку места
+  // внутри связного пучка по-прежнему диагностирует расчёт ниже.
+  const localBuckets = [];
+  let overlapChecks = 0;
+  const overlaps = (a, b) => Math.max(a[0], b[0]) <= Math.min(a[1], b[1]) + bundleGroupEpsilon;
   for (const bucket of buckets.values()) {
+    const pending = new Set(bucket.rows);
+    while (pending.size) {
+      const first = pending.values().next().value, rows = [first];
+      pending.delete(first);
+      for (let i = 0; i < rows.length; i++) {
+        for (const row of pending) {
+          if (++overlapChecks > 2000000) return { complete: false, reason: 'budget', groups: [], skipped };
+          if (overlaps(rows[i].incomingRange, row.incomingRange) && overlaps(rows[i].outgoingRange, row.outgoingRange)) {
+            rows.push(row);
+            pending.delete(row);
+          }
+        }
+      }
+      localBuckets.push({ ...bucket, cornerMm: { ...first.pointMm }, rows });
+    }
+  }
+  const groups = [];
+  for (const bucket of localBuckets) {
     if (bucket.rows.length < 2) continue;
     if (new Set(bucket.rows.map(row => row.cableId)).size !== bucket.rows.length) { skipped.push({ reason: 'ambiguous', cornerMm: bucket.cornerMm }); continue; }
-    if (bucket.rows.some(row => row.beforeMm < 0 || row.afterMm < 0)) { skipped.push({ reason: 'insufficientSpace', cornerMm: bucket.cornerMm }); continue; }
     const plan = routingConcentricBendRadii(bucket.rows, { turn: bucket.turn, visualMinimumMm });
-    if (!plan.complete) { skipped.push({ reason: plan.reason, cornerMm: bucket.cornerMm }); continue; }
+    if (!plan.complete) { skipped.push({ reason: plan.reason, cornerMm: bucket.cornerMm,
+      cableIds: bucket.rows.map(row => row.cableId), members: bucket.rows.map((row, i) => ({
+        cableId: row.cableId, pointMm: row.pointMm, bendIndex: row.bendIndex,
+        radiusMm: plan.radii?.[i]?.radiusMm, beforeMm: row.beforeMm, afterMm: row.afterMm,
+        deficitMm: plan.radii ? Math.max(0, plan.radii[i].radiusMm - Math.min(row.beforeMm, row.afterMm)) : null,
+        piece: row.piece,
+      })) }); continue; }
     groups.push({ schemeId: bucket.schemeId, cornerMm: bucket.cornerMm, turn: bucket.turn,
-      members: plan.radii.map((radius, i) => ({ ...radius, pointMm: bucket.rows[i].pointMm, turn: bucket.rows[i].turn })) });
+      members: plan.radii.map((radius, i) => ({ ...radius, pointMm: bucket.rows[i].pointMm, turn: bucket.rows[i].turn,
+        bendIndex: bucket.rows[i].bendIndex, piece: bucket.rows[i].piece })) });
   }
   return { complete: true, groups, skipped };
 }

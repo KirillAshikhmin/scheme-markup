@@ -180,6 +180,7 @@ const appState = {
   // Умолчание — показано и то и другое: человек, который чертил, хочет видеть
   // чертёж, а человек без чертежа не увидит никакой разницы (G68).
   planShown: true,
+  routingPlanShown: false,
   drawingShown: true,
   markLabelsShown: true,
   // Сетка чертежа и притяжка к её узлам (таск 187, G281). Жили они отдельной
@@ -306,6 +307,7 @@ export const PANELS_SETTING = "collapsedPanels";
 export const GUIDES_SETTING = "schemeGuidesShown";
 // Подложка и чертёж: что видно на холсте и что уходит в выгрузку.
 export const PLAN_SETTING = "schemePlanShown";
+export const ROUTING_PLAN_SETTING = "routingPlanShown";
 export const DRAWING_SETTING = "schemeDrawingShown";
 // Подписи меток на плане — отдельный слой: точки остаются, плашки можно убрать.
 export const MARK_LABELS_SETTING = "schemeMarkLabelsShown";
@@ -1424,6 +1426,11 @@ function wireSections() {
   Promise.resolve(getSetting(PLAN_SETTING))
     .then((saved) => {
       if (saved === false) setState({ planShown: false });
+    })
+    .catch(() => {});
+  Promise.resolve(getSetting(ROUTING_PLAN_SETTING))
+    .then((saved) => {
+      if (saved === true) setState({ routingPlanShown: true });
     })
     .catch(() => {});
   Promise.resolve(getSetting(DRAWING_SETTING))

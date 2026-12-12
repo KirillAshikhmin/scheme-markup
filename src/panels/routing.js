@@ -459,7 +459,7 @@ function mountRouting(host, api) {
     if(display==="volume"){paintVolume(ctx,width,height,dpr);return;}
     const bridge = drawingUnitBridge(view);
     const scheme = findScheme(state.project, state.schemeId);
-    if (image && scheme && state.planShown !== false) {
+    if (image && scheme && state.routingPlanShown === true) {
       const corners = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }].map(point => planFractionToMm(state.project, state.schemeId, point));
       if (corners.every(Boolean)) {
         const [a, b, c] = corners.map(point => bridge.toScreen(point));
@@ -2041,8 +2041,10 @@ function mountRouting(host, api) {
     note.textContent = display==="volume" ? words.volumeHint : notice || (appAllows("editRouting", state) ? words.draft + " " + words.editHint : words.readonly);
     if (!views.has(viewKey) && display==="plan") requestAnimationFrame(fit);
     const scheme = findScheme(state.project, state.schemeId);
-    if (imageKey !== scheme?.imageId) {
-      imageKey = scheme?.imageId;
+    const underlayId = state.routingPlanShown === true ? scheme?.imageId : undefined;
+    if (imageKey !== underlayId) {
+      imageKey = underlayId;
+      image?.close();
       image = null;
       const requested = imageKey;
       if (requested) getImage(requested).then(blob => blob ? createImageBitmap(blob) : null).then(bitmap => { if (imageKey === requested) { image = bitmap; paint(); } else bitmap?.close(); }).catch(() => {});
@@ -2216,7 +2218,7 @@ function mountRouting(host, api) {
   simWatch(()=>{if(getState().screen==="routing" && display==="volume")paint();});
   volumeParamsWatch(()=>{volumeProject=null;if(getState().screen==="routing" && display==="volume")paint();});
   document.addEventListener("routing-issue",event=>{if(getState().screen==="routing")focusIssue(event.detail);});
-  subscribe((state, changed) => { if ("project" in changed || "screen" in changed || "schemeId" in changed) stopVolumeNavigation(); if (["project", "screen", "schemeId", "routingSelection", "layout", "measuring", "planShown", "drawingShown", "markLabelsShown"].some(key => key in changed)) render(changed); });
+  subscribe((state, changed) => { if ("project" in changed || "screen" in changed || "schemeId" in changed) stopVolumeNavigation(); if (["project", "screen", "schemeId", "routingSelection", "layout", "measuring", "routingPlanShown", "drawingShown", "markLabelsShown"].some(key => key in changed)) render(changed); });
   render();
 }
 

@@ -1,5 +1,6 @@
 import { routingSeparationBetween } from './networkData.js';
 import { routingConcentricBendGroups } from './bundleBendGroups.js';
+import { routingOffsetBendGeometry } from './offsetGeometry.js';
 
 // Физическая раскладка кабелей на участке: каждый кабель получает своё место
 // в полосе, а не одну общую линию на всех. Наружный диаметр берётся из
@@ -175,255 +176,25 @@ export function routingSegmentLayout(project, segmentId) {
  * смещаются: пучок на стене идёт тем же ровным рядом, что и на потолке. */
 export function routingOffsetPolyline(edges, { stepDeg = 10, onBendProblem = null, desiredRadiusAt = null, onBend = null } = {}) {
   const xy = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
-  const zOf = point => Number.isFinite(point.z) ? point.z : null;
-  // Радиус скругления — паспортный радиус изгиба кабеля, но не меньше
-  // наглядного: тонкая линия без дуги читается как излом. Ограничитель —
-  // половина свободного прямого участка до соседнего угла.
-  const visualBendMm = 60;
-  const joinLimitMm = 4000;
-  // Прямые куски одного коридора с общим местом в пучке — одно ребро. Без
-  // склейки короткий участок заканчивается раньше, чем кабель доходит до
-  // пересечения со своей следующей линией, и путь делает крюк назад.
-  const merged = [];
-  for (const edge of edges) {
-    const [from, to, offsetMm, bendMm = 0] = edge;
-    const previous = merged.at(-1);
-    if (previous) {
-      const [prevFrom, prevTo, prevOffset, prevBend = 0] = previous;
-      const prevLength = xy(prevFrom, prevTo);
-      const nextLength = xy(from, to);
-      if (prevLength > 1e-6 && nextLength > 1e-6 && Math.abs(prevOffset - offsetMm) < 1e-6 && xy(prevTo, from) < 1e-6) {
-        const prevDir = { x: (prevTo.x - prevFrom.x) / prevLength, y: (prevTo.y - prevFrom.y) / prevLength };
-        const nextDir = { x: (to.x - from.x) / nextLength, y: (to.y - from.y) / nextLength };
-        const heights = [prevFrom.z, prevTo.z, from.z, to.z];
-        const flatUnknown = heights.every(value => !Number.isFinite(value));
-        const sameSlope = heights.every(Number.isFinite) && Math.abs(prevTo.z - from.z) < 1e-6 &&
-          Math.abs((prevTo.z - prevFrom.z) / prevLength - (to.z - from.z) / nextLength) < 1e-9;
-        if (prevDir.x * nextDir.x + prevDir.y * nextDir.y > 0.998 && (flatUnknown || sameSlope)) {
-          merged[merged.length - 1] = [prevFrom, to, prevOffset, Math.max(prevBend, bendMm)];
-          continue;
-        }
-      }
-    }
-    merged.push([from, to, offsetMm, bendMm]);
-  }
-  const parts = [];
-  let prevDir = null;
-  for (let edgeIndex = 0; edgeIndex < merged.length; edgeIndex += 1) {
-    const [from, to, offsetMm, bendMm = 0] = merged[edgeIndex];
-    const length = xy(from, to);
-    if (length < 1e-6) {
-      // Спуск/подъём по стене: направление в плане берётся у соседнего
-      // горизонтального ребра, смещение — тем же рядом.
-      let dir = prevDir;
-      if (!dir) {
-        for (let next = edgeIndex + 1; next < merged.length; next += 1) {
-          const [nextFrom, nextTo] = merged[next];
-          const nextLength = xy(nextFrom, nextTo);
-          if (nextLength > 1e-6) { dir = { x: (nextTo.x - nextFrom.x) / nextLength, y: (nextTo.y - nextFrom.y) / nextLength }; break; }
-        }
-      }
-      const nx = dir ? -dir.y : 0, ny = dir ? dir.x : 0;
-      const previousZ = parts.at(-1)?.b.z;
-      const zFrom = zOf(from) ?? previousZ ?? null;
-      const zTo = zOf(to) ?? zFrom;
-      parts.push({ a: { x: from.x + nx * offsetMm, y: from.y + ny * offsetMm, z: zFrom },
-        b: { x: to.x + nx * offsetMm, y: to.y + ny * offsetMm, z: zTo },
-        dir: null, bend: bendMm, offset: offsetMm, vertical: true });
-      continue;
-    }
-    const nx = -(to.y - from.y) / length, ny = (to.x - from.x) / length;
-    const previousZ = parts.at(-1)?.b.z;
-    const z = zOf(to) ?? zOf(from) ?? previousZ ?? null;
-    const dir = { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
-    parts.push({ a: { x: from.x + nx * offsetMm, y: from.y + ny * offsetMm, z: zOf(from) ?? z },
-      b: { x: to.x + nx * offsetMm, y: to.y + ny * offsetMm, z },
-      dir, bend: bendMm, offset: offsetMm, vertical: false });
-    prevDir = dir;
-  }
-  // Короткое осевое ребро между двумя полосами может быть меньше их
-  // смещения. Если сами полосы пересекаются внутри обоих участков, стыкуем
-  // их в этой точке: обход такого ребра иначе разворачивает кабель на себя.
-  for (let i = 1; i + 1 < parts.length; i++) {
-    const before = parts[i - 1], middle = parts[i], after = parts[i + 1];
-    if (before.vertical || middle.vertical || after.vertical || !before.dir || !after.dir) continue;
-    const height = before.a.z;
-    if (![before.b.z, middle.a.z, middle.b.z, after.a.z, after.b.z].every(z => Number.isFinite(z) && Math.abs(z - height) < 1e-6)) continue;
-    if (xy(middle.a, middle.b) >= Math.max(Math.abs(before.offset), Math.abs(after.offset), Math.abs(middle.offset)) - 1e-6) continue;
-    const den = before.dir.x * after.dir.y - before.dir.y * after.dir.x;
-    if (Math.abs(den) < 1e-9) continue;
-    const dx = after.a.x - before.a.x, dy = after.a.y - before.a.y;
-    const first = (dx * after.dir.y - dy * after.dir.x) / den;
-    const second = (dx * before.dir.y - dy * before.dir.x) / den;
-    if (first < -1e-6 || first > xy(before.a, before.b) + 1e-6 || second < -1e-6 || second > xy(after.a, after.b) + 1e-6) continue;
-    const at = { x: before.a.x + before.dir.x * first, y: before.a.y + before.dir.y * first, z: height };
-    before.b = at;
-    after.a = at;
-    parts.splice(i, 1);
-    i--;
-  }
-  // Стык смещённых линий: митер — последняя точка предыдущего ребра
-  // продлевается до пересечения двух смещённых линий. Кабель проходит угол
-  // по своей линии, а не огибает ось. Если пересечение далеко или позади,
-  // остаётся короткий прямой переход.
-  const points = [];
-  for (let index = 0; index < parts.length; index += 1) {
-    const part = parts[index];
-    if (index === 0) { points.push({ ...part.a, bend: part.bend }, { ...part.b, bend: part.bend }); continue; }
-    const previous = parts[index - 1];
-    const last = points[points.length - 1];
-    if (previous.dir && part.dir && previous.dir.x * part.dir.x + previous.dir.y * part.dir.y < -0.9) last.keep = true;
-    // Две параллельные полосы соединяем двумя касательными дугами, если
-    // вдоль прямой хватает места. Иначе короткая ступенька обрезала радиус
-    // и рисовала встречные повороты у каждого кабеля пучка.
-    if (!part.vertical && !previous.vertical && part.dir && previous.dir && points.length >= 2 &&
-        previous.dir.x * part.dir.x + previous.dir.y * part.dir.y > 1 - 1e-9 &&
-        [previous.a.z, previous.b.z, part.a.z, part.b.z].every(z => Math.abs((z ?? 0) - (part.a.z ?? 0)) < 1e-6)) {
-      const u = part.dir, normal = { x: -u.y, y: u.x };
-      const dx = part.a.x - last.x, dy = part.a.y - last.y;
-      const along = dx * u.x + dy * u.y;
-      const lateral = dx * normal.x + dy * normal.y;
-      const distance = Math.abs(lateral), radius = Math.max(visualBendMm, previous.bend || 0, part.bend || 0);
-      const turn = Math.acos(Math.max(-1, 1 - Math.min(distance, 2 * radius) / (2 * radius)));
-      const length = 2 * radius * Math.sin(turn);
-      const beforePoint = points[points.length - 2];
-      const beforeAvailable = (last.x - beforePoint.x) * u.x + (last.y - beforePoint.y) * u.y;
-      const afterAvailable = (part.b.x - part.a.x) * u.x + (part.b.y - part.a.y) * u.y;
-      if (Math.abs(along) < 1e-6 && distance > 1e-6 && beforeAvailable >= 0 && afterAvailable >= 0 && length <= beforeAvailable + afterAvailable + 1e-6) {
-        const before = Math.max(length - afterAvailable, Math.min(length / 2, beforeAvailable));
-        const start = { x: last.x - u.x * before, y: last.y - u.y * before };
-        const sign = Math.sign(lateral), steps = Math.max(1, Math.ceil(turn / (stepDeg * Math.PI / 180)));
-        const add = (forward, across) => ({ x: start.x + u.x * forward + normal.x * across * sign,
-          y: start.y + u.y * forward + normal.y * across * sign, z: last.z, bend: 0, noRound: true });
-        points[points.length - 1] = add(0, 0);
-        for (let step = 1; step <= steps; step++) {
-          const angle = turn * step / steps;
-          points.push(add(radius * Math.sin(angle), radius * (1 - Math.cos(angle))));
-        }
-        if (distance > 2 * radius) points.push(add(radius, distance - radius));
-        for (let step = 1; step <= steps; step++) {
-          const angle = turn * (steps - step) / steps;
-          points.push(add(length - radius * Math.sin(angle), distance - radius * (1 - Math.cos(angle))));
-        }
-        points.push({ ...part.b, bend: part.bend });
-        continue;
-      }
-    }
-    let mitred = false;
-    if (!part.vertical && !previous.vertical && part.dir && previous.dir &&
-        [previous.a.z, previous.b.z, part.a.z, part.b.z].every(z => Math.abs((z ?? 0) - (part.a.z ?? 0)) < 1e-6)) {
-      const denominator = previous.dir.x * part.dir.y - previous.dir.y * part.dir.x;
-      if (Math.abs(denominator) > 1e-9) {
-        const qx = part.a.x - previous.a.x;
-        const qy = part.a.y - previous.a.y;
-        const along = (qx * part.dir.y - qy * part.dir.x) / denominator;
-        const at = { x: previous.a.x + previous.dir.x * along, y: previous.a.y + previous.dir.y * along };
-        if (Number.isFinite(at.x) && Number.isFinite(at.y) && along > -1e-6 && xy(last, at) <= joinLimitMm) {
-          points[points.length - 1] = { x: at.x, y: at.y, z: part.a.z ?? last.z, bend: Math.max(previous.bend || 0, part.bend || 0) };
-          mitred = true;
-        }
-      }
-    }
-    if (!mitred) {
-      // Стык без митера: подходим к линии следующего ребра по нормали к ней.
-      // Прямая диагональ через полосу назад заменяется коротким прямым
-      // подводом — линии остаются ровными, без пересекающих пучок диагоналей.
-      let joined = false;
-      if (part.dir) {
-        const foot = { x: part.a.x + part.dir.x * ((last.x - part.a.x) * part.dir.x + (last.y - part.a.y) * part.dir.y),
-          y: part.a.y + part.dir.y * ((last.x - part.a.x) * part.dir.x + (last.y - part.a.y) * part.dir.y) };
-        const along = (foot.x - part.a.x) * part.dir.x + (foot.y - part.a.y) * part.dir.y;
-        const laneLength = xy(part.a, part.b);
-        if (along >= -1e-6 && along <= laneLength + 1e-6 && xy(last, foot) <= joinLimitMm) {
-          if (xy(last, foot) > 1e-6) points.push({ ...foot, z: part.a.z, bend: part.bend });
-          points.push({ ...part.b, bend: part.bend });
-          joined = true;
-        }
-      }
-      if (!joined) {
-        if (xy(last, part.a) > 1e-6) points.push({ ...part.a, bend: part.bend });
-        points.push({ ...part.b, bend: part.bend });
-      }
-    } else {
-      points.push({ ...part.b, bend: part.bend });
-    }
-  }
-  // Потолок — только горизонтали и вертикали: диагональный подвод между
-  // двумя линиями заменяется прямым углом. Порядок ног выбирается по
-  // направлению подхода, чтобы поворот остался один, а не два встречных.
-  const orthogonal = [];
-  const axisAligned = (a, b) => Math.abs(a.x - b.x) < 1e-6 || Math.abs(a.y - b.y) < 1e-6;
-  for (let index = 0; index < points.length; index += 1) {
-    const point = points[index];
-    if (!orthogonal.length) { orthogonal.push(point); continue; }
-    const last = orthogonal[orthogonal.length - 1];
-    const dx = point.x - last.x, dy = point.y - last.y;
-    if (Math.abs(dx) > 1e-6 && Math.abs(dy) > 1e-6) {
-      // Прямой угол ставим только между осевыми линиями. Если сам маршрут
-      // здесь наклонный (диагональный участок объекта), подвод повторяет
-      // его направление: иначе на стыке появляются иглы и развороты.
-      const previous = points[index - 2] || null;
-      const next = points[index + 1] || null;
-      const previousAxis = !previous || axisAligned(previous, last);
-      const nextAxis = !next || axisAligned(point, next);
-      if (previousAxis && nextAxis) {
-        const previousHorizontal = previous ? Math.abs(last.y - previous.y) < 1e-6 : Math.abs(dx) >= Math.abs(dy);
-        orthogonal.push(previousHorizontal
-          ? { x: point.x, y: last.y, z: point.z, bend: point.bend }
-          : { x: last.x, y: point.y, z: point.z, bend: point.bend });
-      }
-    }
-    orthogonal.push(point);
-  }
-  // Прямой угол мог сам создать короткую иглу (маленькая нога подвода).
-  // Повторяем чистку уже по ортогональным точкам — тогда на плане не
-  // остаётся даже миллиметрового разворота.
-  const straight = [];
-  for (const point of orthogonal) {
-    while (straight.length >= 2) {
-      const first = straight[straight.length - 2], middle = straight[straight.length - 1];
-      if (middle.keep) break;
-      if (Math.abs((first.z ?? 0) - (middle.z ?? 0)) > 1e-6 || Math.abs((point.z ?? 0) - (middle.z ?? 0)) > 1e-6) break;
-      const lengthIn = xy(first, middle), lengthOut = xy(middle, point);
-      if (lengthIn < 1e-6 || lengthOut < 1e-6) break;
-      const inDir = { x: (middle.x - first.x) / lengthIn, y: (middle.y - first.y) / lengthIn };
-      const outDir = { x: (point.x - middle.x) / lengthOut, y: (point.y - middle.y) / lengthOut };
-      if (inDir.x * outDir.x + inDir.y * outDir.y >= -0.9 || Math.min(lengthIn, lengthOut) >= 250) break;
-      straight.pop();
-    }
-    const last = straight[straight.length - 1];
-    if (!last || xy(last, point) > 0.5 || Math.abs((last.z ?? 0) - (point.z ?? 0)) > 0.5) straight.push(point);
-  }
-  // Скругление вершин: дуга радиуса изгиба между точками касания на двух
-  // сторонах угла. Разворот (180°) дугой не скругляется — там своя петля.
-  const turns = straight.map((vertex, index) => {
-    if (index === 0 || index === straight.length - 1 || vertex.noRound) return null;
-    const previous = straight[index - 1], next = straight[index + 1];
-    const lengthIn = xy(previous, vertex);
-    const lengthOut = xy(vertex, next);
-    if (lengthIn < 1e-6 || lengthOut < 1e-6) return null;
-    const inDir = { x: (vertex.x - previous.x) / lengthIn, y: (vertex.y - previous.y) / lengthIn };
-    const outDir = { x: (next.x - vertex.x) / lengthOut, y: (next.y - vertex.y) / lengthOut };
-    const dot = inDir.x * outDir.x + inDir.y * outDir.y;
-    const cross = inDir.x * outDir.y - inDir.y * outDir.x;
-    if (dot > 1 - 1e-9) return null;
-    const changingHeight = Math.abs((previous.z ?? 0) - (vertex.z ?? 0)) > 1e-6 || Math.abs((next.z ?? 0) - (vertex.z ?? 0)) > 1e-6;
-    if (dot < -0.99 || Math.abs(cross) < 1e-9 || changingHeight) {
-      if (vertex.bend > 0) onBendProblem?.({ point: { x: vertex.x, y: vertex.y, z: vertex.z }, requiredMm: vertex.bend, drawnMm: 0 });
-      return null;
-    }
-    const halfTurn = Math.tan(Math.acos(Math.max(-1, Math.min(1, dot))) / 2);
-    const required = (vertex.bend || 0) * halfTurn;
-    const desired = desiredRadiusAt?.({ point: { x: vertex.x, y: vertex.y, z: vertex.z }, turn: cross > 0 ? 'left' : 'right' });
-    const radius = Number.isFinite(desired) && desired >= (vertex.bend || 0) ? desired : Math.max(vertex.bend || 0, visualBendMm);
-    return { inDir, outDir, cross, halfTurn, required, tangent: radius * halfTurn };
+  const { straight, turns: geometryTurns, problems } = routingOffsetBendGeometry(edges, { stepDeg });
+  for (const problem of problems) onBendProblem?.(problem);
+  const turns = geometryTurns.map(bend => {
+    if (!bend) return null;
+    const desired = desiredRadiusAt?.(bend);
+    const coordinated = Number.isFinite(desired) && desired >= bend.minimumMm;
+    const radius = coordinated ? desired : bend.spatial ? bend.minimumMm : Math.max(bend.minimumMm, 60);
+    return { ...bend, required: (coordinated ? radius : bend.minimumMm) * bend.halfTurn,
+      tangent: radius * bend.halfTurn };
   });
   // Соседние дуги делят общую прямую. Сначала оставляем место заданным
   // радиусам и только затем распределяем декоративное скругление.
   for (let index = 0; index + 1 < straight.length; index++) {
     const left = turns[index], right = turns[index + 1];
     const first = left?.tangent || 0, second = right?.tangent || 0;
-    const length = xy(straight[index], straight[index + 1]);
+    const length = left?.spatial || right?.spatial
+      ? Math.hypot(straight[index + 1].x - straight[index].x, straight[index + 1].y - straight[index].y,
+        (straight[index + 1].z ?? 0) - (straight[index].z ?? 0))
+      : xy(straight[index], straight[index + 1]);
     if (first + second <= length + 1e-9) continue;
     const reqLeft = Math.min(first, left?.required || 0);
     const reqRight = Math.min(second, right?.required || 0);
@@ -445,9 +216,26 @@ export function routingOffsetPolyline(edges, { stepDeg = 10, onBendProblem = nul
     if (!turn) { rounded.push(vertex); continue; }
     const { inDir, outDir, cross, tangent } = turn;
     const radius = tangent / Math.max(turn.halfTurn, 1e-6);
-    onBend?.({ point: { x: vertex.x, y: vertex.y, z: vertex.z }, turn: cross > 0 ? 'left' : 'right', radiusMm: radius });
-    if (vertex.bend > radius + 1e-6) onBendProblem?.({ point: { x: vertex.x, y: vertex.y, z: vertex.z }, requiredMm: vertex.bend, drawnMm: radius });
+    onBend?.({ ...turn, radiusMm: radius });
+    if (vertex.bend > radius + 1e-6) onBendProblem?.({ point: { x: vertex.x, y: vertex.y, z: vertex.z },
+      requiredMm: vertex.bend, drawnMm: radius, ...(turn.spatial ? { reason: 'spatialBend' } : {}) });
     if (!(tangent > 0.5) || !(radius > 0.5)) { rounded.push(vertex); continue; }
+    if (turn.spatial) {
+      // Четверть окружности в базисе входа и выхода, включая высоту.
+      const at = (along, across) => ({
+        x: vertex.x + inDir.x * along + outDir.x * across,
+        y: vertex.y + inDir.y * along + outDir.y * across,
+        z: vertex.z + inDir.z * along + outDir.z * across,
+      });
+      const steps = Math.max(1, Math.ceil(90 / stepDeg));
+      rounded.push(at(-tangent, 0));
+      for (let step = 1; step < steps; step++) {
+        const angle = Math.PI / 2 * step / steps;
+        rounded.push(at(-tangent + radius * Math.sin(angle), radius * (1 - Math.cos(angle))));
+      }
+      rounded.push(at(0, tangent));
+      continue;
+    }
     const from = { x: vertex.x - inDir.x * tangent, y: vertex.y - inDir.y * tangent, z: vertex.z };
     const to = { x: vertex.x + outDir.x * tangent, y: vertex.y + outDir.y * tangent, z: vertex.z };
     const side = cross > 0 ? 1 : -1;
@@ -489,7 +277,11 @@ export function routingPreviewCabinetExits(project, geometry) {
   const units = new Map((project.equipmentUnits || []).map(item => [item.id, item]));
   const boards = new Map((project.equipmentBoards || []).map(item => [item.id, item]));
   const systems = new Map((project.routingLines || []).map(item => [item.id, item.system]));
-  const groups = new Map(), result = { exits: new Map(), problems: [] };
+  const groups = new Map(), result = { exits: new Map(), explicitRises: new Set(), problems: [] };
+  const clearanceOf = (a, b) => (a.diameter + b.diameter) / 2 + Math.max(
+    a.system === b.system ? 0 : 5,
+    Number.isFinite(a.gapMm) ? a.gapMm : 5,
+    Number.isFinite(b.gapMm) ? b.gapMm : 5);
   const pointsOf = step => {
     const points = segments.get(step?.segmentId)?.points || [];
     return step?.reverse ? [...points].reverse() : points;
@@ -551,7 +343,7 @@ export function routingPreviewCabinetExits(project, geometry) {
     if (!groups.has(key)) groups.set(key, []);
     const system = [...new Set((cable.roles || []).map(role => systems.get(role.lineId)).filter(Boolean))].sort().join("/") || "unknown";
     groups.get(key).push({ cable, planarIndex, sourceAlong, targetAlong, targetOffset, alignment, length, diameter, depth, axis,
-      direction: { x: dx / length, y: dy / length }, start, normal, schemeId: first.schemeId, parallel,
+      direction: { x: dx / length, y: dy / length }, start, normal, schemeId: first.schemeId, parallel, gapMm: layout.gapMm,
       supported: planar.length === 2 && Number.isFinite(end.z) && Math.abs(end.z - top.z) < 1e-6 && (parallel || Math.abs(alignment) > .99), system, startZ: start.z, topZ: top.z, nodeId,
       widthMm: box.widthMm, depthMm: box.depthMm, label: cabinetNode?.label || unit.label || node?.label || "",
       explicit: !!savedSegments.get(walk[planarIndex].segmentId)?.locked || walk.slice(0, planarIndex).some(step => {
@@ -579,11 +371,15 @@ export function routingPreviewCabinetExits(project, geometry) {
     }
   }
   for (const group of overlapping) {
-    const widthOf = entries => entries.reduce((sum, item) => sum + item.diameter, 0) + Math.max(0, entries.length - 1) * 5;
+    // Выход продолжает сохранённую плотность потолочного ряда. Зазор между
+    // разными системными рядами ниже остаётся отдельным ограничением.
+    const gapOf = entries => Math.max(0, ...entries.map(item => Number.isFinite(item.gapMm) ? item.gapMm : 5));
+    const widthOf = entries => entries.reduce((sum, item) => sum + item.diameter, 0) + Math.max(0, entries.length - 1) * gapOf(entries);
     const width = widthOf(group.entries), label = [...group.labels].filter(Boolean).join(" / ");
     const depths = group.entries.map(entry => entry.depth).sort((a, b) => a - b);
     const baseDepth = depths[Math.floor(depths.length / 2)];
     if (group.explicit) {
+      for (const entry of group.entries) if (entry.explicit) result.explicitRises.add(entry.cable.id);
       if (group.entries.some(entry => !entry.explicit)) result.problems.push({ code: "partialSaved", nodeId: group.nodeId, label });
       continue;
     }
@@ -619,12 +415,13 @@ export function routingPreviewCabinetExits(project, geometry) {
     }
     for (const row of rows) {
       row.entries.sort((a, b) => a.targetAlong - b.targetAlong || String(a.cable.id).localeCompare(String(b.cable.id), "ru", { numeric: true }));
+      const gap = gapOf(row.entries);
       row.fits = row.entries.every((item, index, entries) => Math.abs(item.targetAlong) + item.diameter / 2 <= group.widthMm / 2 + 1e-6 &&
-        (!index || item.targetAlong - entries[index - 1].targetAlong >= (item.diameter + entries[index - 1].diameter) / 2 + 5 - 1e-6));
+        (!index || item.targetAlong - entries[index - 1].targetAlong >= (item.diameter + entries[index - 1].diameter) / 2 + gap - 1e-6));
       let at = -widthOf(row.entries) / 2;
       row.desired = row.entries.map(item => {
         const desired = row.fits ? item.targetAlong : at + item.diameter / 2;
-        at += item.diameter + 5;
+        at += item.diameter + gap;
         return desired;
       });
     }
@@ -692,13 +489,13 @@ export function routingPreviewCabinetExits(project, geometry) {
       // подъёма недостаточно: кабели могут наложиться сразу над щитом.
       for (const other of arranged) {
         if (entry.direction.x * other.direction.x + entry.direction.y * other.direction.y < .999 || Math.abs(entry.topZ - other.topZ) > 1e-6) continue;
-        const clearance = (entry.diameter + other.diameter) / 2 + 5;
+        const clearance = clearanceOf(entry, other);
         lower = Math.max(lower, positionOf(other).depth + clearance);
       }
       const intervals = [];
       for (const other of group.entries) {
         if (other === entry || Math.min(entry.topZ, other.topZ) <= Math.max(entry.startZ, other.startZ) + 1e-6) continue;
-        const pos = positionOf(other), distance = (entry.diameter + other.diameter) / 2 + 5;
+        const pos = positionOf(other), distance = clearanceOf(entry, other);
         const along = Math.abs(current.along - pos.along);
         if (along >= distance - 1e-6) continue;
         const margin = Math.sqrt(Math.max(0, distance * distance - along * along));
@@ -732,7 +529,7 @@ export function routingPreviewCabinetExits(project, geometry) {
     for (const a of first.entries) for (const b of second.entries) {
       if (a.schemeId !== b.schemeId || Math.min(a.topZ, b.topZ) <= Math.max(a.startZ, b.startZ) + 1e-6) continue;
       const x = riser(a), y = riser(b);
-      if ((!x.exit && !y.exit) || Math.hypot(x.x - y.x, x.y - y.y) + 1e-6 >= (a.diameter + b.diameter) / 2 + 5) continue;
+      if ((!x.exit && !y.exit) || Math.hypot(x.x - y.x, x.y - y.y) + 1e-6 >= clearanceOf(a, b)) continue;
       if (x.exit) conflicting.add(first);
       if (y.exit) conflicting.add(second);
     }
@@ -797,7 +594,10 @@ function routingUnbundledCablePath(project, cableId, geometry, options = {}) {
   const planarLength = points => points.slice(1).reduce((sum, point, index) =>
     sum + Math.hypot(point.x - points[index].x, point.y - points[index].y), 0);
   const firstPlanarIndex = walk.findIndex(step => planarLength(orientedPoints(step)) > 1e-6);
-  const previewExit = options.auto ? routingPreviewCabinetExits(project, geometry).exits.get(cable.id) : null;
+  // Повторно используем проверку монотонного подъёма из реального корпуса.
+  // Старый расчёт по записанному узлу не меняется; это физический auto-показ.
+  const preview = options.auto ? routingPreviewCabinetExits(project, geometry) : null;
+  const previewExit = preview?.exits.get(cable.id);
   for (let walkIndex = 0; walkIndex < walk.length; walkIndex += 1) {
     const step = walk[walkIndex];
     const segment = segmentById.get(step.segmentId);
@@ -824,7 +624,7 @@ function routingUnbundledCablePath(project, cableId, geometry, options = {}) {
     // него; своё место в пучке кабель занимает на длинном участке.
     if (leadingRiser && options.auto && !layout?.configured) {
       offsetMm = previewExit?.offset ?? 0;
-    } else if (walkIndex === 0 && place && walk.length > 1) offsetMm = 0;
+    } else if (walkIndex === 0 && place && walk.length > 1 && !(preview?.explicitRises.has(cable.id) && layout?.configured)) offsetMm = 0;
     if (place) laid = true;
     if (!current) current = { schemeId: step.reverse ? segment.toSchemeId : segment.schemeId, toSchemeId: step.reverse ? segment.schemeId : segment.toSchemeId, edges: [], segmentIds: [] };
     current.segmentIds.push(segment.id);
@@ -901,9 +701,24 @@ function routingBundlePaths(paths, geometry) {
   })) : []);
   if (!input.length) return paths;
   const plan = routingConcentricBendGroups(input, { visualMinimumMm: 60, segmentsById });
-  if (!plan.complete || !plan.groups.length) return paths;
+  if (!plan.complete) return paths;
+  // Сервисная диагностика остаётся у показанного пути даже при невозможном
+  // согласовании. Это не запись в проект и не подтверждение монтажа.
+  const diagnostics = new Map();
+  const record = (cableId, problem) => {
+    if (!diagnostics.has(cableId)) diagnostics.set(cableId, []);
+    diagnostics.get(cableId).push(problem);
+  };
+  for (const skipped of plan.skipped) for (const member of skipped.members || [])
+    record(member.cableId, { reason: skipped.reason, pointMm: member.pointMm,
+      requiredMm: member.radiusMm, beforeMm: member.beforeMm, afterMm: member.afterMm, deficitMm: member.deficitMm });
+  const finish = result => {
+    for (const [id, bundleBendProblems] of diagnostics) result.set(id, { ...result.get(id), bundleBendProblems });
+    return result;
+  };
   let groups = plan.groups;
-  const close = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z ?? 0) - (b.z ?? 0)) < 1e-4;
+  // Идентификатор — часть и индекс подготовленной вершины, а не поиск по
+  // координате сырого угла, который мог исчезнуть при склейке рёбер.
   // Каждый повтор удаляет непоместившуюся группу; число повторов ограничено.
   while (groups.length) {
     const members = new Map();
@@ -916,13 +731,17 @@ function routingBundlePaths(paths, geometry) {
       const old = paths.get(id);
       // Части без предложений остаются прежними вместе с их предупреждениями.
       // На затронутых схемах пересчитываем все части и собираем их заново.
-      const bendProblems = old.bendProblems.filter(problem =>
-        !proposals.some(member => member.group.schemeId === problem.schemeId));
+      const bendProblems = old.bendProblems.filter(problem => !proposals.some(member =>
+        member.piece.schemeId === problem.schemeId));
       const matched = new Map();
       const pieces = old.pieces.map(piece => {
-        const eligible = proposals.filter(member => member.group.schemeId === piece.schemeId);
-        if (!eligible.length) return piece;
-        const find = bend => eligible.find(member => member.turn === bend.turn && close(member.pointMm, bend.point));
+        const eligible = proposals.filter(member => member.piece === piece);
+        if (!eligible.length) {
+          if (proposals.some(member => member.piece.schemeId === piece.schemeId))
+            routingOffsetPolyline(piece.edges, { onBendProblem: problem => bendProblems.push({ ...problem, schemeId: piece.schemeId }) });
+          return piece;
+        }
+        const find = bend => eligible.find(member => member.bendIndex === bend.index);
         const points = routingOffsetPolyline(piece.edges, {
           desiredRadiusAt: bend => find(bend)?.radiusMm,
           onBend: bend => {
@@ -941,10 +760,12 @@ function routingBundlePaths(paths, geometry) {
         point.y - points[index].y, point.z - points[index].z), 0);
       result.set(id, { ...old, pieces, points, lengthMm, bendProblems });
     }
-    if (!failed.size) return result;
+    if (!failed.size) return finish(result);
+    for (const group of failed) for (const member of group.members)
+      record(member.cableId, { reason: 'adjacentBends', pointMm: member.pointMm, requiredMm: member.radiusMm });
     groups = groups.filter(group => !failed.has(group));
   }
-  return paths;
+  return finish(new Map(paths));
 }
 
 const routingPreviewBendCache = new WeakMap();

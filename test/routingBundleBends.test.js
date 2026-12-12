@@ -86,3 +86,25 @@ test('согласованная дуга совпадает при обратн
   assert.equal(reverse.length, forward.length);
   for (let i = 0; i < forward.length; i++) assert.ok(Math.hypot(forward[i].x - reverse[i].x, forward[i].y - reverse[i].y) < 1e-6);
 });
+
+
+test('общий перенос координаты отсчёта не меняет минимальные концентрические радиусы', () => {
+  const original = routingConcentricBendRadii(rows, { turn: 'left', visualMinimumMm: 60 });
+  const shifted = routingConcentricBendRadii(rows.map(row => ({ ...row, offsetMm: row.offsetMm + 1e9 })),
+    { turn: 'left', visualMinimumMm: 60 });
+  assert.equal(shifted.complete, true);
+  for (const [i, radius] of shifted.radii.entries()) assert.ok(Math.abs(radius.radiusMm - original.radii[i].radiusMm) < 1e-6);
+});
+
+test('согласованный радиус приоритетнее декоративной дуги соседнего угла', () => {
+  const p = (x, y) => ({ x, y, z: 1000 });
+  const bends = [];
+  routingOffsetPolyline([[p(0, 0), p(1000, 0), 0, 10], [p(1000, 0), p(1000, 150), 0, 10],
+    [p(1000, 150), p(2000, 150), 0, 10]], {
+    desiredRadiusAt: bend => bend.index === 1 ? 100 : undefined,
+    onBend: bend => bends.push(bend),
+  });
+  assert.equal(bends.length, 2);
+  assert.ok(Math.abs(bends[0].radiusMm - 100) < 1e-6);
+  assert.ok(Math.abs(bends[1].radiusMm - 50) < 1e-6);
+});

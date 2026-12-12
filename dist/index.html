@@ -8074,7 +8074,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5205715;
+    var PAGE_BYTES = 5215488;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -9420,120 +9420,455 @@ return { complete:false,reason:'input' };
 ids.add(row.cableId);
 }
 const sign = turn === 'left' ? 1 :-1;
-let axisRadiusMm = -Infinity;
-for (const row of rows) axisRadiusMm = Math.max(axisRadiusMm,Math.max(row.minimumMm,visualMinimumMm) + sign * row.offsetMm);
-const radii = rows.map(row => ({ cableId:row.cableId,radiusMm:axisRadiusMm - sign * row.offsetMm }));
+const reference = rows[0].offsetMm;
+const offsets = rows.map(row => sign * (row.offsetMm - reference));
+if (!offsets.every(Number.isFinite)) return { complete:false,reason:'input' };
+let commonRadiusMm = -Infinity;
+for (const [i,row] of rows.entries()) commonRadiusMm = Math.max(commonRadiusMm,Math.max(row.minimumMm,visualMinimumMm) + offsets[i]);
+const axisRadiusMm = commonRadiusMm + sign * reference;
+if (!Number.isFinite(axisRadiusMm)) return { complete:false,reason:'input' };
+const radii = rows.map((row,i) => ({ cableId:row.cableId,
+radiusMm:Math.max(row.minimumMm,visualMinimumMm,commonRadiusMm - offsets[i]) }));
+if (radii.some(value => !Number.isFinite(value.radiusMm) || value.radiusMm < 0)) return { complete:false,reason:'input' };
 if (radii.some((value,i) => value.radiusMm > rows[i].beforeMm + 1e-6 || value.radiusMm > rows[i].afterMm + 1e-6))
-return { complete:false,reason:'insufficientSpace' };
+return { complete:false,reason:'insufficientSpace',radii };
 return { complete:true,radii };
+}
+
+function routingOffsetBendGeometry(edges,{ stepDeg = 10 } = {}) {
+const problems = [];
+const xy = (a,b) => Math.hypot(b.x - a.x,b.y - a.y);
+const zOf = point => Number.isFinite(point.z) ? point.z :null;
+const visualBendMm = 60;
+const joinLimitMm = 4000;
+const merged = [];
+for (const edge of edges) {
+const [from,to,offsetMm,bendMm = 0] = edge;
+const previous = merged.at(-1);
+if (previous) {
+const [prevFrom,prevTo,prevOffset,prevBend = 0] = previous;
+const prevLength = xy(prevFrom,prevTo);
+const nextLength = xy(from,to);
+if (prevLength > 1e-6 && nextLength > 1e-6 && Math.abs(prevOffset - offsetMm) < 1e-6 && xy(prevTo,from) < 1e-6) {
+const prevDir = { x:(prevTo.x - prevFrom.x) / prevLength,y:(prevTo.y - prevFrom.y) / prevLength };
+const nextDir = { x:(to.x - from.x) / nextLength,y:(to.y - from.y) / nextLength };
+const heights = [prevFrom.z,prevTo.z,from.z,to.z];
+const flatUnknown = heights.every(value => !Number.isFinite(value));
+const sameSlope = heights.every(Number.isFinite) && Math.abs(prevTo.z - from.z) < 1e-6 &&
+Math.abs((prevTo.z - prevFrom.z) / prevLength - (to.z - from.z) / nextLength) < 1e-9;
+if (prevDir.x * nextDir.x + prevDir.y * nextDir.y > 0.998 && (flatUnknown || sameSlope)) {
+merged[merged.length - 1] = [prevFrom,to,prevOffset,Math.max(prevBend,bendMm)];
+continue;
+}
+}
+}
+merged.push([from,to,offsetMm,bendMm]);
+}
+const parts = [];
+let prevDir = null;
+for (let edgeIndex = 0; edgeIndex < merged.length; edgeIndex += 1) {
+const [from,to,offsetMm,bendMm = 0] = merged[edgeIndex];
+const length = xy(from,to);
+if (length < 1e-6) {
+let dir = prevDir;
+if (!dir) {
+for (let next = edgeIndex + 1; next < merged.length; next += 1) {
+const [nextFrom,nextTo] = merged[next];
+const nextLength = xy(nextFrom,nextTo);
+if (nextLength > 1e-6) { dir = { x:(nextTo.x - nextFrom.x) / nextLength,y:(nextTo.y - nextFrom.y) / nextLength }; break; }
+}
+}
+const nx = dir ? -dir.y :0,ny = dir ? dir.x :0;
+const previousZ = parts.at(-1)?.b.z;
+const zFrom = zOf(from) ?? previousZ ?? null;
+const zTo = zOf(to) ?? zFrom;
+parts.push({ a:{ x:from.x + nx * offsetMm,y:from.y + ny * offsetMm,z:zFrom },
+b:{ x:to.x + nx * offsetMm,y:to.y + ny * offsetMm,z:zTo },
+dir:null,bend:bendMm,offset:offsetMm,vertical:true });
+continue;
+}
+const nx = -(to.y - from.y) / length,ny = (to.x - from.x) / length;
+const previousZ = parts.at(-1)?.b.z;
+const z = zOf(to) ?? zOf(from) ?? previousZ ?? null;
+const dir = { x:(to.x - from.x) / length,y:(to.y - from.y) / length };
+parts.push({ a:{ x:from.x + nx * offsetMm,y:from.y + ny * offsetMm,z:zOf(from) ?? z },
+b:{ x:to.x + nx * offsetMm,y:to.y + ny * offsetMm,z },
+dir,bend:bendMm,offset:offsetMm,vertical:false });
+prevDir = dir;
+}
+for (let first = 1; first + 1 < parts.length; first++) {
+if (!parts[first].vertical) continue;
+let last = first;
+while (last + 1 < parts.length && parts[last + 1].vertical) last++;
+const before = parts[first - 1],after = parts[last + 1];
+if (!before.dir || !after?.dir) { first = last; continue; }
+const cross = before.dir.x * after.dir.y - before.dir.y * after.dir.x;
+const directionZ = Math.sign(parts[last].b.z - parts[first].a.z);
+const continuousRiser = directionZ && Number.isFinite(before.b.z) && Number.isFinite(after.a.z) &&
+Math.abs(before.b.z - parts[first].a.z) < 1e-6 && Math.abs(after.a.z - parts[last].b.z) < 1e-6 &&
+parts.slice(first,last + 1).every((part,i,group) => Number.isFinite(part.a.z) && Number.isFinite(part.b.z) &&
+(part.b.z - part.a.z) * directionZ >= 0 && (!i || Math.abs(group[i - 1].b.z - part.a.z) < 1e-6));
+const offset = Math.abs(before.offset);
+const samePlace = before.offset * after.offset < 0 && Math.abs(Math.abs(after.offset) - offset) < 1e-6 &&
+parts.slice(first,last + 1).every(part => Math.abs(Math.abs(part.offset) - offset) < 1e-6);
+const corner = merged[first][0];
+const sharedAxis = [merged[first - 1][1],...merged.slice(first,last + 1).flatMap(edge => edge.slice(0,2)),merged[last + 1][0]]
+.every(p => xy(p,corner) < 1e-6);
+if (!continuousRiser || !samePlace || !sharedAxis || Math.abs(Math.abs(cross) - 1) > 1e-9) { first = last; continue; }
+const dx = after.a.x - before.a.x,dy = after.a.y - before.a.y;
+const incoming = (dx * after.dir.y - dy * after.dir.x) / cross;
+const outgoing = (dx * before.dir.y - dy * before.dir.x) / cross;
+if (incoming < 0 || incoming > xy(before.a,before.b) + joinLimitMm ||
+outgoing < -joinLimitMm || outgoing > xy(after.a,after.b)) { first = last; continue; }
+const at = { x:before.a.x + before.dir.x * incoming,y:before.a.y + before.dir.y * incoming };
+Object.assign(before.b,at);
+Object.assign(after.a,at);
+for (let i = first; i <= last; i++) { Object.assign(parts[i].a,at); Object.assign(parts[i].b,at); }
+first = last;
+}
+for (let i = 1; i + 1 < parts.length; i++) {
+const before = parts[i - 1],middle = parts[i],after = parts[i + 1];
+if (before.vertical || middle.vertical || after.vertical || !before.dir || !after.dir) continue;
+const height = before.a.z;
+if (![before.b.z,middle.a.z,middle.b.z,after.a.z,after.b.z].every(z => Number.isFinite(z) && Math.abs(z - height) < 1e-6)) continue;
+if (xy(middle.a,middle.b) >= Math.max(Math.abs(before.offset),Math.abs(after.offset),Math.abs(middle.offset)) - 1e-6) continue;
+const den = before.dir.x * after.dir.y - before.dir.y * after.dir.x;
+if (Math.abs(den) < 1e-9) {
+if (before.dir.x * after.dir.x + before.dir.y * after.dir.y > 1 - 1e-9 &&
+Math.abs((after.a.x - before.b.x) * before.dir.x + (after.a.y - before.b.y) * before.dir.y) < 1e-6) {
+const radius = Math.max(before.bend,middle.bend,after.bend);
+if (xy(before.b,after.a) > 2 * radius + 1e-6) continue;
+before.bend = after.bend = radius;
+parts.splice(i,1);
+i--;
+}
+continue;
+}
+const dx = after.a.x - before.a.x,dy = after.a.y - before.a.y;
+const first = (dx * after.dir.y - dy * after.dir.x) / den;
+const second = (dx * before.dir.y - dy * before.dir.x) / den;
+if (first < -1e-6 || first > xy(before.a,before.b) + 1e-6 || second < -1e-6 || second > xy(after.a,after.b) + 1e-6) continue;
+const at = { x:before.a.x + before.dir.x * first,y:before.a.y + before.dir.y * first,z:height };
+before.b = at;
+after.a = at;
+parts.splice(i,1);
+i--;
+}
+for (let i = 1; i < parts.length; i++) {
+const previous = parts[i - 1],part = parts[i];
+if (previous.vertical === part.vertical || xy(previous.b,part.a) < 1e-6 ||
+!Number.isFinite(previous.b.z) || Math.abs(previous.b.z - part.a.z) > 1e-6) continue;
+const horizontal = previous.vertical ? part :previous;
+if (!horizontal.dir || Math.abs(horizontal.a.z - horizontal.b.z) > 1e-6) continue;
+const dir = horizontal.dir;
+const along = (part.a.x - previous.b.x) * dir.x + (part.a.y - previous.b.y) * dir.y;
+if (!previous.vertical && Math.abs(along) > 1e-6) continue;
+if (previous.vertical) part.a = { ...part.a,x:part.a.x - dir.x * along,y:part.a.y - dir.y * along };
+const at = previous.vertical ? previous.b :part.a;
+const minimum = Math.max(previous.bend || 0,part.bend || 0);
+const tangent = { a:{ ...at },b:{ ...at },dir,bend:minimum,offset:horizontal.offset,vertical:false };
+parts.splice(i,0,tangent);
+problems.push({ point:{ ...at },requiredMm:minimum,drawnMm:0,reason:'spatialBend' });
+i++;
+}
+const points = [];
+for (let index = 0; index < parts.length; index += 1) {
+const part = parts[index];
+if (index === 0) { points.push({ ...part.a,bend:part.bend },{ ...part.b,bend:part.bend }); continue; }
+const previous = parts[index - 1];
+const last = points[points.length - 1];
+if (previous.dir && part.dir && previous.dir.x * part.dir.x + previous.dir.y * part.dir.y < -0.9) last.keep = true;
+if (!part.vertical && !previous.vertical && part.dir && previous.dir && points.length >= 2 &&
+previous.dir.x * part.dir.x + previous.dir.y * part.dir.y > 1 - 1e-9 &&
+[previous.a.z,previous.b.z,part.a.z,part.b.z].every(z => Math.abs((z ?? 0) - (part.a.z ?? 0)) < 1e-6)) {
+const u = part.dir,normal = { x:-u.y,y:u.x };
+const dx = part.a.x - last.x,dy = part.a.y - last.y;
+const along = dx * u.x + dy * u.y;
+const lateral = dx * normal.x + dy * normal.y;
+const distance = Math.abs(lateral),radius = Math.max(visualBendMm,previous.bend || 0,part.bend || 0);
+const turn = Math.acos(Math.max(-1,1 - Math.min(distance,2 * radius) / (2 * radius)));
+const length = 2 * radius * Math.sin(turn);
+const beforePoint = points[points.length - 2];
+let beforeAvailable = (last.x - beforePoint.x) * u.x + (last.y - beforePoint.y) * u.y;
+let afterAvailable = (part.b.x - part.a.x) * u.x + (part.b.y - part.a.y) * u.y;
+const forwardLegs = beforeAvailable >= -1e-6 && afterAvailable >= -1e-6;
+const prior = points[points.length - 3];
+if (prior && !beforePoint.noRound && xy(prior,beforePoint) > 1e-6 &&
+Math.abs((prior.z ?? 0) - (beforePoint.z ?? 0)) < 1e-6) {
+const incoming = { x:(beforePoint.x - prior.x) / xy(prior,beforePoint),
+y:(beforePoint.y - prior.y) / xy(prior,beforePoint) };
+const dot = incoming.x * u.x + incoming.y * u.y;
+if (dot > -1 + 1e-9) beforeAvailable -= (beforePoint.bend || 0) * Math.tan(Math.acos(Math.min(1,dot)) / 2);
+}
+const next = parts[index + 1];
+if (next?.dir && !next.vertical &&
+[part.a.z,part.b.z,next.a.z,next.b.z].every(z => Math.abs((z ?? 0) - (part.a.z ?? 0)) < 1e-6)) {
+const den = u.x * next.dir.y - u.y * next.dir.x;
+if (Math.abs(den) > 1e-9) {
+const dx = next.a.x - part.a.x,dy = next.a.y - part.a.y;
+const alongNext = (dx * next.dir.y - dy * next.dir.x) / den;
+const at = { x:part.a.x + u.x * alongNext,y:part.a.y + u.y * alongNext };
+if (alongNext > -1e-6 && xy(part.b,at) <= joinLimitMm) {
+const dot = u.x * next.dir.x + u.y * next.dir.y;
+afterAvailable = alongNext - Math.max(part.bend || 0,next.bend || 0) * Math.tan(Math.acos(Math.max(-1,Math.min(1,dot))) / 2);
+}
+}
+}
+beforeAvailable = Math.max(0,beforeAvailable);
+afterAvailable = Math.max(0,afterAvailable);
+if (forwardLegs && Math.abs(along) < 1e-6 && distance > 1e-6 && length <= beforeAvailable + afterAvailable + 1e-6) {
+const before = Math.max(length - afterAvailable,Math.min(length / 2,beforeAvailable));
+const start = { x:last.x - u.x * before,y:last.y - u.y * before };
+const sign = Math.sign(lateral),steps = Math.max(2,Math.ceil(turn / (stepDeg * Math.PI / 180)));
+const add = (forward,across) => ({ x:start.x + u.x * forward + normal.x * across * sign,
+y:start.y + u.y * forward + normal.y * across * sign,z:last.z,bend:0,noRound:true });
+points[points.length - 1] = add(0,0);
+for (let step = 1; step <= steps; step++) {
+const angle = turn * step / steps;
+points.push(add(radius * Math.sin(angle),radius * (1 - Math.cos(angle))));
+}
+if (distance > 2 * radius) points.push(add(radius,distance - radius));
+for (let step = 1; step <= steps; step++) {
+const angle = turn * (steps - step) / steps;
+points.push(add(length - radius * Math.sin(angle),distance - radius * (1 - Math.cos(angle))));
+}
+points.push({ ...part.b,bend:part.bend });
+continue;
+}
+if (distance > 1e-6 && Math.abs(along) < 1e-6) problems.push({
+point:{ x:last.x,y:last.y,z:last.z },requiredMm:Math.max(previous.bend || 0,part.bend || 0),
+drawnMm:0,reason:'offsetTransition',requiredLengthMm:length,
+availableLengthMm:Math.max(0,beforeAvailable) + Math.max(0,afterAvailable),
+});
+}
+let mitred = false;
+if (!part.vertical && !previous.vertical && part.dir && previous.dir &&
+[previous.a.z,previous.b.z,part.a.z,part.b.z].every(z => Math.abs((z ?? 0) - (part.a.z ?? 0)) < 1e-6)) {
+const denominator = previous.dir.x * part.dir.y - previous.dir.y * part.dir.x;
+if (Math.abs(denominator) > 1e-9) {
+const qx = part.a.x - previous.a.x;
+const qy = part.a.y - previous.a.y;
+const along = (qx * part.dir.y - qy * part.dir.x) / denominator;
+const at = { x:previous.a.x + previous.dir.x * along,y:previous.a.y + previous.dir.y * along };
+if (Number.isFinite(at.x) && Number.isFinite(at.y) && along > -1e-6 && xy(last,at) <= joinLimitMm) {
+points[points.length - 1] = { x:at.x,y:at.y,z:part.a.z ?? last.z,bend:Math.max(previous.bend || 0,part.bend || 0) };
+mitred = true;
+}
+}
+}
+if (!mitred) {
+let joined = false;
+if (part.dir) {
+const foot = { x:part.a.x + part.dir.x * ((last.x - part.a.x) * part.dir.x + (last.y - part.a.y) * part.dir.y),
+y:part.a.y + part.dir.y * ((last.x - part.a.x) * part.dir.x + (last.y - part.a.y) * part.dir.y) };
+const along = (foot.x - part.a.x) * part.dir.x + (foot.y - part.a.y) * part.dir.y;
+const laneLength = xy(part.a,part.b);
+if (along >= -1e-6 && along <= laneLength + 1e-6 && xy(last,foot) <= joinLimitMm) {
+if (xy(last,foot) > 1e-6) points.push({ ...foot,z:part.a.z,bend:part.bend });
+points.push({ ...part.b,bend:part.bend });
+joined = true;
+}
+}
+if (!joined) {
+if (xy(last,part.a) > 1e-6) points.push({ ...part.a,bend:part.bend });
+points.push({ ...part.b,bend:part.bend });
+}
+} else {
+points.push({ ...part.b,bend:part.bend });
+}
+}
+const orthogonal = [];
+const axisAligned = (a,b) => Math.abs(a.x - b.x) < 1e-6 || Math.abs(a.y - b.y) < 1e-6;
+for (let index = 0; index < points.length; index += 1) {
+const point = points[index];
+if (!orthogonal.length) { orthogonal.push(point); continue; }
+const last = orthogonal[orthogonal.length - 1];
+const dx = point.x - last.x,dy = point.y - last.y;
+if (Math.abs(dx) > 1e-6 && Math.abs(dy) > 1e-6) {
+const previous = points[index - 2] || null;
+const next = points[index + 1] || null;
+const previousAxis = !previous || axisAligned(previous,last);
+const nextAxis = !next || axisAligned(point,next);
+if (previousAxis && nextAxis) {
+const previousHorizontal = previous ? Math.abs(last.y - previous.y) < 1e-6 :Math.abs(dx) >= Math.abs(dy);
+orthogonal.push(previousHorizontal
+? { x:point.x,y:last.y,z:point.z,bend:point.bend }
+:{ x:last.x,y:point.y,z:point.z,bend:point.bend });
+}
+}
+orthogonal.push(point);
+}
+const straight = [];
+for (const point of orthogonal) {
+while (straight.length >= 2) {
+const first = straight[straight.length - 2],middle = straight[straight.length - 1];
+if (middle.keep) break;
+if (Math.abs((first.z ?? 0) - (middle.z ?? 0)) > 1e-6 || Math.abs((point.z ?? 0) - (middle.z ?? 0)) > 1e-6) break;
+const lengthIn = xy(first,middle),lengthOut = xy(middle,point);
+if (lengthIn < 1e-6 || lengthOut < 1e-6) break;
+const inDir = { x:(middle.x - first.x) / lengthIn,y:(middle.y - first.y) / lengthIn };
+const outDir = { x:(point.x - middle.x) / lengthOut,y:(point.y - middle.y) / lengthOut };
+if (inDir.x * outDir.x + inDir.y * outDir.y >= -0.9 || Math.min(lengthIn,lengthOut) >= 250) break;
+straight.pop();
+}
+const last = straight[straight.length - 1];
+if (!last || xy(last,point) > 0.5 || Math.abs((last.z ?? 0) - (point.z ?? 0)) > 0.5) straight.push(point);
+}
+const turns = straight.map((vertex,index) => {
+if (index === 0 || index === straight.length - 1 || vertex.noRound) return null;
+const previous = straight[index - 1],next = straight[index + 1];
+const changingHeight = Math.abs((previous.z ?? 0) - (vertex.z ?? 0)) > 1e-6 || Math.abs((next.z ?? 0) - (vertex.z ?? 0)) > 1e-6;
+if (changingHeight) {
+const axes = ['x','y','z'];
+const incoming = axes.map(axis => (vertex[axis] ?? 0) - (previous[axis] ?? 0));
+const outgoing = axes.map(axis => (next[axis] ?? 0) - (vertex[axis] ?? 0));
+const before = Math.hypot(...incoming),after = Math.hypot(...outgoing);
+const dot = before > 1e-6 && after > 1e-6
+? incoming.reduce((sum,value,axis) => sum + value * outgoing[axis],0) / (before * after) :1;
+if (dot > 1 - 1e-9) return null;
+const axial = (direction,length) => Math.max(...direction.map(Math.abs)) >= length * (1 - 1e-9);
+if (Math.abs(dot) < 1e-9 && axial(incoming,before) && axial(outgoing,after)) {
+if (!(vertex.bend > 0)) return null;
+const unit = (direction,length) => ({ x:direction[0] / length,y:direction[1] / length,z:direction[2] / length });
+return { index,point:{ x:vertex.x,y:vertex.y,z:vertex.z },spatial:true,
+inDir:unit(incoming,before),outDir:unit(outgoing,after),halfTurn:1,minimumMm:vertex.bend,beforeMm:before,afterMm:after };
+}
+if (vertex.bend > 0 && !problems.some(problem => problem.reason === 'spatialBend' &&
+xy(problem.point,vertex) < 1e-6 && Math.abs((problem.point.z ?? 0) - (vertex.z ?? 0)) < 1e-6 &&
+problem.requiredMm >= vertex.bend)) problems.push({ point:{ x:vertex.x,y:vertex.y,z:vertex.z },
+requiredMm:vertex.bend,drawnMm:0,reason:'spatialBend' });
+return null;
+}
+const lengthIn = xy(previous,vertex);
+const lengthOut = xy(vertex,next);
+if (lengthIn < 1e-6 || lengthOut < 1e-6) return null;
+const inDir = { x:(vertex.x - previous.x) / lengthIn,y:(vertex.y - previous.y) / lengthIn };
+const outDir = { x:(next.x - vertex.x) / lengthOut,y:(next.y - vertex.y) / lengthOut };
+const dot = inDir.x * outDir.x + inDir.y * outDir.y;
+const cross = inDir.x * outDir.y - inDir.y * outDir.x;
+if (dot > 1 - 1e-9) return null;
+if (dot < -0.99 || Math.abs(cross) < 1e-9) {
+if (vertex.bend > 0) problems.push({ point:{ x:vertex.x,y:vertex.y,z:vertex.z },requiredMm:vertex.bend,drawnMm:0 });
+return null;
+}
+const halfTurn = Math.tan(Math.acos(Math.max(-1,Math.min(1,dot))) / 2);
+return { index,point:{ x:vertex.x,y:vertex.y,z:vertex.z },
+turn:cross > 0 ? 'left' :'right',inDir,outDir,cross,halfTurn,
+minimumMm:vertex.bend || 0,beforeMm:lengthIn,afterMm:lengthOut };
+});
+const rejected = turns.filter(bend => bend?.spatial && (
+bend.beforeMm + 1e-6 < bend.minimumMm + (turns[bend.index - 1]?.minimumMm || 0) * (turns[bend.index - 1]?.halfTurn || 0) ||
+bend.afterMm + 1e-6 < bend.minimumMm + (turns[bend.index + 1]?.minimumMm || 0) * (turns[bend.index + 1]?.halfTurn || 0)
+));
+for (const bend of rejected) {
+turns[bend.index] = null;
+if (!problems.some(problem => problem.reason === 'spatialBend' &&
+xy(problem.point,bend.point) < 1e-6 && Math.abs((problem.point.z ?? 0) - bend.point.z) < 1e-6 &&
+problem.requiredMm >= bend.minimumMm)) {
+problems.push({ point:{ ...bend.point },requiredMm:bend.minimumMm,drawnMm:0,reason:'spatialBend' });
+}
+}
+return { straight,turns,problems };
 }
 
 const bundleGroupEpsilon = 1e-6;
 const bundleGroupNumber = n => Number.isFinite(n) && Math.abs(n) <= 1e9;
 const bundleGroupFinite = p => p && [p.x,p.y,p.z].every(bundleGroupNumber);
-const bundleGroupClose = (a,b) => Math.hypot(a.x - b.x,a.y - b.y,a.z - b.z) <= bundleGroupEpsilon;
 const bundleGroupRound = n => Math.round(n * 1e6) / 1e6;
-const bundleGroupPlanarRanges = (path,segmentsById) => {
-const out = [];
-if (!path || typeof path !== 'object') return out;
-if (Array.isArray(path.pieces)) {
-for (const piece of path.pieces) {
-const knownFloor = piece?.schemeId && piece.schemeId === piece.toSchemeId &&
-Array.isArray(piece.segmentIds) && piece.segmentIds.length && segmentsById instanceof Map &&
-piece.segmentIds.every(id => {
-const segment = segmentsById.get(id);
-return segment?.schemeId === piece.schemeId && segment.toSchemeId === piece.schemeId;
-});
-if (!knownFloor) {
-out.push({ edges:[],piece,skipped:'floorTransition' });
-continue;
-}
-let edges = [];
-const flush = () => { if (edges.length) out.push({ edges }); edges = []; };
-for (const edge of piece.edges || []) {
-if (!Array.isArray(edge) || edge.length < 4 || !bundleGroupFinite(edge[0]) || !bundleGroupFinite(edge[1]) ||
-!bundleGroupNumber(edge[2]) || !bundleGroupNumber(edge[3]) || edge[3] < 0 ||
-Math.abs(edge[0].z - edge[1].z) > bundleGroupEpsilon) {
-flush();
-out.push({ edges:[],piece,skipped:'riserPiece' });
-} else edges.push(edge);
-}
-flush();
-}
-return out;
-}
-if (!Array.isArray(path.edges)) return out;
-return [{ edges:path.edges }];
-};
 function routingConcentricBendGroups(paths,options = {}) {
 if (!Array.isArray(paths) || paths.length > 20000 || !options || typeof options !== 'object' || Array.isArray(options))
 return { complete:false,reason:'input',groups:[],skipped:[] };
 const { visualMinimumMm = 0,segmentsById = null } = options;
 if (!bundleGroupNumber(visualMinimumMm) || visualMinimumMm < 0) return { complete:false,reason:'input',groups:[],skipped:[] };
-const buckets = new Map();
-const skipped = [];
+const buckets = new Map(),skipped = [];
 let edgeCount = 0;
-const usable = path => {
-const hasFlat = Array.isArray(path.edges) && path.edges.length;
-const hasPieces = Array.isArray(path.pieces) && path.pieces.some(piece => Array.isArray(piece?.edges) && piece.edges.length);
-return hasFlat || hasPieces;
-};
 for (const path of paths) {
+const pieces = Array.isArray(path?.pieces) ? path.pieces :[{ edges:path?.edges }];
 if (typeof path?.cableId !== 'string' || !path.cableId || typeof path.schemeId !== 'string' || !path.schemeId ||
-typeof path.toSchemeId !== 'string' || !path.toSchemeId || !usable(path))
-return { complete:false,reason:'input',groups:[],skipped:[] };
-let pathEdges = Array.isArray(path.edges) ? path.edges :[];
-edgeCount += pathEdges.length;
-if (edgeCount > 200000) return { complete:false,reason:'budget',groups:[],skipped:[] };
-for (const edge of pathEdges) if (!Array.isArray(edge) || edge.length < 4 || !bundleGroupFinite(edge[0]) || !bundleGroupFinite(edge[1]) ||
-!bundleGroupNumber(edge[2]) || !bundleGroupNumber(edge[3]) || edge[3] < 0)
+typeof path.toSchemeId !== 'string' || !path.toSchemeId || !pieces.some(piece => piece?.edges?.length))
 return { complete:false,reason:'input',groups:[],skipped:[] };
 if (path.schemeId !== path.toSchemeId) { skipped.push({ reason:'floorTransition',cableId:path.cableId }); continue; }
-const ranges = bundleGroupPlanarRanges(path,segmentsById);
-let rangeEdges = 0;
-for (const range of ranges) {
-if (range.skipped) { skipped.push({ reason:range.skipped,cableId:path.cableId,cornerMm:range.piece?.cornerMm }); continue; }
-const edges = range.edges;
-rangeEdges += edges.length;
-for (let i = 1; i < edges.length; i += 1) {
-const previous = edges[i - 1],next = edges[i],a = previous[0],vertex = previous[1],b = next[1];
-if (!bundleGroupClose(vertex,next[0]) || Math.abs(a.z - vertex.z) > bundleGroupEpsilon || Math.abs(b.z - vertex.z) > bundleGroupEpsilon) continue;
-const inLength = Math.hypot(vertex.x - a.x,vertex.y - a.y);
-const outLength = Math.hypot(b.x - vertex.x,b.y - vertex.y);
-if (!(inLength > bundleGroupEpsilon && outLength > bundleGroupEpsilon)) continue;
-const inDir = { x:(vertex.x - a.x) / inLength,y:(vertex.y - a.y) / inLength };
-const outDir = { x:(b.x - vertex.x) / outLength,y:(b.y - vertex.y) / outLength };
-const cross = inDir.x * outDir.y - inDir.y * outDir.x,dot = inDir.x * outDir.x + inDir.y * outDir.y;
-if (Math.abs(dot) > 1e-9 || Math.abs(Math.abs(cross) - 1) > 1e-9 ||
+for (const piece of pieces) {
+const edges = piece?.edges;
+if (!Array.isArray(edges)) return { complete:false,reason:'input',groups:[],skipped:[] };
+edgeCount += edges.length;
+if (edgeCount > 200000) return { complete:false,reason:'budget',groups:[],skipped:[] };
+if (Array.isArray(path.pieces) && !(piece.schemeId === path.schemeId && piece.toSchemeId === path.schemeId &&
+piece.segmentIds?.length && segmentsById instanceof Map && piece.segmentIds.every(id => {
+const segment = segmentsById.get(id);
+return segment?.schemeId === path.schemeId && segment.toSchemeId === path.schemeId;
+}))) {
+skipped.push({ reason:'floorTransition',cableId:path.cableId });
+continue;
+}
+if (edges.some(edge => !Array.isArray(edge) || edge.length < 4 || !bundleGroupFinite(edge[0]) || !bundleGroupFinite(edge[1]) ||
+!bundleGroupNumber(edge[2]) || !bundleGroupNumber(edge[3]) || edge[3] < 0)) {
+if (!Array.isArray(path.pieces)) return { complete:false,reason:'input',groups:[],skipped:[] };
+skipped.push({ reason:'riserPiece',cableId:path.cableId });
+continue;
+}
+if (edges.some(edge => Math.abs(edge[0].z - edge[1].z) > bundleGroupEpsilon))
+skipped.push({ reason:'riserPiece',cableId:path.cableId });
+const { turns } = routingOffsetBendGeometry(edges);
+for (const bend of turns) {
+if (!bend || bend.spatial) continue;
+const { inDir,outDir,cross,point } = bend;
+if (Math.abs(inDir.x * outDir.x + inDir.y * outDir.y) > 1e-9 ||
 Math.min(Math.abs(inDir.x),Math.abs(inDir.y)) > 1e-9 || Math.min(Math.abs(outDir.x),Math.abs(outDir.y)) > 1e-9) continue;
 const forward = [inDir.x,inDir.y,outDir.x,outDir.y].map(bundleGroupRound);
 const backward = [-outDir.x,-outDir.y,-inDir.x,-inDir.y].map(bundleGroupRound);
 const reverse = JSON.stringify(backward) < JSON.stringify(forward);
-const incomingOffset = reverse ? -next[2] :previous[2];
-const outgoingOffset = reverse ? -previous[2] :next[2];
-const firstLength = reverse ? outLength :inLength,secondLength = reverse ? inLength :outLength;
+const [ux,uy,vx,vy] = reverse ? backward :forward;
 const sign = (reverse ? -cross :cross) > 0 ? 1 :-1;
-const beforeMm = (firstLength - sign * outgoingOffset) / 2;
-const afterMm = (secondLength - sign * incomingOffset) / 2;
-const key = JSON.stringify([path.schemeId,bundleGroupRound(vertex.x),bundleGroupRound(vertex.y),bundleGroupRound(vertex.z),
-reverse ? backward :forward,bundleGroupRound(incomingOffset - outgoingOffset)]);
-const pointMm = { x:vertex.x - inDir.y * previous[2] - inDir.x * cross * next[2],
-y:vertex.y + inDir.x * previous[2] - inDir.y * cross * next[2],z:vertex.z };
-if (!buckets.has(key)) buckets.set(key,{ schemeId:path.schemeId,turn:sign > 0 ? 'left' :'right',cornerMm:{ ...vertex },rows:[] });
-buckets.get(key).rows.push({ cableId:path.cableId,offsetMm:incomingOffset,minimumMm:Math.max(previous[3],next[3]),beforeMm,afterMm,
-pointMm,turn:cross > 0 ? 'left' :'right' });
+const incoming = point.x * ux + point.y * uy,outgoing = point.x * vx + point.y * vy;
+const key = JSON.stringify([path.schemeId,reverse ? backward :forward,bundleGroupRound(incoming + outgoing)]);
+if (!buckets.has(key)) buckets.set(key,{ schemeId:path.schemeId,turn:sign > 0 ? 'left' :'right',cornerMm:{ ...point },rows:[] });
+const before = turns[bend.index - 1],after = turns[bend.index + 1];
+buckets.get(key).rows.push({ cableId:path.cableId,offsetMm:sign * outgoing,minimumMm:bend.minimumMm,
+beforeMm:Math.max(0,bend.beforeMm - (before ? before.minimumMm * before.halfTurn :0)),
+afterMm:Math.max(0,bend.afterMm - (after ? after.minimumMm * after.halfTurn :0)),
+pointMm:point,turn:bend.turn,bendIndex:bend.index,
+incomingRange:[incoming - (reverse ? bend.afterMm :bend.beforeMm),incoming],
+outgoingRange:[outgoing,outgoing + (reverse ? bend.beforeMm :bend.afterMm)],
+piece:Array.isArray(path.pieces) ? piece :null });
 }
+}
+}
+const localBuckets = [];
+let overlapChecks = 0;
+const overlaps = (a,b) => Math.max(a[0],b[0]) <= Math.min(a[1],b[1]) + bundleGroupEpsilon;
+for (const bucket of buckets.values()) {
+const pending = new Set(bucket.rows);
+while (pending.size) {
+const first = pending.values().next().value,rows = [first];
+pending.delete(first);
+for (let i = 0; i < rows.length; i++) {
+for (const row of pending) {
+if (++overlapChecks > 2000000) return { complete:false,reason:'budget',groups:[],skipped };
+if (overlaps(rows[i].incomingRange,row.incomingRange) && overlaps(rows[i].outgoingRange,row.outgoingRange)) {
+rows.push(row);
+pending.delete(row);
+}
+}
+}
+localBuckets.push({ ...bucket,cornerMm:{ ...first.pointMm },rows });
 }
 }
 const groups = [];
-for (const bucket of buckets.values()) {
+for (const bucket of localBuckets) {
 if (bucket.rows.length < 2) continue;
 if (new Set(bucket.rows.map(row => row.cableId)).size !== bucket.rows.length) { skipped.push({ reason:'ambiguous',cornerMm:bucket.cornerMm }); continue; }
-if (bucket.rows.some(row => row.beforeMm < 0 || row.afterMm < 0)) { skipped.push({ reason:'insufficientSpace',cornerMm:bucket.cornerMm }); continue; }
 const plan = routingConcentricBendRadii(bucket.rows,{ turn:bucket.turn,visualMinimumMm });
-if (!plan.complete) { skipped.push({ reason:plan.reason,cornerMm:bucket.cornerMm }); continue; }
+if (!plan.complete) { skipped.push({ reason:plan.reason,cornerMm:bucket.cornerMm,
+cableIds:bucket.rows.map(row => row.cableId),members:bucket.rows.map((row,i) => ({
+cableId:row.cableId,pointMm:row.pointMm,bendIndex:row.bendIndex,
+radiusMm:plan.radii?.[i]?.radiusMm,beforeMm:row.beforeMm,afterMm:row.afterMm,
+deficitMm:plan.radii ? Math.max(0,plan.radii[i].radiusMm - Math.min(row.beforeMm,row.afterMm)) :null,
+piece:row.piece,
+})) }); continue; }
 groups.push({ schemeId:bucket.schemeId,cornerMm:bucket.cornerMm,turn:bucket.turn,
-members:plan.radii.map((radius,i) => ({ ...radius,pointMm:bucket.rows[i].pointMm,turn:bucket.rows[i].turn })) });
+members:plan.radii.map((radius,i) => ({ ...radius,pointMm:bucket.rows[i].pointMm,turn:bucket.rows[i].turn,
+bendIndex:bucket.rows[i].bendIndex,piece:bucket.rows[i].piece })) });
 }
 return { complete:true,groups,skipped };
 }
@@ -9676,221 +10011,23 @@ fasteningDeficitMm:fasteningWidth != null ? Math.max(0,usedWidth - fasteningWidt
 }
 function routingOffsetPolyline(edges,{ stepDeg = 10,onBendProblem = null,desiredRadiusAt = null,onBend = null } = {}) {
 const xy = (a,b) => Math.hypot(b.x - a.x,b.y - a.y);
-const zOf = point => Number.isFinite(point.z) ? point.z :null;
-const visualBendMm = 60;
-const joinLimitMm = 4000;
-const merged = [];
-for (const edge of edges) {
-const [from,to,offsetMm,bendMm = 0] = edge;
-const previous = merged.at(-1);
-if (previous) {
-const [prevFrom,prevTo,prevOffset,prevBend = 0] = previous;
-const prevLength = xy(prevFrom,prevTo);
-const nextLength = xy(from,to);
-if (prevLength > 1e-6 && nextLength > 1e-6 && Math.abs(prevOffset - offsetMm) < 1e-6 && xy(prevTo,from) < 1e-6) {
-const prevDir = { x:(prevTo.x - prevFrom.x) / prevLength,y:(prevTo.y - prevFrom.y) / prevLength };
-const nextDir = { x:(to.x - from.x) / nextLength,y:(to.y - from.y) / nextLength };
-const heights = [prevFrom.z,prevTo.z,from.z,to.z];
-const flatUnknown = heights.every(value => !Number.isFinite(value));
-const sameSlope = heights.every(Number.isFinite) && Math.abs(prevTo.z - from.z) < 1e-6 &&
-Math.abs((prevTo.z - prevFrom.z) / prevLength - (to.z - from.z) / nextLength) < 1e-9;
-if (prevDir.x * nextDir.x + prevDir.y * nextDir.y > 0.998 && (flatUnknown || sameSlope)) {
-merged[merged.length - 1] = [prevFrom,to,prevOffset,Math.max(prevBend,bendMm)];
-continue;
-}
-}
-}
-merged.push([from,to,offsetMm,bendMm]);
-}
-const parts = [];
-let prevDir = null;
-for (let edgeIndex = 0; edgeIndex < merged.length; edgeIndex += 1) {
-const [from,to,offsetMm,bendMm = 0] = merged[edgeIndex];
-const length = xy(from,to);
-if (length < 1e-6) {
-let dir = prevDir;
-if (!dir) {
-for (let next = edgeIndex + 1; next < merged.length; next += 1) {
-const [nextFrom,nextTo] = merged[next];
-const nextLength = xy(nextFrom,nextTo);
-if (nextLength > 1e-6) { dir = { x:(nextTo.x - nextFrom.x) / nextLength,y:(nextTo.y - nextFrom.y) / nextLength }; break; }
-}
-}
-const nx = dir ? -dir.y :0,ny = dir ? dir.x :0;
-const previousZ = parts.at(-1)?.b.z;
-const zFrom = zOf(from) ?? previousZ ?? null;
-const zTo = zOf(to) ?? zFrom;
-parts.push({ a:{ x:from.x + nx * offsetMm,y:from.y + ny * offsetMm,z:zFrom },
-b:{ x:to.x + nx * offsetMm,y:to.y + ny * offsetMm,z:zTo },
-dir:null,bend:bendMm,offset:offsetMm,vertical:true });
-continue;
-}
-const nx = -(to.y - from.y) / length,ny = (to.x - from.x) / length;
-const previousZ = parts.at(-1)?.b.z;
-const z = zOf(to) ?? zOf(from) ?? previousZ ?? null;
-const dir = { x:(to.x - from.x) / length,y:(to.y - from.y) / length };
-parts.push({ a:{ x:from.x + nx * offsetMm,y:from.y + ny * offsetMm,z:zOf(from) ?? z },
-b:{ x:to.x + nx * offsetMm,y:to.y + ny * offsetMm,z },
-dir,bend:bendMm,offset:offsetMm,vertical:false });
-prevDir = dir;
-}
-for (let i = 1; i + 1 < parts.length; i++) {
-const before = parts[i - 1],middle = parts[i],after = parts[i + 1];
-if (before.vertical || middle.vertical || after.vertical || !before.dir || !after.dir) continue;
-const height = before.a.z;
-if (![before.b.z,middle.a.z,middle.b.z,after.a.z,after.b.z].every(z => Number.isFinite(z) && Math.abs(z - height) < 1e-6)) continue;
-if (xy(middle.a,middle.b) >= Math.max(Math.abs(before.offset),Math.abs(after.offset),Math.abs(middle.offset)) - 1e-6) continue;
-const den = before.dir.x * after.dir.y - before.dir.y * after.dir.x;
-if (Math.abs(den) < 1e-9) continue;
-const dx = after.a.x - before.a.x,dy = after.a.y - before.a.y;
-const first = (dx * after.dir.y - dy * after.dir.x) / den;
-const second = (dx * before.dir.y - dy * before.dir.x) / den;
-if (first < -1e-6 || first > xy(before.a,before.b) + 1e-6 || second < -1e-6 || second > xy(after.a,after.b) + 1e-6) continue;
-const at = { x:before.a.x + before.dir.x * first,y:before.a.y + before.dir.y * first,z:height };
-before.b = at;
-after.a = at;
-parts.splice(i,1);
-i--;
-}
-const points = [];
-for (let index = 0; index < parts.length; index += 1) {
-const part = parts[index];
-if (index === 0) { points.push({ ...part.a,bend:part.bend },{ ...part.b,bend:part.bend }); continue; }
-const previous = parts[index - 1];
-const last = points[points.length - 1];
-if (previous.dir && part.dir && previous.dir.x * part.dir.x + previous.dir.y * part.dir.y < -0.9) last.keep = true;
-if (!part.vertical && !previous.vertical && part.dir && previous.dir && points.length >= 2 &&
-previous.dir.x * part.dir.x + previous.dir.y * part.dir.y > 1 - 1e-9 &&
-[previous.a.z,previous.b.z,part.a.z,part.b.z].every(z => Math.abs((z ?? 0) - (part.a.z ?? 0)) < 1e-6)) {
-const u = part.dir,normal = { x:-u.y,y:u.x };
-const dx = part.a.x - last.x,dy = part.a.y - last.y;
-const along = dx * u.x + dy * u.y;
-const lateral = dx * normal.x + dy * normal.y;
-const distance = Math.abs(lateral),radius = Math.max(visualBendMm,previous.bend || 0,part.bend || 0);
-const turn = Math.acos(Math.max(-1,1 - Math.min(distance,2 * radius) / (2 * radius)));
-const length = 2 * radius * Math.sin(turn);
-const beforePoint = points[points.length - 2];
-const beforeAvailable = (last.x - beforePoint.x) * u.x + (last.y - beforePoint.y) * u.y;
-const afterAvailable = (part.b.x - part.a.x) * u.x + (part.b.y - part.a.y) * u.y;
-if (Math.abs(along) < 1e-6 && distance > 1e-6 && beforeAvailable >= 0 && afterAvailable >= 0 && length <= beforeAvailable + afterAvailable + 1e-6) {
-const before = Math.max(length - afterAvailable,Math.min(length / 2,beforeAvailable));
-const start = { x:last.x - u.x * before,y:last.y - u.y * before };
-const sign = Math.sign(lateral),steps = Math.max(1,Math.ceil(turn / (stepDeg * Math.PI / 180)));
-const add = (forward,across) => ({ x:start.x + u.x * forward + normal.x * across * sign,
-y:start.y + u.y * forward + normal.y * across * sign,z:last.z,bend:0,noRound:true });
-points[points.length - 1] = add(0,0);
-for (let step = 1; step <= steps; step++) {
-const angle = turn * step / steps;
-points.push(add(radius * Math.sin(angle),radius * (1 - Math.cos(angle))));
-}
-if (distance > 2 * radius) points.push(add(radius,distance - radius));
-for (let step = 1; step <= steps; step++) {
-const angle = turn * (steps - step) / steps;
-points.push(add(length - radius * Math.sin(angle),distance - radius * (1 - Math.cos(angle))));
-}
-points.push({ ...part.b,bend:part.bend });
-continue;
-}
-}
-let mitred = false;
-if (!part.vertical && !previous.vertical && part.dir && previous.dir &&
-[previous.a.z,previous.b.z,part.a.z,part.b.z].every(z => Math.abs((z ?? 0) - (part.a.z ?? 0)) < 1e-6)) {
-const denominator = previous.dir.x * part.dir.y - previous.dir.y * part.dir.x;
-if (Math.abs(denominator) > 1e-9) {
-const qx = part.a.x - previous.a.x;
-const qy = part.a.y - previous.a.y;
-const along = (qx * part.dir.y - qy * part.dir.x) / denominator;
-const at = { x:previous.a.x + previous.dir.x * along,y:previous.a.y + previous.dir.y * along };
-if (Number.isFinite(at.x) && Number.isFinite(at.y) && along > -1e-6 && xy(last,at) <= joinLimitMm) {
-points[points.length - 1] = { x:at.x,y:at.y,z:part.a.z ?? last.z,bend:Math.max(previous.bend || 0,part.bend || 0) };
-mitred = true;
-}
-}
-}
-if (!mitred) {
-let joined = false;
-if (part.dir) {
-const foot = { x:part.a.x + part.dir.x * ((last.x - part.a.x) * part.dir.x + (last.y - part.a.y) * part.dir.y),
-y:part.a.y + part.dir.y * ((last.x - part.a.x) * part.dir.x + (last.y - part.a.y) * part.dir.y) };
-const along = (foot.x - part.a.x) * part.dir.x + (foot.y - part.a.y) * part.dir.y;
-const laneLength = xy(part.a,part.b);
-if (along >= -1e-6 && along <= laneLength + 1e-6 && xy(last,foot) <= joinLimitMm) {
-if (xy(last,foot) > 1e-6) points.push({ ...foot,z:part.a.z,bend:part.bend });
-points.push({ ...part.b,bend:part.bend });
-joined = true;
-}
-}
-if (!joined) {
-if (xy(last,part.a) > 1e-6) points.push({ ...part.a,bend:part.bend });
-points.push({ ...part.b,bend:part.bend });
-}
-} else {
-points.push({ ...part.b,bend:part.bend });
-}
-}
-const orthogonal = [];
-const axisAligned = (a,b) => Math.abs(a.x - b.x) < 1e-6 || Math.abs(a.y - b.y) < 1e-6;
-for (let index = 0; index < points.length; index += 1) {
-const point = points[index];
-if (!orthogonal.length) { orthogonal.push(point); continue; }
-const last = orthogonal[orthogonal.length - 1];
-const dx = point.x - last.x,dy = point.y - last.y;
-if (Math.abs(dx) > 1e-6 && Math.abs(dy) > 1e-6) {
-const previous = points[index - 2] || null;
-const next = points[index + 1] || null;
-const previousAxis = !previous || axisAligned(previous,last);
-const nextAxis = !next || axisAligned(point,next);
-if (previousAxis && nextAxis) {
-const previousHorizontal = previous ? Math.abs(last.y - previous.y) < 1e-6 :Math.abs(dx) >= Math.abs(dy);
-orthogonal.push(previousHorizontal
-? { x:point.x,y:last.y,z:point.z,bend:point.bend }
-:{ x:last.x,y:point.y,z:point.z,bend:point.bend });
-}
-}
-orthogonal.push(point);
-}
-const straight = [];
-for (const point of orthogonal) {
-while (straight.length >= 2) {
-const first = straight[straight.length - 2],middle = straight[straight.length - 1];
-if (middle.keep) break;
-if (Math.abs((first.z ?? 0) - (middle.z ?? 0)) > 1e-6 || Math.abs((point.z ?? 0) - (middle.z ?? 0)) > 1e-6) break;
-const lengthIn = xy(first,middle),lengthOut = xy(middle,point);
-if (lengthIn < 1e-6 || lengthOut < 1e-6) break;
-const inDir = { x:(middle.x - first.x) / lengthIn,y:(middle.y - first.y) / lengthIn };
-const outDir = { x:(point.x - middle.x) / lengthOut,y:(point.y - middle.y) / lengthOut };
-if (inDir.x * outDir.x + inDir.y * outDir.y >= -0.9 || Math.min(lengthIn,lengthOut) >= 250) break;
-straight.pop();
-}
-const last = straight[straight.length - 1];
-if (!last || xy(last,point) > 0.5 || Math.abs((last.z ?? 0) - (point.z ?? 0)) > 0.5) straight.push(point);
-}
-const turns = straight.map((vertex,index) => {
-if (index === 0 || index === straight.length - 1 || vertex.noRound) return null;
-const previous = straight[index - 1],next = straight[index + 1];
-const lengthIn = xy(previous,vertex);
-const lengthOut = xy(vertex,next);
-if (lengthIn < 1e-6 || lengthOut < 1e-6) return null;
-const inDir = { x:(vertex.x - previous.x) / lengthIn,y:(vertex.y - previous.y) / lengthIn };
-const outDir = { x:(next.x - vertex.x) / lengthOut,y:(next.y - vertex.y) / lengthOut };
-const dot = inDir.x * outDir.x + inDir.y * outDir.y;
-const cross = inDir.x * outDir.y - inDir.y * outDir.x;
-if (dot > 1 - 1e-9) return null;
-const changingHeight = Math.abs((previous.z ?? 0) - (vertex.z ?? 0)) > 1e-6 || Math.abs((next.z ?? 0) - (vertex.z ?? 0)) > 1e-6;
-if (dot < -0.99 || Math.abs(cross) < 1e-9 || changingHeight) {
-if (vertex.bend > 0) onBendProblem?.({ point:{ x:vertex.x,y:vertex.y,z:vertex.z },requiredMm:vertex.bend,drawnMm:0 });
-return null;
-}
-const halfTurn = Math.tan(Math.acos(Math.max(-1,Math.min(1,dot))) / 2);
-const required = (vertex.bend || 0) * halfTurn;
-const desired = desiredRadiusAt?.({ point:{ x:vertex.x,y:vertex.y,z:vertex.z },turn:cross > 0 ? 'left' :'right' });
-const radius = Number.isFinite(desired) && desired >= (vertex.bend || 0) ? desired :Math.max(vertex.bend || 0,visualBendMm);
-return { inDir,outDir,cross,halfTurn,required,tangent:radius * halfTurn };
+const { straight,turns:geometryTurns,problems } = routingOffsetBendGeometry(edges,{ stepDeg });
+for (const problem of problems) onBendProblem?.(problem);
+const turns = geometryTurns.map(bend => {
+if (!bend) return null;
+const desired = desiredRadiusAt?.(bend);
+const coordinated = Number.isFinite(desired) && desired >= bend.minimumMm;
+const radius = coordinated ? desired :bend.spatial ? bend.minimumMm :Math.max(bend.minimumMm,60);
+return { ...bend,required:(coordinated ? radius :bend.minimumMm) * bend.halfTurn,
+tangent:radius * bend.halfTurn };
 });
 for (let index = 0; index + 1 < straight.length; index++) {
 const left = turns[index],right = turns[index + 1];
 const first = left?.tangent || 0,second = right?.tangent || 0;
-const length = xy(straight[index],straight[index + 1]);
+const length = left?.spatial || right?.spatial
+? Math.hypot(straight[index + 1].x - straight[index].x,straight[index + 1].y - straight[index].y,
+(straight[index + 1].z ?? 0) - (straight[index].z ?? 0))
+:xy(straight[index],straight[index + 1]);
 if (first + second <= length + 1e-9) continue;
 const reqLeft = Math.min(first,left?.required || 0);
 const reqRight = Math.min(second,right?.required || 0);
@@ -9912,9 +10049,25 @@ const vertex = straight[index],turn = turns[index];
 if (!turn) { rounded.push(vertex); continue; }
 const { inDir,outDir,cross,tangent } = turn;
 const radius = tangent / Math.max(turn.halfTurn,1e-6);
-onBend?.({ point:{ x:vertex.x,y:vertex.y,z:vertex.z },turn:cross > 0 ? 'left' :'right',radiusMm:radius });
-if (vertex.bend > radius + 1e-6) onBendProblem?.({ point:{ x:vertex.x,y:vertex.y,z:vertex.z },requiredMm:vertex.bend,drawnMm:radius });
+onBend?.({ ...turn,radiusMm:radius });
+if (vertex.bend > radius + 1e-6) onBendProblem?.({ point:{ x:vertex.x,y:vertex.y,z:vertex.z },
+requiredMm:vertex.bend,drawnMm:radius,...(turn.spatial ? { reason:'spatialBend' } :{}) });
 if (!(tangent > 0.5) || !(radius > 0.5)) { rounded.push(vertex); continue; }
+if (turn.spatial) {
+const at = (along,across) => ({
+x:vertex.x + inDir.x * along + outDir.x * across,
+y:vertex.y + inDir.y * along + outDir.y * across,
+z:vertex.z + inDir.z * along + outDir.z * across,
+});
+const steps = Math.max(1,Math.ceil(90 / stepDeg));
+rounded.push(at(-tangent,0));
+for (let step = 1; step < steps; step++) {
+const angle = Math.PI / 2 * step / steps;
+rounded.push(at(-tangent + radius * Math.sin(angle),radius * (1 - Math.cos(angle))));
+}
+rounded.push(at(0,tangent));
+continue;
+}
 const from = { x:vertex.x - inDir.x * tangent,y:vertex.y - inDir.y * tangent,z:vertex.z };
 const to = { x:vertex.x + outDir.x * tangent,y:vertex.y + outDir.y * tangent,z:vertex.z };
 const side = cross > 0 ? 1 :-1;
@@ -9948,7 +10101,11 @@ const floors = new Map((geometry.floors || []).map(item => [item.schemeId,item])
 const units = new Map((project.equipmentUnits || []).map(item => [item.id,item]));
 const boards = new Map((project.equipmentBoards || []).map(item => [item.id,item]));
 const systems = new Map((project.routingLines || []).map(item => [item.id,item.system]));
-const groups = new Map(),result = { exits:new Map(),problems:[] };
+const groups = new Map(),result = { exits:new Map(),explicitRises:new Set(),problems:[] };
+const clearanceOf = (a,b) => (a.diameter + b.diameter) / 2 + Math.max(
+a.system === b.system ? 0 :5,
+Number.isFinite(a.gapMm) ? a.gapMm :5,
+Number.isFinite(b.gapMm) ? b.gapMm :5);
 const pointsOf = step => {
 const points = segments.get(step?.segmentId)?.points || [];
 return step?.reverse ? [...points].reverse() :points;
@@ -10008,7 +10165,7 @@ const cabinetNode = (project.routingNodes || []).find(item => item.host?.markId 
 if (!groups.has(key)) groups.set(key,[]);
 const system = [...new Set((cable.roles || []).map(role => systems.get(role.lineId)).filter(Boolean))].sort().join("/") || "unknown";
 groups.get(key).push({ cable,planarIndex,sourceAlong,targetAlong,targetOffset,alignment,length,diameter,depth,axis,
-direction:{ x:dx / length,y:dy / length },start,normal,schemeId:first.schemeId,parallel,
+direction:{ x:dx / length,y:dy / length },start,normal,schemeId:first.schemeId,parallel,gapMm:layout.gapMm,
 supported:planar.length === 2 && Number.isFinite(end.z) && Math.abs(end.z - top.z) < 1e-6 && (parallel || Math.abs(alignment) > .99),system,startZ:start.z,topZ:top.z,nodeId,
 widthMm:box.widthMm,depthMm:box.depthMm,label:cabinetNode?.label || unit.label || node?.label || "",
 explicit:!!savedSegments.get(walk[planarIndex].segmentId)?.locked || walk.slice(0,planarIndex).some(step => {
@@ -10036,11 +10193,13 @@ group.entries.push(entry);
 }
 }
 for (const group of overlapping) {
-const widthOf = entries => entries.reduce((sum,item) => sum + item.diameter,0) + Math.max(0,entries.length - 1) * 5;
+const gapOf = entries => Math.max(0,...entries.map(item => Number.isFinite(item.gapMm) ? item.gapMm :5));
+const widthOf = entries => entries.reduce((sum,item) => sum + item.diameter,0) + Math.max(0,entries.length - 1) * gapOf(entries);
 const width = widthOf(group.entries),label = [...group.labels].filter(Boolean).join(" / ");
 const depths = group.entries.map(entry => entry.depth).sort((a,b) => a - b);
 const baseDepth = depths[Math.floor(depths.length / 2)];
 if (group.explicit) {
+for (const entry of group.entries) if (entry.explicit) result.explicitRises.add(entry.cable.id);
 if (group.entries.some(entry => !entry.explicit)) result.problems.push({ code:"partialSaved",nodeId:group.nodeId,label });
 continue;
 }
@@ -10076,12 +10235,13 @@ continue;
 }
 for (const row of rows) {
 row.entries.sort((a,b) => a.targetAlong - b.targetAlong || String(a.cable.id).localeCompare(String(b.cable.id),"ru",{ numeric:true }));
+const gap = gapOf(row.entries);
 row.fits = row.entries.every((item,index,entries) => Math.abs(item.targetAlong) + item.diameter / 2 <= group.widthMm / 2 + 1e-6 &&
-(!index || item.targetAlong - entries[index - 1].targetAlong >= (item.diameter + entries[index - 1].diameter) / 2 + 5 - 1e-6));
+(!index || item.targetAlong - entries[index - 1].targetAlong >= (item.diameter + entries[index - 1].diameter) / 2 + gap - 1e-6));
 let at = -widthOf(row.entries) / 2;
 row.desired = row.entries.map(item => {
 const desired = row.fits ? item.targetAlong :at + item.diameter / 2;
-at += item.diameter + 5;
+at += item.diameter + gap;
 return desired;
 });
 }
@@ -10140,13 +10300,13 @@ let lower = -group.depthMm / 2 + half,upper = group.depthMm / 2 - half;
 const desired = targetDepth(entry);
 for (const other of arranged) {
 if (entry.direction.x * other.direction.x + entry.direction.y * other.direction.y < .999 || Math.abs(entry.topZ - other.topZ) > 1e-6) continue;
-const clearance = (entry.diameter + other.diameter) / 2 + 5;
+const clearance = clearanceOf(entry,other);
 lower = Math.max(lower,positionOf(other).depth + clearance);
 }
 const intervals = [];
 for (const other of group.entries) {
 if (other === entry || Math.min(entry.topZ,other.topZ) <= Math.max(entry.startZ,other.startZ) + 1e-6) continue;
-const pos = positionOf(other),distance = (entry.diameter + other.diameter) / 2 + 5;
+const pos = positionOf(other),distance = clearanceOf(entry,other);
 const along = Math.abs(current.along - pos.along);
 if (along >= distance - 1e-6) continue;
 const margin = Math.sqrt(Math.max(0,distance * distance - along * along));
@@ -10177,7 +10337,7 @@ const first = overlapping[i],second = overlapping[j];
 for (const a of first.entries) for (const b of second.entries) {
 if (a.schemeId !== b.schemeId || Math.min(a.topZ,b.topZ) <= Math.max(a.startZ,b.startZ) + 1e-6) continue;
 const x = riser(a),y = riser(b);
-if ((!x.exit && !y.exit) || Math.hypot(x.x - y.x,x.y - y.y) + 1e-6 >= (a.diameter + b.diameter) / 2 + 5) continue;
+if ((!x.exit && !y.exit) || Math.hypot(x.x - y.x,x.y - y.y) + 1e-6 >= clearanceOf(a,b)) continue;
 if (x.exit) conflicting.add(first);
 if (y.exit) conflicting.add(second);
 }
@@ -10236,7 +10396,8 @@ return step?.reverse ? [...points].reverse() :points;
 const planarLength = points => points.slice(1).reduce((sum,point,index) =>
 sum + Math.hypot(point.x - points[index].x,point.y - points[index].y),0);
 const firstPlanarIndex = walk.findIndex(step => planarLength(orientedPoints(step)) > 1e-6);
-const previewExit = options.auto ? routingPreviewCabinetExits(project,geometry).exits.get(cable.id) :null;
+const preview = options.auto ? routingPreviewCabinetExits(project,geometry) :null;
+const previewExit = preview?.exits.get(cable.id);
 for (let walkIndex = 0; walkIndex < walk.length; walkIndex += 1) {
 const step = walk[walkIndex];
 const segment = segmentById.get(step.segmentId);
@@ -10252,7 +10413,7 @@ const side = layout?.side === "right" ? -1 :1;
 let offsetMm = place ? side * place.offsetMm * (step.reverse ? -1 :1) :0;
 if (leadingRiser && options.auto && !layout?.configured) {
 offsetMm = previewExit?.offset ?? 0;
-} else if (walkIndex === 0 && place && walk.length > 1) offsetMm = 0;
+} else if (walkIndex === 0 && place && walk.length > 1 && !(preview?.explicitRises.has(cable.id) && layout?.configured)) offsetMm = 0;
 if (place) laid = true;
 if (!current) current = { schemeId:step.reverse ? segment.toSchemeId :segment.schemeId,toSchemeId:step.reverse ? segment.schemeId :segment.toSchemeId,edges:[],segmentIds:[] };
 current.segmentIds.push(segment.id);
@@ -10315,9 +10476,20 @@ cableId,schemeId:piece.schemeId,toSchemeId:piece.toSchemeId,pieces:[piece],
 })) :[]);
 if (!input.length) return paths;
 const plan = routingConcentricBendGroups(input,{ visualMinimumMm:60,segmentsById });
-if (!plan.complete || !plan.groups.length) return paths;
+if (!plan.complete) return paths;
+const diagnostics = new Map();
+const record = (cableId,problem) => {
+if (!diagnostics.has(cableId)) diagnostics.set(cableId,[]);
+diagnostics.get(cableId).push(problem);
+};
+for (const skipped of plan.skipped) for (const member of skipped.members || [])
+record(member.cableId,{ reason:skipped.reason,pointMm:member.pointMm,
+requiredMm:member.radiusMm,beforeMm:member.beforeMm,afterMm:member.afterMm,deficitMm:member.deficitMm });
+const finish = result => {
+for (const [id,bundleBendProblems] of diagnostics) result.set(id,{ ...result.get(id),bundleBendProblems });
+return result;
+};
 let groups = plan.groups;
-const close = (a,b) => Math.hypot(a.x - b.x,a.y - b.y,(a.z ?? 0) - (b.z ?? 0)) < 1e-4;
 while (groups.length) {
 const members = new Map();
 for (const group of groups) for (const member of group.members) {
@@ -10327,13 +10499,17 @@ members.get(member.cableId).push({ ...member,group });
 const failed = new Set(),result = new Map(paths);
 for (const [id,proposals] of members) {
 const old = paths.get(id);
-const bendProblems = old.bendProblems.filter(problem =>
-!proposals.some(member => member.group.schemeId === problem.schemeId));
+const bendProblems = old.bendProblems.filter(problem => !proposals.some(member =>
+member.piece.schemeId === problem.schemeId));
 const matched = new Map();
 const pieces = old.pieces.map(piece => {
-const eligible = proposals.filter(member => member.group.schemeId === piece.schemeId);
-if (!eligible.length) return piece;
-const find = bend => eligible.find(member => member.turn === bend.turn && close(member.pointMm,bend.point));
+const eligible = proposals.filter(member => member.piece === piece);
+if (!eligible.length) {
+if (proposals.some(member => member.piece.schemeId === piece.schemeId))
+routingOffsetPolyline(piece.edges,{ onBendProblem:problem => bendProblems.push({ ...problem,schemeId:piece.schemeId }) });
+return piece;
+}
+const find = bend => eligible.find(member => member.bendIndex === bend.index);
 const points = routingOffsetPolyline(piece.edges,{
 desiredRadiusAt:bend => find(bend)?.radiusMm,
 onBend:bend => {
@@ -10352,10 +10528,12 @@ const lengthMm = points.slice(1).reduce((sum,point,index) => sum + Math.hypot(po
 point.y - points[index].y,point.z - points[index].z),0);
 result.set(id,{ ...old,pieces,points,lengthMm,bendProblems });
 }
-if (!failed.size) return result;
+if (!failed.size) return finish(result);
+for (const group of failed) for (const member of group.members)
+record(member.cableId,{ reason:'adjacentBends',pointMm:member.pointMm,requiredMm:member.radiusMm });
 groups = groups.filter(group => !failed.has(group));
 }
-return paths;
+return finish(new Map(paths));
 }
 const routingPreviewBendCache = new WeakMap();
 function routingPreviewBendProblems(project,geometry) {
@@ -68720,6 +68898,7 @@ selectedWallId:null,
 wallSide:"left",
 guidesShown:true,
 planShown:true,
+routingPlanShown:false,
 drawingShown:true,
 markLabelsShown:true,
 gridShown:true,
@@ -68758,6 +68937,7 @@ const PANEL_SIDES = ["left","right"];
 const PANELS_SETTING = "collapsedPanels";
 const GUIDES_SETTING = "schemeGuidesShown";
 const PLAN_SETTING = "schemePlanShown";
+const ROUTING_PLAN_SETTING = "routingPlanShown";
 const DRAWING_SETTING = "schemeDrawingShown";
 const MARK_LABELS_SETTING = "schemeMarkLabelsShown";
 const GRID_SETTING = "drawingGridShown";
@@ -69364,6 +69544,11 @@ if (saved === false) setState({ guidesShown:false });
 Promise.resolve(getSetting(PLAN_SETTING))
 .then((saved) => {
 if (saved === false) setState({ planShown:false });
+})
+.catch(() => {});
+Promise.resolve(getSetting(ROUTING_PLAN_SETTING))
+.then((saved) => {
+if (saved === true) setState({ routingPlanShown:true });
 })
 .catch(() => {});
 Promise.resolve(getSetting(DRAWING_SETTING))
@@ -103830,7 +104015,7 @@ ctx.fillRect(0,0,width,height);
 if(display==="volume"){paintVolume(ctx,width,height,dpr);return;}
 const bridge = drawingUnitBridge(view);
 const scheme = findScheme(state.project,state.schemeId);
-if (image && scheme && state.planShown !== false) {
+if (image && scheme && state.routingPlanShown === true) {
 const corners = [{ x:0,y:0 },{ x:1,y:0 },{ x:0,y:1 }].map(point => planFractionToMm(state.project,state.schemeId,point));
 if (corners.every(Boolean)) {
 const [a,b,c] = corners.map(point => bridge.toScreen(point));
@@ -105303,8 +105488,10 @@ if(display==="volume")for(const button of dock.querySelectorAll("[data-routing-p
 note.textContent = display==="volume" ? words.volumeHint :notice || (appAllows("editRouting",state) ? words.draft + " " + words.editHint :words.readonly);
 if (!views.has(viewKey) && display==="plan") requestAnimationFrame(fit);
 const scheme = findScheme(state.project,state.schemeId);
-if (imageKey !== scheme?.imageId) {
-imageKey = scheme?.imageId;
+const underlayId = state.routingPlanShown === true ? scheme?.imageId :undefined;
+if (imageKey !== underlayId) {
+imageKey = underlayId;
+image?.close();
 image = null;
 const requested = imageKey;
 if (requested) getImage(requested).then(blob => blob ? createImageBitmap(blob) :null).then(bitmap => { if (imageKey === requested) { image = bitmap; paint(); } else bitmap?.close(); }).catch(() => {});
@@ -105475,7 +105662,7 @@ new MutationObserver(() => { if (getState().screen === "routing") render(); }).o
 simWatch(()=>{if(getState().screen==="routing" && display==="volume")paint();});
 volumeParamsWatch(()=>{volumeProject=null;if(getState().screen==="routing" && display==="volume")paint();});
 document.addEventListener("routing-issue",event=>{if(getState().screen==="routing")focusIssue(event.detail);});
-subscribe((state,changed) => { if ("project" in changed || "screen" in changed || "schemeId" in changed) stopVolumeNavigation(); if (["project","screen","schemeId","routingSelection","layout","measuring","planShown","drawingShown","markLabelsShown"].some(key => key in changed)) render(changed); });
+subscribe((state,changed) => { if ("project" in changed || "screen" in changed || "schemeId" in changed) stopVolumeNavigation(); if (["project","screen","schemeId","routingSelection","layout","measuring","routingPlanShown","drawingShown","markLabelsShown"].some(key => key in changed)) render(changed); });
 render();
 }
 registerPanel(PANEL_IDS.screenRouting,mountRouting);
@@ -112439,6 +112626,7 @@ const state = getState();
 const sizes = projectViewSizes(state.project);
 const screen = state.screen;
 const drawing = screen === "drawing";
+const routing = screen === "routing";
 const plan = screen === "scheme";
 const spot = drawing ? workshopPlacement(state.project,state.schemeId) :null;
 const planOff = Boolean(spot) && spot.kind !== "ready";
@@ -112470,10 +112658,8 @@ uiEl("label",{ class:"tools__field tools__field--check",title:strings.tools.guid
 toolsGuidesCheck(state,setState),
 uiEl("span",{ text:strings.tools.guides }),
 ]),
-layerRow(state,"planShown",PLAN_SETTING,strings.tools.planLayer,strings.tools.planLayerHint,{
-off:planOff,
-reason:planReason,
-}),
+layerRow(state,routing ? ROUTING_PLAN_SETTING :"planShown",routing ? ROUTING_PLAN_SETTING :PLAN_SETTING,
+strings.tools.planLayer,strings.tools.planLayerHint,{ off:planOff,reason:planReason,shownByDefault:!routing }),
 drawing && spot && spot.kind === "noScale" && workshopViewReady()
 ? uiButton(strings.workshop.calibrate,{
 class:"ui-btn ui-btn--wide",
@@ -112523,6 +112709,7 @@ if (
 "project" in changed ||
 "guidesShown" in changed ||
 "planShown" in changed ||
+"routingPlanShown" in changed ||
 "drawingShown" in changed ||
 "gridShown" in changed ||
 "gridSnap" in changed ||

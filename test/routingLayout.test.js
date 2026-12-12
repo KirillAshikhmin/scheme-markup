@@ -211,12 +211,86 @@ test('автоматический выход разводит кабели вн
   assert.equal(saved.points[0].x, 0, 'автоматический показ не меняет расчёт от заданного ввода');
 });
 
+test('автоматический выход соблюдает сохранённый зазор без лишней смены полосы', () => {
+  for (const gapMm of [0, 2, 5, 8]) {
+    const { project, geometry } = verticalExitFixture({ width: 100 });
+    project.routingSegments[1].layout.gapMm = gapMm;
+    const before = structuredClone(project);
+    const exits = routingPreviewCabinetExits(project, geometry);
+    assert.deepEqual(exits.problems, []);
+    const other = routingLaidCablePath(project, 'other', geometry, { auto: true });
+    const wire = routingLaidCablePath(project, 'wire', geometry, { auto: true });
+    assert.ok(other.points.every(point => Math.abs(point.x - 5) < 1e-6),
+      'первый кабель сразу продолжает сохранённую полосу, gap=' + gapMm);
+    assert.ok(wire.points.every(point => Math.abs(point.x - (15 + gapMm)) < 1e-6),
+      'второй кабель не получает придуманный переход, gap=' + gapMm);
+    assert.deepEqual(project, before, 'предпросмотр не переписывает объект');
+  }
+});
+
+test('выход вдоль ширины щита сохраняет плотность ряда без лишнего перестроения', () => {
+  for (const gapMm of [0, 2, 5, 8]) for (const turnDeg of [0, 90, 180, 270]) for (const reverse of [false, true]) {
+    const { project, geometry } = verticalExitFixture();
+    project.routingSegments[1].layout.gapMm = gapMm;
+    geometry.segments[1].points = [{ x: 0, y: 0, z: 2700 }, { x: 1000, y: 0, z: 2700 }];
+    project.schemeObjects[0].turnDeg = turnDeg;
+    const angle = turnDeg * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle);
+    for (const segment of geometry.segments) {
+      segment.points = segment.points.map(p => ({ ...p, x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos }));
+      if (reverse) {
+        segment.points.reverse();
+        [segment.fromNodeId, segment.toNodeId] = [segment.toNodeId, segment.fromNodeId];
+      }
+    }
+    if (reverse) {
+      for (const segment of project.routingSegments)
+        [segment.fromNodeId, segment.toNodeId] = [segment.toNodeId, segment.fromNodeId];
+      for (const cable of project.routingCables) for (const step of cable.walk) step.reverse = true;
+      project.routingSegments[1].layout.side = 'right';
+    }
+    const before = structuredClone(project);
+    const preview = routingPreviewCabinetExits(project, geometry);
+    assert.deepEqual(preview.problems, []);
+    for (const [id, expectedY] of [['other', 5], ['wire', 15 + gapMm]]) {
+      const path = routingLaidCablePath(project, id, geometry, { auto: true });
+      assert.ok(path.points.every(point => Math.abs(-point.x * sin + point.y * cos - expectedY) < 1e-6),
+        `${id}: подъём сразу продолжает полосу без S-перехода, gap=${gapMm}, turn=${turnDeg}, reverse=${reverse}`);
+    }
+    assert.deepEqual(project, before);
+  }
+});
+
+test('нулевой просвет ряда не убирает разделение силы и DALI на выходе', () => {
+  const { project, geometry } = verticalExitFixture();
+  project.routingSegments[1].layout.gapMm = 0;
+  project.routingLines = [{ id: 'power', system: 'power' }, { id: 'dali', system: 'dali' }];
+  project.routingCables[0].roles = [{ lineId: 'power' }];
+  project.routingCables[1].roles = [{ lineId: 'dali' }];
+  geometry.segments[1].points = [{ x: 0, y: 0, z: 2700 }, { x: 1000, y: 0, z: 2700 }];
+  const before = structuredClone(project);
+  const starts = project.routingCables.map(c => routingLaidCablePath(project, c.id, geometry, { auto: true }).points[0]);
+  assert.ok(Math.hypot(starts[0].x - starts[1].x, starts[0].y - starts[1].y) >= 15 - 1e-6,
+    'разные системы сохраняют минимум 5 мм между оболочками');
+  assert.deepEqual(project, before);
+});
+
+test('плотный выход в тесном щите не получает фиктивный дефицит 5 мм', () => {
+  const { project, geometry } = verticalExitFixture({ width: 20 });
+  project.routingSegments[1].layout.gapMm = 0;
+  const preview = routingPreviewCabinetExits(project, geometry);
+  assert.deepEqual(preview.problems, []);
+  assert.equal(preview.exits.size, 2);
+  const starts = project.routingCables.map(cable =>
+    routingLaidCablePath(project, cable.id, geometry, { auto: true }).points[0].x).sort((a, b) => a - b);
+  assert.deepEqual(starts, [-5, 5], 'оболочки соприкасаются и помещаются внутри 20 мм');
+});
+
 test('сохранённый порядок выхода важнее автоматического; тесный щит не выдумывает место', () => {
   const savedFixture = verticalExitFixture({ firstLayout: { rows: [['wire', 'other']], gapMm: 5, side: 'left' } });
   const saved = routingLaidCablePath(savedFixture.project, 'wire', savedFixture.geometry, { auto: true });
   const savedForCalculation = routingLaidCablePath(savedFixture.project, 'wire', savedFixture.geometry);
-  assert.equal(saved.points[0].x, savedForCalculation.points[0].x, 'показ не переносит сохранённый узел относительно расчёта');
-  assert.equal(saved.points[0].x, 0, 'кабель начинается в записанном узле');
+  assert.equal(savedForCalculation.points[0].x, 0, 'старый расчёт по записанному узлу не меняется');
+  assert.equal(saved.points[0].x, 5, 'физический auto-показ сохраняет явно заданную первую полосу');
   const tightFixture = verticalExitFixture({ width: 20 });
   const tight = routingLaidCablePath(tightFixture.project, 'wire', tightFixture.geometry, { auto: true });
   assert.equal(tight.points[0].x, 0, 'предварительное смещение не может выйти за ширину корпуса');
@@ -377,7 +451,8 @@ test('частично сохранённые выводы не выглядят
   const preview = routingPreviewCabinetExits(project, geometry);
   assert.ok(preview.problems.some(issue => issue.code === 'partialSaved'), 'смешанный сохранённый и автоматический порядок требует решения');
   assert.equal(preview.exits.size, 0, 'чужие сохранённые позиции нельзя менять без решения пользователя');
-  assert.equal(routingLaidCablePath(project, 'wire', geometry, { auto: true }).points[0].x, 0);
+  assert.equal(routingLaidCablePath(project, 'wire', geometry, { auto: true }).points[0].x, 5, 'явное место показано, но соседний банк не объявлен проверенным');
+  assert.equal(routingLaidCablePath(project, 'wire', geometry).points[0].x, 0, 'старый расчёт не меняется');
 });
 
 test('закреплённый подъём нельзя переносить предварительной раскладкой', () => {
@@ -518,7 +593,21 @@ for (const sign of [-1, 1]) test(`после подъёма вдоль щита 
     paths.push(points);
     assert.ok(points.slice(1).every((point, index) => (point.x - points[index].x) * sign >= -1e-6), `кабель ${id} не разворачивается назад`);
     assert.ok(Math.abs(points.at(-1).x - 1000 * sign) < 1e-6, 'сохранённый конец остаётся на месте');
-    assert.deepEqual(path.bendProblems, [], 'длинного прямого участка хватает для плавного перехода');
+    if (sign === -1 && id === 'signal2') {
+      assert.deepEqual(path.bendProblems, [], 'осевой выход скругляется полным паспортным радиусом');
+      const arc = points.filter(point => point.z > 2670 && point.z < 2700);
+      assert.ok(arc.length >= 8);
+      for (const point of arc) {
+        assert.ok(Math.abs(Math.hypot(point.x + 22.5, point.z - 2670) - 30) < 1e-6);
+        assert.equal(point.y, -20, 'дуга остаётся в собственной полосе');
+      }
+    } else {
+      assert.equal(path.bendProblems.length, 1, 'наклонный пространственный стык остаётся диагностикой');
+      assert.equal(path.bendProblems[0].reason, 'spatialBend');
+      assert.equal(path.bendProblems[0].point.z, 2700);
+      assert.equal(path.bendProblems[0].requiredMm, 30);
+      assert.equal(path.bendProblems[0].drawnMm, 0);
+    }
   }
   for (let distance = 20; distance < 800; distance += 10) {
     const heightAt = points => {

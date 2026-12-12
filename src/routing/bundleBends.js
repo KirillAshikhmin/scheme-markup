@@ -20,10 +20,19 @@ export function routingConcentricBendRadii(rows, options = {}) {
     ids.add(row.cableId);
   }
   const sign = turn === 'left' ? 1 : -1;
-  let axisRadiusMm = -Infinity;
-  for (const row of rows) axisRadiusMm = Math.max(axisRadiusMm, Math.max(row.minimumMm, visualMinimumMm) + sign * row.offsetMm);
-  const radii = rows.map(row => ({ cableId: row.cableId, radiusMm: axisRadiusMm - sign * row.offsetMm }));
+  // Отсчёт от первого кабеля сохраняет точность для мировых координат
+  // подготовленных вершин: большой общий сдвиг не меняет радиусы пучка.
+  const reference = rows[0].offsetMm;
+  const offsets = rows.map(row => sign * (row.offsetMm - reference));
+  if (!offsets.every(Number.isFinite)) return { complete: false, reason: 'input' };
+  let commonRadiusMm = -Infinity;
+  for (const [i, row] of rows.entries()) commonRadiusMm = Math.max(commonRadiusMm, Math.max(row.minimumMm, visualMinimumMm) + offsets[i]);
+  const axisRadiusMm = commonRadiusMm + sign * reference;
+  if (!Number.isFinite(axisRadiusMm)) return { complete: false, reason: 'input' };
+  const radii = rows.map((row, i) => ({ cableId: row.cableId,
+    radiusMm: Math.max(row.minimumMm, visualMinimumMm, commonRadiusMm - offsets[i]) }));
+  if (radii.some(value => !Number.isFinite(value.radiusMm) || value.radiusMm < 0)) return { complete: false, reason: 'input' };
   if (radii.some((value, i) => value.radiusMm > rows[i].beforeMm + 1e-6 || value.radiusMm > rows[i].afterMm + 1e-6))
-    return { complete: false, reason: 'insufficientSpace' };
+    return { complete: false, reason: 'insufficientSpace', radii };
   return { complete: true, radii };
 }

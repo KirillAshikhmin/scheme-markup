@@ -16,6 +16,7 @@ import {
   MARK_LABELS_SETTING,
   OBJECTS_SETTING,
   PLAN_SETTING,
+  ROUTING_PLAN_SETTING,
   SCHEME_FONT_SETTING,
   appAllows,
   PANEL_IDS,
@@ -742,6 +743,7 @@ export function createSizesFields(api) {
     // показываются они тогда, когда им есть что сделать.
     const screen = state.screen;
     const drawing = screen === "drawing";
+    const routing = screen === "routing";
     const plan = screen === "scheme";
     // Подложку в чертёж не положить без масштаба — и это не решение, а
     // арифметика: миллиметру не от чего считаться в пикселях плана. Отметка в
@@ -788,10 +790,8 @@ export function createSizesFields(api) {
       ]),
       // Подложка и чертёж — два слоя, и **одна отметка на оба поля** (таск
       // 187): прежде в чертеже работала своя пара галок, а эта молчала.
-      layerRow(state, "planShown", PLAN_SETTING, strings.tools.planLayer, strings.tools.planLayerHint, {
-        off: planOff,
-        reason: planReason,
-      }),
+      layerRow(state, routing ? ROUTING_PLAN_SETTING : "planShown", routing ? ROUTING_PLAN_SETTING : PLAN_SETTING,
+        strings.tools.planLayer, strings.tools.planLayerHint, { off: planOff, reason: planReason, shownByDefault: !routing }),
       // Две двери рядом с погашенной подложкой: уйти на план за масштабом и
       // привязать чертёж к подложке. Показываются ровно тогда, когда им есть
       // что сделать, — и только если поверхность чертежа уже собрана.
@@ -878,6 +878,7 @@ export function createSizesFields(api) {
       "project" in changed ||
       "guidesShown" in changed ||
       "planShown" in changed ||
+      "routingPlanShown" in changed ||
       "drawingShown" in changed ||
       "gridShown" in changed ||
       "gridSnap" in changed ||
