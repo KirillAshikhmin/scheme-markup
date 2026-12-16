@@ -1,3 +1,4 @@
+import { wallBodyGeometry } from "../wallBodyGeometry.js";
 import {resolveOpeningSections} from "../openingSections.js";
 // «Объём»: пол, потолок, вещи чертежа, лестница, этажи стопкой, двусвет и
 // потолок под его дырой.
@@ -188,7 +189,8 @@ export function volumeClimateGeometry(project) {
       const found = list.find((room) => volumePointInside(point, room.pointsMm));
       return found ? found.roomId : null;
     };
-    for (const wall of wallsOnScheme(project, scheme.id)) {
+    for (const sourceWall of wallsOnScheme(project, scheme.id)) {
+      const wall = wallBodyGeometry(sourceWall);
       const vectors = wallVectors(wall);
       if (!vectors) continue;
       const half = Number(wall.thicknessMm) / 2;
@@ -1181,12 +1183,14 @@ export function volumeSlabFaces(points, topMm, out = []) {
  * стене дыру шириной в себя.
  */
 export function volumeWallCovers(wall, uppers) {
+  wall = wallBodyGeometry(wall);
   const vectors = wallVectors(wall);
   if (!vectors) return [];
   const half = Number(wall.thicknessMm) / 2;
   const limit = Math.cos(VOLUME_WALL_SAME_DEG * DEG);
   const spans = [];
-  for (const up of uppers || []) {
+  for (const sourceUp of uppers || []) {
+    const up = wallBodyGeometry(sourceUp);
     const other = wallVectors(up);
     if (!other) continue;
     if (Math.abs(vectors.u.x * other.u.x + vectors.u.y * other.u.y) < limit) continue;

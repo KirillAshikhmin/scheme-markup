@@ -8074,7 +8074,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5152537;
+    var PAGE_BYTES = 5157400;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -8582,6 +8582,23 @@ transition: opacity 0.18s ease;
     </div>
     <script>
 (function () {
+function wallBodyGeometry(wall){
+const offset = Number(wall && wall.thicknessOffsetMm)|| 0;
+if(!offset)return wall;
+const dx = Number(wall.bMm.x)- Number(wall.aMm.x);
+const dy = Number(wall.bMm.y)- Number(wall.aMm.y);
+const length = Math.hypot(dx,dy);
+if(!(length > 0))return wall;
+const x = dy / length * offset;
+const y = -dx / length * offset;
+const { thicknessOffsetMm,...body } = wall;
+return {
+...body,
+aMm:{ x:Number(wall.aMm.x)+ x,y:Number(wall.aMm.y)+ y },
+bMm:{ x:Number(wall.bMm.x)+ x,y:Number(wall.bMm.y)+ y },
+};
+}
+
 const mountingFinite = value => typeof value === "number" && Number.isFinite(value);
 const mountingNumber = value => mountingFinite(value)? value:null;
 const mountingObject = value => !!value && typeof value === "object" && !Array.isArray(value);
@@ -8780,6 +8797,7 @@ if(value.span.kind==="betweenWalls")for(const end of[value.span.start,value.span
 return(value.connectionPointId==null||typeof value.connectionPointId==="string")&&(value.nicheHost==null||typeof value.nicheHost==="string");
 }
 function curtainWallEnd(wall,face,origin,direction,midpoint){
+wall=wallBodyGeometry(wall);
 if(!wall)return null;
 const dx=wall.bMm.x-wall.aMm.x,dy=wall.bMm.y-wall.aMm.y,l=Math.hypot(dx,dy);if(!l)return null;
 const u={x:dx/l,y:dy/l},n={x:-dy/l,y:dx/l};
@@ -9012,6 +9030,7 @@ areaMm2:opening.widthMm*opening.heightMm*(r.bounds.u1-r.bounds.u0)*(r.bounds.v1-
 return {sections,openableAreaMm2:issues.length?null:sections.filter(s=>s.operation!=="fixed").reduce((n,s)=>n+s.areaMm2,0),issues};
 }
 function openingSectionLeaf(wall,opening,row,open){
+wall = wallBodyGeometry(wall);
 const section=resolveOpeningSections(opening,[row]).sections[0];
 if(!section)return null;
 const dx=wall.bMm.x-wall.aMm.x,dy=wall.bMm.y-wall.aMm.y,l=Math.hypot(dx,dy);
@@ -16586,6 +16605,11 @@ toolOpeningsHint:"Поставить окно, дверь, проём или а�
 toolObjects:"Объекты",
 toolObjectsHint:"Поставить на пол радиатор, столешницу, колонну: клик — прямоугольник по умолчанию, полоса рисуется цепочкой",
 thickness:"Толщина, мм",
+thicknessSide:"Куда менять толщину",
+thicknessCenter:"Симметрично",
+thicknessLeft:"Влево от {from} → {to}",
+thicknessRight:"Вправо от {from} → {to}",
+thicknessSideHint:"Выберите сторону перед изменением толщины. Противоположная грань останется на месте. Для выступа на части стены сначала разделите её.",
 thicknessNew:"Толщина новых стен, мм",
 remove:"Удалить",
 wallLength:"Длина, мм",
@@ -28466,6 +28490,7 @@ return outline ? outline.roomId:null;
 }
 const WALL_PLACE_PROBE_MM = 150;
 function wallPlaceBands(walls){
+walls =(walls ||[]).map(wallBodyGeometry);
 const bands =[];
 for(const wall of walls ||[]){
 const vectors = wallVectors(wall);
@@ -28904,13 +28929,15 @@ function wallLengthMm(wall){
 if(!wall || !wall.aMm || !wall.bMm)return 0;
 return Math.round(Math.hypot(Number(wall.bMm.x)- Number(wall.aMm.x),Number(wall.bMm.y)- Number(wall.aMm.y)));
 }
-function addWall(project,{ schemeId,aMm,bMm,thicknessMm } = {}){
+function addWall(project,{ schemeId,aMm,bMm,thicknessMm,thicknessOffsetMm = 0 } = {}){
 requireScheme(project,schemeId);
 const a = drawingPointMm(aMm);
 const b = drawingPointMm(bMm);
 if(a.x === b.x && a.y === b.y)throw modelError("wallPointsSame");
 const mint = idMint(project);
 const wall = { id:mint.next("walls"),schemeId,aMm:a,bMm:b,thicknessMm:wallThicknessMm(thicknessMm)};
+const offset = wallThicknessOffsetValue(thicknessOffsetMm);
+if(offset)wall.thicknessOffsetMm = offset;
 return {
 project:withProject(project,{ walls:[...wallsOf(project),wall],counters:mint.counters }),
 wall,
@@ -28943,6 +28970,11 @@ const next = { ...current };
 if(Object.prototype.hasOwnProperty.call(patch,"aMm"))next.aMm = drawingPointMm(patch.aMm);
 if(Object.prototype.hasOwnProperty.call(patch,"bMm"))next.bMm = drawingPointMm(patch.bMm);
 if(Object.prototype.hasOwnProperty.call(patch,"thicknessMm"))next.thicknessMm = wallThicknessMm(patch.thicknessMm);
+if(Object.prototype.hasOwnProperty.call(patch,"thicknessOffsetMm")){
+const offset = wallThicknessOffsetValue(patch.thicknessOffsetMm);
+if(offset)next.thicknessOffsetMm = offset;
+else delete next.thicknessOffsetMm;
+}
 if(next.aMm.x === next.bMm.x && next.aMm.y === next.bMm.y)throw modelError("wallPointsSame");
 const length = wallLengthMm(next);
 for(const opening of openingsInWall(project,wallId)){
@@ -28950,6 +28982,28 @@ checkOpeningFits(opening,length);
 }
 const walls = wallsOf(project).map((wall)=>(wall.id === wallId ? next:wall));
 return { project:withProject(project,{ walls }),wall:next };
+}
+function migrateWallThicknessOffsets(project){
+for(const wall of wallsOf(project)){
+if(!Object.prototype.hasOwnProperty.call(wall,"thicknessOffsetMm"))continue;
+if(typeof wall.thicknessOffsetMm !== "number")throw modelError("drawingMmInvalid");
+wallThicknessOffsetValue(wall.thicknessOffsetMm);
+}
+return project;
+}
+function wallThicknessOffsetValue(value){
+if(!Number.isFinite(value)|| Math.abs(value)> DRAWING_MM_MAX || !Number.isInteger(value * 2))throw modelError("drawingMmInvalid");
+return value || 0;
+}
+function setWallThickness(project,wallId,value,side = "center"){
+const wall = requireWall(project,wallId);
+const thickness = wallThicknessMm(value);
+if(!["center","left","right"].includes(side))throw modelError("drawingMmInvalid");
+if(thickness === wall.thicknessMm)return { project,changed:false };
+const delta = thickness - wall.thicknessMm;
+const offset =(Number(wall.thicknessOffsetMm)|| 0)+(side === "left" ? delta / 2:side === "right" ? -delta / 2:0);
+wallThicknessOffsetValue(offset);
+return { project:updateWall(project,wallId,{ thicknessMm:thickness,thicknessOffsetMm:offset }).project,changed:true };
 }
 function deleteWall(project,wallId){
 const wall = requireWall(project,wallId);
@@ -30365,6 +30419,7 @@ const answer = wallSideCeiling(wall,vectors,held,side === "right" ? -1:1);
 return answer.spoke ? answer.parts:null;
 }
 function wallSideCeiling(wall,vectors,held,sign){
+wall = wallBodyGeometry(wall);
 const { u,n,len } = vectors;
 const half = Number(wall.thicknessMm)/ 2;
 const at =(along,across)=>({
@@ -30867,6 +30922,7 @@ if(named.length === 1)return named[0].side;
 return "left";
 }
 function wallAlongOf(wall,points){
+wall = wallBodyGeometry(wall);
 const vectors = wallVectors(wall);
 if(!vectors)return null;
 const half = Number(wall.thicknessMm)/ 2;
@@ -30983,7 +31039,7 @@ const point = wallSideProbe(project,wallId,side,alongMm);
 return wall && point ? roomAtPoint(project,wall.schemeId,point):null;
 }
 function wallSideProbe(project,wallId,side,alongMm){
-const wall = findWall(project,wallId);
+const wall = wallBodyGeometry(findWall(project,wallId));
 const vectors = wallVectors(wall);
 if(!wall || !vectors)return null;
 const away =(side === "right" ? -1:1)*(Number(wall.thicknessMm)/ 2 + WALL_ROOM_PROBE_MM);
@@ -31015,7 +31071,7 @@ const second = sideAlong(lengthMm,toMm,side);
 return { fromMm:Math.min(first,second),toMm:Math.max(first,second)};
 }
 function wallObjectsOn(project,wallId,side){
-const wall = findWall(project,wallId);
+const wall = wallBodyGeometry(findWall(project,wallId));
 const vectors = wallVectors(wall);
 if(!wall || !vectors)return[];
 const half = Number(wall.thicknessMm)/ 2;
@@ -31053,7 +31109,7 @@ const WALL_CROSS_MIN_DEG = 15;
 const WALL_CROSS_OUT_MM = 0.5;
 const WALL_CROSS_REACH_MM = 100;
 function wallCrossings(project,wallId,side){
-const wall = findWall(project,wallId);
+const wall = wallBodyGeometry(findWall(project,wallId));
 const vectors = wallVectors(wall);
 if(!wall || !vectors)return[];
 const view = WALL_SIDES.includes(side)? side:"left";
@@ -31063,7 +31119,8 @@ const limit = Math.sin((WALL_CROSS_MIN_DEG * Math.PI)/ 180);
 const face = view === "left" ? half:-half;
 const named = wallNaming(project,wall.schemeId).walls;
 const found =[];
-for(const other of wallsOnScheme(project,wall.schemeId)){
+for(const sourceOther of wallsOnScheme(project,wall.schemeId)){
+const other = wallBodyGeometry(sourceOther);
 if(other.id === wallId)continue;
 const cross = wallVectors(other);
 if(!cross)continue;
@@ -31377,6 +31434,7 @@ function flipSwing(value){
 return value === "right" ? "left":"right";
 }
 function wallSideFaceMm(wall,side){
+wall = wallBodyGeometry(wall);
 const vectors = wallVectors(wall);
 if(!wall || !vectors)return null;
 const away =(side === "right" ? -1:1)*(Number(wall.thicknessMm)/ 2);
@@ -34140,7 +34198,7 @@ const turn=Math.atan2(-normal.x,normal.y)*180/Math.PI;
 return {hostValid:true,hostFrame:mountingFrame(origin,turn),hostTurnDeg:turn,surfaceNormal:normal};
 }
 const opening=h.kind==="opening"?findOpening(project,h.id):null;
-const wall=findWall(project,opening?.wallId||h.id);
+const wall=wallBodyGeometry(findWall(project,opening?.wallId||h.id));
 if(!wall||wall.schemeId!==entity.schemeId||h.kind==="opening"&&!opening)return {hostValid:false,hostFrame:null};
 if(h.sectionId&&!(project.openingSections||[]).some(s=>s.id===h.sectionId&&s.openingId===opening?.id))return {hostValid:false,hostFrame:null};
 const turn=Math.atan2(wall.bMm.y-wall.aMm.y,wall.bMm.x-wall.aMm.x)*180/Math.PI;
@@ -36134,6 +36192,7 @@ Array.isArray(value.marks)
 );
 }
 function migrateProject(loaded,options = {}){
+migrateWallThicknessOffsets(loaded);
 const version = Number(loaded.formatVersion);
 if(!Number.isFinite(version)|| version < 1)throw fileError("foreignProject");
 if(version > FORMAT_VERSION_MAX){
@@ -38033,7 +38092,7 @@ const floor = id => {
 const datum = project.routingSettings?.floorDatums?.find(item => item.schemeId === id);
 return { baseMm:datum?.baseMm ?? null,slabMm:datum?.slabMm ?? null,alignment:routingFloorStamp(project,id),heightMm:wallHeightOf(project,{ schemeId:id })};
 };
-return routingInputStamp({ geometry:g,wall:wall ? { schemeId:wall.schemeId,aMm:wall.aMm,bMm:wall.bMm,thicknessMm:wall.thicknessMm,heightMm:wall.heightMm ?? wallHeightOf(project,wall)}:null,from:floor(constraint.schemeId),to:g.toSchemeId ? floor(g.toSchemeId):null });
+return routingInputStamp({ geometry:g,wall:wall ? { schemeId:wall.schemeId,aMm:wall.aMm,bMm:wall.bMm,thicknessMm:wall.thicknessMm,...(wall.thicknessOffsetMm ? { thicknessOffsetMm:wall.thicknessOffsetMm }:{}),heightMm:wall.heightMm ?? wallHeightOf(project,wall)}:null,from:floor(constraint.schemeId),to:g.toSchemeId ? floor(g.toSchemeId):null });
 }
 function routingClosestPoint(point,a,b){
 const d = { x:b.x - a.x,y:b.y - a.y,z:b.z - a.z };
@@ -38246,6 +38305,7 @@ if(point.z > low + ROUTING_EPS_MM && point.z < high - ROUTING_EPS_MM)return true
 return false;
 }
 function routingWallPolygon(wall){
+wall = wallBodyGeometry(wall);
 const a = wall.aMm;const b = wall.bMm;const len = Math.hypot(b.x - a.x,b.y - a.y);
 if(!(len > 0))return[];
 const x =(b.y - a.y)/ len * wall.thicknessMm / 2;const y =(a.x - b.x)/ len * wall.thicknessMm / 2;
@@ -38320,7 +38380,7 @@ const passageProblems = new Map();
 for(const c of constraints.filter(c => c.kind === "passage")){
 let code = null;
 const ends = routingPassageWorld(project,c,geometry.surfaces);
-const wall =(project.walls ||[]).find(w => w.id === c.geometry.wallId);
+const wall = wallBodyGeometry((project.walls ||[]).find(w => w.id === c.geometry.wallId));
 if(!ends.entry || !ends.exit)code = "position";
 else if(c.geometry.wallId){
 if(!wall || wall.schemeId !== c.schemeId)code = "passageHost";
@@ -42230,6 +42290,7 @@ const DRAWING_ACTIVE = "#1f6feb";
 const DRAWING_BAD = "#d1242f";
 const DRAWING_CAPTION = "#57606a";
 function drawingOpeningSpan(wall,opening){
+wall = wallBodyGeometry(wall);
 const vectors = wallVectors(wall);
 if(!vectors || !opening)return null;
 const at = Number(opening.atMm)|| 0;
@@ -42241,6 +42302,7 @@ y:wall.aMm.y + vectors.u.y * distance,
 return { from:point(at),to:point(at + width),u:vectors.u,n:vectors.n,len:vectors.len,width };
 }
 function drawingDoorLeaves(wall,opening){
+wall = wallBodyGeometry(wall);
 const span = drawingOpeningSpan(wall,opening);
 if(!span || !(span.width > 0))return[];
 const motion = openingMotionOf(opening.kind);
@@ -42303,6 +42365,7 @@ inWall:motion === "pocket",
 ];
 }
 function drawingDoorLeaf(wall,opening){
+wall = wallBodyGeometry(wall);
 const leaves = drawingDoorLeaves(wall,opening);
 return leaves.length > 0 ? leaves[0]:null;
 }
@@ -42500,7 +42563,7 @@ const ends = options.wallAt ? options.wallAt(wall):wall;
 for(const opening of byWall.get(wall.id)||[]){
 const shown = options.openingAt ? options.openingAt(opening):opening;
 const live = Boolean(active && active.kind === "opening" && active.id === opening.id);
-if(live)activeOpening = { wall:ends,opening:shown };
+if(live)activeOpening = { wall:wallBodyGeometry(ends),opening:shown };
 drawDrawingOpening(ctx,bridge,ends,shown,{ active:live });
 }
 }
@@ -42580,6 +42643,7 @@ ctx.restore();
 }
 const DRAWING_LOW_WALL_DASH =[5,3];
 function drawDrawingWall(ctx,bridge,wall,active){
+wall = wallBodyGeometry(wall);
 const from = bridge.toScreen(wall.aMm);
 const to = bridge.toScreen(wall.bMm);
 const width = Math.max(1,Number(wall.thicknessMm)* bridge.pxPerMm);
@@ -42640,6 +42704,7 @@ ctx.lineTo(to.x,to.y);
 ctx.stroke();
 }
 function drawDrawingOpening(ctx,bridge,wall,opening,options = {}){
+wall = wallBodyGeometry(wall);
 const span = drawingOpeningSpan(wall,opening);
 if(!span)return;
 const half = Math.max(1,(Number(wall.thicknessMm)* bridge.pxPerMm)/ 2);
@@ -42751,6 +42816,7 @@ ctx.setLineDash([]);
 }
 }
 function drawDrawingSlider(ctx,bridge,wall,opening,leaf,colour,glazed,frame){
+wall = wallBodyGeometry(wall);
 const head = bridge.toScreen(leaf.hinge);
 const tail = bridge.toScreen(leaf.closed);
 const dx = tail.x - head.x;
@@ -51760,6 +51826,7 @@ return faces;
 const VOLUME_GLASS_LIGHT_MM = 1e6;
 const VOLUME_GLASS_PIECE_MM = 50;
 function volumeLightOpenings(project,wall,rooms = null){
+wall = wallBodyGeometry(wall);
 if(!wallGlassOf(wall))return openingsInWall(project,wall.id);
 const vectors = wallVectors(wall);
 if(!vectors)return[];
@@ -51914,11 +51981,11 @@ const sideThere = volumeMiterSide(side,here.n,here.away,there.n,there.away);
 if(sideThere === 0)return null;
 const turn = here.away.x * there.away.y - here.away.y * there.away.x;
 if(Math.abs(turn)< VOLUME_MITER_EPS)return null;
-const from = { x:here.n.x * side * here.half,y:here.n.y * side * here.half };
-const to = { x:there.n.x * sideThere * there.half,y:there.n.y * sideThere * there.half };
+const from = { x:here.n.x *(side * here.half +(here.offset || 0)),y:here.n.y *(side * here.half +(here.offset || 0))};
+const to = { x:there.n.x *(sideThere * there.half +(there.offset || 0)),y:there.n.y *(sideThere * there.half +(there.offset || 0))};
 const gap = { x:to.x - from.x,y:to.y - from.y };
 const reach =(gap.x * there.away.y - gap.y * there.away.x)/ turn;
-const limit = VOLUME_MITER_MAX * here.half;
+const limit = VOLUME_MITER_MAX *(here.half + Math.abs(here.offset || 0)+ Math.abs(there.offset || 0));
 return Math.max(-limit,Math.min(limit,reach));
 }
 function volumeWallMiters(walls,heightOf =()=> 0){
@@ -51946,6 +52013,7 @@ return miters.get(id);
 const faceOf =(item,end)=>({
 n:item.vectors.n,
 half:item.half,
+offset:Number(item.wall.thicknessOffsetMm)|| 0,
 away:end === "a" ? item.vectors.u:{ x:-item.vectors.u.x,y:-item.vectors.u.y },
 });
 for(const ends of atCorner.values()){
@@ -51976,6 +52044,7 @@ seatOf(two.index)[two.end === "a" ? "start":"end"]= second;
 return miters;
 }
 function volumeWallFaces(wall,openings,heightMm,out =[],openDoorIds = null,miter = null,rooms = null,profile = null){
+wall = wallBodyGeometry(wall);
 const vectors = wallVectors(wall);
 if(!vectors || !(heightMm > 0))return out;
 if(profile && profile.length > 0)return volumeWallSloped(wall,openings,heightMm,out,openDoorIds,miter,rooms,profile);
@@ -52312,6 +52381,7 @@ if(face.both)face.backRoom =(central ? roomOf(-sign):own)|| "";
 const VOLUME_SIDE_CENTRE_MM = 1;
 const VOLUME_SIDE_GAP_MM = 600;
 function volumeSideStops(wall,side,rooms){
+wall = wallBodyGeometry(wall);
 if(!rooms || rooms.length === 0)return[];
 const vectors = wallVectors(wall);
 if(!vectors)return[];
@@ -52365,6 +52435,7 @@ else merged.push({ ...part });
 return merged.length > 0 ? merged:[{ fromMm,toMm,room:roomAt((fromMm + toMm)/ 2)}];
 }
 function volumeInnerSide(wall,rooms,alongMm){
+wall = wallBodyGeometry(wall);
 if(!Array.isArray(rooms)|| rooms.length === 0)return 0;
 const vectors = wallVectors(wall);
 if(!vectors)return 0;
@@ -52988,7 +53059,8 @@ lights.set(key,{ steps,light });
 return light;
 };
 const lightAt =(point)=> lightOf(roomAt(point),VOLUME_SUN_STEPS - 1);
-for(const wall of walls){
+for(const sourceWall of walls){
+const wall = wallBodyGeometry(sourceWall);
 const vectors = wallVectors(wall);
 if(!vectors)continue;
 const openings = volumeLightOpenings(project,wall,rooms);
@@ -53091,7 +53163,8 @@ continue;
 const e = { x:dx / len,y:dy / len };
 const m = { x:dy / len,y:-dx / len };
 let found = null;
-for(const wall of walls ||[]){
+for(const sourceWall of walls ||[]){
+const wall = wallBodyGeometry(sourceWall);
 const vectors = wallVectors(wall);
 if(!vectors)continue;
 if(Math.abs(vectors.u.x * e.x + vectors.u.y * e.y)< limit)continue;
@@ -53753,7 +53826,7 @@ const sizes = markSizes(project,mark);
 const heightMm = sizes.heightAboveFloor;
 if(heightMm === null && !sizesSaidNothing(sizes))continue;
 const binding = markWall(mark);
-const wall = binding ? findWall(project,binding.wallId):null;
+const wall = binding ? wallBodyGeometry(findWall(project,binding.wallId)):null;
 const vectors = wall ? wallVectors(wall):null;
 const side = wall && vectors ? markWallSideOn(project,mark,wall.id):null;
 const path = volumeMarkPathMm(project,mark);
@@ -54831,7 +54904,8 @@ const roomAt =(point)=> {
 const found = list.find((room)=> volumePointInside(point,room.pointsMm));
 return found ? found.roomId:null;
 };
-for(const wall of wallsOnScheme(project,scheme.id)){
+for(const sourceWall of wallsOnScheme(project,scheme.id)){
+const wall = wallBodyGeometry(sourceWall);
 const vectors = wallVectors(wall);
 if(!vectors)continue;
 const half = Number(wall.thicknessMm)/ 2;
@@ -55304,12 +55378,14 @@ normal:{ x:0,y:0,z:-1 },
 return out;
 }
 function volumeWallCovers(wall,uppers){
+wall = wallBodyGeometry(wall);
 const vectors = wallVectors(wall);
 if(!vectors)return[];
 const half = Number(wall.thicknessMm)/ 2;
 const limit = Math.cos(VOLUME_WALL_SAME_DEG * DEG);
 const spans =[];
-for(const up of uppers ||[]){
+for(const sourceUp of uppers ||[]){
+const up = wallBodyGeometry(sourceUp);
 const other = wallVectors(up);
 if(!other)continue;
 if(Math.abs(vectors.u.x * other.u.x + vectors.u.y * other.u.y)< limit)continue;
@@ -62355,7 +62431,7 @@ const here = floors[at];
 const above = floors[at + 1];
 if(!above)return {};
 const { dx,dy } = coverShift(at);
-const uppers = wallsOnScheme(project,above.schemeId).filter((wall)=> wallOwnHeightMm(wall)!== 0).map((wall)=>({
+const uppers = wallsOnScheme(project,above.schemeId).map(wallBodyGeometry).filter((wall)=> wallOwnHeightMm(wall)!== 0).map((wall)=>({
 aMm:{ x:Number(wall.aMm.x)+ dx,y:Number(wall.aMm.y)+ dy },
 bMm:{ x:Number(wall.bMm.x)+ dx,y:Number(wall.bMm.y)+ dy },
 thicknessMm:wall.thicknessMm,
@@ -62683,7 +62759,8 @@ land ? VOLUME_LAND_RGB:VOLUME_FLOOR_RGB,
 }
 const shadowBoxes =[];
 if(rooms.length > 0){
-for(const wall of walls){
+for(const sourceWall of walls){
+const wall = wallBodyGeometry(sourceWall);
 if(wallGlassOf(wall))continue;
 const vectors = wallVectors(wall);
 if(!vectors)continue;
@@ -62722,7 +62799,8 @@ core.maxY = Math.max(core.maxY,point.y + pad);
 }
 const windows = { north:false,east:false,south:false,west:false };
 const near = 700;
-for(const wall of walls){
+for(const sourceWall of walls){
+const wall = wallBodyGeometry(sourceWall);
 if(!openingsInWall(project,wall.id).some((opening)=> openingFamilyOf(opening.kind)=== "window"))continue;
 const ax = Number(wall.aMm.x);
 const ay = Number(wall.aMm.y);
@@ -62737,7 +62815,8 @@ if(Math.abs((ax + bx)/ 2 - core.maxX)< near)windows.east = true;
 }
 }
 let entry = null;
-for(const wall of walls){
+for(const sourceWall of walls){
+const wall = wallBodyGeometry(sourceWall);
 if(entry)break;
 const vectors = wallVectors(wall);
 if(!vectors)continue;
@@ -62892,7 +62971,8 @@ const profile = wallProfiles.get(wall.id);
 if(!profile)return wallHeights.get(wall.id)|| 0;
 return slopeProfileAt(profile,end === "b" ? profile[profile.length - 1].toMm:0);
 });
-for(const wall of walls){
+for(const sourceWall of walls){
+const wall = wallBodyGeometry(sourceWall);
 const covers = options.covers instanceof Map ? options.covers.get(wall.id):null;
 const openings = openingsInWall(project,wall.id);
 for(const opening of openings){
@@ -63089,7 +63169,7 @@ rooms,
 walls:wallBands,
 boundsMm:bounds,
 outsetMm:walls.reduce(
-(most,wall)=> Math.max(most,Number(wall.thicknessMm)/ 2 +(rooms.length > 0 ? VOLUME_FLOOR_LAP:0)),
+(most,wall)=> Math.max(most,Number(wall.thicknessMm)/ 2 + Math.abs(Number(wall.thicknessOffsetMm)|| 0)+(rooms.length > 0 ? VOLUME_FLOOR_LAP:0)),
 0,
 ),
 heightMm:schemeHeight.mm,
@@ -70324,6 +70404,7 @@ const along =((two.x - one.x)* two.dy -(two.y - one.y)* two.dx)/ den;
 return { x:one.x + one.dx * along,y:one.y + one.dy * along };
 }
 function roomTraceLines(walls,rings){
+walls =(walls ||[]).map(wallBodyGeometry);
 const lines =[];
 for(const wall of walls){
 const vectors = wallVectors(wall);
@@ -70415,7 +70496,7 @@ else out.push(point);
 return out;
 }
 function roomTraceRegion(scene){
-const walls =(scene && Array.isArray(scene.walls)? scene.walls:[]).filter((wall)=> wallVectors(wall));
+const walls =(scene && Array.isArray(scene.walls)? scene.walls:[]).map(wallBodyGeometry).filter((wall)=> wallVectors(wall));
 const rings =(scene && Array.isArray(scene.rings)? scene.rings:[]).filter((ring)=> ring.length >= 3);
 const seed = scene && scene.seedMm;
 if(walls.length === 0)return { ok:false,reason:"noWalls" };
@@ -78179,7 +78260,8 @@ if(!at || !bridge || !(bridge.pxPerMm > 0))return null;
 const slack = CANVAS_WALL_PICK_PX / bridge.pxPerMm;
 let best = null;
 for(const wall of walls){
-const gap = segmentDistanceMm(at,wall.aMm,wall.bMm)- Number(wall.thicknessMm)/ 2;
+const body = wallBodyGeometry(wall);
+const gap = segmentDistanceMm(at,body.aMm,body.bMm)- Number(wall.thicknessMm)/ 2;
 if(gap > slack)continue;
 if(!best || gap < best.gap)best = { gap,id:wall.id };
 }
@@ -83484,7 +83566,8 @@ for(const obstacle of foundation.obstacles)if(obstacle.kind==='wall'&&obstacle.g
 for(const constraint of project.routingConstraints||[])if(constraint.kind==='forbiddenZone'&&constraint.geometry?.pointsMm?.length)geometryIndex.get(constraint.schemeId)?.add({kind:'constraint',value:constraint},constraint.geometry.pointsMm);
 for(const constraint of project.routingConstraints||[])if(!routingConstraintValid(constraint))proposal.diagnostics.push(routeIssue('input','routingConstraints',constraint.id,'geometry'));
 const wallFaces=[];
-for(const wall of project.walls||[]){
+for(const sourceWall of project.walls||[]){
+const wall=wallBodyGeometry(sourceWall);
 const length=routeDistance(wall.aMm,wall.bMm);if(!length || wall.heightMm===0)continue;
 const normal={x:-(wall.bMm.y-wall.aMm.y)/length,y:(wall.bMm.x-wall.aMm.x)/length};
 for(const side of[-1,1]){
@@ -93169,6 +93252,7 @@ return { close };
 
 const SAVE_DELAY_MS = 400;
 function projectsMigrateStored(stored,library = null){
+migrateWallThicknessOffsets(stored);
 const migrated = fillTypeSizes(migrateCommentType(migrateTypeKinds(stored).project).project).project;
 const shaped = migrateVacuumShape(migrated).project;
 const pinned = migrateScenarioLib(migrateScenarios(shaped).project,library).project;
@@ -106882,7 +106966,7 @@ scenariosHook("editor",scenarioEditorRender);
 
 const WORKSHOP_UNIT = { width:1,height:1 };
 const WORKSHOP_ORIGIN_AT = { x:0.5,y:0.5 };
-const WORKSHOP_GRID_STEPS_MM =[50,100,200,250,500,1000,2000];
+const WORKSHOP_GRID_STEPS_MM =[10,50,100,200,250,500,1000,2000];
 function workshopGridOptions(stepMm){
 const step = Number(stepMm)|| 0;
 if(!(step > 0)|| WORKSHOP_GRID_STEPS_MM.includes(step))return[...WORKSHOP_GRID_STEPS_MM];
@@ -107489,7 +107573,7 @@ vertex = { gap,wallId:wall.id,atMm:{ x:wall[end].x,y:wall[end].y } };
 }
 if(vertex)return { kind:"vertex",id:vertex.wallId,wallId:vertex.wallId,atMm:vertex.atMm };
 for(let index = walls.length - 1;index >= 0;index -= 1){
-const wall = walls[index];
+const wall = wallBodyGeometry(walls[index]);
 const limit = Math.max(slackMm,Number(wall.thicknessMm)/ 2);
 for(const opening of openingsInWall(project,wall.id)){
 const span = drawingOpeningSpan(wall,opening);
@@ -107510,7 +107594,7 @@ return { kind:"object",id:objects[index].id };
 }
 }
 for(let index = walls.length - 1;index >= 0;index -= 1){
-const wall = walls[index];
+const wall = wallBodyGeometry(walls[index]);
 const limit = Math.max(slackMm,Number(wall.thicknessMm)/ 2);
 if(segmentDistanceMm(pointMm,wall.aMm,wall.bMm)<= limit){
 return { kind:"wall",id:wall.id,wallId:wall.id,atMm:null };
@@ -107827,6 +107911,11 @@ on:{ click:()=> removeSelected()},
 });
 const wallLengthInput = uiNumber(1,DRAWING_MM_MAX);
 uiApply(wallLengthInput,()=> applyWallLength());
+const thicknessSideInput = uiEl("select",{ class:"ui-select" },[
+uiEl("option",{ value:"center",text:strings.workshop.thicknessCenter }),
+uiEl("option",{ value:"left",text:strings.workshop.thicknessLeft }),
+uiEl("option",{ value:"right",text:strings.workshop.thicknessRight }),
+]);
 const thicknessInput = uiNumber(1,WALL_THICKNESS_MM_MAX);
 uiApply(thicknessInput,()=> applyThickness());
 const wallNote = uiEl("p",{ class:"workshop__note" });
@@ -107856,7 +107945,9 @@ const glassWallRow = uiCheckRow(glassWallBox,strings.workshop.wallGlass,strings.
 const wallDetail = uiEl("div",{ class:"workshop__detail ui-fields" },[
 uiField(strings.workshop.wallLength,wallLengthInput),
 uiEl("p",{ class:"workshop__note",text:strings.workshop.wallLengthHint }),
+uiField(strings.workshop.thicknessSide,thicknessSideInput),
 uiField(strings.workshop.thickness,thicknessInput),
+uiEl("p",{ class:"workshop__note",text:strings.workshop.thicknessSideHint }),
 uiField(strings.workshop.wallHeight,wallHeightInput),
 wallHeightNote,
 wallBad,
@@ -108350,7 +108441,7 @@ if(uiMarkBad(wallBad,[thicknessInput],parsed.bad))return;
 if(parsed.values.thicknessMm === wall.thicknessMm)return;
 try {
 commit(
-updateWall(project(),wall.id,{ thicknessMm:parsed.values.thicknessMm }).project,
+setWallThickness(project(),wall.id,parsed.values.thicknessMm,thicknessSideInput.value).project,
 strings.history.wallThickness,
 );
 } catch(error){
@@ -108942,7 +109033,7 @@ return ghost ? ghost.opening.wallId + ":" + ghost.opening.atMm + ":" + ghost.ok:
 function wallUnder(pointMm){
 const list = walls();
 for(let index = list.length - 1;index >= 0;index -= 1){
-const wall = list[index];
+const wall = wallBodyGeometry(list[index]);
 const limit = Math.max(WORKSHOP_WALL_PX / view.zoom,Number(wall.thicknessMm)/ 2);
 if(segmentDistanceMm(pointMm,wall.aMm,wall.bMm)<= limit)return { wall };
 }
@@ -110038,7 +110129,8 @@ ctx.save();
 ctx.globalAlpha = WORKSHOP_OVERLAY_ALPHA;
 ctx.strokeStyle = WORKSHOP_OVERLAY;
 ctx.lineCap = "butt";
-for(const wall of walls){
+for(const sourceWall of walls){
+const wall = wallBodyGeometry(sourceWall);
 const from = screenOf({ x:wall.aMm.x + shift.x,y:wall.aMm.y + shift.y });
 const to = screenOf({ x:wall.bMm.x + shift.x,y:wall.bMm.y + shift.y });
 ctx.lineWidth = Math.max(1,Number(wall.thicknessMm)* view.zoom);
@@ -110463,6 +110555,12 @@ input.value = value === null || value === undefined ? "":String(value);
 }
 function syncDetails(current,wall){
 if(wall){
+const named = wallNames(current,wall.schemeId).find(item => item.wallId === wall.id);
+if(named){
+const direction = { from:named.aLetter,to:named.bLetter };
+thicknessSideInput.options[1].textContent = text("workshop.thicknessLeft",direction);
+thicknessSideInput.options[2].textContent = text("workshop.thicknessRight",direction);
+}
 fieldValue(wallLengthInput,wallLengthMm(wall));
 fieldValue(thicknessInput,wall.thicknessMm);
 const own = wallOwnHeightMm(wall);

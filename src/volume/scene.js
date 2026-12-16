@@ -1,3 +1,4 @@
+import { wallBodyGeometry } from "../wallBodyGeometry.js";
 import { volumeRoutingOverlay } from "./routing.js";
 // «Объём»: сцена — `volumeScene` собирает грани, стены, комнаты, призмы теней и
 // дерево порядка из объекта; этажи стопкой — `volumeStackScene`.
@@ -151,7 +152,7 @@ export function volumeStackScene(project, plan, optionsOf, was = null) {
     if (!above) return {};
     const { dx, dy } = coverShift(at);
     // Стена соседа высотой ноль никого не накрывает: её нет.
-    const uppers = wallsOnScheme(project, above.schemeId).filter((wall) => wallOwnHeightMm(wall) !== 0).map((wall) => ({
+    const uppers = wallsOnScheme(project, above.schemeId).map(wallBodyGeometry).filter((wall) => wallOwnHeightMm(wall) !== 0).map((wall) => ({
       aMm: { x: Number(wall.aMm.x) + dx, y: Number(wall.aMm.y) + dy },
       bMm: { x: Number(wall.bMm.x) + dx, y: Number(wall.bMm.y) + dy },
       thicknessMm: wall.thicknessMm,
@@ -761,7 +762,8 @@ function volumeSceneBuild(project, schemeId, options = {}) {
   // идут рамка выделения и кружок «вы здесь».
   const shadowBoxes = [];
   if (rooms.length > 0) {
-    for (const wall of walls) {
+    for (const sourceWall of walls) {
+      const wall = wallBodyGeometry(sourceWall);
       // Стеклянная стена тени дома не бросает (правка 2026-10-27).
       if (wallGlassOf(wall)) continue;
       const vectors = wallVectors(wall);
@@ -810,7 +812,8 @@ function volumeSceneBuild(project, schemeId, options = {}) {
     }
     const windows = { north: false, east: false, south: false, west: false };
     const near = 700;
-    for (const wall of walls) {
+    for (const sourceWall of walls) {
+      const wall = wallBodyGeometry(sourceWall);
       if (!openingsInWall(project, wall.id).some((opening) => openingFamilyOf(opening.kind) === "window")) continue;
       const ax = Number(wall.aMm.x);
       const ay = Number(wall.aMm.y);
@@ -827,7 +830,8 @@ function volumeSceneBuild(project, schemeId, options = {}) {
     // Вход в квартиру: дверь в стене на глухой стороне габарита. За ней дом
     // рисует коридор этажа (`volume/house.js`), иначе из двери видна улица.
     let entry = null;
-    for (const wall of walls) {
+    for (const sourceWall of walls) {
+      const wall = wallBodyGeometry(sourceWall);
       if (entry) break;
       const vectors = wallVectors(wall);
       if (!vectors) continue;
@@ -1039,7 +1043,8 @@ function volumeSceneBuild(project, schemeId, options = {}) {
     if (!profile) return wallHeights.get(wall.id) || 0;
     return slopeProfileAt(profile, end === "b" ? profile[profile.length - 1].toMm : 0);
   });
-  for (const wall of walls) {
+  for (const sourceWall of walls) {
+    const wall = wallBodyGeometry(sourceWall);
     // **Накрытые куски стены** (таск 214, дефект D65): там, где у этажа выше
     // стоит его собственная стена, эта уступает ей — накрытый кусок выше
     // перекрытия становится проходом. Считает накрытия стопка (`options.covers`
@@ -1418,7 +1423,7 @@ function volumeSceneBuild(project, schemeId, options = {}) {
     // «вся схема» вмещает то, что **рисуется**, и без этого числа он резал бы
     // угол у толстых стен — впритык он стоял и до напуска.
     outsetMm: walls.reduce(
-      (most, wall) => Math.max(most, Number(wall.thicknessMm) / 2 + (rooms.length > 0 ? VOLUME_FLOOR_LAP : 0)),
+      (most, wall) => Math.max(most, Number(wall.thicknessMm) / 2 + Math.abs(Number(wall.thicknessOffsetMm) || 0) + (rooms.length > 0 ? VOLUME_FLOOR_LAP : 0)),
       0,
     ),
     heightMm: schemeHeight.mm,

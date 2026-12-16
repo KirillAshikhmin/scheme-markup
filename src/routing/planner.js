@@ -1,3 +1,4 @@
+import { wallBodyGeometry } from "../wallBodyGeometry.js";
 import { routingSeparationBetween, routingSharedSpan } from "./networkData.js";
 import { routingPlannerCandidatePairs } from './plannerCandidates.js';
 import { markPlace, planFractionToMm, schemeAnchorOriginMm, pointInOutline, wallHeightOf, schemeAnchorOf, applyRoutingPatch } from '../model.js';
@@ -188,7 +189,8 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
     for(const constraint of project.routingConstraints||[])if(constraint.kind==='forbiddenZone'&&constraint.geometry?.pointsMm?.length)geometryIndex.get(constraint.schemeId)?.add({kind:'constraint',value:constraint},constraint.geometry.pointsMm);
     for(const constraint of project.routingConstraints||[])if(!routingConstraintValid(constraint))proposal.diagnostics.push(routeIssue('input','routingConstraints',constraint.id,'geometry'));
     const wallFaces=[];
-    for(const wall of project.walls||[]) {
+    for(const sourceWall of project.walls||[]) {
+      const wall=wallBodyGeometry(sourceWall);
       const length=routeDistance(wall.aMm,wall.bMm);if(!length || wall.heightMm===0)continue;
       const normal={x:-(wall.bMm.y-wall.aMm.y)/length,y:(wall.bMm.x-wall.aMm.x)/length};
       for(const side of [-1,1]) {

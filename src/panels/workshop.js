@@ -1,3 +1,4 @@
+import { wallBodyGeometry } from "../wallBodyGeometry.js";
 import {mountingDetachMessage} from "../mountingPresentation.js";
 import {effectiveSchemeObject} from "../model.js";
 import {openMountingEditor} from "./mounting.js";
@@ -160,6 +161,7 @@ import {
   setSchemeWallHeight,
   setWallHeight,
   setWallLength,
+  setWallThickness,
   setWallGlass,
   setWallPaint,
   moveSchemeObject,
@@ -298,13 +300,13 @@ export const WORKSHOP_UNIT = { width: 1, height: 1 };
 // Привязка чертежа к подложке ставится в середину плана — см. случай 1 выше.
 export const WORKSHOP_ORIGIN_AT = { x: 0.5, y: 0.5 };
 
-// Шаги сетки: от полста миллиметров (толщина перегородки) до двух метров.
+// Шаги сетки: от десяти миллиметров для точной правки до двух метров.
 //
 // Выбранный шаг **лежит в объекте** (таск 175, G258) — его хозяин
 // `model.gridStepOf`/`setGridStep`, а умолчание `model.GRID_STEP_DEFAULT_MM`
 // (сто миллиметров, слово заказчика). Своего числа у окна нет: разойдись они —
 // список предлагал бы один шаг, а сетка рисовалась бы другим.
-export const WORKSHOP_GRID_STEPS_MM = [50, 100, 200, 250, 500, 1000, 2000];
+export const WORKSHOP_GRID_STEPS_MM = [10, 50, 100, 200, 250, 500, 1000, 2000];
 
 /**
  * Что стоит в списке шагов при этом значении: обычные шаги, а чужое число —
@@ -1809,7 +1811,7 @@ export function workshopPick(project, schemeId, pointMm, view, selected, hiddenO
   }
   if (vertex) return { kind: "vertex", id: vertex.wallId, wallId: vertex.wallId, atMm: vertex.atMm };
   for (let index = walls.length - 1; index >= 0; index -= 1) {
-    const wall = walls[index];
+    const wall = wallBodyGeometry(walls[index]);
     const limit = Math.max(slackMm, Number(wall.thicknessMm) / 2);
     for (const opening of openingsInWall(project, wall.id)) {
       const span = drawingOpeningSpan(wall, opening);
@@ -1830,7 +1832,7 @@ export function workshopPick(project, schemeId, pointMm, view, selected, hiddenO
     }
   }
   for (let index = walls.length - 1; index >= 0; index -= 1) {
-    const wall = walls[index];
+    const wall = wallBodyGeometry(walls[index]);
     const limit = Math.max(slackMm, Number(wall.thicknessMm) / 2);
     if (segmentDistanceMm(pointMm, wall.aMm, wall.bMm) <= limit) {
       return { kind: "wall", id: wall.id, wallId: wall.id, atMm: null };
@@ -2452,6 +2454,11 @@ function createWorkshop({ api, hosts }) {
   // ——— стена: толщина ———
   const wallLengthInput = uiNumber(1, DRAWING_MM_MAX);
   uiApply(wallLengthInput, () => applyWallLength());
+  const thicknessSideInput = uiEl("select", { class: "ui-select" }, [
+    uiEl("option", { value: "center", text: strings.workshop.thicknessCenter }),
+    uiEl("option", { value: "left", text: strings.workshop.thicknessLeft }),
+    uiEl("option", { value: "right", text: strings.workshop.thicknessRight }),
+  ]);
   const thicknessInput = uiNumber(1, WALL_THICKNESS_MM_MAX);
   uiApply(thicknessInput, () => applyThickness());
   const wallNote = uiEl("p", { class: "workshop__note" });
@@ -2497,7 +2504,9 @@ function createWorkshop({ api, hosts }) {
   const wallDetail = uiEl("div", { class: "workshop__detail ui-fields" }, [
     uiField(strings.workshop.wallLength, wallLengthInput),
     uiEl("p", { class: "workshop__note", text: strings.workshop.wallLengthHint }),
+    uiField(strings.workshop.thicknessSide, thicknessSideInput),
     uiField(strings.workshop.thickness, thicknessInput),
+    uiEl("p", { class: "workshop__note", text: strings.workshop.thicknessSideHint }),
     uiField(strings.workshop.wallHeight, wallHeightInput),
     wallHeightNote,
     wallBad,
@@ -3245,7 +3254,7 @@ function createWorkshop({ api, hosts }) {
     if (parsed.values.thicknessMm === wall.thicknessMm) return;
     try {
       commit(
-        updateWall(project(), wall.id, { thicknessMm: parsed.values.thicknessMm }).project,
+        setWallThickness(project(), wall.id, parsed.values.thicknessMm, thicknessSideInput.value).project,
         strings.history.wallThickness,
       );
     } catch (error) {
@@ -3965,7 +3974,7 @@ function createWorkshop({ api, hosts }) {
   function wallUnder(pointMm) {
     const list = walls();
     for (let index = list.length - 1; index >= 0; index -= 1) {
-      const wall = list[index];
+      const wall = wallBodyGeometry(list[index]);
       const limit = Math.max(WORKSHOP_WALL_PX / view.zoom, Number(wall.thicknessMm) / 2);
       if (segmentDistanceMm(pointMm, wall.aMm, wall.bMm) <= limit) return { wall };
     }
@@ -5717,7 +5726,8 @@ function createWorkshop({ api, hosts }) {
     ctx.globalAlpha = WORKSHOP_OVERLAY_ALPHA;
     ctx.strokeStyle = WORKSHOP_OVERLAY;
     ctx.lineCap = "butt";
-    for (const wall of walls) {
+    for (const sourceWall of walls) {
+      const wall = wallBodyGeometry(sourceWall);
       const from = screenOf({ x: wall.aMm.x + shift.x, y: wall.aMm.y + shift.y });
       const to = screenOf({ x: wall.bMm.x + shift.x, y: wall.bMm.y + shift.y });
       ctx.lineWidth = Math.max(1, Number(wall.thicknessMm) * view.zoom);
@@ -6361,6 +6371,12 @@ function createWorkshop({ api, hosts }) {
    */
   function syncDetails(current, wall) {
     if (wall) {
+      const named = wallNames(current, wall.schemeId).find(item => item.wallId === wall.id);
+      if (named) {
+        const direction = { from: named.aLetter, to: named.bLetter };
+        thicknessSideInput.options[1].textContent = text("workshop.thicknessLeft", direction);
+        thicknessSideInput.options[2].textContent = text("workshop.thicknessRight", direction);
+      }
       fieldValue(wallLengthInput, wallLengthMm(wall));
       fieldValue(thicknessInput, wall.thicknessMm);
       const own = wallOwnHeightMm(wall);

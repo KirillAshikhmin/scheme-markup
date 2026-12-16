@@ -1,3 +1,4 @@
+import { wallBodyGeometry } from "../wallBodyGeometry.js";
 import {mountingTransform} from "../mountingGeometry.js";
 import {openingSectionLeaf,openingSectionIsOpen,openingSectionKey} from "../openingSections.js";
 // «Объём»: стены — грани по чертежу, усы на углах, проёмы: двери, окна,
@@ -106,6 +107,7 @@ const VOLUME_GLASS_PIECE_MM = 50;
  * по его середине.
  */
 export function volumeLightOpenings(project, wall, rooms = null) {
+  wall = wallBodyGeometry(wall);
   if (!wallGlassOf(wall)) return openingsInWall(project, wall.id);
   const vectors = wallVectors(wall);
   if (!vectors) return [];
@@ -391,11 +393,11 @@ function volumeMiterReach(side, here, there) {
   if (sideThere === 0) return null;
   const turn = here.away.x * there.away.y - here.away.y * there.away.x;
   if (Math.abs(turn) < VOLUME_MITER_EPS) return null;
-  const from = { x: here.n.x * side * here.half, y: here.n.y * side * here.half };
-  const to = { x: there.n.x * sideThere * there.half, y: there.n.y * sideThere * there.half };
+  const from = { x: here.n.x * (side * here.half + (here.offset || 0)), y: here.n.y * (side * here.half + (here.offset || 0)) };
+  const to = { x: there.n.x * (sideThere * there.half + (there.offset || 0)), y: there.n.y * (sideThere * there.half + (there.offset || 0)) };
   const gap = { x: to.x - from.x, y: to.y - from.y };
   const reach = (gap.x * there.away.y - gap.y * there.away.x) / turn;
-  const limit = VOLUME_MITER_MAX * here.half;
+  const limit = VOLUME_MITER_MAX * (here.half + Math.abs(here.offset || 0) + Math.abs(there.offset || 0));
   return Math.max(-limit, Math.min(limit, reach));
 }
 
@@ -433,6 +435,7 @@ export function volumeWallMiters(walls, heightOf = () => 0) {
   const faceOf = (item, end) => ({
     n: item.vectors.n,
     half: item.half,
+    offset: Number(item.wall.thicknessOffsetMm) || 0,
     // Куда стена уходит от общей вершины.
     away: end === "a" ? item.vectors.u : { x: -item.vectors.u.x, y: -item.vectors.u.y },
   });
@@ -477,6 +480,7 @@ export function volumeWallMiters(walls, heightOf = () => 0) {
  * это только в сеансе окна: в объект состояние двери не пишется (G68).
  */
 export function volumeWallFaces(wall, openings, heightMm, out = [], openDoorIds = null, miter = null, rooms = null, profile = null) {
+  wall = wallBodyGeometry(wall);
   const vectors = wallVectors(wall);
   if (!vectors || !(heightMm > 0)) return out;
   // Стена под скатом (ADR 043) — своей сборкой: верх идёт по профилю.
@@ -933,6 +937,7 @@ const VOLUME_SIDE_GAP_MM = 600;
  * комнату (`volumeDecalHosts`).
  */
 export function volumeSideStops(wall, side, rooms) {
+  wall = wallBodyGeometry(wall);
   if (!rooms || rooms.length === 0) return [];
   const vectors = wallVectors(wall);
   if (!vectors) return [];
@@ -1007,6 +1012,7 @@ export function volumeSideParts(fromMm, toMm, stops, roomAt) {
  * делает тот, кто спрашивал, и своё умолчание он называет сам.
  */
 export function volumeInnerSide(wall, rooms, alongMm) {
+  wall = wallBodyGeometry(wall);
   if (!Array.isArray(rooms) || rooms.length === 0) return 0;
   const vectors = wallVectors(wall);
   if (!vectors) return 0;

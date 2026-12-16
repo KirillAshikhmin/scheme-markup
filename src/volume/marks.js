@@ -1,3 +1,4 @@
+import { wallBodyGeometry } from "../wallBodyGeometry.js";
 import {mountingVolumeMap,mountingVolumeFaces,mountingVolumeSource,mountingCurtainFaces,mountingVolumeLineMap} from "./mounting.js";
 import {effectiveMarkGeometry,effectiveCurtainGeometry,effectiveMountingInState,effectiveMarkPath} from "../model.js";
 import {equipmentTrackComposition} from "../equipmentTrack.js";
@@ -885,7 +886,7 @@ export function volumeBlockSeats(project, marks) {
     // высотой — её даст блок (`volumeBlockSharedHeight`, таск 245).
     if (heightMm === null && !sizesSaidNothing(sizes)) continue;
     const binding = markWall(mark);
-    const wall = binding ? findWall(project, binding.wallId) : null;
+    const wall = binding ? wallBodyGeometry(findWall(project, binding.wallId)) : null;
     const vectors = wall ? wallVectors(wall) : null;
     const side = wall && vectors ? markWallSideOn(project, mark, wall.id) : null;
     const path = volumeMarkPathMm(project, mark);

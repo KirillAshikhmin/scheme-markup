@@ -141,7 +141,7 @@ test("чужое число из файла остаётся числом и в�
   const project = scene();
   const alien = { ...project, view: { ...project.view, gridStepMm: 300 } };
   assert.equal(gridStepOf(alien), 300, "число из файла подменили умолчанием");
-  assert.deepEqual(workshopGridOptions(300), [50, 100, 200, 250, 300, 500, 1000, 2000]);
+  assert.deepEqual(workshopGridOptions(300), [10, 50, 100, 200, 250, 300, 500, 1000, 2000]);
   assert.deepEqual(workshopGridOptions(500), WORKSHOP_GRID_STEPS_MM, "обычный шаг не удвоился");
   assert.deepEqual(workshopGridOptions(0), WORKSHOP_GRID_STEPS_MM);
   assert.deepEqual(workshopGridOptions(null), WORKSHOP_GRID_STEPS_MM);

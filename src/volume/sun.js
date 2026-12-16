@@ -1,3 +1,4 @@
+import { wallBodyGeometry } from "../wallBodyGeometry.js";
 // «Объём»: солнце и луна в комнате — пятна из проёмов, свет окна, шторы и тюль.
 //
 // Часть «Объёма», вынесенная из `src/volume.js` (2026-10-25) переносом без
@@ -431,7 +432,8 @@ export function volumeSunOpenings(project, schemeId, rooms, places, heightOf, op
     return light;
   };
   const lightAt = (point) => lightOf(roomAt(point), VOLUME_SUN_STEPS - 1);
-  for (const wall of walls) {
+  for (const sourceWall of walls) {
+    const wall = wallBodyGeometry(sourceWall);
     const vectors = wallVectors(wall);
     if (!vectors) continue;
     const openings = volumeLightOpenings(project, wall, rooms);
@@ -632,7 +634,8 @@ export function volumeRoomLight(room, options = {}) {
     // наружу боковые грани призмы.
     const m = { x: dy / len, y: -dx / len };
     let found = null;
-    for (const wall of walls || []) {
+    for (const sourceWall of walls || []) {
+      const wall = wallBodyGeometry(sourceWall);
       const vectors = wallVectors(wall);
       if (!vectors) continue;
       if (Math.abs(vectors.u.x * e.x + vectors.u.y * e.y) < limit) continue;

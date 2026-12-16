@@ -1,3 +1,4 @@
+import { wallBodyGeometry } from "../wallBodyGeometry.js";
 import {effectiveMarkGeometry,effectiveMarkPath,effectiveCeilingSurfaces,mountingGeometryStamp} from "../model.js";
 import { routingSeparationBetween, routingSharedSpan } from "./networkData.js";
 import { schemeAnchorOriginMm, findScheme, wallHeightOf, planFractionToMm, markPlace, outlineSlopes, outlineHasCeiling, roomHasFloor, pointInOutline, schemeAnchorOf, outlinesInOrder, openingsInWall } from "../model.js";
@@ -286,7 +287,7 @@ export function routingPassageStamp(project, constraint) {
     const datum = project.routingSettings?.floorDatums?.find(item => item.schemeId === id);
     return { baseMm: datum?.baseMm ?? null, slabMm: datum?.slabMm ?? null, alignment: routingFloorStamp(project, id), heightMm: wallHeightOf(project, { schemeId: id }) };
   };
-  return routingInputStamp({ geometry: g, wall: wall ? { schemeId: wall.schemeId, aMm: wall.aMm, bMm: wall.bMm, thicknessMm: wall.thicknessMm, heightMm: wall.heightMm ?? wallHeightOf(project, wall) } : null, from: floor(constraint.schemeId), to: g.toSchemeId ? floor(g.toSchemeId) : null });
+  return routingInputStamp({ geometry: g, wall: wall ? { schemeId: wall.schemeId, aMm: wall.aMm, bMm: wall.bMm, thicknessMm: wall.thicknessMm, ...(wall.thicknessOffsetMm ? { thicknessOffsetMm: wall.thicknessOffsetMm } : {}), heightMm: wall.heightMm ?? wallHeightOf(project, wall) } : null, from: floor(constraint.schemeId), to: g.toSchemeId ? floor(g.toSchemeId) : null });
 }
 
 function routingClosestPoint(point, a, b) {
@@ -542,6 +543,7 @@ function routingOpeningCovers(project, wall, point) {
 }
 
 function routingWallPolygon(wall) {
+  wall = wallBodyGeometry(wall);
   const a = wall.aMm; const b = wall.bMm; const len = Math.hypot(b.x - a.x, b.y - a.y);
   if (!(len > 0)) return [];
   const x = (b.y - a.y) / len * wall.thicknessMm / 2; const y = (a.x - b.x) / len * wall.thicknessMm / 2;
@@ -625,7 +627,7 @@ function routingConstraintProblems(project, geometry) {
   for (const c of constraints.filter(c => c.kind === "passage")) {
     let code = null;
     const ends = routingPassageWorld(project, c, geometry.surfaces);
-    const wall = (project.walls || []).find(w => w.id === c.geometry.wallId);
+    const wall = wallBodyGeometry((project.walls || []).find(w => w.id === c.geometry.wallId));
     if (!ends.entry || !ends.exit) code = "position";
     else if (c.geometry.wallId) {
       if (!wall || wall.schemeId !== c.schemeId) code = "passageHost";

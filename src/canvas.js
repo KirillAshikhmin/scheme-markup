@@ -1,3 +1,4 @@
+import { wallBodyGeometry } from "./wallBodyGeometry.js";
 import { ROUTING_FIELDS } from "./routing/model.js";
 // Холст разметки: план, метки, блоки, ломаные, выделение и отмена.
 //
@@ -4751,7 +4752,8 @@ function canvasWallAt(state, plan) {
   const slack = CANVAS_WALL_PICK_PX / bridge.pxPerMm;
   let best = null;
   for (const wall of walls) {
-    const gap = segmentDistanceMm(at, wall.aMm, wall.bMm) - Number(wall.thicknessMm) / 2;
+    const body = wallBodyGeometry(wall);
+    const gap = segmentDistanceMm(at, body.aMm, body.bMm) - Number(wall.thicknessMm) / 2;
     if (gap > slack) continue;
     if (!best || gap < best.gap) best = { gap, id: wall.id };
   }

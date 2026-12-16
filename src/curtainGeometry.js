@@ -1,3 +1,4 @@
+import { wallBodyGeometry } from "./wallBodyGeometry.js";
 import {mountingBody,mountingFrame} from "./mountingGeometry.js";
 const curtainNumber=v=>typeof v==="number"&&Number.isFinite(v);
 export function curtainRowValid(row) {
@@ -10,6 +11,7 @@ export function curtainInstallationValid(value) {
  return (value.connectionPointId==null||typeof value.connectionPointId==="string")&&(value.nicheHost==null||typeof value.nicheHost==="string");
 }
 function curtainWallEnd(wall,face,origin,direction,midpoint) {
+ wall=wallBodyGeometry(wall);
  if(!wall)return null;
  const dx=wall.bMm.x-wall.aMm.x,dy=wall.bMm.y-wall.aMm.y,l=Math.hypot(dx,dy);if(!l)return null;
  const u={x:dx/l,y:dy/l},n={x:-dy/l,y:dx/l};

@@ -1,3 +1,4 @@
+import { migrateWallThicknessOffsets } from "../model.js";
 import { routingReconcile } from "../routing/model.js";
 // Объекты: список в шапке, переключение, переименование, удаление,
 // первый запуск и автосохранение в браузер.
@@ -48,6 +49,7 @@ const SAVE_DELAY_MS = 400;
  * таким, каким лёг туда (G68).
  */
 export function projectsMigrateStored(stored, library = null) {
+  migrateWallThicknessOffsets(stored);
   const migrated = fillTypeSizes(migrateCommentType(migrateTypeKinds(stored).project).project).project;
   // Знак «РП» (таск 280, G414) — тем же местом в череде, что у файла: трапеция
   // прежнего шаблона становится кругом со срезом у типа с этим кодом, ровно

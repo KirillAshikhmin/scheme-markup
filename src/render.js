@@ -1,3 +1,4 @@
+import { wallBodyGeometry } from "./wallBodyGeometry.js";
 import {elevationCallouts,openingSectionEdges} from "./elevationLayout.js";
 import {equipmentTrackComposition} from "./equipmentTrack.js";
 // Рисование схемы и попадание по метке.
@@ -5582,6 +5583,7 @@ export const DRAWING_CAPTION = "#57606a";
 
 /** Концы проёма на оси стены плюс её векторы — всё, чем он рисуется и ловится. */
 export function drawingOpeningSpan(wall, opening) {
+  wall = wallBodyGeometry(wall);
   const vectors = wallVectors(wall);
   if (!vectors || !opening) return null;
   const at = Number(opening.atMm) || 0;
@@ -5617,6 +5619,7 @@ export function drawingOpeningSpan(wall, opening) {
  * крутить нечего.
  */
 export function drawingDoorLeaves(wall, opening) {
+  wall = wallBodyGeometry(wall);
   const span = drawingOpeningSpan(wall, opening);
   if (!span || !(span.width > 0)) return [];
   const motion = openingMotionOf(opening.kind);
@@ -5696,6 +5699,7 @@ export function drawingDoorLeaves(wall, opening) {
  * сторона у них общая.
  */
 export function drawingDoorLeaf(wall, opening) {
+  wall = wallBodyGeometry(wall);
   const leaves = drawingDoorLeaves(wall, opening);
   return leaves.length > 0 ? leaves[0] : null;
 }
@@ -5997,7 +6001,7 @@ export function drawDrawing(ctx, options = {}) {
       for (const opening of byWall.get(wall.id) || []) {
         const shown = options.openingAt ? options.openingAt(opening) : opening;
         const live = Boolean(active && active.kind === "opening" && active.id === opening.id);
-        if (live) activeOpening = { wall: ends, opening: shown };
+        if (live) activeOpening = { wall: wallBodyGeometry(ends), opening: shown };
         drawDrawingOpening(ctx, bridge, ends, shown, { active: live });
       }
     }
@@ -6130,6 +6134,7 @@ function drawDrawingLetters(ctx, bridge, names, walls, wallAt) {
 const DRAWING_LOW_WALL_DASH = [5, 3];
 
 function drawDrawingWall(ctx, bridge, wall, active) {
+  wall = wallBodyGeometry(wall);
   const from = bridge.toScreen(wall.aMm);
   const to = bridge.toScreen(wall.bMm);
   const width = Math.max(1, Number(wall.thicknessMm) * bridge.pxPerMm);
@@ -6214,6 +6219,7 @@ function drawDrawingWall(ctx, bridge, wall, active) {
  * стены; роллетные и секционные ворота стоят полотном в самом проёме.
  */
 export function drawDrawingOpening(ctx, bridge, wall, opening, options = {}) {
+  wall = wallBodyGeometry(wall);
   const span = drawingOpeningSpan(wall, opening);
   if (!span) return;
   const half = Math.max(1, (Number(wall.thicknessMm) * bridge.pxPerMm) / 2);
@@ -6374,6 +6380,7 @@ function drawDrawingDoor(ctx, bridge, wall, opening, colour) {
  *     карман, куда полотно уезжает целиком: это и есть «слайдинг в стену».
  */
 function drawDrawingSlider(ctx, bridge, wall, opening, leaf, colour, glazed, frame) {
+  wall = wallBodyGeometry(wall);
   const head = bridge.toScreen(leaf.hinge);
   const tail = bridge.toScreen(leaf.closed);
   const dx = tail.x - head.x;

@@ -1,3 +1,4 @@
+import { wallBodyGeometry } from "./wallBodyGeometry.js";
 // Помещение по чертежу: показал точку внутри комнаты — контур нашёлся сам.
 //
 // Требование G196 (таск 138). Слова заказчика: «тыкнул внутри комнаты и
@@ -446,6 +447,7 @@ function lineCross(one, two) {
  * к размеченному, шов обязан быть общим, а не «почти».
  */
 export function roomTraceLines(walls, rings) {
+  walls = (walls || []).map(wallBodyGeometry);
   const lines = [];
   for (const wall of walls) {
     const vectors = wallVectors(wall);
@@ -583,7 +585,7 @@ export function snapSegments(ring, lines, tolerance, minLength) {
  * - `tooComplex` — вершин больше `ROOM_TRACE_POINTS_MAX`.
  */
 export function roomTraceRegion(scene) {
-  const walls = (scene && Array.isArray(scene.walls) ? scene.walls : []).filter((wall) => wallVectors(wall));
+  const walls = (scene && Array.isArray(scene.walls) ? scene.walls : []).map(wallBodyGeometry).filter((wall) => wallVectors(wall));
   const rings = (scene && Array.isArray(scene.rings) ? scene.rings : []).filter((ring) => ring.length >= 3);
   const seed = scene && scene.seedMm;
   if (walls.length === 0) return { ok: false, reason: "noWalls" };

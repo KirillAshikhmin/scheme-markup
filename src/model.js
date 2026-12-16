@@ -1,3 +1,4 @@
+import { wallBodyGeometry } from "./wallBodyGeometry.js";
 import {resolveCurtainGeometry,curtainRowValid,curtainInstallationValid} from "./curtainGeometry.js";
 import {clearanceVolume,clearanceVolumeValid} from "./clearanceGeometry.js";
 import {objectClearanceProfile} from "./objectClearanceProfiles.js";
@@ -6094,6 +6095,7 @@ export const WALL_PLACE_PROBE_MM = 150;
 
 /** Стены для `wallPlaceRoom`: `{a, u, n, len, half}` в мм; вырожденные выпадают. */
 export function wallPlaceBands(walls) {
+  walls = (walls || []).map(wallBodyGeometry);
   const bands = [];
   for (const wall of walls || []) {
     const vectors = wallVectors(wall);
@@ -6864,13 +6866,15 @@ export function wallLengthMm(wall) {
   return Math.round(Math.hypot(Number(wall.bMm.x) - Number(wall.aMm.x), Number(wall.bMm.y) - Number(wall.aMm.y)));
 }
 
-export function addWall(project, { schemeId, aMm, bMm, thicknessMm } = {}) {
+export function addWall(project, { schemeId, aMm, bMm, thicknessMm, thicknessOffsetMm = 0 } = {}) {
   requireScheme(project, schemeId);
   const a = drawingPointMm(aMm);
   const b = drawingPointMm(bMm);
   if (a.x === b.x && a.y === b.y) throw modelError("wallPointsSame");
   const mint = idMint(project);
   const wall = { id: mint.next("walls"), schemeId, aMm: a, bMm: b, thicknessMm: wallThicknessMm(thicknessMm) };
+  const offset = wallThicknessOffsetValue(thicknessOffsetMm);
+  if (offset) wall.thicknessOffsetMm = offset;
   return {
     project: withProject(project, { walls: [...wallsOf(project), wall], counters: mint.counters }),
     wall,
@@ -6917,6 +6921,11 @@ export function updateWall(project, wallId, patch = {}) {
   if (Object.prototype.hasOwnProperty.call(patch, "aMm")) next.aMm = drawingPointMm(patch.aMm);
   if (Object.prototype.hasOwnProperty.call(patch, "bMm")) next.bMm = drawingPointMm(patch.bMm);
   if (Object.prototype.hasOwnProperty.call(patch, "thicknessMm")) next.thicknessMm = wallThicknessMm(patch.thicknessMm);
+  if (Object.prototype.hasOwnProperty.call(patch, "thicknessOffsetMm")) {
+    const offset = wallThicknessOffsetValue(patch.thicknessOffsetMm);
+    if (offset) next.thicknessOffsetMm = offset;
+    else delete next.thicknessOffsetMm;
+  }
   if (next.aMm.x === next.bMm.x && next.aMm.y === next.bMm.y) throw modelError("wallPointsSame");
   const length = wallLengthMm(next);
   for (const opening of openingsInWall(project, wallId)) {
@@ -6924,6 +6933,39 @@ export function updateWall(project, wallId, patch = {}) {
   }
   const walls = wallsOf(project).map((wall) => (wall.id === wallId ? next : wall));
   return { project: withProject(project, { walls }), wall: next };
+}
+
+/** Миграция optional-смещения: отсутствие означает прежнюю симметрию.
+ * Старым стенам ключ не дописывается; ошибочные новые данные не угадываются.
+ * Используется обеими трубами открытия — ZIP и IndexedDB.
+ */
+export function migrateWallThicknessOffsets(project) {
+  for (const wall of wallsOf(project)) {
+    if (!Object.prototype.hasOwnProperty.call(wall, "thicknessOffsetMm")) continue;
+    if (typeof wall.thicknessOffsetMm !== "number") throw modelError("drawingMmInvalid");
+    wallThicknessOffsetValue(wall.thicknessOffsetMm);
+  }
+  return project;
+}
+
+function wallThicknessOffsetValue(value) {
+  if (!Number.isFinite(value) || Math.abs(value) > DRAWING_MM_MAX || !Number.isInteger(value * 2)) throw modelError("drawingMmInvalid");
+  return value || 0;
+}
+
+/** Изменить толщину, сохранив противоположную выбранной стороне грань.
+ * Ось стены и её общие вершины не двигаются. Симметричная правка сохраняет
+ * текущий центр тела, в том числе после прежней односторонней правки.
+ */
+export function setWallThickness(project, wallId, value, side = "center") {
+  const wall = requireWall(project, wallId);
+  const thickness = wallThicknessMm(value);
+  if (!["center", "left", "right"].includes(side)) throw modelError("drawingMmInvalid");
+  if (thickness === wall.thicknessMm) return { project, changed: false };
+  const delta = thickness - wall.thicknessMm;
+  const offset = (Number(wall.thicknessOffsetMm) || 0) + (side === "left" ? delta / 2 : side === "right" ? -delta / 2 : 0);
+  wallThicknessOffsetValue(offset);
+  return { project: updateWall(project, wallId, { thicknessMm: thickness, thicknessOffsetMm: offset }).project, changed: true };
 }
 
 /**
@@ -9763,6 +9805,7 @@ export function wallSideProfile(project, wallId, side) {
 // Потолок над гранью стены со стороны `sign`: под скатом — его профиль,
 // вне ската — плоская высота найденного помещения. Только улица молчит.
 function wallSideCeiling(wall, vectors, held, sign) {
+  wall = wallBodyGeometry(wall);
   const { u, n, len } = vectors;
   const half = Number(wall.thicknessMm) / 2;
   const at = (along, across) => ({
@@ -10773,6 +10816,7 @@ function wallTieSide(project, mark, wall) {
 // худшей вершине: лента, которая идёт вдоль стены и уходит в комнату, на этой
 // стене не лежит, и отрезок «от и до» по ней соврал бы.
 function wallAlongOf(wall, points) {
+  wall = wallBodyGeometry(wall);
   const vectors = wallVectors(wall);
   if (!vectors) return null;
   const half = Number(wall.thicknessMm) / 2;
@@ -11002,7 +11046,7 @@ export function wallRoomId(project, wallId, side, alongMm) {
 // `wallRoomId` ради выгрузки: ей нужен не только `roomId`, но и **тот самый
 // контур**, по которому пойдёт обход (таск 130).
 function wallSideProbe(project, wallId, side, alongMm) {
-  const wall = findWall(project, wallId);
+  const wall = wallBodyGeometry(findWall(project, wallId));
   const vectors = wallVectors(wall);
   if (!wall || !vectors) return null;
   const away = (side === "right" ? -1 : 1) * (Number(wall.thicknessMm) / 2 + WALL_ROOM_PROBE_MM);
@@ -11070,7 +11114,7 @@ function sideSpan(lengthMm, fromMm, toMm, side) {
  * чего мы отказались у стороны метки.
  */
 export function wallObjectsOn(project, wallId, side) {
-  const wall = findWall(project, wallId);
+  const wall = wallBodyGeometry(findWall(project, wallId));
   const vectors = wallVectors(wall);
   if (!wall || !vectors) return [];
   const half = Number(wall.thicknessMm) / 2;
@@ -11161,7 +11205,7 @@ export const WALL_CROSS_REACH_MM = 100;
  * насколько она косая. Столько места она и отнимает в жизни.
  */
 export function wallCrossings(project, wallId, side) {
-  const wall = findWall(project, wallId);
+  const wall = wallBodyGeometry(findWall(project, wallId));
   const vectors = wallVectors(wall);
   if (!wall || !vectors) return [];
   const view = WALL_SIDES.includes(side) ? side : "left";
@@ -11173,7 +11217,8 @@ export function wallCrossings(project, wallId, side) {
   const face = view === "left" ? half : -half;
   const named = wallNaming(project, wall.schemeId).walls;
   const found = [];
-  for (const other of wallsOnScheme(project, wall.schemeId)) {
+  for (const sourceOther of wallsOnScheme(project, wall.schemeId)) {
+    const other = wallBodyGeometry(sourceOther);
     if (other.id === wallId) continue;
     const cross = wallVectors(other);
     if (!cross) continue;
@@ -11788,6 +11833,7 @@ function flipSwing(value) {
 // сторону, и это верно: на двух гранях разные метки.
 
 function wallSideFaceMm(wall, side) {
+  wall = wallBodyGeometry(wall);
   const vectors = wallVectors(wall);
   if (!wall || !vectors) return null;
   const away = (side === "right" ? -1 : 1) * (Number(wall.thicknessMm) / 2);
@@ -15971,7 +16017,7 @@ function mountingHostContext(project,entity,seen) {
   return {hostValid:true,hostFrame:mountingFrame(origin,turn),hostTurnDeg:turn,surfaceNormal:normal};
  }
  const opening=h.kind==="opening"?findOpening(project,h.id):null;
- const wall=findWall(project,opening?.wallId||h.id);
+ const wall=wallBodyGeometry(findWall(project,opening?.wallId||h.id));
  if(!wall||wall.schemeId!==entity.schemeId||h.kind==="opening"&&!opening)return {hostValid:false,hostFrame:null};
  if(h.sectionId&&!(project.openingSections||[]).some(s=>s.id===h.sectionId&&s.openingId===opening?.id))return {hostValid:false,hostFrame:null};
  const turn=Math.atan2(wall.bMm.y-wall.aMm.y,wall.bMm.x-wall.aMm.x)*180/Math.PI;

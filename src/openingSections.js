@@ -1,3 +1,4 @@
+import { wallBodyGeometry } from "./wallBodyGeometry.js";
 import {mountingBody,mountingTransform} from "./mountingGeometry.js";
 export const OPENING_SECTION_OPERATIONS=Object.freeze(["fixed","turn","tilt","turnTilt","slide"]);
 export function openingSectionsValid(rows) {
@@ -28,6 +29,7 @@ export function resolveOpeningSections(opening,rows) {
 import {openingSectionKey,openingSectionIsOpen,openingSectionAction} from "./sim/openingState.js";
 export {openingSectionKey,openingSectionIsOpen,openingSectionAction};
 export function openingSectionLeaf(wall,opening,row,open) {
+  wall = wallBodyGeometry(wall);
  const section=resolveOpeningSections(opening,[row]).sections[0];
  if(!section)return null;
  const dx=wall.bMm.x-wall.aMm.x,dy=wall.bMm.y-wall.aMm.y,l=Math.hypot(dx,dy);

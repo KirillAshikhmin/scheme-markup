@@ -674,9 +674,12 @@ test("опоры нет — остаётся сырой ход руки, и ни
   assert.equal(workshopMoveAnchorMm({ shape: "polyline", pointsMm: [] }), null);
 });
 
-test("шаги сетки идут по возрастанию и начинаются с толщины перегородки", () => {
+test("шаги сетки идут по возрастанию и включают точный шаг 10 мм", () => {
   assert.deepEqual([...WORKSHOP_GRID_STEPS_MM].sort((a, b) => a - b), WORKSHOP_GRID_STEPS_MM);
-  assert.equal(WORKSHOP_GRID_STEPS_MM[0], 50);
+  assert.equal(WORKSHOP_GRID_STEPS_MM[0], 10);
+  assert.ok(WORKSHOP_GRID_STEPS_MM.includes(50));
+  const snapped = workshopSnapMm([], { x: 1234, y: 567 }, viewOf({ zoom: 1 }), { gridMm: 10, gridSnap: true });
+  assert.deepEqual(snapped.point, { x: 1230, y: 570 });
 });
 
 test("мелкую сетку рисуем кратным шагом, а притягиваем выбранным", () => {

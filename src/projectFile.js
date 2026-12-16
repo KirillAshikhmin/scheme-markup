@@ -1,3 +1,4 @@
+import { migrateWallThicknessOffsets } from "./model.js";
 import { routingReconcile } from "./routing/model.js";
 // Формат файла проекта: один zip с project.json, планами в schemes/ и README.txt.
 // Zip пишется и читается здесь же, без библиотек: CompressionStream("deflate-raw")
@@ -376,6 +377,7 @@ function looksLikeProject(value) {
 // времени уже переведён, а заново узнавать нечего). Двери нет — текст
 // сценариев остаётся текстом, и файл читается ровно как прежде (G68).
 function migrateProject(loaded, options = {}) {
+  migrateWallThicknessOffsets(loaded);
   const version = Number(loaded.formatVersion);
   if (!Number.isFinite(version) || version < 1) throw fileError("foreignProject");
   // Читаются все версии этой сборки: 5 — объект без сценариев, 6 — с ними
