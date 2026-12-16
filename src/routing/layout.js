@@ -1,5 +1,5 @@
 import { routingSeparationBetween } from './networkData.js';
-import { routingConcentricBendGroups } from './bundleBendGroups.js';
+import { routingSharedBendGroups } from './bundleBendGroups.js';
 import { routingOffsetBendGeometry } from './offsetGeometry.js';
 
 // Физическая раскладка кабелей на участке: каждый кабель получает своё место
@@ -700,7 +700,7 @@ function routingBundlePaths(paths, geometry) {
     cableId, schemeId: piece.schemeId, toSchemeId: piece.toSchemeId, pieces: [piece],
   })) : []);
   if (!input.length) return paths;
-  const plan = routingConcentricBendGroups(input, { visualMinimumMm: 60, segmentsById });
+  const plan = routingSharedBendGroups(input, { segmentsById });
   if (!plan.complete) return paths;
   // Сервисная диагностика остаётся у показанного пути даже при невозможном
   // согласовании. Это не запись в проект и не подтверждение монтажа.
@@ -710,7 +710,7 @@ function routingBundlePaths(paths, geometry) {
     diagnostics.get(cableId).push(problem);
   };
   for (const skipped of plan.skipped) for (const member of skipped.members || [])
-    record(member.cableId, { reason: skipped.reason, pointMm: member.pointMm,
+    record(member.cableId, { reason: skipped.reason, schemeId: skipped.schemeId || member.piece?.schemeId, pointMm: member.pointMm,
       requiredMm: member.radiusMm, beforeMm: member.beforeMm, afterMm: member.afterMm, deficitMm: member.deficitMm });
   const finish = result => {
     for (const [id, bundleBendProblems] of diagnostics) result.set(id, { ...result.get(id), bundleBendProblems });
@@ -762,7 +762,7 @@ function routingBundlePaths(paths, geometry) {
     }
     if (!failed.size) return finish(result);
     for (const group of failed) for (const member of group.members)
-      record(member.cableId, { reason: 'adjacentBends', pointMm: member.pointMm, requiredMm: member.radiusMm });
+      record(member.cableId, { reason: 'adjacentBends', schemeId: group.schemeId, pointMm: member.pointMm, requiredMm: member.radiusMm });
     groups = groups.filter(group => !failed.has(group));
   }
   return finish(new Map(paths));
@@ -775,6 +775,13 @@ export function routingPreviewBendProblems(project, geometry) {
   if (cached?.geometry === geometry) return cached.issues;
   const issues = [];
   for (const [cableId, path] of routingLaidCablePaths(project, geometry, { auto: true })) {
+    for (const [index, problem] of (path.bundleBendProblems || []).entries()) {
+      issues.push({ key: "routing:previewBundleBend:" + cableId + ":" + index, code: "previewBundleBend", severity: "incomplete", scope: "routing",
+        field: "layout.bendRadiusMm", messageKey: "routing.problems.previewBundleBend", args: {},
+        refs: [{ collection: "routingCables", id: cableId }],
+        target: { selection: { kind: "cable", id: cableId }, cableId, schemeId: problem.schemeId, field: "layout.bendRadiusMm" },
+        evidence: { ...problem } });
+    }
     for (const [index, problem] of path.bendProblems.entries()) {
       issues.push({ key: "routing:previewBend:" + cableId + ":" + index, code: "previewBend", severity: "incomplete", scope: "routing",
         field: "layout.bendRadiusMm", messageKey: "routing.problems.previewBend", args: {},

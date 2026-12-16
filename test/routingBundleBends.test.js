@@ -1,64 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { routingConcentricBendRadii } from '../src/routing/bundleBends.js';
+import { routingSharedBendRadii } from '../src/routing/bundleBends.js';
 import { routingOffsetPolyline } from '../src/routing/layout.js';
-import { assessRoutingCorridors } from './helpers/corridorAssessment.js';
 
-const rows = [
-  { cableId: 'A', offsetMm: 5, minimumMm: 46, beforeMm: 1000, afterMm: 1000 },
-  { cableId: 'B', offsetMm: 15.2, minimumMm: 80, beforeMm: 1000, afterMm: 1000 },
-  { cableId: 'C', offsetMm: 25.4, minimumMm: 46, beforeMm: 1000, afterMm: 1000 },
-  { cableId: 'D', offsetMm: 35.6, minimumMm: 95, beforeMm: 1000, afterMm: 1000 },
-];
+const rows = [46, 80, 46, 95].map((minimumMm, i) => ({
+  cableId: String(i), minimumMm, beforeMm: 1000, afterMm: 1000,
+}));
 
-for (const turn of ['left', 'right']) test('общий центр поворота: ' + turn, () => {
+test('общий радиус равен наибольшему минимуму без запаса на внешних полосах', () => {
   const before = structuredClone(rows);
-  const result = routingConcentricBendRadii(rows, { turn, visualMinimumMm: 60 });
+  const result = routingSharedBendRadii(rows);
   assert.equal(result.complete, true);
-  assert.deepEqual(rows, before, 'проектные минимальные радиусы не переписываются');
-  const sign = turn === 'left' ? 1 : -1;
-  const common = result.radii.map((r, i) => r.radiusMm + sign * rows[i].offsetMm);
-  assert.ok(common.every(x => Math.abs(x - common[0]) < 1e-8));
-  assert.ok(result.radii.every((r, i) => r.radiusMm >= Math.max(60, rows[i].minimumMm)));
-  const a = { x: 0, y: 0, z: 1000 }, b = { x: 1000, y: 0, z: 1000 }, c = { x: 1000, y: sign * 1000, z: 1000 };
-  const paths = rows.map((row, i) => ({ id: row.cableId, diameterMm: 10, pieces: [{ schemeId: '1', toSchemeId: '1',
-    points: routingOffsetPolyline([[a, b, row.offsetMm, result.radii[i].radiusMm], [b, c, row.offsetMm, result.radii[i].radiusMm]]) }] }));
-  const physical = assessRoutingCorridors(paths, { separation: () => ({ distanceMm: 0 }) });
-  assert.equal(physical.complete, true);
-  assert.deepEqual(physical.problems, [], '0,2 мм в фикстуре только компенсируют аппроксимацию дуг');
+  assert.deepEqual(result.radii.map(r => r.radiusMm), [95, 95, 95, 95]);
+  assert.deepEqual(rows, before);
+  assert.equal(routingSharedBendRadii([rows[0]]).radii[0].radiusMm, 46, 'без декоративного порога 60 мм');
 });
 
-test('короткий прямой участок не позволяет выдать уменьшенный радиус за согласованный', () => {
-  const short = rows.map((r, i) => i === 0 ? { ...r, beforeMm: 20 } : r);
-  const result = routingConcentricBendRadii(short, { turn: 'left', visualMinimumMm: 60 });
+test('короткий участок не выдаёт неодинаковые радиусы за согласованные', () => {
+  const result = routingSharedBendRadii(rows.map((r, i) => i === 0 ? { ...r, beforeMm: 94 } : r));
   assert.equal(result.complete, false);
   assert.equal(result.reason, 'insufficientSpace');
+  assert.ok(result.radii.every(r => r.radiusMm === 95));
 });
 
-test('неизвестные габариты, поворот и повтор идентификатора не подменяются догадкой', () => {
-  assert.equal(routingConcentricBendRadii(rows, null).complete, false);
-  assert.equal(routingConcentricBendRadii(rows, { turn: 'unknown' }).complete, false);
-  assert.equal(routingConcentricBendRadii([{ ...rows[0], afterMm: null }], { turn: 'left' }).complete, false);
-  assert.equal(routingConcentricBendRadii([rows[0], rows[0]], { turn: 'left' }).complete, false);
-  assert.equal(routingConcentricBendRadii([{ ...rows[0], offsetMm: 1e308, minimumMm: 1e308 }], { turn: 'left' }).complete, false);
-});
-
-test('касание совместимых кабелей не превращается в обязательный зазор', () => {
-  const touching = [rows[0], { ...rows[1], offsetMm: rows[0].offsetMm + 10 }];
-  const result = routingConcentricBendRadii(touching, { turn: 'left' });
-  assert.equal(result.complete, true);
-  assert.equal(result.radii[0].radiusMm - result.radii[1].radiusMm, 10);
-});
-
-test('согласованный желаемый радиус применяется без изменения паспортного минимума', () => {
-  const a = { x: 0, y: 0, z: 1000 }, b = { x: 1000, y: 0, z: 1000 }, c = { x: 1000, y: 1000, z: 1000 };
-  const radii = routingConcentricBendRadii(rows, { turn: 'left', visualMinimumMm: 60 }).radii;
-  const paths = rows.map((row, i) => ({ id: row.cableId, diameterMm: 10, pieces: [{ schemeId: '1', toSchemeId: '1',
-    points: routingOffsetPolyline([[a, b, row.offsetMm, row.minimumMm], [b, c, row.offsetMm, row.minimumMm]],
-      { desiredRadiusAt: () => radii[i].radiusMm }) }] }));
-  const physical = assessRoutingCorridors(paths, { separation: () => ({ distanceMm: 0 }) });
-  assert.equal(physical.complete, true);
-  assert.deepEqual(physical.problems, []);
+test('неизвестные габариты и повтор идентификатора не подменяются догадкой', () => {
+  assert.equal(routingSharedBendRadii(null).complete, false);
+  assert.equal(routingSharedBendRadii([{ ...rows[0], afterMm: null }]).complete, false);
+  assert.equal(routingSharedBendRadii([rows[0], rows[0]]).complete, false);
+  assert.equal(routingSharedBendRadii([{ ...rows[0], minimumMm: Infinity }]).complete, false);
 });
 
 test('уменьшение желаемого радиуса до доступной длины не создаёт ложное паспортное предупреждение', () => {
@@ -80,21 +49,13 @@ test('предложение не может уменьшить минималь
 
 test('согласованная дуга совпадает при обратном обходе правого поворота', () => {
   const a = { x: 0, y: 0, z: 1000 }, b = { x: 1000, y: 0, z: 1000 }, c = { x: 1000, y: -1000, z: 1000 };
-  const radius = routingConcentricBendRadii(rows, { turn: 'right', visualMinimumMm: 60 }).radii[1].radiusMm;
+  const radius = routingSharedBendRadii(rows).radii[1].radiusMm;
   const forward = routingOffsetPolyline([[a, b, 15.2, 80], [b, c, 15.2, 80]], { desiredRadiusAt: () => radius });
   const reverse = routingOffsetPolyline([[c, b, -15.2, 80], [b, a, -15.2, 80]], { desiredRadiusAt: () => radius }).reverse();
   assert.equal(reverse.length, forward.length);
   for (let i = 0; i < forward.length; i++) assert.ok(Math.hypot(forward[i].x - reverse[i].x, forward[i].y - reverse[i].y) < 1e-6);
 });
 
-
-test('общий перенос координаты отсчёта не меняет минимальные концентрические радиусы', () => {
-  const original = routingConcentricBendRadii(rows, { turn: 'left', visualMinimumMm: 60 });
-  const shifted = routingConcentricBendRadii(rows.map(row => ({ ...row, offsetMm: row.offsetMm + 1e9 })),
-    { turn: 'left', visualMinimumMm: 60 });
-  assert.equal(shifted.complete, true);
-  for (const [i, radius] of shifted.radii.entries()) assert.ok(Math.abs(radius.radiusMm - original.radii[i].radiusMm) < 1e-6);
-});
 
 test('согласованный радиус приоритетнее декоративной дуги соседнего угла', () => {
   const p = (x, y) => ({ x, y, z: 1000 });

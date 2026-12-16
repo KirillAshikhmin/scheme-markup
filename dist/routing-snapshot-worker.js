@@ -837,32 +837,20 @@ return false;
 }
 
 // src/routing/bundleBends.js
-function routingConcentricBendRadii(rows,options = {}){
-if(!options || typeof options !== 'object' || Array.isArray(options))return { complete:false,reason:'input' };
-const { turn,visualMinimumMm = 0 } = options;
-if(!Array.isArray(rows)|| !rows.length || rows.length > 20000 ||
-!['left','right'].includes(turn)|| !Number.isFinite(visualMinimumMm)|| visualMinimumMm < 0)
-return { complete:false,reason:'input' };
+function routingSharedBendRadii(rows){
+if(!Array.isArray(rows)|| !rows.length || rows.length > 20000)return { complete:false,reason:'input' };
 const ids = new Set();
+let radiusMm = 0;
 for(const row of rows){
 if(typeof row?.cableId !== 'string' || !row.cableId || ids.has(row.cableId)||
-!Number.isFinite(row.offsetMm)|| !Number.isFinite(row.minimumMm)|| row.minimumMm < 0 ||
+!Number.isFinite(row.minimumMm)|| row.minimumMm < 0 ||
 !Number.isFinite(row.beforeMm)|| row.beforeMm < 0 || !Number.isFinite(row.afterMm)|| row.afterMm < 0)
 return { complete:false,reason:'input' };
 ids.add(row.cableId);
+radiusMm = Math.max(radiusMm,row.minimumMm);
 }
-const sign = turn === 'left' ? 1:-1;
-const reference = rows[0].offsetMm;
-const offsets = rows.map(row => sign *(row.offsetMm - reference));
-if(!offsets.every(Number.isFinite))return { complete:false,reason:'input' };
-let commonRadiusMm = -Infinity;
-for(const[i,row]of rows.entries())commonRadiusMm = Math.max(commonRadiusMm,Math.max(row.minimumMm,visualMinimumMm)+ offsets[i]);
-const axisRadiusMm = commonRadiusMm + sign * reference;
-if(!Number.isFinite(axisRadiusMm))return { complete:false,reason:'input' };
-const radii = rows.map((row,i)=>({ cableId:row.cableId,
-radiusMm:Math.max(row.minimumMm,visualMinimumMm,commonRadiusMm - offsets[i])}));
-if(radii.some(value => !Number.isFinite(value.radiusMm)|| value.radiusMm < 0))return { complete:false,reason:'input' };
-if(radii.some((value,i)=> value.radiusMm > rows[i].beforeMm + 1e-6 || value.radiusMm > rows[i].afterMm + 1e-6))
+const radii = rows.map(({ cableId })=>({ cableId,radiusMm }));
+if(rows.some(row => radiusMm > Math.min(row.beforeMm,row.afterMm)+ 1e-6))
 return { complete:false,reason:'insufficientSpace',radii };
 return { complete:true,radii };
 }
@@ -1209,11 +1197,10 @@ const bundleGroupEpsilon = 1e-6;
 const bundleGroupNumber = n => Number.isFinite(n)&& Math.abs(n)<= 1e9;
 const bundleGroupFinite = p => p &&[p.x,p.y,p.z].every(bundleGroupNumber);
 const bundleGroupRound = n => Math.round(n * 1e6)/ 1e6;
-function routingConcentricBendGroups(paths,options = {}){
+function routingSharedBendGroups(paths,options = {}){
 if(!Array.isArray(paths)|| paths.length > 20000 || !options || typeof options !== 'object' || Array.isArray(options))
 return { complete:false,reason:'input',groups:[],skipped:[]};
-const { visualMinimumMm = 0,segmentsById = null } = options;
-if(!bundleGroupNumber(visualMinimumMm)|| visualMinimumMm < 0)return { complete:false,reason:'input',groups:[],skipped:[]};
+const { segmentsById = null } = options;
 const buckets = new Map(),skipped =[];
 let edgeCount = 0;
 for(const path of paths){
@@ -1246,19 +1233,18 @@ skipped.push({ reason:'riserPiece',cableId:path.cableId });
 const { turns } = routingOffsetBendGeometry(edges);
 for(const bend of turns){
 if(!bend || bend.spatial)continue;
-const { inDir,outDir,cross,point } = bend;
+const { inDir,outDir,point } = bend;
 if(Math.abs(inDir.x * outDir.x + inDir.y * outDir.y)> 1e-9 ||
 Math.min(Math.abs(inDir.x),Math.abs(inDir.y))> 1e-9 || Math.min(Math.abs(outDir.x),Math.abs(outDir.y))> 1e-9)continue;
 const forward =[inDir.x,inDir.y,outDir.x,outDir.y].map(bundleGroupRound);
 const backward =[-outDir.x,-outDir.y,-inDir.x,-inDir.y].map(bundleGroupRound);
 const reverse = JSON.stringify(backward)< JSON.stringify(forward);
 const[ux,uy,vx,vy]= reverse ? backward:forward;
-const sign =(reverse ? -cross:cross)> 0 ? 1:-1;
 const incoming = point.x * ux + point.y * uy,outgoing = point.x * vx + point.y * vy;
 const key = JSON.stringify([path.schemeId,reverse ? backward:forward,bundleGroupRound(incoming + outgoing)]);
-if(!buckets.has(key))buckets.set(key,{ schemeId:path.schemeId,turn:sign > 0 ? 'left':'right',cornerMm:{ ...point },rows:[]});
+if(!buckets.has(key))buckets.set(key,{ schemeId:path.schemeId,cornerMm:{ ...point },rows:[]});
 const before = turns[bend.index - 1],after = turns[bend.index + 1];
-buckets.get(key).rows.push({ cableId:path.cableId,offsetMm:sign * outgoing,minimumMm:bend.minimumMm,
+buckets.get(key).rows.push({ cableId:path.cableId,minimumMm:bend.minimumMm,
 beforeMm:Math.max(0,bend.beforeMm -(before ? before.minimumMm * before.halfTurn:0)),
 afterMm:Math.max(0,bend.afterMm -(after ? after.minimumMm * after.halfTurn:0)),
 pointMm:point,turn:bend.turn,bendIndex:bend.index,
@@ -1292,15 +1278,15 @@ const groups =[];
 for(const bucket of localBuckets){
 if(bucket.rows.length < 2)continue;
 if(new Set(bucket.rows.map(row => row.cableId)).size !== bucket.rows.length){ skipped.push({ reason:'ambiguous',cornerMm:bucket.cornerMm });continue;}
-const plan = routingConcentricBendRadii(bucket.rows,{ turn:bucket.turn,visualMinimumMm });
-if(!plan.complete){ skipped.push({ reason:plan.reason,cornerMm:bucket.cornerMm,
+const plan = routingSharedBendRadii(bucket.rows);
+if(!plan.complete){ skipped.push({ reason:plan.reason,schemeId:bucket.schemeId,cornerMm:bucket.cornerMm,
 cableIds:bucket.rows.map(row => row.cableId),members:bucket.rows.map((row,i)=>({
 cableId:row.cableId,pointMm:row.pointMm,bendIndex:row.bendIndex,
 radiusMm:plan.radii?.[i]?.radiusMm,beforeMm:row.beforeMm,afterMm:row.afterMm,
 deficitMm:plan.radii ? Math.max(0,plan.radii[i].radiusMm - Math.min(row.beforeMm,row.afterMm)):null,
 piece:row.piece,
 }))});continue;}
-groups.push({ schemeId:bucket.schemeId,cornerMm:bucket.cornerMm,turn:bucket.turn,
+groups.push({ schemeId:bucket.schemeId,cornerMm:bucket.cornerMm,
 members:plan.radii.map((radius,i)=>({ ...radius,pointMm:bucket.rows[i].pointMm,turn:bucket.rows[i].turn,
 bendIndex:bucket.rows[i].bendIndex,piece:bucket.rows[i].piece }))});
 }
@@ -1910,7 +1896,7 @@ const input =[...paths].flatMap(([cableId,path])=> path.laid ? path.pieces.map(p
 cableId,schemeId:piece.schemeId,toSchemeId:piece.toSchemeId,pieces:[piece],
 })):[]);
 if(!input.length)return paths;
-const plan = routingConcentricBendGroups(input,{ visualMinimumMm:60,segmentsById });
+const plan = routingSharedBendGroups(input,{ segmentsById });
 if(!plan.complete)return paths;
 const diagnostics = new Map();
 const record =(cableId,problem)=> {
@@ -1918,7 +1904,7 @@ if(!diagnostics.has(cableId))diagnostics.set(cableId,[]);
 diagnostics.get(cableId).push(problem);
 };
 for(const skipped of plan.skipped)for(const member of skipped.members ||[])
-record(member.cableId,{ reason:skipped.reason,pointMm:member.pointMm,
+record(member.cableId,{ reason:skipped.reason,schemeId:skipped.schemeId || member.piece?.schemeId,pointMm:member.pointMm,
 requiredMm:member.radiusMm,beforeMm:member.beforeMm,afterMm:member.afterMm,deficitMm:member.deficitMm });
 const finish = result => {
 for(const[id,bundleBendProblems]of diagnostics)result.set(id,{ ...result.get(id),bundleBendProblems });
@@ -1965,7 +1951,7 @@ result.set(id,{ ...old,pieces,points,lengthMm,bendProblems });
 }
 if(!failed.size)return finish(result);
 for(const group of failed)for(const member of group.members)
-record(member.cableId,{ reason:'adjacentBends',pointMm:member.pointMm,requiredMm:member.radiusMm });
+record(member.cableId,{ reason:'adjacentBends',schemeId:group.schemeId,pointMm:member.pointMm,requiredMm:member.radiusMm });
 groups = groups.filter(group => !failed.has(group));
 }
 return finish(new Map(paths));
@@ -1976,6 +1962,13 @@ const cached = routingPreviewBendCache.get(project);
 if(cached?.geometry === geometry)return cached.issues;
 const issues =[];
 for(const[cableId,path]of routingLaidCablePaths(project,geometry,{ auto:true })){
+for(const[index,problem]of(path.bundleBendProblems ||[]).entries()){
+issues.push({ key:"routing:previewBundleBend:" + cableId + ":" + index,code:"previewBundleBend",severity:"incomplete",scope:"routing",
+field:"layout.bendRadiusMm",messageKey:"routing.problems.previewBundleBend",args:{},
+refs:[{ collection:"routingCables",id:cableId }],
+target:{ selection:{ kind:"cable",id:cableId },cableId,schemeId:problem.schemeId,field:"layout.bendRadiusMm" },
+evidence:{ ...problem } });
+}
 for(const[index,problem]of path.bendProblems.entries()){
 issues.push({ key:"routing:previewBend:" + cableId + ":" + index,code:"previewBend",severity:"incomplete",scope:"routing",
 field:"layout.bendRadiusMm",messageKey:"routing.problems.previewBend",args:{},
@@ -6951,6 +6944,8 @@ issueCheckCancel:"Отменить проверку",
 issueCheckCancelled:"Проверка отменена. Её результат не применён.",
 issueReason:"Причина",issuePlace:"Место",issueActual:"Фактически",issueLimit:"Предел",
 issueBendRequired:"Радиус по оси не менее",issueBendDrawn:"На изображении",issueBendDetails:"Подробности",
+issueBendBefore:"Место до поворота",issueBendAfter:"Место после поворота",issueBendDeficit:"Не хватает места",
+issueBundleBendAction:"Проверьте соседние повороты и раскладку. Общий радиус пучка нельзя уменьшать ниже обязательного минимума.",
 issueAxisDistance:"Расстояние между осями",issueTouchingDistance:"Сумма радиусов кабелей",
 issueBendAction:"Проверьте место для изгиба. Показ предварительный; фактическую укладку нужно проверить отдельно.",
 issueClearance:"Физический зазор",issueDiameters:"Диаметры кабелей",issueBundleOffset:"Смещение в пучке",issueFastening:"Крепёж",
@@ -7005,6 +7000,7 @@ none:"Локальных решений нет.",
 },
 problems:{
 "previewBend":"Раскладка: изгиб показан круче заданного радиуса.",
+"previewBundleBend":"Раскладка: недостаточно места для одинакового допустимого радиуса пучка. Проверьте соседние повороты и раскладку.",
 "previewRiser":"Раскладка: подъём накладывается на другой кабель. Проверьте проектное решение и диаметры.",
 "previewSeparation":"Раскладка: между подъёмами меньше проектного расстояния. Проверьте разнесение и местные решения.",
 "previewSeparationContext":"Раскладка: уточните способ прокладки подъёмов, чтобы выбрать правило расстояния.",
@@ -37168,7 +37164,7 @@ const nodeIds = new Set(nodes.map(node => node.id));
 for(const cable of project.routingCables ||[])if(nodeIds.has(cable.from?.nodeId)|| nodeIds.has(cable.to?.nodeId))cableIds.add(cable.id);
 return[...cableIds];
 }
-const ROUTING_ISSUE_RANK = Object.freeze({ error:0,incomplete:1,warning:2 });const ROUTING_PLACE_CODES = new Set(["systemDistance","distanceCrossing","sharedPathForbidden","sharedPathUnknown","passage","passageStale","forbidden","selfIntersection","previewBend","previewRiser","previewSeparation","previewSeparationContext"]);
+const ROUTING_ISSUE_RANK = Object.freeze({ error:0,incomplete:1,warning:2 });const ROUTING_PLACE_CODES = new Set(["systemDistance","distanceCrossing","sharedPathForbidden","sharedPathUnknown","passage","passageStale","forbidden","selfIntersection","previewBend","previewBundleBend","previewRiser","previewSeparation","previewSeparationContext"]);
 function routingIssueGroups(issues){
 const groups = new Map();
 const spatial = new Map();

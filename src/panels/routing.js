@@ -1101,9 +1101,15 @@ function mountRouting(host, api) {
       }
       if (evidence.limitMm != null) push(words.issueLimit, text("routing.issueDistanceValue", { value: Math.round(evidence.limitMm) }));
       if (evidence.requiredMethod) push(words.issueRequiredMethod, strings.routingNetwork.methods[evidence.requiredMethod] || evidence.requiredMethod);
-      if (issue.code === "previewBend") {
+      if (issue.code === "previewBend" || issue.code === "previewBundleBend") {
         push(words.issueBendRequired, text("routing.issueDistanceValue", { value: Math.round(evidence.requiredMm) }));
-        push(words.issueBendDrawn, text("routing.issueDistanceValue", { value: Math.round(evidence.drawnMm) }));
+        if (issue.code === "previewBend") push(words.issueBendDrawn, text("routing.issueDistanceValue", { value: Math.round(evidence.drawnMm) }));
+        if (issue.code === "previewBundleBend") {
+          const format = value => new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(value);
+          for (const [label, value] of [[words.issueBendBefore, evidence.beforeMm], [words.issueBendAfter, evidence.afterMm], [words.issueBendDeficit, evidence.deficitMm]]) {
+            if (Number.isFinite(value)) push(label, text("routing.issueDistanceValue", { value: format(value) }));
+          }
+        }
       }
       if (issue.code === "previewRiser") {
         const format = value => new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(value);
@@ -1122,10 +1128,10 @@ function mountRouting(host, api) {
         : evidence.rule?.startsWith("separationRules:") ? text("routing.issueRulePair", { systems: evidence.rule.slice("separationRules:".length).split("/").map(system => words.systems[system] || system).join(" / ") })
         : evidence.rule || null;
       push(words.issueRule, ruleLabel);
-      if (!["previewBend", "previewRiser"].includes(issue.code)) push(words.issueSource, evidence.sourceHidden ? words.sourceHidden : evidence.source || words.issueRuleLegacy);
+      if (!["previewBend", "previewBundleBend", "previewRiser"].includes(issue.code)) push(words.issueSource, evidence.sourceHidden ? words.sourceHidden : evidence.source || words.issueRuleLegacy);
       push(words.issueRuleStatus, strings.equipmentProject?.evidenceKinds?.[evidence.ruleStatus] || evidence.ruleStatus || null);
       const missing = [...(issue.missing || []), ...(evidence.missing || [])].map(code => words.issueMissingCodes[code] || code);
-      push(words.issueMissing, missing.length ? [...new Set(missing)].join(", ") : issue.severity === "incomplete" ? (issue.code === "previewBend" ? words.issueBendAction : issue.code === "distanceCrossing" ? words.issueNeedsInstallationDecision : words.issueNeedsDecision) : words.issueNothingMissing);
+      push(words.issueMissing, missing.length ? [...new Set(missing)].join(", ") : issue.severity === "incomplete" ? (issue.code === "previewBundleBend" ? words.issueBundleBendAction : issue.code === "previewBend" ? words.issueBendAction : issue.code === "distanceCrossing" ? words.issueNeedsInstallationDecision : words.issueNeedsDecision) : words.issueNothingMissing);
       const cableIds = [...new Set([...(issue.refs || []).filter(ref => ref.collection === "routingCables").map(ref => ref.id), target?.cableId].filter(Boolean))];
       push(words.issueCables, cableIds.map(id => data.cables.find(cable => cable.id === id)?.label || "К-" + id).join(", "));
       return uiEl("dl", { class: "routing-issue-card" }, rows.flatMap(([label, value]) => [uiEl("dt", { text: label }), uiEl("dd", { text: value })]));
@@ -1162,10 +1168,10 @@ function mountRouting(host, api) {
           const slice = group.issues.slice(pairOffset, pairOffset + 40);
           for (const issue of slice) {
             const pair = [...new Set((issue.refs || []).filter(ref => ref.collection === "routingCables").map(ref => ref.id))];
-            const label = issue.code === "previewBend" ? (data.cables.find(cable => cable.id === pair[0])?.label || issueText(issue)) : routingIssuePairLabel(issue, data.cables) || issueText(issue);
+            const label = ["previewBend", "previewBundleBend"].includes(issue.code) ? (data.cables.find(cable => cable.id === pair[0])?.label || issueText(issue)) : routingIssuePairLabel(issue, data.cables) || issueText(issue);
             const row = uiEl("div", { class: "routing-issue-pair-row" }, [uiButton(label, { class: "ui-btn routing-issue-pair", title: issueText(issue), on: { click: () => focusIssue(issue) } })]);
             const pairTarget = issue.target || routingIssueTarget(project, issue);
-            const details = uiEl("details", { class: "routing-issue-pair-detail" }, [uiEl("summary", { text: issue.code === "previewBend" ? words.issueBendDetails : words.issuePairDetails }), issueCard(issue, pairTarget)]);
+            const details = uiEl("details", { class: "routing-issue-pair-detail" }, [uiEl("summary", { text: ["previewBend", "previewBundleBend"].includes(issue.code) ? words.issueBendDetails : words.issuePairDetails }), issueCard(issue, pairTarget)]);
             if (["sharedPathForbidden", "sharedPathUnknown"].includes(issue.code) && pair.length >= 2 && appAllows("editRouting", state)) details.append(uiButton(words.decisions.create, { class: "ui-btn", attrs: { "data-routing-decision-pair": pair.join(":") }, on: { click: () => routingDecisionDialog(api, { cableIds: pair }) } }));
             row.append(details);
             inner.insertBefore(row, morePairs);
@@ -1253,7 +1259,7 @@ function mountRouting(host, api) {
     // Конкретное место конфликта: для расстояния показываем точку ближайших
     // участков, а не только выбираем кабель.
     const evidencePoint=issue.evidence?.pointMm;
-    if(["systemDistance","distanceCrossing","previewBend","previewRiser","previewSeparation","previewSeparationContext"].includes(issue.code) && evidencePoint && Number.isFinite(evidencePoint.x)){
+    if(["systemDistance","distanceCrossing","previewBend","previewBundleBend","previewRiser","previewSeparation","previewSeparationContext"].includes(issue.code) && evidencePoint && Number.isFinite(evidencePoint.x)){
       const schemeId=target.schemeId || getState().schemeId;
       const origin=schemeAnchorOriginMm(project,schemeId);
       issuePoint={x:evidencePoint.x-origin.x,y:evidencePoint.y-origin.y};issueScheme=schemeId;

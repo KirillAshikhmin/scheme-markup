@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { routingConcentricBendGroups } from '../src/routing/bundleBendGroups.js';
+import { routingSharedBendGroups } from '../src/routing/bundleBendGroups.js';
 import { routingOffsetBendGeometry } from '../src/routing/offsetGeometry.js';
 import { assessRoutingCorridors } from './helpers/corridorAssessment.js';
 import { routingLaidCablePaths, routingOffsetPolyline, routingPreviewBendProblems } from '../src/routing/layout.js';
@@ -52,7 +52,7 @@ test('общий поворот второго этажа сохраняет п�
 });
 
 
-test('весь путь получает концентрические дуги после склейки и при обратном обходе', () => {
+test('весь путь получает дуги одинакового радиуса после склейки и при обратном обходе', () => {
   const p = (x, y) => ({ x, y, z: 2770 });
   const segment = { id: 's', schemeId: '1', toSchemeId: '1',
     points: [p(0, 0), p(990, 0), p(1000, 0), p(1000, 1000)] };
@@ -61,7 +61,7 @@ test('весь путь получает концентрические дуги
       walk: [{ segmentId: 's', reverse: i === 2 }], layout: { diameterMm: 10, bendRadiusMm: radius } })) };
   const before = structuredClone(project), geometry = { segments: [segment] };
   const paths = routingLaidCablePaths(project, geometry);
-  const expected = [115, 105, 95];
+  const expected = [95, 95, 95];
   for (const [i, [id, path]] of [...paths].entries()) {
     const wanted = routingOffsetPolyline(path.pieces[0].edges, { desiredRadiusAt: () => expected[i] });
     assert.deepEqual(path.points, wanted, 'применено общее решение, не собственный радиус ' + id);
@@ -70,7 +70,7 @@ test('весь путь получает концентрические дуги
       point.y - path.points[index].y, point.z - path.points[index].z), 0);
     assert.ok(Math.abs(path.lengthMm - length) < 1e-6);
   }
-  const assessed = assessRoutingCorridors([...paths].map(([id, path]) => ({ id, diameterMm: 9.9, pieces: path.pieces })),
+  const assessed = assessRoutingCorridors([...paths].map(([id, path]) => ({ id, diameterMm: 7, pieces: path.pieces })),
     { separation: () => ({ distanceMm: 0 }) });
   assert.equal(assessed.complete, true);
   assert.deepEqual(assessed.problems, [], 'дуги параллельных кабелей не перекрещиваются');
@@ -79,14 +79,20 @@ test('весь путь получает концентрические дуги
 
 test('невозможная группа оставляет сервисную диагностику, не меняя минимумы объекта', () => {
   const p = (x, y) => ({ x, y, z: 2770 });
-  const segment = { id: 's', schemeId: '1', toSchemeId: '1', points: [p(0, 0), p(1000, 0), p(1000, -220), p(1500, -220)] };
+  const segment = { id: 's', schemeId: '1', toSchemeId: '1', points: [p(0, 0), p(1000, 0), p(1000, -150), p(1500, -150)] };
   const project = { routingNodes: [], routingLines: [], routingSegments: [{ ...segment,
     layout: { rows: [['A', 'B']], extraBeforeMm: { B: 50.85 } } }],
     routingCables: ['A', 'B'].map(id => ({ id, walk: [{ segmentId: 's' }], layout: { diameterMm: 10, bendRadiusMm: 81 } })) };
   const before = structuredClone(project);
   const paths = routingLaidCablePaths(project, { segments: [segment] });
   assert.ok([...paths.values()].every(path => path.bundleBendProblems?.some(problem => problem.reason === 'insufficientSpace')));
-  assert.ok([...paths.values()].some(path => path.bundleBendProblems.some(problem => Math.abs(problem.deficitMm - 2.85) < 1e-6)));
+  assert.ok([...paths.values()].some(path => path.bundleBendProblems.some(problem => Math.abs(problem.deficitMm - 12) < 1e-6)));
+  const issues = routingPreviewBendProblems(project, { segments: [segment] }).filter(issue => issue.code === 'previewBundleBend');
+  assert.equal(issues.length, 4, 'оба кабеля и оба невозможных угла видны в списке проблем');
+  assert.ok(issues.every(issue => issue.messageKey === 'routing.problems.previewBundleBend' &&
+    issue.target.schemeId === '1' && issue.evidence.requiredMm === 81 &&
+    issue.evidence.reason === 'insufficientSpace'));
+  assert.ok(issues.some(issue => Math.abs(issue.evidence.deficitMm - 12) < 1e-6));
   assert.deepEqual(project, before);
 });
 
@@ -102,27 +108,26 @@ test('итоговый ZIP: все допустимые группы дейст�
     const paths = routingLaidCablePaths(project, geometry, { auto: true });
     const input = [...paths].flatMap(([cableId, path]) => path.laid ? path.pieces.map(piece => ({ cableId,
       schemeId: piece.schemeId, toSchemeId: piece.toSchemeId, pieces: [piece] })) : []);
-    const plan = routingConcentricBendGroups(input, { visualMinimumMm: 60,
+    const plan = routingSharedBendGroups(input, {
       segmentsById: new Map(geometry.segments.map(segment => [segment.id, segment])) });
     assert.equal(plan.complete, true);
     assert.ok(plan.groups.length >= 30, 'не потеряны группы, ранее отвергнутые по длине сырого ребра');
     for (const group of plan.groups) {
-      let center;
+      const expectedRadius = Math.max(...group.members.map(m => routingOffsetBendGeometry(m.piece.edges).turns[m.bendIndex].minimumMm));
       for (const member of group.members) {
         const bend = routingOffsetBendGeometry(member.piece.edges).turns[member.bendIndex];
         const { point, inDir, outDir } = bend, radius = member.radiusMm;
         const from = { x: point.x - inDir.x * radius, y: point.y - inDir.y * radius };
         const to = { x: point.x + outDir.x * radius, y: point.y + outDir.y * radius };
         const actualCenter = { x: from.x + outDir.x * radius, y: from.y + outDir.y * radius };
-        if (!center) center = actualCenter;
-        assert.ok(Math.hypot(center.x - actualCenter.x, center.y - actualCenter.y) < 1e-6, 'общий центр, а не одинаковые R');
+        assert.equal(radius, expectedRadius, 'один минимально допустимый радиус в группе');
         const points = member.piece.points;
         const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z ?? point.z) - (b.z ?? point.z)) < 1e-4;
         const first = points.findIndex(p => near(p, from));
         const last = points.findIndex((p, index) => index > first && near(p, to));
         assert.ok(first >= 0 && last > first, 'дуга реально применена для ' + member.cableId);
         for (const p of points.slice(first, last + 1))
-          assert.ok(Math.abs(Math.hypot(p.x - center.x, p.y - center.y) - radius) < 1e-4, 'нет молчаливой обрезки радиуса');
+          assert.ok(Math.abs(Math.hypot(p.x - actualCenter.x, p.y - actualCenter.y) - radius) < 1e-4, 'нет молчаливой обрезки радиуса');
       }
     }
     assert.equal(JSON.stringify(project), before);
