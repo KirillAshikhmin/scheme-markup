@@ -3953,17 +3953,12 @@ export const strings = {
     // новых — в окне «Что добавить»: одно поле на оба случая развелось на два,
     // и каждое говорит, о чьей толщине речь.
     thickness: "Толщина, мм",
-    thicknessSide: "Куда менять толщину",
-    thicknessCenter: "Симметрично",
-    thicknessLeft: "Влево от {from} → {to}",
-    thicknessRight: "Вправо от {from} → {to}",
-    thicknessSideHint: "Симметрично — сохранять расположение от оси, если оно выбрано. Влево/вправо — сдвигать одну грань, отменяя закрепление от оси. Для выступа на части стены сначала разделите её.",
     thicknessNew: "Толщина новых стен, мм",
     wallAnchor: "Расположение от оси",
     wallAnchorCenter: "По центру оси",
     wallAnchorLeft: "Слева от {from} → {to}",
     wallAnchorRight: "Справа от {from} → {to}",
-    wallAnchorUnchanged: "Прежнее смещение",
+    wallAnchorOffset: "Смещение {mm} мм",
     wallAnchorHint: "Ось и её размеры не двигаются. При толщине 0 мм сторона запоминается для последующего утолщения.",
     wallNewAnchor: "Стена от направляющей",
     wallNewCenter: "По центру",
@@ -5818,6 +5813,17 @@ export const strings = {
   // он же ключ модели и имя изображения. Девять первых — виды прежнего
   // справочника, и слова у них те же: по ним узнаются уже размеченные чертежи.
   schemeObjectKinds: {
+    dehumidifierWall: "Настенный осушитель",
+    ceilingFan: "Потолочный вентилятор",
+    conditioner: "Кондиционер",
+    breezer: "Бризер",
+    vent: "Вытяжной вентилятор",
+    dehumidifier: "Осушитель",
+    thermostat: "Термостат",
+    radiatorThermostaticHead: "Термоголовка радиатора",
+    manifoldActuator: "Сервопривод коллектора",
+    kitchenSinkDouble: "Двойная кухонная мойка со смесителем",
+
     column: "Колонна",
     niche: "Ниша",
     duct: "Короб (стояк)",

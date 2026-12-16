@@ -584,13 +584,13 @@ const MOVED_TO_MARKS = objectCatalogRetiredKeys();
 // метки было нарисовано раньше, чем вещь вернулась в каталог), и сверять его
 // надо как у всех: список назван поимённо, чтобы «вещь каталога» не стало
 // пропуском мимо сверки.
-const SHARED_WITH_MARKS = ["tv", "towelDryer", "hood"].filter((key) => PRINTS_BEFORE[key]);
+const SHARED_WITH_MARKS = ["tv", "towelDryer", "hood", "conditioner", "breezer", "dehumidifier"].filter((key) => PRINTS_BEFORE[key]);
 
 test("переделка в данные не тронула вид: со снимком «до» разошлись только заявленные изображения", () => {
   const names = objectViewNames();
   assert.equal(
     names.length,
-    32 + ADDED_AFTER.length + ADDED_OBJECTS.length + MOVED_TO_MARKS.length - SHARED_WITH_MARKS.length,
+    32 + ADDED_AFTER.length + ADDED_OBJECTS.length + MOVED_TO_MARKS.length - SHARED_WITH_MARKS.length - ADDED_AFTER.filter(key => ADDED_OBJECTS.includes(key)).length,
     "изображений стало другое число: " + names.length,
   );
   const changed = [];

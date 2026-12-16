@@ -163,6 +163,7 @@ import {
   setWallLength,
   setWallThickness,
   setWallThicknessAnchor,
+  wallThicknessAnchorOf,
   setWallGlass,
   setWallPaint,
   moveSchemeObject,
@@ -2456,13 +2457,8 @@ function createWorkshop({ api, hosts }) {
   // ——— стена: толщина ———
   const wallLengthInput = uiNumber(1, DRAWING_MM_MAX);
   uiApply(wallLengthInput, () => applyWallLength());
-  const thicknessSideInput = uiEl("select", { class: "ui-select" }, [
-    uiEl("option", { value: "center", text: strings.workshop.thicknessCenter }),
-    uiEl("option", { value: "left", text: strings.workshop.thicknessLeft }),
-    uiEl("option", { value: "right", text: strings.workshop.thicknessRight }),
-  ]);
   const wallAnchorInput = uiEl("select", { class: "ui-select" }, [
-    uiEl("option", { value: "", text: strings.workshop.wallAnchorUnchanged, disabled: true }),
+    uiEl("option", { value: "", text: "", disabled: true }),
     uiEl("option", { value: "center", text: strings.workshop.wallAnchorCenter }),
     uiEl("option", { value: "left", text: strings.workshop.wallAnchorLeft }),
     uiEl("option", { value: "right", text: strings.workshop.wallAnchorRight }),
@@ -2470,7 +2466,7 @@ function createWorkshop({ api, hosts }) {
   wallAnchorInput.addEventListener("change", () => {
     const wall = selectedWall();
     if (!wall) return;
-    try { thicknessSideInput.value = "center"; commit(setWallThicknessAnchor(project(), wall.id, wallAnchorInput.value).project, strings.history.wallAnchor); }
+    try { commit(setWallThicknessAnchor(project(), wall.id, wallAnchorInput.value).project, strings.history.wallAnchor); }
     catch (error) { fail(error); sync(); }
   });
   const thicknessInput = uiNumber(0, WALL_THICKNESS_MM_MAX);
@@ -2520,9 +2516,7 @@ function createWorkshop({ api, hosts }) {
     uiEl("p", { class: "workshop__note", text: strings.workshop.wallLengthHint }),
     uiField(strings.workshop.wallAnchor, wallAnchorInput),
     uiEl("p", { class: "workshop__note", text: strings.workshop.wallAnchorHint }),
-    uiField(strings.workshop.thicknessSide, thicknessSideInput),
     uiField(strings.workshop.thickness, thicknessInput),
-    uiEl("p", { class: "workshop__note", text: strings.workshop.thicknessSideHint }),
     uiField(strings.workshop.wallHeight, wallHeightInput),
     wallHeightNote,
     wallBad,
@@ -3269,10 +3263,9 @@ function createWorkshop({ api, hosts }) {
     if (uiMarkBad(wallBad, [thicknessInput], parsed.bad)) return;
     if (parsed.values.thicknessMm === wall.thicknessMm) return;
     try {
-      commit(
-        setWallThickness(project(), wall.id, parsed.values.thicknessMm, thicknessSideInput.value).project,
-        strings.history.wallThickness,
-      );
+      const anchor = wallThicknessAnchorOf(wall);
+      const base = anchor ? setWallThicknessAnchor(project(), wall.id, anchor).project : project();
+      commit(setWallThickness(base, wall.id, parsed.values.thicknessMm).project, strings.history.wallThickness);
     } catch (error) {
       // Отказ, который к одному полю не привязан («стена толще двух метров —
       // это уже объект»), остаётся плашкой: повесить его на поле нельзя.
@@ -6398,12 +6391,13 @@ function createWorkshop({ api, hosts }) {
       const named = wallNames(current, wall.schemeId).find(item => item.wallId === wall.id);
       if (named) {
         const direction = { from: named.aLetter, to: named.bLetter };
-        thicknessSideInput.options[1].textContent = text("workshop.thicknessLeft", direction);
-        thicknessSideInput.options[2].textContent = text("workshop.thicknessRight", direction);
         wallAnchorInput.options[2].textContent = text("workshop.wallAnchorLeft", direction);
         wallAnchorInput.options[3].textContent = text("workshop.wallAnchorRight", direction);
       }
-      wallAnchorInput.value = wall.thicknessAnchor || "";
+      const anchor = wallThicknessAnchorOf(wall);
+      wallAnchorInput.options[0].hidden = Boolean(anchor);
+      wallAnchorInput.options[0].textContent = anchor ? "" : text("workshop.wallAnchorOffset", { mm: wall.thicknessOffsetMm });
+      wallAnchorInput.value = anchor;
       fieldValue(wallLengthInput, wallLengthMm(wall));
       fieldValue(thicknessInput, wall.thicknessMm);
       const own = wallOwnHeightMm(wall);

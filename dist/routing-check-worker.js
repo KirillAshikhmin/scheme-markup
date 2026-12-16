@@ -8055,17 +8055,12 @@ toolOpeningsHint:"Поставить окно, дверь, проём или а�
 toolObjects:"Объекты",
 toolObjectsHint:"Поставить на пол радиатор, столешницу, колонну: клик — прямоугольник по умолчанию, полоса рисуется цепочкой",
 thickness:"Толщина, мм",
-thicknessSide:"Куда менять толщину",
-thicknessCenter:"Симметрично",
-thicknessLeft:"Влево от {from} → {to}",
-thicknessRight:"Вправо от {from} → {to}",
-thicknessSideHint:"Симметрично — сохранять расположение от оси, если оно выбрано. Влево/вправо — сдвигать одну грань, отменяя закрепление от оси. Для выступа на части стены сначала разделите её.",
 thicknessNew:"Толщина новых стен, мм",
 wallAnchor:"Расположение от оси",
 wallAnchorCenter:"По центру оси",
 wallAnchorLeft:"Слева от {from} → {to}",
 wallAnchorRight:"Справа от {from} → {to}",
-wallAnchorUnchanged:"Прежнее смещение",
+wallAnchorOffset:"Смещение {mm} мм",
 wallAnchorHint:"Ось и её размеры не двигаются. При толщине 0 мм сторона запоминается для последующего утолщения.",
 wallNewAnchor:"Стена от направляющей",
 wallNewCenter:"По центру",
@@ -9383,6 +9378,16 @@ left:"налево",
 right:"направо",
 },
 schemeObjectKinds:{
+dehumidifierWall:"Настенный осушитель",
+ceilingFan:"Потолочный вентилятор",
+conditioner:"Кондиционер",
+breezer:"Бризер",
+vent:"Вытяжной вентилятор",
+dehumidifier:"Осушитель",
+thermostat:"Термостат",
+radiatorThermostaticHead:"Термоголовка радиатора",
+manifoldActuator:"Сервопривод коллектора",
+kitchenSinkDouble:"Двойная кухонная мойка со смесителем",
 column:"Колонна",
 niche:"Ниша",
 duct:"Короб (стояк)",
@@ -11810,6 +11815,11 @@ heightAboveFloorMm:860,
 words:["столешниц","кухонн"],
 },
 {
+key:"kitchenSinkDouble",category:"sanitary",mount:"floor",shape:"rect",
+widthMm:1000,depthMm:600,heightMm:400,heightAboveFloorMm:650,
+words:["двойная кухонная мойка","двойная мойка","двойная раковина","кухонная раковина двойная","кухонная мойка двойная","раковина двойная"],
+},
+{
 key:"sink",
 category:"sanitary",
 mount:"floor",
@@ -12227,6 +12237,43 @@ depthMm:60,
 heightMm:2000,
 heightAboveFloorMm:0,
 words:["забор","ограда"],
+},
+{ key:"dehumidifierWall",category:"engineering",mount:"wall",shape:"rect",widthMm:1000,depthMm:250,heightMm:600,heightAboveFloorMm:300,words:["настенный осушитель","осушитель настенный","стационарный осушитель"]},
+{ key:"ceilingFan",category:"engineering",mount:"ceiling",shape:"rect",widthMm:1200,depthMm:1200,heightMm:400,heightAboveFloorMm:0,words:["потолочный вентилятор","вентилятор потолочный"]},
+{
+key:"conditioner",category:"engineering",mount:"wall",shape:"rect",
+widthMm:900,depthMm:200,heightMm:300,heightAboveFloorMm:2150,
+words:["кондиционер","сплит-систем"],
+},
+{
+key:"breezer",category:"engineering",mount:"wall",shape:"rect",
+widthMm:600,depthMm:200,heightMm:350,heightAboveFloorMm:1925,
+words:["бризер"],
+},
+{
+key:"vent",category:"engineering",mount:"wall",shape:"rect",
+widthMm:150,depthMm:25,heightMm:150,heightAboveFloorMm:2225,
+words:["вытяжной вентилятор","вентилятор"],
+},
+{
+key:"dehumidifier",category:"engineering",mount:"floor",shape:"rect",
+widthMm:400,depthMm:250,heightMm:600,heightAboveFloorMm:0,
+words:["осушител"],
+},
+{
+key:"thermostat",category:"engineering",mount:"wall",shape:"rect",
+widthMm:86,depthMm:15,heightMm:86,heightAboveFloorMm:1457,
+words:["термостат"],
+},
+{
+key:"radiatorThermostaticHead",category:"engineering",mount:"wall",shape:"rect",
+widthMm:55,depthMm:90,heightMm:55,heightAboveFloorMm:450,
+words:["термоголов","термостатическая головка"],
+},
+{
+key:"manifoldActuator",category:"engineering",mount:"floor",shape:"rect",
+widthMm:45,depthMm:45,heightMm:70,heightAboveFloorMm:500,
+words:["сервопривод","привод коллектора","термоэлектрический привод"],
 },
 {
 key:"radiator",
@@ -13183,6 +13230,26 @@ viewCircle(0,0.24,0.1),
 const applianceCase =()=> viewRect(-0.42,-0.42,0.84,0.84,0.04);
 const applianceFront =()=> viewLine(-0.42,0.2,0.42,0.2);
 const VIEWS_OBJECTS = {
+kitchenSinkDouble:{
+shapes:[],
+parts:viewParts(
+viewRect(-0.46,-0.3,0.92,0.6,0.04),
+viewRect(-0.4,-0.22,0.34,0.4,0.06),
+viewRect(0.06,-0.22,0.34,0.4,0.06),
+viewCircle(-0.23,-0.02,0.05),
+viewCircle(0.23,-0.02,0.05),
+viewLine(0,-0.3,0,-0.14),
+viewLine(-0.08,-0.14,0.08,-0.14),
+),
+},
+manifoldActuator:{
+shapes:[],
+parts:viewParts(viewRect(-0.32,-0.32,0.64,0.64,0.08),viewCircle(0,0,0.24),viewCircle(0,0,0.07)),
+},
+radiatorThermostaticHead:{
+shapes:[],
+parts:viewParts(viewCircle(0,-0.04,0.34),viewCircle(0,-0.04,0.1),viewRect(-0.12,0.26,0.24,0.16,0.04)),
+},
 table:{
 shapes:[],
 parts:viewParts(viewRect(-0.46,-0.34,0.92,0.68,0.06),viewRect(-0.36,-0.24,0.72,0.48,0.04)),
@@ -14963,6 +15030,33 @@ modelBox("drawer",{ x:-0.45,width:0.28,y:-0.46,depth:0.06,z:0.805,height:0.13,ma
 modelTube("knob",{ axis:"y",x:0.22,width:0.1,y:-0.47,depth:0.09,z:0.83,height:0.07,material:"metal" }),
 );
 const MODELS_OBJECTS = {
+kitchenSinkDouble:modelParts(
+modelBox("leftBottom",{ x:-0.4,width:0.3,y:-0.34,depth:0.48,z:0.04,height:0.1,material:"dark" }),
+modelBox("leftFront",{ x:-0.46,width:0.42,y:-0.42,depth:0.08,z:0.14,height:0.485,material:"light" }),
+modelBox("leftBack",{ x:-0.46,width:0.42,y:0.14,depth:0.08,z:0.14,height:0.485,material:"light" }),
+modelBox("leftOuter",{ x:-0.46,width:0.06,y:-0.34,depth:0.48,z:0.14,height:0.485,material:"light" }),
+modelBox("leftDivider",{ x:-0.1,width:0.06,y:-0.34,depth:0.48,z:0.14,height:0.485,material:"light" }),
+modelBox("rightBottom",{ x:0.1,width:0.3,y:-0.34,depth:0.48,z:0.04,height:0.1,material:"dark" }),
+modelBox("rightFront",{ x:0.04,width:0.42,y:-0.42,depth:0.08,z:0.14,height:0.485,material:"light" }),
+modelBox("rightBack",{ x:0.04,width:0.42,y:0.14,depth:0.08,z:0.14,height:0.485,material:"light" }),
+modelBox("rightDivider",{ x:0.04,width:0.06,y:-0.34,depth:0.48,z:0.14,height:0.485,material:"light" }),
+modelBox("rightOuter",{ x:0.4,width:0.06,y:-0.34,depth:0.48,z:0.14,height:0.485,material:"light" }),
+modelBox("tapDeck",{ x:-0.46,width:0.92,y:0.22,depth:0.24,z:0.575,height:0.05,material:"metal" }),
+modelBox("tapOutlet",{ x:-0.25,width:0.05,y:-0.04,depth:0.39,z:0.95,height:0.05,material:"metal" }),
+modelBox("tapBase",{ x:-0.05,width:0.1,y:0.28,depth:0.12,z:0.625,height:0.05,material:"metal" }),
+modelBox("tapRiser",{ x:-0.03,width:0.06,y:0.3,depth:0.08,z:0.675,height:0.325,material:"metal" }),
+modelBox("tapSpout",{ x:-0.25,width:0.28,y:0.3,depth:0.05,z:0.95,height:0.05,material:"metal" }),
+),
+manifoldActuator:modelParts(
+modelBox("base",{ x:-0.38,width:0.76,y:-0.38,depth:0.76,z:0,height:0.12,material:"metal" }),
+modelCyl("body",{ x:-0.42,width:0.84,y:-0.42,depth:0.84,z:0.12,height:0.76,material:"light" }),
+modelCyl("indicator",{ x:-0.24,width:0.48,y:-0.24,depth:0.48,z:0.88,height:0.12,material:"dark" }),
+),
+radiatorThermostaticHead:modelParts(
+modelTube("valve",{ axis:"y",x:-0.28,width:0.56,y:0.28,depth:0.2,z:0.22,height:0.56,material:"metal" }),
+modelTube("head",{ axis:"y",x:-0.46,width:0.92,y:-0.4,depth:0.72,z:0.04,height:0.92,material:"light" }),
+modelTube("dial",{ axis:"y",x:-0.4,width:0.8,y:-0.5,depth:0.12,z:0.1,height:0.8,material:"dark" }),
+),
 column:MODEL_SHAFT,
 duct:MODEL_SHAFT,
 skylight:modelParts(
@@ -20527,6 +20621,14 @@ if(typeof wall.thicknessOffsetMm !== "number")throw modelError("drawingMmInvalid
 wallThicknessOffsetValue(wall.thicknessOffsetMm);
 }
 return project;
+}
+function wallThicknessAnchorOf(wall){
+if(wall.thicknessAnchor)return wall.thicknessAnchor;
+const offset = Number(wall.thicknessOffsetMm)|| 0;
+if(!offset)return "center";
+if(offset === wall.thicknessMm / 2)return "left";
+if(offset === -wall.thicknessMm / 2)return "right";
+return "";
 }
 function wallThicknessAnchorValue(side){
 if(!["center","left","right"].includes(side))throw modelError("drawingMmInvalid");

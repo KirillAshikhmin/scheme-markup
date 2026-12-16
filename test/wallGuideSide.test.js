@@ -132,3 +132,23 @@ test("проём с секциями сохраняется на направл�
     assert.ok(faces.every(face => face.p.every(point => Object.values(point).every(Number.isFinite))));
   }
 });
+
+test("старые осевые стены читаются по центру; известная грань узнаётся без изменения объекта", async () => {
+  const { wallThicknessAnchorOf } = await import("../src/model.js");
+  const f = fixture(200), before = JSON.stringify(f.project);
+  assert.equal(wallThicknessAnchorOf(f.wall), "center");
+  assert.equal(wallThicknessAnchorOf({ ...f.wall, thicknessOffsetMm: 100 }), "left");
+  assert.equal(wallThicknessAnchorOf({ ...f.wall, thicknessOffsetMm: -100 }), "right");
+  assert.equal(wallThicknessAnchorOf({ ...f.wall, thicknessOffsetMm: 30 }), "");
+  assert.equal(JSON.stringify(f.project), before);
+});
+
+test("произвольное старое смещение сохраняется при смене толщины", () => {
+  const f = fixture(200);
+  const p = { ...f.project, walls: [{ ...f.wall, thicknessOffsetMm: 30 }] };
+  const changed = setWallThickness(p, f.wall.id, 400).project.walls[0];
+  assert.equal(changed.thicknessOffsetMm, 30);
+  assert.deepEqual(changed.aMm, f.wall.aMm);
+  assert.deepEqual(changed.bMm, f.wall.bMm);
+  assert.equal(Object.hasOwn(changed, "thicknessAnchor"), false);
+});

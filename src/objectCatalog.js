@@ -508,6 +508,12 @@ const CATALOG = [
 
   // ——— сантехника ———
   {
+    key: "kitchenSinkDouble", category: "sanitary", mount: "floor", shape: "rect",
+    widthMm: 1000, depthMm: 600, heightMm: 400, heightAboveFloorMm: 650,
+    words: ["двойная кухонная мойка", "двойная мойка", "двойная раковина", "кухонная раковина двойная", "кухонная мойка двойная", "раковина двойная"],
+  },
+
+  {
     key: "sink",
     category: "sanitary",
     mount: "floor",
@@ -1176,6 +1182,46 @@ const CATALOG = [
   },
 
   // ——— инженерия ———
+  { key: "dehumidifierWall", category: "engineering", mount: "wall", shape: "rect", widthMm: 1000, depthMm: 250, heightMm: 600, heightAboveFloorMm: 300, words: ["настенный осушитель", "осушитель настенный", "стационарный осушитель"] },
+  { key: "ceilingFan", category: "engineering", mount: "ceiling", shape: "rect", widthMm: 1200, depthMm: 1200, heightMm: 400, heightAboveFloorMm: 0, words: ["потолочный вентилятор", "вентилятор потолочный"] },
+  // Климатические устройства: ключи уже существующих меток используют те же
+  // изображения и 3D-тела. Добавление каталога не переводит прежние метки.
+  {
+    key: "conditioner", category: "engineering", mount: "wall", shape: "rect",
+    widthMm: 900, depthMm: 200, heightMm: 300, heightAboveFloorMm: 2150,
+    words: ["кондиционер", "сплит-систем"],
+  },
+  {
+    key: "breezer", category: "engineering", mount: "wall", shape: "rect",
+    widthMm: 600, depthMm: 200, heightMm: 350, heightAboveFloorMm: 1925,
+    words: ["бризер"],
+  },
+  {
+    key: "vent", category: "engineering", mount: "wall", shape: "rect",
+    widthMm: 150, depthMm: 25, heightMm: 150, heightAboveFloorMm: 2225,
+    words: ["вытяжной вентилятор", "вентилятор"],
+  },
+  {
+    key: "dehumidifier", category: "engineering", mount: "floor", shape: "rect",
+    widthMm: 400, depthMm: 250, heightMm: 600, heightAboveFloorMm: 0,
+    words: ["осушител"],
+  },
+  {
+    key: "thermostat", category: "engineering", mount: "wall", shape: "rect",
+    widthMm: 86, depthMm: 15, heightMm: 86, heightAboveFloorMm: 1457,
+    words: ["термостат"],
+  },
+  {
+    key: "radiatorThermostaticHead", category: "engineering", mount: "wall", shape: "rect",
+    widthMm: 55, depthMm: 90, heightMm: 55, heightAboveFloorMm: 450,
+    words: ["термоголов", "термостатическая головка"],
+  },
+  {
+    key: "manifoldActuator", category: "engineering", mount: "floor", shape: "rect",
+    widthMm: 45, depthMm: 45, heightMm: 70, heightAboveFloorMm: 500,
+    words: ["сервопривод", "привод коллектора", "термоэлектрический привод"],
+  },
+
   {
     key: "radiator",
     category: "engineering",

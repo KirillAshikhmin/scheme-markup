@@ -6968,6 +6968,16 @@ export function migrateWallThicknessOffsets(project) {
   return project;
 }
 
+/** Чтение стороны не меняет старую стену; произвольное смещение не угадывается. */
+export function wallThicknessAnchorOf(wall) {
+  if (wall.thicknessAnchor) return wall.thicknessAnchor;
+  const offset = Number(wall.thicknessOffsetMm) || 0;
+  if (!offset) return "center";
+  if (offset === wall.thicknessMm / 2) return "left";
+  if (offset === -wall.thicknessMm / 2) return "right";
+  return "";
+}
+
 function wallThicknessAnchorValue(side) {
   if (!["center", "left", "right"].includes(side)) throw modelError("drawingMmInvalid");
   return side;

@@ -132,6 +132,35 @@ const MODEL_LAUNDRY = modelParts(
 );
 
 export const MODELS_OBJECTS = {
+  kitchenSinkDouble: modelParts(
+    modelBox("leftBottom", { x: -0.4, width: 0.3, y: -0.34, depth: 0.48, z: 0.04, height: 0.1, material: "dark" }),
+    modelBox("leftFront", { x: -0.46, width: 0.42, y: -0.42, depth: 0.08, z: 0.14, height: 0.485, material: "light" }),
+    modelBox("leftBack", { x: -0.46, width: 0.42, y: 0.14, depth: 0.08, z: 0.14, height: 0.485, material: "light" }),
+    modelBox("leftOuter", { x: -0.46, width: 0.06, y: -0.34, depth: 0.48, z: 0.14, height: 0.485, material: "light" }),
+    modelBox("leftDivider", { x: -0.1, width: 0.06, y: -0.34, depth: 0.48, z: 0.14, height: 0.485, material: "light" }),
+    modelBox("rightBottom", { x: 0.1, width: 0.3, y: -0.34, depth: 0.48, z: 0.04, height: 0.1, material: "dark" }),
+    modelBox("rightFront", { x: 0.04, width: 0.42, y: -0.42, depth: 0.08, z: 0.14, height: 0.485, material: "light" }),
+    modelBox("rightBack", { x: 0.04, width: 0.42, y: 0.14, depth: 0.08, z: 0.14, height: 0.485, material: "light" }),
+    modelBox("rightDivider", { x: 0.04, width: 0.06, y: -0.34, depth: 0.48, z: 0.14, height: 0.485, material: "light" }),
+    modelBox("rightOuter", { x: 0.4, width: 0.06, y: -0.34, depth: 0.48, z: 0.14, height: 0.485, material: "light" }),
+    modelBox("tapDeck", { x: -0.46, width: 0.92, y: 0.22, depth: 0.24, z: 0.575, height: 0.05, material: "metal" }),
+    modelBox("tapOutlet", { x: -0.25, width: 0.05, y: -0.04, depth: 0.39, z: 0.95, height: 0.05, material: "metal" }),
+    modelBox("tapBase", { x: -0.05, width: 0.1, y: 0.28, depth: 0.12, z: 0.625, height: 0.05, material: "metal" }),
+    modelBox("tapRiser", { x: -0.03, width: 0.06, y: 0.3, depth: 0.08, z: 0.675, height: 0.325, material: "metal" }),
+    modelBox("tapSpout", { x: -0.25, width: 0.28, y: 0.3, depth: 0.05, z: 0.95, height: 0.05, material: "metal" }),
+  ),
+  manifoldActuator: modelParts(
+    modelBox("base", { x: -0.38, width: 0.76, y: -0.38, depth: 0.76, z: 0, height: 0.12, material: "metal" }),
+    modelCyl("body", { x: -0.42, width: 0.84, y: -0.42, depth: 0.84, z: 0.12, height: 0.76, material: "light" }),
+    modelCyl("indicator", { x: -0.24, width: 0.48, y: -0.24, depth: 0.48, z: 0.88, height: 0.12, material: "dark" }),
+  ),
+
+  radiatorThermostaticHead: modelParts(
+    modelTube("valve", { axis: "y", x: -0.28, width: 0.56, y: 0.28, depth: 0.2, z: 0.22, height: 0.56, material: "metal" }),
+    modelTube("head", { axis: "y", x: -0.46, width: 0.92, y: -0.4, depth: 0.72, z: 0.04, height: 0.92, material: "light" }),
+    modelTube("dial", { axis: "y", x: -0.4, width: 0.8, y: -0.5, depth: 0.12, z: 0.1, height: 0.8, material: "dark" }),
+  ),
+
   // ——— девять нынешних видов ———
   //
   // Колонна и короб — **во весь габарит одним телом**, и модель у них всё

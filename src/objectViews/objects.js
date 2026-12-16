@@ -27,6 +27,26 @@ const applianceCase = () => viewRect(-0.42, -0.42, 0.84, 0.84, 0.04);
 const applianceFront = () => viewLine(-0.42, 0.2, 0.42, 0.2);
 
 export const VIEWS_OBJECTS = {
+  kitchenSinkDouble: {
+    shapes: [],
+    parts: viewParts(
+      viewRect(-0.46, -0.3, 0.92, 0.6, 0.04),
+      viewRect(-0.4, -0.22, 0.34, 0.4, 0.06),
+      viewRect(0.06, -0.22, 0.34, 0.4, 0.06),
+      viewCircle(-0.23, -0.02, 0.05),
+      viewCircle(0.23, -0.02, 0.05),
+      viewLine(0, -0.3, 0, -0.14),
+      viewLine(-0.08, -0.14, 0.08, -0.14),
+    ),
+  },
+  manifoldActuator: {
+    shapes: [],
+    parts: viewParts(viewRect(-0.32, -0.32, 0.64, 0.64, 0.08), viewCircle(0, 0, 0.24), viewCircle(0, 0, 0.07)),
+  },
+  radiatorThermostaticHead: {
+    shapes: [],
+    parts: viewParts(viewCircle(0, -0.04, 0.34), viewCircle(0, -0.04, 0.1), viewRect(-0.12, 0.26, 0.24, 0.16, 0.04)),
+  },
   // ——— мебель ———
   // Стол: столешница и кромка под ней.
   table: {
