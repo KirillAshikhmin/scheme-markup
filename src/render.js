@@ -5453,7 +5453,8 @@ function drawDraft(ctx, scheme, draft, view, color, lineStyle) {
 // важнее всего, про прямой угол и молчали. Второго рисовальщика градуса для
 // этого заводить не стали.
 export function drawDraftAngle(ctx, at, angle, snapped, color, family) {
-  const value = text(snapped ? "canvas.angleSnapped" : "canvas.angleFree", { deg: Math.round(angle) % 360 });
+  const deg = ((Math.round(angle * 10) % 3600 + 3600) % 3600 / 10).toFixed(1).replace(".", ",");
+  const value = text(snapped ? "canvas.angleSnapped" : "canvas.angleFree", { deg });
   ctx.save();
   ctx.font = drawFont(DRAFT_ANGLE_FONT, 600, family);
   ctx.textAlign = "left";

@@ -175,19 +175,19 @@ test("при рисовании у курсора виден градус, и с
 
   const magnet = drawnAngle({ points: [from], cursor: snap.point, snapped: true });
   assert.equal(magnet.length, 1, "подсказки угла у курсора нет");
-  assert.ok(magnet[0].value.includes("0°"), "градус не написан: " + magnet[0].value);
+  assert.ok(magnet[0].value.includes("0,0°"), "градус не написан: " + magnet[0].value);
   // Курсор в долях 0,5 — это 500 пикселей плана; подсказка стоит рядом с ним.
   assert.ok(Math.abs(magnet[0].x - 500) < 40, "подсказка уехала от курсора: " + magnet[0].x);
 
   // Тот же отрезок без магнита читается иначе — иначе непонятно, почему линия
   // не идёт за рукой.
   const byHand = drawnAngle({ points: [from], cursor: snap.point, snapped: false });
-  assert.ok(byHand[0].value.includes("0°"));
+  assert.ok(byHand[0].value.includes("0,0°"));
   assert.notEqual(byHand[0].value, magnet[0].value, "сработавший магнит ничем не отличается от свободной руки");
 
   // Наклонный отрезок показывает свой настоящий угол: 300 вправо и 150 вверх.
   const slanted = drawnAngle({ points: [from], cursor: { x: 0.5, y: 0.2 }, snapped: false });
-  assert.ok(slanted[0].value.includes("27°"), "угол наклонного отрезка: " + slanted[0].value);
+  assert.ok(slanted[0].value.includes("26,6°"), "угол наклонного отрезка: " + slanted[0].value);
 });
 
 test("вершина ещё не сдвинулась — градус не пишется", () => {
