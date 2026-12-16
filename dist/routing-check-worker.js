@@ -7184,6 +7184,7 @@ turnImage:"поворот плана",
 wallChain:"цепочка стен",
 wallVertex:"вершина стены",
 wallMove:"перенос стены",
+wallLength:"длина стены",
 wallThickness:"толщина стены",
 wallRemove:"удаление стены",
 wallHeight:"высота стен схемы",
@@ -8035,6 +8036,8 @@ toolObjectsHint:"Поставить на пол радиатор, столешн
 thickness:"Толщина, мм",
 thicknessNew:"Толщина новых стен, мм",
 remove:"Удалить",
+wallLength:"Длина, мм",
+wallLengthHint:"Начало стены неподвижно. Конец перемещается вдоль стены вместе с примыкающими стенами.",
 wallInfo:"Длина {length} мм",
 wallHeight:"Высота, мм",
 wallHeightHint:
@@ -20388,6 +20391,27 @@ return {
 project:withProject(project,{ walls:[...wallsOf(project),wall],counters:mint.counters }),
 wall,
 };
+}
+function setWallLength(project,wallId,value){
+const wall = requireWall(project,wallId);
+const length = drawingPositiveMm(value);
+if(wallLengthMm(wall)=== length)return { project,changed:false };
+const dx = wall.bMm.x - wall.aMm.x;
+const dy = wall.bMm.y - wall.aMm.y;
+const previous = Math.hypot(dx,dy);
+const point = drawingPointMm({
+x:wall.aMm.x + dx * length / previous,
+y:wall.aMm.y + dy * length / previous,
+});
+let next = project;
+for(const item of wallsOnScheme(project,wall.schemeId)){
+const patch = {};
+for(const end of["aMm","bMm"]){
+if(item[end].x === wall.bMm.x && item[end].y === wall.bMm.y)patch[end]= point;
+}
+if(Object.keys(patch).length)next = updateWall(next,item.id,patch).project;
+}
+return { project:next,changed:true };
 }
 function updateWall(project,wallId,patch = {}){
 const current = requireWall(project,wallId);

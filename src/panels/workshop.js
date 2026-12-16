@@ -159,6 +159,7 @@ import {
   setSchemeAnchor,
   setSchemeWallHeight,
   setWallHeight,
+  setWallLength,
   setWallGlass,
   setWallPaint,
   moveSchemeObject,
@@ -251,6 +252,7 @@ import {
   planToScreen,
   screenToPlan,
   snapToCorners,
+  snapSegment,
 } from "../render.js";
 import {
   uiApply,
@@ -2448,6 +2450,8 @@ function createWorkshop({ api, hosts }) {
     });
 
   // ——— стена: толщина ———
+  const wallLengthInput = uiNumber(1, DRAWING_MM_MAX);
+  uiApply(wallLengthInput, () => applyWallLength());
   const thicknessInput = uiNumber(1, WALL_THICKNESS_MM_MAX);
   uiApply(thicknessInput, () => applyThickness());
   const wallNote = uiEl("p", { class: "workshop__note" });
@@ -2491,6 +2495,8 @@ function createWorkshop({ api, hosts }) {
   glassWallBox.addEventListener("change", () => applyWallGlass(glassWallBox.checked));
   const glassWallRow = uiCheckRow(glassWallBox, strings.workshop.wallGlass, strings.workshop.wallGlassHint);
   const wallDetail = uiEl("div", { class: "workshop__detail ui-fields" }, [
+    uiField(strings.workshop.wallLength, wallLengthInput),
+    uiEl("p", { class: "workshop__note", text: strings.workshop.wallLengthHint }),
     uiField(strings.workshop.thickness, thicknessInput),
     uiField(strings.workshop.wallHeight, wallHeightInput),
     wallHeightNote,
@@ -3138,7 +3144,7 @@ function createWorkshop({ api, hosts }) {
   // Снять ответ про негодное число во всех трёх пачках (находка 9 разбора
   // механик): он относился к тому, что было выделено.
   function clearBad() {
-    uiMarkBad(wallBad, [thicknessInput, wallHeightInput]);
+    uiMarkBad(wallBad, [thicknessInput, wallHeightInput, wallLengthInput]);
     uiMarkBad(openingBad, [openingWidth, openingHeight, openingFloor, openingAt]);
     uiMarkBad(objectBad, [objectWidth, objectDepth, objectTurn, objectHeight, objectFloor]);
   }
@@ -3208,6 +3214,21 @@ function createWorkshop({ api, hosts }) {
   // Толщина **выделенной** стены: поле стоит в её строке списка. Толщину новых
   // стен задают в окне «Что добавить» — одно поле на два случая развелось на
   // два (таск 187), и каждое говорит, о чьей толщине речь.
+  function applyWallLength() {
+    const wall = selectedWall();
+    if (!wall) return;
+    const parsed = workshopParseFields([
+      { key: "length", input: wallLengthInput, value: wallLengthInput.value, parse: drawingPositiveMm },
+    ]);
+    if (uiMarkBad(wallBad, [wallLengthInput], parsed.bad)) return;
+    try {
+      const result = setWallLength(project(), wall.id, parsed.values.length);
+      if (result.changed) commit(result.project, strings.history.wallLength);
+    } catch (error) {
+      uiMarkBad(wallBad, [wallLengthInput], [{ input: wallLengthInput, message: error.message || String(error) }]);
+    }
+  }
+
   function applyThickness() {
     const wall = selectedWall();
     if (!wall) {
@@ -4970,6 +4991,7 @@ function createWorkshop({ api, hosts }) {
     if (drag.kind === "vertex") {
       const snap = workshopSnapMm(vertexAnchor(drag), mmOf(event), view, options);
       drag.toMm = snap.point;
+      drag.snap = snap;
       markCorner(snap.corner);
     } else {
       // Переносят вещь или стену: к узлу — и к углу — притягивается **их**
@@ -5487,6 +5509,7 @@ function createWorkshop({ api, hosts }) {
     paintObjectHandles();
     paintSlopeHandles();
     paintDraft();
+    paintWallEditDimensions();
     paintGuides(box);
     // Кольцо пойманного угла — поверх чертежа и шкалы, как и мерка: это ответ
     // руке, а не часть чертежа (таск 266).
@@ -5799,6 +5822,24 @@ function createWorkshop({ api, hosts }) {
     target.lineWidth = 1.5;
     target.strokeStyle = WORKSHOP_ACCENT;
     target.stroke();
+  }
+
+  function paintWallEditDimensions() {
+    if (!drag || !drag.moved || !layerOn("drawingShown")) return;
+    for (const wall of walls()) {
+      const preview = wallEnds(wall);
+      if (preview === wall || (preview.aMm === wall.aMm && preview.bMm === wall.bMm)) continue;
+      paintLength(preview.aMm, preview.bMm);
+      const movingA = drag.kind === "vertex" && wall.aMm.x === drag.fromMm.x && wall.aMm.y === drag.fromMm.y;
+      const from = screenOf(movingA ? preview.bMm : preview.aMm);
+      const to = screenOf(movingA ? preview.aMm : preview.bMm);
+      if (Math.hypot(to.x - from.x, to.y - from.y) < DRAFT_ANGLE_MIN_PX) continue;
+      const angle = snapSegment(movingA ? preview.bMm : preview.aMm, movingA ? preview.aMm : preview.bMm, WORKSHOP_UNIT, { free: true }).angle;
+      // У общей вершины несколько стен: градусы располагаются у середины
+      // каждой, а не накладываются друг на друга у одного курсора.
+      const at = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 + 30 };
+      drawDraftAngle(ctx, at, angle, Boolean(drag.snap && drag.wallId === wall.id && drag.snap.snapped), WORKSHOP_ACCENT);
+    }
   }
 
   function paintDraft() {
@@ -6320,6 +6361,7 @@ function createWorkshop({ api, hosts }) {
    */
   function syncDetails(current, wall) {
     if (wall) {
+      fieldValue(wallLengthInput, wallLengthMm(wall));
       fieldValue(thicknessInput, wall.thicknessMm);
       const own = wallOwnHeightMm(wall);
       const inherited = wallHeightInheritedMm(current, wall.id);

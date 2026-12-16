@@ -8074,7 +8074,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5149884;
+    var PAGE_BYTES = 5152537;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -15736,6 +15736,7 @@ turnImage:"поворот плана",
 wallChain:"цепочка стен",
 wallVertex:"вершина стены",
 wallMove:"перенос стены",
+wallLength:"длина стены",
 wallThickness:"толщина стены",
 wallRemove:"удаление стены",
 wallHeight:"высота стен схемы",
@@ -16587,6 +16588,8 @@ toolObjectsHint:"Поставить на пол радиатор, столешн
 thickness:"Толщина, мм",
 thicknessNew:"Толщина новых стен, мм",
 remove:"Удалить",
+wallLength:"Длина, мм",
+wallLengthHint:"Начало стены неподвижно. Конец перемещается вдоль стены вместе с примыкающими стенами.",
 wallInfo:"Длина {length} мм",
 wallHeight:"Высота, мм",
 wallHeightHint:
@@ -28912,6 +28915,27 @@ return {
 project:withProject(project,{ walls:[...wallsOf(project),wall],counters:mint.counters }),
 wall,
 };
+}
+function setWallLength(project,wallId,value){
+const wall = requireWall(project,wallId);
+const length = drawingPositiveMm(value);
+if(wallLengthMm(wall)=== length)return { project,changed:false };
+const dx = wall.bMm.x - wall.aMm.x;
+const dy = wall.bMm.y - wall.aMm.y;
+const previous = Math.hypot(dx,dy);
+const point = drawingPointMm({
+x:wall.aMm.x + dx * length / previous,
+y:wall.aMm.y + dy * length / previous,
+});
+let next = project;
+for(const item of wallsOnScheme(project,wall.schemeId)){
+const patch = {};
+for(const end of["aMm","bMm"]){
+if(item[end].x === wall.bMm.x && item[end].y === wall.bMm.y)patch[end]= point;
+}
+if(Object.keys(patch).length)next = updateWall(next,item.id,patch).project;
+}
+return { project:next,changed:true };
 }
 function updateWall(project,wallId,patch = {}){
 const current = requireWall(project,wallId);
@@ -107801,6 +107825,8 @@ uiButton(strings.workshop.remove,{
 class:"ui-btn ui-btn--danger ui-btn--wide",
 on:{ click:()=> removeSelected()},
 });
+const wallLengthInput = uiNumber(1,DRAWING_MM_MAX);
+uiApply(wallLengthInput,()=> applyWallLength());
 const thicknessInput = uiNumber(1,WALL_THICKNESS_MM_MAX);
 uiApply(thicknessInput,()=> applyThickness());
 const wallNote = uiEl("p",{ class:"workshop__note" });
@@ -107828,6 +107854,8 @@ const glassWallBox = uiEl("input",{ type:"checkbox" });
 glassWallBox.addEventListener("change",()=> applyWallGlass(glassWallBox.checked));
 const glassWallRow = uiCheckRow(glassWallBox,strings.workshop.wallGlass,strings.workshop.wallGlassHint);
 const wallDetail = uiEl("div",{ class:"workshop__detail ui-fields" },[
+uiField(strings.workshop.wallLength,wallLengthInput),
+uiEl("p",{ class:"workshop__note",text:strings.workshop.wallLengthHint }),
 uiField(strings.workshop.thickness,thicknessInput),
 uiField(strings.workshop.wallHeight,wallHeightInput),
 wallHeightNote,
@@ -108240,7 +108268,7 @@ if(getState().selectedWallId !== wallId)setState({ selectedWallId:wallId });
 sync();
 }
 function clearBad(){
-uiMarkBad(wallBad,[thicknessInput,wallHeightInput]);
+uiMarkBad(wallBad,[thicknessInput,wallHeightInput,wallLengthInput]);
 uiMarkBad(openingBad,[openingWidth,openingHeight,openingFloor,openingAt]);
 uiMarkBad(objectBad,[objectWidth,objectDepth,objectTurn,objectHeight,objectFloor]);
 }
@@ -108294,6 +108322,20 @@ notify(text("workshop.chainAdded",{ count:result.added })+ said,"success");
 fail(error);
 }
 sync();
+}
+function applyWallLength(){
+const wall = selectedWall();
+if(!wall)return;
+const parsed = workshopParseFields([
+{ key:"length",input:wallLengthInput,value:wallLengthInput.value,parse:drawingPositiveMm },
+]);
+if(uiMarkBad(wallBad,[wallLengthInput],parsed.bad))return;
+try {
+const result = setWallLength(project(),wall.id,parsed.values.length);
+if(result.changed)commit(result.project,strings.history.wallLength);
+} catch(error){
+uiMarkBad(wallBad,[wallLengthInput],[{ input:wallLengthInput,message:error.message || String(error)}]);
+}
 }
 function applyThickness(){
 const wall = selectedWall();
@@ -109561,6 +109603,7 @@ corners:dragCatchesCorner()? dragCornersMm():[],
 if(drag.kind === "vertex"){
 const snap = workshopSnapMm(vertexAnchor(drag),mmOf(event),view,options);
 drag.toMm = snap.point;
+drag.snap = snap;
 markCorner(snap.corner);
 } else {
 const snap = workshopMoveDeltaMm(drag.anchorMm,drag.startMm,mmOf(event),view,options);
@@ -109896,6 +109939,7 @@ paintSplit();
 paintObjectHandles();
 paintSlopeHandles();
 paintDraft();
+paintWallEditDimensions();
 paintGuides(box);
 paintCorner();
 if(measuring())paintMeasure();
@@ -110077,6 +110121,21 @@ target.fill();
 target.lineWidth = 1.5;
 target.strokeStyle = WORKSHOP_ACCENT;
 target.stroke();
+}
+function paintWallEditDimensions(){
+if(!drag || !drag.moved || !layerOn("drawingShown"))return;
+for(const wall of walls()){
+const preview = wallEnds(wall);
+if(preview === wall ||(preview.aMm === wall.aMm && preview.bMm === wall.bMm))continue;
+paintLength(preview.aMm,preview.bMm);
+const movingA = drag.kind === "vertex" && wall.aMm.x === drag.fromMm.x && wall.aMm.y === drag.fromMm.y;
+const from = screenOf(movingA ? preview.bMm:preview.aMm);
+const to = screenOf(movingA ? preview.aMm:preview.bMm);
+if(Math.hypot(to.x - from.x,to.y - from.y)< DRAFT_ANGLE_MIN_PX)continue;
+const angle = snapSegment(movingA ? preview.bMm:preview.aMm,movingA ? preview.aMm:preview.bMm,WORKSHOP_UNIT,{ free:true }).angle;
+const at = { x:(from.x + to.x)/ 2,y:(from.y + to.y)/ 2 + 30 };
+drawDraftAngle(ctx,at,angle,Boolean(drag.snap && drag.wallId === wall.id && drag.snap.snapped),WORKSHOP_ACCENT);
+}
 }
 function paintDraft(){
 if(tool === "openings" && ghost){
@@ -110404,6 +110463,7 @@ input.value = value === null || value === undefined ? "":String(value);
 }
 function syncDetails(current,wall){
 if(wall){
+fieldValue(wallLengthInput,wallLengthMm(wall));
 fieldValue(thicknessInput,wall.thicknessMm);
 const own = wallOwnHeightMm(wall);
 const inherited = wallHeightInheritedMm(current,wall.id);

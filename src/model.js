@@ -6877,6 +6877,31 @@ export function addWall(project, { schemeId, aMm, bMm, thicknessMm } = {}) {
   };
 }
 
+/** Длина стены: начало неподвижно, общий конечный узел перемещается целиком.
+ * Все проверки выполняются до возврата результата: при отказе исходный объект цел.
+ */
+export function setWallLength(project, wallId, value) {
+  const wall = requireWall(project, wallId);
+  const length = drawingPositiveMm(value);
+  if (wallLengthMm(wall) === length) return { project, changed: false };
+  const dx = wall.bMm.x - wall.aMm.x;
+  const dy = wall.bMm.y - wall.aMm.y;
+  const previous = Math.hypot(dx, dy);
+  const point = drawingPointMm({
+    x: wall.aMm.x + dx * length / previous,
+    y: wall.aMm.y + dy * length / previous,
+  });
+  let next = project;
+  for (const item of wallsOnScheme(project, wall.schemeId)) {
+    const patch = {};
+    for (const end of ["aMm", "bMm"]) {
+      if (item[end].x === wall.bMm.x && item[end].y === wall.bMm.y) patch[end] = point;
+    }
+    if (Object.keys(patch).length) next = updateWall(next, item.id, patch).project;
+  }
+  return { project: next, changed: true };
+}
+
 /**
  * Правка стены. Концы двигаются, толщина меняется — а проёмы остаются там,
  * где стояли: отступ отсчитывается от конца `a`, поэтому проём едет вместе со
