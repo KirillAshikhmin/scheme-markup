@@ -32313,7 +32313,8 @@ const shown = snapSegment(from,draft.cursor,scheme,{ free:true });
 drawDraftAngle(ctx,cursor,shown.angle,Boolean(draft.snapped),color,renderView(view).fontFamily);
 }
 function drawDraftAngle(ctx,at,angle,snapped,color,family){
-const value = text(snapped ? "canvas.angleSnapped":"canvas.angleFree",{ deg:Math.round(angle)% 360 });
+const deg =((Math.round(angle * 10)% 3600 + 3600)% 3600 / 10).toFixed(1).replace(".",",");
+const value = text(snapped ? "canvas.angleSnapped":"canvas.angleFree",{ deg });
 ctx.save();
 ctx.font = drawFont(DRAFT_ANGLE_FONT,600,family);
 ctx.textAlign = "left";
