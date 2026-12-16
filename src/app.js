@@ -182,6 +182,7 @@ const appState = {
   planShown: true,
   routingPlanShown: false,
   drawingShown: true,
+  drawingRoomsShown: true,
   markLabelsShown: true,
   // Сетка чертежа и притяжка к её узлам (таск 187, G281). Жили они отдельной
   // парой отметок в колонке чертежа, и в «Интерфейсе» их не было вовсе —
@@ -309,6 +310,7 @@ export const GUIDES_SETTING = "schemeGuidesShown";
 export const PLAN_SETTING = "schemePlanShown";
 export const ROUTING_PLAN_SETTING = "routingPlanShown";
 export const DRAWING_SETTING = "schemeDrawingShown";
+export const DRAWING_ROOMS_SETTING = "drawingRoomsShown";
 // Подписи меток на плане — отдельный слой: точки остаются, плашки можно убрать.
 export const MARK_LABELS_SETTING = "schemeMarkLabelsShown";
 // Сетка чертежа и притяжка к её узлам (таск 187): такие же личные настройки
@@ -1436,6 +1438,11 @@ function wireSections() {
   Promise.resolve(getSetting(DRAWING_SETTING))
     .then((saved) => {
       if (saved === false) setState({ drawingShown: false });
+    })
+    .catch(() => {});
+  Promise.resolve(getSetting(DRAWING_ROOMS_SETTING))
+    .then((saved) => {
+      if (saved === false) setState({ drawingRoomsShown: false });
     })
     .catch(() => {});
   Promise.resolve(getSetting(MARK_LABELS_SETTING))

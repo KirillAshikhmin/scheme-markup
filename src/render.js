@@ -4265,7 +4265,7 @@ export function outlineLabelAngleOf(outline) {
  * `x`, `y` здесь — то же, что у подписи метки, и `labelBounds` считает габарит
  * обоих одной формулой.
  */
-export function outlineLabelBox(project, scheme, outline, view) {
+export function outlineLabelBox(project, scheme, outline, view, pointToScreen = null) {
   const room = findRoom(project, outline.roomId);
   if (!room || !room.name) return null;
   const state = renderView(view);
@@ -4274,7 +4274,9 @@ export function outlineLabelBox(project, scheme, outline, view) {
   const offset = outlineLabelOffsetOf(outline);
   const dx = offset ? offset.dx : 0;
   const dy = offset ? offset.dy : 0;
-  const center = planToScreen(outlineCenter(outline.points), scheme, state);
+  const center = pointToScreen
+    ? pointToScreen(outlineCenter(outline.points))
+    : planToScreen(outlineCenter(outline.points), scheme, state);
   const at = { x: center.x + dx * state.zoom, y: center.y + dy * state.zoom };
   const width = Math.max(font * 0.8, labelTextWidth(room.name, font, state.fontFamily, 600));
   const anchor = angle === 90 ? { x: at.x, y: at.y + width / 2 } : { x: at.x - width / 2, y: at.y };
@@ -4333,14 +4335,14 @@ function drawOutlineLabel(ctx, box, color) {
  * Контуры помещений под метками: тонкая линия цветом комнаты, полупрозрачная
  * заливка и название внутри. `mode` — `"pale"` для бумаги.
  */
-export function drawOutlines(ctx, { project, scheme, filter, view, mode, selectedOutlineId }) {
+export function drawOutlines(ctx, { project, scheme, filter, view, mode, selectedOutlineId, pointToScreen }) {
   const outlines = visibleOutlines(project, scheme, filter);
   if (outlines.length === 0) return;
   const state = renderView(view);
   const style = OUTLINE_STYLE[mode === "pale" ? "pale" : "normal"];
   for (const outline of outlines) {
     const color = outlineColor(project, outline);
-    const screen = outlineScreen(scheme, outline, state);
+    const screen = pointToScreen ? outline.points.map(pointToScreen) : outlineScreen(scheme, outline, state);
     ctx.save();
     ctx.beginPath();
     screen.forEach((point, index) => (index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y)));
@@ -4360,7 +4362,7 @@ export function drawOutlines(ctx, { project, scheme, filter, view, mode, selecte
     // прогоне: параллелограмм косых линий в пол-этажа.
     if (!roomHasFloor(project, outline.roomId)) drawOutlineHatch(ctx, screen, color);
 
-    const label = outlineLabelBox(project, scheme, outline, state);
+    const label = outlineLabelBox(project, scheme, outline, state, pointToScreen);
     if (!label) continue;
     drawOutlineLabel(ctx, label, outlineTint(color, style.label));
   }

@@ -1,9 +1,10 @@
 import { routingReconcile } from "../routing/model.js";
 // Объекты: список в шапке, переключение, переименование, удаление,
 // первый запуск и автосохранение в браузер.
-import { appAllows, LAST_PROJECT_KEY, PANEL_IDS, registerPanel } from "../app.js";
+import { appAllows, LAST_PROJECT_KEY, PANEL_IDS, registerPanel, setScreen } from "../app.js";
 import {
   createProject,
+  addScheme,
   ensureProjectKey,
   fillTypeSizes,
   idsMigrate,
@@ -199,6 +200,10 @@ function mountProjectsPanel(host, api) {
   const createButton = uiIconLabelButton("plus", strings.projects.create, {
     on: { click: () => createAndOpen() },
   });
+  const createDrawingButton = uiIconLabelButton("plus", strings.projects.createDrawing, {
+    title: strings.projects.createDrawingHint,
+    on: { click: () => createAndOpen({ drawing: true }) },
+  });
   // Опасность удаления несла красная эмодзи; теперь её несёт сама кнопка —
   // красной рамкой и подложкой под курсором (`.ui-btn--danger` в panels.css).
   const removeButton = uiButton(strings.projects.remove, {
@@ -209,7 +214,7 @@ function mountProjectsPanel(host, api) {
     uiEl("summary", { class: "ui-btn", text: "⋯", title: strings.workflowUi.projectMenu,
       attrs: { "aria-label": strings.workflowUi.projectMenu } }),
     uiEl("div", { class: "file__projectDrop" }, [
-      createButton, propsButton,
+      createButton, createDrawingButton, propsButton,
       uiEl("div", { class: "file__projectFiles", attrs: { id: "project-file-tools" } }),
       removeButton,
     ]),
@@ -385,15 +390,22 @@ function mountProjectsPanel(host, api) {
 
   // Новый объект начинается с сохранённого справочника, если он есть: копия
   // шаблона с новыми идентификаторами, дальше объект живёт своей жизнью.
-  async function createAndOpen() {
+  async function createAndOpen({ drawing = false } = {}) {
     const saved = await getSetting(TYPE_TEMPLATE_KEY);
     const template = typesTemplateFrom(saved);
     // Шаблон мог быть сохранён до перевода аксессуаров — он доходит до
     // нынешних видов сразу, а не при следующем открытии.
-    const project = migrateDevices(createProject({ name: uniqueProjectName(known || []), ...(template || {}) })).project;
+    let project = migrateDevices(createProject({ name: uniqueProjectName(known || []), ...(template || {}) })).project;
+    let schemeId = null;
+    if (drawing) {
+      const added = addScheme(project, { name: text("schemes.defaultName", { number: 1 }) });
+      project = added.project;
+      schemeId = added.scheme.id;
+    }
     await saveProject(project);
     await refreshList();
-    setState({ project, schemeId: null, selectedMarkIds: [], activeTypeId: null });
+    setState({ project, schemeId, selectedMarkIds: [], activeTypeId: null });
+    if (drawing) setScreen("drawing");
     await setSetting(LAST_PROJECT_KEY, project.id);
     renderList();
     notify(text("projects.created", { name: project.name }), "success");
@@ -459,8 +471,12 @@ function mountProjectsPanel(host, api) {
           title: strings.file.openHint,
           on: { click: () => openProjectFileDialog() },
         }),
-        uiButton(strings.projects.createTitle, {
+        uiButton(strings.projects.createDrawing, {
+          title: strings.projects.createDrawingHint,
           class: "ui-btn ui-btn--accent",
+          on: { click: async () => { finish(); await createAndOpen({ drawing: true }); } },
+        }),
+        uiButton(strings.projects.createTitle, {
           on: {
             click: async () => {
               finish();

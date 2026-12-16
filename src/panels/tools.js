@@ -8,6 +8,7 @@
 // контуров. В этом разделе остаются только режимы про метки.
 import {
   DRAWING_SETTING,
+  DRAWING_ROOMS_SETTING,
   ELEVATION_SETTING,
   GRID_SETTING,
   GRID_SNAP_SETTING,
@@ -810,6 +811,7 @@ export function createSizesFields(api) {
           })
         : null,
       layerRow(state, "drawingShown", DRAWING_SETTING, strings.tools.drawingLayer, strings.tools.drawingLayerHint),
+      layerRow(state, "drawingRoomsShown", DRAWING_ROOMS_SETTING, strings.tools.drawingRoomsLayer, strings.tools.drawingRoomsLayerHint),
       layerRow(state, "markLabelsShown", MARK_LABELS_SETTING, strings.tools.markLabelsLayer, strings.tools.markLabelsLayerHint),
       // Сетка — на обоих плоских полях, и шаг у неё один (он в объекте, G258).
       // Отдельной отметки показа нет: «Без сетки» — первый пункт этого списка.
@@ -880,6 +882,7 @@ export function createSizesFields(api) {
       "planShown" in changed ||
       "routingPlanShown" in changed ||
       "drawingShown" in changed ||
+      "drawingRoomsShown" in changed ||
       "gridShown" in changed ||
       "gridSnap" in changed ||
       "objectsShown" in changed ||

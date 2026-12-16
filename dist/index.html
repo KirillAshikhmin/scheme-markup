@@ -8074,7 +8074,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5147749;
+    var PAGE_BYTES = 5149601;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -15000,6 +15000,8 @@ planLayerHint:
 planLayerNone:"Подложки у этой схемы нет",
 planLayerNoScale:
 "Масштаб плана не задан — миллиметру не от чего считаться в пикселях плана. Нажмите кнопку ниже: откроется план, и отрезок проводится прямо по нему",
+drawingRoomsLayer:"Помещения",
+drawingRoomsLayerHint:"Контуры, заливка и названия помещений в режиме «Чертёж». Скрытие не меняет помещения объекта.",
 drawingLayer:"Чертёж",
 drawingLayerHint:
 "Снимите — на плане уйдёт слой чертежа, в «Чертеже» погаснут стены и проёмы (вещи гасит отметка ниже: проёмы живут в стенах и уходят вместе с ними). Отметка уходит и в выгрузку.",
@@ -16337,6 +16339,8 @@ projects:{
 switch:"Переключить объект",
 create:"Новый объект",
 createTitle:"Создать объект",
+createDrawing:"С нуля — без подложки",
+createDrawingHint:"Создать объект с пустой схемой и сразу начать чертить стены по сетке",
 props:"Свойства объекта",
 namePlaceholder:"Квартира на Ленина",
 remove:"Удалить объект",
@@ -41310,7 +41314,7 @@ return(outline && outline.labelOffset)|| null;
 function outlineLabelAngleOf(outline){
 return outline && outline.labelAngle === 90 ? 90:0;
 }
-function outlineLabelBox(project,scheme,outline,view){
+function outlineLabelBox(project,scheme,outline,view,pointToScreen = null){
 const room = findRoom(project,outline.roomId);
 if(!room || !room.name)return null;
 const state = renderView(view);
@@ -41319,7 +41323,9 @@ const angle = outlineLabelAngleOf(outline);
 const offset = outlineLabelOffsetOf(outline);
 const dx = offset ? offset.dx:0;
 const dy = offset ? offset.dy:0;
-const center = planToScreen(outlineCenter(outline.points),scheme,state);
+const center = pointToScreen
+? pointToScreen(outlineCenter(outline.points))
+:planToScreen(outlineCenter(outline.points),scheme,state);
 const at = { x:center.x + dx * state.zoom,y:center.y + dy * state.zoom };
 const width = Math.max(font * 0.8,labelTextWidth(room.name,font,state.fontFamily,600));
 const anchor = angle === 90 ? { x:at.x,y:at.y + width / 2 }:{ x:at.x - width / 2,y:at.y };
@@ -41363,14 +41369,14 @@ ctx.strokeText(box.text,0,0);
 ctx.fillText(box.text,0,0);
 ctx.restore();
 }
-function drawOutlines(ctx,{ project,scheme,filter,view,mode,selectedOutlineId }){
+function drawOutlines(ctx,{ project,scheme,filter,view,mode,selectedOutlineId,pointToScreen }){
 const outlines = visibleOutlines(project,scheme,filter);
 if(outlines.length === 0)return;
 const state = renderView(view);
 const style = OUTLINE_STYLE[mode === "pale" ? "pale":"normal"];
 for(const outline of outlines){
 const color = outlineColor(project,outline);
-const screen = outlineScreen(scheme,outline,state);
+const screen = pointToScreen ? outline.points.map(pointToScreen):outlineScreen(scheme,outline,state);
 ctx.save();
 ctx.beginPath();
 screen.forEach((point,index)=>(index === 0 ? ctx.moveTo(point.x,point.y):ctx.lineTo(point.x,point.y)));
@@ -41384,7 +41390,7 @@ if(outline.id === selectedOutlineId)ctx.setLineDash([6,4]);
 ctx.stroke();
 ctx.restore();
 if(!roomHasFloor(project,outline.roomId))drawOutlineHatch(ctx,screen,color);
-const label = outlineLabelBox(project,scheme,outline,state);
+const label = outlineLabelBox(project,scheme,outline,state,pointToScreen);
 if(!label)continue;
 drawOutlineLabel(ctx,label,outlineTint(color,style.label));
 }
@@ -68900,6 +68906,7 @@ guidesShown:true,
 planShown:true,
 routingPlanShown:false,
 drawingShown:true,
+drawingRoomsShown:true,
 markLabelsShown:true,
 gridShown:true,
 gridSnap:true,
@@ -68939,6 +68946,7 @@ const GUIDES_SETTING = "schemeGuidesShown";
 const PLAN_SETTING = "schemePlanShown";
 const ROUTING_PLAN_SETTING = "routingPlanShown";
 const DRAWING_SETTING = "schemeDrawingShown";
+const DRAWING_ROOMS_SETTING = "drawingRoomsShown";
 const MARK_LABELS_SETTING = "schemeMarkLabelsShown";
 const GRID_SETTING = "drawingGridShown";
 const GRID_SNAP_SETTING = "drawingGridSnap";
@@ -69554,6 +69562,11 @@ if(saved === true)setState({ routingPlanShown:true });
 Promise.resolve(getSetting(DRAWING_SETTING))
 .then((saved)=> {
 if(saved === false)setState({ drawingShown:false });
+})
+.catch(()=> {});
+Promise.resolve(getSetting(DRAWING_ROOMS_SETTING))
+.then((saved)=> {
+if(saved === false)setState({ drawingRoomsShown:false });
 })
 .catch(()=> {});
 Promise.resolve(getSetting(MARK_LABELS_SETTING))
@@ -93211,6 +93224,10 @@ on:{ click:()=> projectPropsDialog(api)},
 const createButton = uiIconLabelButton("plus",strings.projects.create,{
 on:{ click:()=> createAndOpen()},
 });
+const createDrawingButton = uiIconLabelButton("plus",strings.projects.createDrawing,{
+title:strings.projects.createDrawingHint,
+on:{ click:()=> createAndOpen({ drawing:true })},
+});
 const removeButton = uiButton(strings.projects.remove,{
 class:"ui-btn ui-btn--danger",
 on:{ click:()=> removeCurrent()},
@@ -93219,7 +93236,7 @@ const projectMenu = uiEl("details",{ class:"file__projectMenu" },[
 uiEl("summary",{ class:"ui-btn",text:"⋯",title:strings.workflowUi.projectMenu,
 attrs:{ "aria-label":strings.workflowUi.projectMenu } }),
 uiEl("div",{ class:"file__projectDrop" },[
-createButton,propsButton,
+createButton,createDrawingButton,propsButton,
 uiEl("div",{ class:"file__projectFiles",attrs:{ id:"project-file-tools" } }),
 removeButton,
 ]),
@@ -93312,13 +93329,20 @@ activeTypeId:null,
 await setSetting(LAST_PROJECT_KEY,id);
 renderList();
 }
-async function createAndOpen(){
+async function createAndOpen({ drawing = false } = {}){
 const saved = await getSetting(TYPE_TEMPLATE_KEY);
 const template = typesTemplateFrom(saved);
-const project = migrateDevices(createProject({ name:uniqueProjectName(known ||[]),...(template || {})})).project;
+let project = migrateDevices(createProject({ name:uniqueProjectName(known ||[]),...(template || {})})).project;
+let schemeId = null;
+if(drawing){
+const added = addScheme(project,{ name:text("schemes.defaultName",{ number:1 })});
+project = added.project;
+schemeId = added.scheme.id;
+}
 await saveProject(project);
 await refreshList();
-setState({ project,schemeId:null,selectedMarkIds:[],activeTypeId:null });
+setState({ project,schemeId,selectedMarkIds:[],activeTypeId:null });
+if(drawing)setScreen("drawing");
 await setSetting(LAST_PROJECT_KEY,project.id);
 renderList();
 notify(text("projects.created",{ name:project.name }),"success");
@@ -93365,8 +93389,12 @@ uiButton(strings.file.open,{
 title:strings.file.openHint,
 on:{ click:()=> openProjectFileDialog()},
 }),
-uiButton(strings.projects.createTitle,{
+uiButton(strings.projects.createDrawing,{
+title:strings.projects.createDrawingHint,
 class:"ui-btn ui-btn--accent",
+on:{ click:async()=> { finish();await createAndOpen({ drawing:true });} },
+}),
+uiButton(strings.projects.createTitle,{
 on:{
 click:async()=> {
 finish();
@@ -109859,6 +109887,7 @@ drawDrawingGrid(ctx,drawingUnitBridge(view),box,gridMm(),16);
 paintOverlay();
 if(spot.kind === "ready")paintOrigin();
 paintDrawing();
+paintRooms();
 paintSlopes();
 paintAnchor();
 paintSplit();
@@ -110012,6 +110041,16 @@ pointsMm:(object.pointsMm ||[]).map((point)=>({ x:point.x + deltaMm.x,y:point.y 
 };
 }
 return { ...object,atMm:{ x:object.atMm.x + deltaMm.x,y:object.atMm.y + deltaMm.y } };
+}
+function paintRooms(){
+if(getState().drawingRoomsShown === false)return;
+const scheme = findScheme(project(),schemeId);
+if(!scheme || !planFractionToMm(project(),schemeId,{ x:0,y:0 }))return;
+drawOutlines(ctx,{
+project:project(),scheme,
+view:{ zoom:view.zoom *(1000 / planPixelsPerMeter(project(),schemeId))},
+pointToScreen:(point)=> screenOf(planFractionToMm(project(),schemeId,point)),
+});
 }
 function paintDrawing(){
 drawDrawing(ctx,{
@@ -110595,6 +110634,7 @@ sync();
 if(
 "planShown" in changed ||
 "drawingShown" in changed ||
+"drawingRoomsShown" in changed ||
 "gridShown" in changed ||
 "gridSnap" in changed ||
 "guidesShown" in changed ||
@@ -112675,6 +112715,7 @@ on:{ click:()=> workshopAttachPlan()},
 })
 :null,
 layerRow(state,"drawingShown",DRAWING_SETTING,strings.tools.drawingLayer,strings.tools.drawingLayerHint),
+layerRow(state,"drawingRoomsShown",DRAWING_ROOMS_SETTING,strings.tools.drawingRoomsLayer,strings.tools.drawingRoomsLayerHint),
 layerRow(state,"markLabelsShown",MARK_LABELS_SETTING,strings.tools.markLabelsLayer,strings.tools.markLabelsLayerHint),
 uiEl("label",{ class:"tools__field",title:gridNoBridge ? strings.tools.gridNoBridge:strings.tools.gridStepHint },[
 uiEl("span",{ text:strings.tools.gridStep }),
@@ -112711,6 +112752,7 @@ if(
 "planShown" in changed ||
 "routingPlanShown" in changed ||
 "drawingShown" in changed ||
+"drawingRoomsShown" in changed ||
 "gridShown" in changed ||
 "gridSnap" in changed ||
 "objectsShown" in changed ||

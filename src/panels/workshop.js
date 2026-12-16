@@ -225,6 +225,7 @@ import {
   GUIDE_STRIP_PX,
   cursorFor,
   drawDrawing,
+  drawOutlines,
   drawDrawingGrid,
   drawDrawingGuides,
   drawDrawingObject,
@@ -5479,6 +5480,7 @@ function createWorkshop({ api, hosts }) {
     // Объекты под стенами: колонна в стене и короб у стены принадлежат полу, а
     // стена — главное на чертеже, и прятать её под габаритом нельзя.
     paintDrawing();
+    paintRooms();
     paintSlopes();
     paintAnchor();
     paintSplit();
@@ -5757,6 +5759,17 @@ function createWorkshop({ api, hosts }) {
       };
     }
     return { ...object, atMm: { x: object.atMm.x + deltaMm.x, y: object.atMm.y + deltaMm.y } };
+  }
+
+  function paintRooms() {
+    if (getState().drawingRoomsShown === false) return;
+    const scheme = findScheme(project(), schemeId);
+    if (!scheme || !planFractionToMm(project(), schemeId, { x: 0, y: 0 })) return;
+    drawOutlines(ctx, {
+      project: project(), scheme,
+      view: { zoom: view.zoom * (1000 / planPixelsPerMeter(project(), schemeId)) },
+      pointToScreen: (point) => screenOf(planFractionToMm(project(), schemeId, point)),
+    });
   }
 
   function paintDrawing() {
@@ -6665,6 +6678,7 @@ function createWorkshop({ api, hosts }) {
     if (
       "planShown" in changed ||
       "drawingShown" in changed ||
+      "drawingRoomsShown" in changed ||
       "gridShown" in changed ||
       "gridSnap" in changed ||
       // Шкала и направляющие — тоже из «Интерфейса» и тоже про это поле
