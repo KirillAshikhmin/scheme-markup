@@ -66,7 +66,7 @@ export const DRAW_PICKER_STEPS = ["walls", "openings", "objects"];
 // газобетонная перегородка, гипсокартон на профиле 50 и 100, несущая панель.
 // Ряд не закон: рядом с плитками стоит поле любого числа до
 // `WALL_THICKNESS_MM_MAX`.
-export const WALL_THICKNESS_PRESETS_MM = [80, 100, 120, 150, 200, 250, 380];
+export const WALL_THICKNESS_PRESETS_MM = [0, 80, 100, 120, 150, 200, 250, 380];
 
 /** Как зовётся порода элемента: те же слова, что у трёх списков в колонке. */
 export function drawPickerName(adding) {
@@ -125,7 +125,7 @@ export function drawPickerNote(adding, settings = {}) {
     });
   }
   const thickness = Number(walls.thicknessMm);
-  return thickness > 0 ? text("drawPicker.noteWalls", { thickness }) : strings.drawPicker.noteEmpty;
+  return Number.isFinite(thickness) && thickness >= 0 ? text("drawPicker.noteWalls", { thickness }) : strings.drawPicker.noteEmpty;
 }
 
 // Глубокая копия настроек: окно правит свою, и отказ («Отмена») не должен
@@ -139,7 +139,7 @@ function drawPickerSettings(options) {
   for (const [kind, value] of Object.entries(openings.sizes || {})) sizes[kind] = { ...value };
   return {
     adding: drawPickerStepOf(options.adding),
-    walls: { thicknessMm: Number(walls.thicknessMm) || 100 },
+    walls: { thicknessMm: Number.isFinite(Number(walls.thicknessMm)) && Number(walls.thicknessMm) >= 0 ? Number(walls.thicknessMm) : 100, anchor: ["center", "left", "right"].includes(walls.anchor) ? walls.anchor : "center" },
     openings: {
       kind: OPENING_KINDS.includes(openings.kind) ? openings.kind : OPENING_KIND_DEFAULT,
       sizes,
@@ -189,10 +189,10 @@ export function openDrawPicker(options = {}) {
 
     // ——— шаг «Стены»: толщина и ничего больше ———
 
-    const thickness = uiNumber(1, WALL_THICKNESS_MM_MAX);
+    const thickness = uiNumber(0, WALL_THICKNESS_MM_MAX);
     uiApply(thickness, () => {
       const value = Math.round(Number(thickness.value));
-      if (value > 0) settings.walls.thicknessMm = Math.min(WALL_THICKNESS_MM_MAX, value);
+      if (Number.isFinite(value) && value >= 0) settings.walls.thicknessMm = Math.min(WALL_THICKNESS_MM_MAX, value);
       sync();
     });
     const thicknessChips = WALL_THICKNESS_PRESETS_MM.map((value) =>
@@ -213,10 +213,18 @@ export function openDrawPicker(options = {}) {
         },
       }),
     );
+    const wallAnchor = uiEl("select", { class: "ui-select" }, [
+      uiEl("option", { value: "center", text: strings.workshop.wallNewCenter }),
+      uiEl("option", { value: "left", text: strings.workshop.wallNewLeft }),
+      uiEl("option", { value: "right", text: strings.workshop.wallNewRight }),
+    ]);
+    wallAnchor.addEventListener("change", () => { settings.walls.anchor = wallAnchor.value; sync(); });
     const wallsBody = uiEl("div", { class: "drawPicker__body" }, [
       uiEl("p", { class: "ui-field__label", text: strings.drawPicker.wallsPresets }),
       uiEl("div", { class: "ui-chips" }, thicknessChips),
       uiField(strings.workshop.thicknessNew, thickness),
+      uiField(strings.workshop.wallNewAnchor, wallAnchor),
+      uiEl("p", { class: "drawPicker__about", text: strings.workshop.wallZeroHint }),
       uiEl("p", { class: "drawPicker__about", text: strings.drawPicker.wallsAbout }),
     ]);
 
@@ -443,6 +451,7 @@ export function openDrawPicker(options = {}) {
       }
       // Стены: горит плитка той толщины, которая стоит в поле.
       fieldValue(thickness, settings.walls.thicknessMm);
+      wallAnchor.value = settings.walls.anchor;
       for (const chip of thicknessChips) {
         chip.classList.toggle("is-on", Number(chip.dataset.thickness) === settings.walls.thicknessMm);
       }

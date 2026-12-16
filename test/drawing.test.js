@@ -153,8 +153,8 @@ test("отрицательная координата законна: начал
 test("несуразные числа стены дают понятную ошибку, а не молчание", () => {
   const { project, schemeId } = planProject();
   const wall = { schemeId, aMm: { x: 0, y: 0 }, bMm: { x: 3000, y: 0 } };
-  assert.equal(errorCode(() => addWall(project, { ...wall, thicknessMm: 0 })), "drawingMmNotPositive");
-  assert.equal(errorCode(() => addWall(project, { ...wall, thicknessMm: -100 })), "drawingMmNotPositive");
+  assert.equal(errorCode(() => addWall(project, { ...wall, thicknessMm: 0 })), null);
+  assert.equal(errorCode(() => addWall(project, { ...wall, thicknessMm: -100 })), "drawingMmNegative");
   assert.equal(
     errorCode(() => addWall(project, { ...wall, thicknessMm: WALL_THICKNESS_MM_MAX + 1 })),
     "wallThicknessTooBig",

@@ -7206,6 +7206,7 @@ wallVertex:"вершина стены",
 wallMove:"перенос стены",
 wallLength:"длина стены",
 wallThickness:"толщина стены",
+wallAnchor:"расположение стены от оси",
 wallRemove:"удаление стены",
 wallHeight:"высота стен схемы",
 roomWallHeight:"высота стен помещения",
@@ -8058,8 +8059,19 @@ thicknessSide:"Куда менять толщину",
 thicknessCenter:"Симметрично",
 thicknessLeft:"Влево от {from} → {to}",
 thicknessRight:"Вправо от {from} → {to}",
-thicknessSideHint:"Выберите сторону перед изменением толщины. Противоположная грань останется на месте. Для выступа на части стены сначала разделите её.",
+thicknessSideHint:"Симметрично — сохранять расположение от оси, если оно выбрано. Влево/вправо — сдвигать одну грань, отменяя закрепление от оси. Для выступа на части стены сначала разделите её.",
 thicknessNew:"Толщина новых стен, мм",
+wallAnchor:"Расположение от оси",
+wallAnchorCenter:"По центру оси",
+wallAnchorLeft:"Слева от {from} → {to}",
+wallAnchorRight:"Справа от {from} → {to}",
+wallAnchorUnchanged:"Прежнее смещение",
+wallAnchorHint:"Ось и её размеры не двигаются. При толщине 0 мм сторона запоминается для последующего утолщения.",
+wallNewAnchor:"Стена от направляющей",
+wallNewCenter:"По центру",
+wallNewLeft:"Слева по ходу рисования",
+wallNewRight:"Справа по ходу рисования",
+wallZeroHint:"0 мм — линия по замерам, без тела в объёме и препятствия для кабелей. Позже задайте толщину: выбранная сторона сохранится.",
 remove:"Удалить",
 wallLength:"Длина, мм",
 wallLengthHint:"Начало стены неподвижно. Конец перемещается вдоль стены вместе с примыкающими стенами.",
@@ -20405,7 +20417,7 @@ if(!point || typeof point !== "object")throw modelError("drawingMmInvalid");
 return { x:drawingMmValue(point.x),y:drawingMmValue(point.y)};
 }
 function wallThicknessMm(value){
-const mm = drawingPositiveMm(value);
+const mm = drawingOffsetMm(value);
 if(mm > WALL_THICKNESS_MM_MAX)throw modelError("wallThicknessTooBig",{ max:WALL_THICKNESS_MM_MAX });
 return mm;
 }
@@ -20434,7 +20446,7 @@ function wallLengthMm(wall){
 if(!wall || !wall.aMm || !wall.bMm)return 0;
 return Math.round(Math.hypot(Number(wall.bMm.x)- Number(wall.aMm.x),Number(wall.bMm.y)- Number(wall.aMm.y)));
 }
-function addWall(project,{ schemeId,aMm,bMm,thicknessMm,thicknessOffsetMm = 0 } = {}){
+function addWall(project,{ schemeId,aMm,bMm,thicknessMm,thicknessOffsetMm = 0,thicknessAnchor } = {}){
 requireScheme(project,schemeId);
 const a = drawingPointMm(aMm);
 const b = drawingPointMm(bMm);
@@ -20443,6 +20455,13 @@ const mint = idMint(project);
 const wall = { id:mint.next("walls"),schemeId,aMm:a,bMm:b,thicknessMm:wallThicknessMm(thicknessMm)};
 const offset = wallThicknessOffsetValue(thicknessOffsetMm);
 if(offset)wall.thicknessOffsetMm = offset;
+if(thicknessAnchor !== undefined){
+wallThicknessAnchorValue(thicknessAnchor);
+wall.thicknessAnchor = thicknessAnchor;
+const anchored = wallThicknessAnchorOffset(wall.thicknessMm,thicknessAnchor);
+if(anchored)wall.thicknessOffsetMm = anchored;
+else delete wall.thicknessOffsetMm;
+}
 return {
 project:withProject(project,{ walls:[...wallsOf(project),wall],counters:mint.counters }),
 wall,
@@ -20480,6 +20499,15 @@ const offset = wallThicknessOffsetValue(patch.thicknessOffsetMm);
 if(offset)next.thicknessOffsetMm = offset;
 else delete next.thicknessOffsetMm;
 }
+if(Object.prototype.hasOwnProperty.call(patch,"thicknessAnchor")){
+if(patch.thicknessAnchor === null)delete next.thicknessAnchor;
+else { wallThicknessAnchorValue(patch.thicknessAnchor);next.thicknessAnchor = patch.thicknessAnchor;}
+}
+if(next.thicknessAnchor){
+const offset = wallThicknessAnchorOffset(next.thicknessMm,next.thicknessAnchor);
+if(offset)next.thicknessOffsetMm = offset;
+else delete next.thicknessOffsetMm;
+}
 if(next.aMm.x === next.bMm.x && next.aMm.y === next.bMm.y)throw modelError("wallPointsSame");
 const length = wallLengthMm(next);
 for(const opening of openingsInWall(project,wallId)){
@@ -20490,11 +20518,28 @@ return { project:withProject(project,{ walls }),wall:next };
 }
 function migrateWallThicknessOffsets(project){
 for(const wall of wallsOf(project)){
+if(wall.thicknessAnchor !== undefined){
+wallThicknessAnchorValue(wall.thicknessAnchor);
+if((wall.thicknessOffsetMm || 0)!== wallThicknessAnchorOffset(wall.thicknessMm,wall.thicknessAnchor))throw modelError("drawingMmInvalid");
+}
 if(!Object.prototype.hasOwnProperty.call(wall,"thicknessOffsetMm"))continue;
 if(typeof wall.thicknessOffsetMm !== "number")throw modelError("drawingMmInvalid");
 wallThicknessOffsetValue(wall.thicknessOffsetMm);
 }
 return project;
+}
+function wallThicknessAnchorValue(side){
+if(!["center","left","right"].includes(side))throw modelError("drawingMmInvalid");
+return side;
+}
+function wallThicknessAnchorOffset(thickness,side){
+return side === "left" ? thickness / 2:side === "right" ? -thickness / 2:0;
+}
+function setWallThicknessAnchor(project,wallId,side){
+const wall = requireWall(project,wallId);
+wallThicknessAnchorValue(side);
+if(wall.thicknessAnchor === side)return { project,changed:false };
+return { project:updateWall(project,wallId,{ thicknessAnchor:side }).project,changed:true };
 }
 function wallThicknessOffsetValue(value){
 if(!Number.isFinite(value)|| Math.abs(value)> DRAWING_MM_MAX || !Number.isInteger(value * 2))throw modelError("drawingMmInvalid");
@@ -20505,10 +20550,11 @@ const wall = requireWall(project,wallId);
 const thickness = wallThicknessMm(value);
 if(!["center","left","right"].includes(side))throw modelError("drawingMmInvalid");
 if(thickness === wall.thicknessMm)return { project,changed:false };
+if(wall.thicknessAnchor && side === "center")return { project:updateWall(project,wallId,{ thicknessMm:thickness }).project,changed:true };
 const delta = thickness - wall.thicknessMm;
 const offset =(Number(wall.thicknessOffsetMm)|| 0)+(side === "left" ? delta / 2:side === "right" ? -delta / 2:0);
 wallThicknessOffsetValue(offset);
-return { project:updateWall(project,wallId,{ thicknessMm:thickness,thicknessOffsetMm:offset }).project,changed:true };
+return { project:updateWall(project,wallId,{ thicknessMm:thickness,thicknessOffsetMm:offset,thicknessAnchor:null }).project,changed:true };
 }
 function deleteWall(project,wallId){
 const wall = requireWall(project,wallId);
@@ -26175,7 +26221,7 @@ result.lengthMm = points.slice(1).reduce((sum,point,i)=> sum + routingXYZDistanc
 return result;
 });
 const geometry = { floors:(project.schemes ||[]).map(scheme =>({ schemeId:scheme.id,originMm:schemeAnchorOriginMm(project,scheme.id),datum:state.routingSettings.floorDatums?.find(item => item.schemeId === scheme.id)|| null })),nodes,segments,surfaces,obstacles:[],problems,stamp };
-geometry.obstacles =[...state.routingConstraints.map(c =>({ ...c })),...(project.walls ||[]).map(wall =>({ id:wall.id,kind:"wall",schemeId:wall.schemeId,geometry:{ pointsMm:routingWallPolygon(wall)} }))];
+geometry.obstacles =[...state.routingConstraints.map(c =>({ ...c })),...(project.walls ||[]).filter(wall => Number(wall.thicknessMm)> 0).map(wall =>({ id:wall.id,kind:"wall",schemeId:wall.schemeId,geometry:{ pointsMm:routingWallPolygon(wall)} }))];
 if(!fast){
 geometry.problems.push(...routingConstraintProblems(project,geometry));
 geometry.problems.push(...routingDecisionProblems(project));
@@ -26452,6 +26498,7 @@ if(point.z > low + ROUTING_EPS_MM && point.z < high - ROUTING_EPS_MM)return true
 return false;
 }
 function routingWallPolygon(wall){
+if(!(Number(wall.thicknessMm)> 0))return[];
 wall = wallBodyGeometry(wall);
 const a = wall.aMm;const b = wall.bMm;const len = Math.hypot(b.x - a.x,b.y - a.y);
 if(!(len > 0))return[];

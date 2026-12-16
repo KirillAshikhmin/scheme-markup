@@ -47,6 +47,7 @@
 // (`test/breakRules.test.js`), а не тот, кто вспомнил позвать снасть.
 
 export const BREAK_RULES = [
+  {rule: "wallAnchorConsistency", said: "Загрузка отвергает сторону стены, не согласованную с её физическим смещением", file: "src/model.js", was: "if ((wall.thicknessOffsetMm || 0) !== wallThicknessAnchorOffset(wall.thicknessMm, wall.thicknessAnchor)) throw modelError(\"drawingMmInvalid\");", now: "", tests: ["test/wallGuideSide.test.js"]},
 {"rule":"mountingFormat","said":"Архив с независимым монтажом защищён от старого читателя форматом 15","file":"src/model.js","was":"if (mountingHasData(project)) return FORMAT_VERSION_MOUNTING;","now":"","tests":["test/mountingPersistence.test.js"]},
 {"rule":"mountingInputIds","said":"Копия физической точки получает собственные устойчивые ID вводов","file":"src/model.js","was":"id:r.id||mint.next(\"mountingConnections\")","now":"id:r.id||\"1\"","tests":["test/mountingConsumers.test.js"]},
 {"rule":"mountingPublicPrivacy","said":"Публичный монтаж не раскрывает частные примечания и неизвестные вложенные данные","file":"src/viewLink.js","was":"Object.assign(next,mountingPublicProjection(next));","now":"","tests":["test/mountingPersistence.test.js"]},

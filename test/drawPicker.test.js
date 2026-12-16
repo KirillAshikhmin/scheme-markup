@@ -116,7 +116,7 @@ test("нечего показать — строка молчит, а не вы�
 test("частые толщины — целые миллиметры по возрастанию, и сотня среди них", () => {
   assert.ok(WALL_THICKNESS_PRESETS_MM.length >= 5);
   for (const value of WALL_THICKNESS_PRESETS_MM) {
-    assert.ok(Number.isInteger(value) && value > 0, "толщина не целая: " + value);
+    assert.ok(Number.isInteger(value) && value >= 0, "толщина не целая: " + value);
   }
   const sorted = [...WALL_THICKNESS_PRESETS_MM].sort((a, b) => a - b);
   assert.deepEqual(WALL_THICKNESS_PRESETS_MM, sorted, "плитки толщин стоят не по порядку");

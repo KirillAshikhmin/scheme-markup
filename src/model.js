@@ -6815,7 +6815,7 @@ function drawingPointMm(point) {
 }
 
 function wallThicknessMm(value) {
-  const mm = drawingPositiveMm(value);
+  const mm = drawingOffsetMm(value);
   if (mm > WALL_THICKNESS_MM_MAX) throw modelError("wallThicknessTooBig", { max: WALL_THICKNESS_MM_MAX });
   return mm;
 }
@@ -6866,7 +6866,7 @@ export function wallLengthMm(wall) {
   return Math.round(Math.hypot(Number(wall.bMm.x) - Number(wall.aMm.x), Number(wall.bMm.y) - Number(wall.aMm.y)));
 }
 
-export function addWall(project, { schemeId, aMm, bMm, thicknessMm, thicknessOffsetMm = 0 } = {}) {
+export function addWall(project, { schemeId, aMm, bMm, thicknessMm, thicknessOffsetMm = 0, thicknessAnchor } = {}) {
   requireScheme(project, schemeId);
   const a = drawingPointMm(aMm);
   const b = drawingPointMm(bMm);
@@ -6875,6 +6875,13 @@ export function addWall(project, { schemeId, aMm, bMm, thicknessMm, thicknessOff
   const wall = { id: mint.next("walls"), schemeId, aMm: a, bMm: b, thicknessMm: wallThicknessMm(thicknessMm) };
   const offset = wallThicknessOffsetValue(thicknessOffsetMm);
   if (offset) wall.thicknessOffsetMm = offset;
+  if (thicknessAnchor !== undefined) {
+    wallThicknessAnchorValue(thicknessAnchor);
+    wall.thicknessAnchor = thicknessAnchor;
+    const anchored = wallThicknessAnchorOffset(wall.thicknessMm, thicknessAnchor);
+    if (anchored) wall.thicknessOffsetMm = anchored;
+    else delete wall.thicknessOffsetMm;
+  }
   return {
     project: withProject(project, { walls: [...wallsOf(project), wall], counters: mint.counters }),
     wall,
@@ -6926,6 +6933,15 @@ export function updateWall(project, wallId, patch = {}) {
     if (offset) next.thicknessOffsetMm = offset;
     else delete next.thicknessOffsetMm;
   }
+  if (Object.prototype.hasOwnProperty.call(patch, "thicknessAnchor")) {
+    if (patch.thicknessAnchor === null) delete next.thicknessAnchor;
+    else { wallThicknessAnchorValue(patch.thicknessAnchor); next.thicknessAnchor = patch.thicknessAnchor; }
+  }
+  if (next.thicknessAnchor) {
+    const offset = wallThicknessAnchorOffset(next.thicknessMm, next.thicknessAnchor);
+    if (offset) next.thicknessOffsetMm = offset;
+    else delete next.thicknessOffsetMm;
+  }
   if (next.aMm.x === next.bMm.x && next.aMm.y === next.bMm.y) throw modelError("wallPointsSame");
   const length = wallLengthMm(next);
   for (const opening of openingsInWall(project, wallId)) {
@@ -6941,11 +6957,32 @@ export function updateWall(project, wallId, patch = {}) {
  */
 export function migrateWallThicknessOffsets(project) {
   for (const wall of wallsOf(project)) {
+    if (wall.thicknessAnchor !== undefined) {
+      wallThicknessAnchorValue(wall.thicknessAnchor);
+      if ((wall.thicknessOffsetMm || 0) !== wallThicknessAnchorOffset(wall.thicknessMm, wall.thicknessAnchor)) throw modelError("drawingMmInvalid");
+    }
     if (!Object.prototype.hasOwnProperty.call(wall, "thicknessOffsetMm")) continue;
     if (typeof wall.thicknessOffsetMm !== "number") throw modelError("drawingMmInvalid");
     wallThicknessOffsetValue(wall.thicknessOffsetMm);
   }
   return project;
+}
+
+function wallThicknessAnchorValue(side) {
+  if (!["center", "left", "right"].includes(side)) throw modelError("drawingMmInvalid");
+  return side;
+}
+
+function wallThicknessAnchorOffset(thickness, side) {
+  return side === "left" ? thickness / 2 : side === "right" ? -thickness / 2 : 0;
+}
+
+/** Выбрать расположение тела относительно неизменной оси, включая стену 0 мм. */
+export function setWallThicknessAnchor(project, wallId, side) {
+  const wall = requireWall(project, wallId);
+  wallThicknessAnchorValue(side);
+  if (wall.thicknessAnchor === side) return { project, changed: false };
+  return { project: updateWall(project, wallId, { thicknessAnchor: side }).project, changed: true };
 }
 
 function wallThicknessOffsetValue(value) {
@@ -6962,10 +6999,11 @@ export function setWallThickness(project, wallId, value, side = "center") {
   const thickness = wallThicknessMm(value);
   if (!["center", "left", "right"].includes(side)) throw modelError("drawingMmInvalid");
   if (thickness === wall.thicknessMm) return { project, changed: false };
+  if (wall.thicknessAnchor && side === "center") return { project: updateWall(project, wallId, { thicknessMm: thickness }).project, changed: true };
   const delta = thickness - wall.thicknessMm;
   const offset = (Number(wall.thicknessOffsetMm) || 0) + (side === "left" ? delta / 2 : side === "right" ? -delta / 2 : 0);
   wallThicknessOffsetValue(offset);
-  return { project: updateWall(project, wallId, { thicknessMm: thickness, thicknessOffsetMm: offset }).project, changed: true };
+  return { project: updateWall(project, wallId, { thicknessMm: thickness, thicknessOffsetMm: offset, thicknessAnchor: null }).project, changed: true };
 }
 
 /**

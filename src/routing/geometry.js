@@ -216,7 +216,7 @@ export function buildRoutingGeometry(project, options = {}) {
     return result;
   });
   const geometry = { floors: (project.schemes || []).map(scheme => ({ schemeId: scheme.id, originMm: schemeAnchorOriginMm(project, scheme.id), datum: state.routingSettings.floorDatums?.find(item => item.schemeId === scheme.id) || null })), nodes, segments, surfaces, obstacles: [], problems, stamp };
-  geometry.obstacles = [...state.routingConstraints.map(c => ({ ...c })), ...(project.walls || []).map(wall => ({ id: wall.id, kind: "wall", schemeId: wall.schemeId, geometry: { pointsMm: routingWallPolygon(wall) } }))];
+  geometry.obstacles = [...state.routingConstraints.map(c => ({ ...c })), ...(project.walls || []).filter(wall => Number(wall.thicknessMm) > 0).map(wall => ({ id: wall.id, kind: "wall", schemeId: wall.schemeId, geometry: { pointsMm: routingWallPolygon(wall) } }))];
   if (!fast) {
     geometry.problems.push(...routingConstraintProblems(project, geometry));
     geometry.problems.push(...routingDecisionProblems(project));
@@ -543,6 +543,7 @@ function routingOpeningCovers(project, wall, point) {
 }
 
 function routingWallPolygon(wall) {
+  if (!(Number(wall.thicknessMm) > 0)) return [];
   wall = wallBodyGeometry(wall);
   const a = wall.aMm; const b = wall.bMm; const len = Math.hypot(b.x - a.x, b.y - a.y);
   if (!(len > 0)) return [];

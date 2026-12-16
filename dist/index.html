@@ -8074,7 +8074,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5158305;
+    var PAGE_BYTES = 5163287;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -15757,6 +15757,7 @@ wallVertex:"вершина стены",
 wallMove:"перенос стены",
 wallLength:"длина стены",
 wallThickness:"толщина стены",
+wallAnchor:"расположение стены от оси",
 wallRemove:"удаление стены",
 wallHeight:"высота стен схемы",
 roomWallHeight:"высота стен помещения",
@@ -16609,8 +16610,19 @@ thicknessSide:"Куда менять толщину",
 thicknessCenter:"Симметрично",
 thicknessLeft:"Влево от {from} → {to}",
 thicknessRight:"Вправо от {from} → {to}",
-thicknessSideHint:"Выберите сторону перед изменением толщины. Противоположная грань останется на месте. Для выступа на части стены сначала разделите её.",
+thicknessSideHint:"Симметрично — сохранять расположение от оси, если оно выбрано. Влево/вправо — сдвигать одну грань, отменяя закрепление от оси. Для выступа на части стены сначала разделите её.",
 thicknessNew:"Толщина новых стен, мм",
+wallAnchor:"Расположение от оси",
+wallAnchorCenter:"По центру оси",
+wallAnchorLeft:"Слева от {from} → {to}",
+wallAnchorRight:"Справа от {from} → {to}",
+wallAnchorUnchanged:"Прежнее смещение",
+wallAnchorHint:"Ось и её размеры не двигаются. При толщине 0 мм сторона запоминается для последующего утолщения.",
+wallNewAnchor:"Стена от направляющей",
+wallNewCenter:"По центру",
+wallNewLeft:"Слева по ходу рисования",
+wallNewRight:"Справа по ходу рисования",
+wallZeroHint:"0 мм — линия по замерам, без тела в объёме и препятствия для кабелей. Позже задайте толщину: выбранная сторона сохранится.",
 remove:"Удалить",
 wallLength:"Длина, мм",
 wallLengthHint:"Начало стены неподвижно. Конец перемещается вдоль стены вместе с примыкающими стенами.",
@@ -28928,7 +28940,7 @@ if(!point || typeof point !== "object")throw modelError("drawingMmInvalid");
 return { x:drawingMmValue(point.x),y:drawingMmValue(point.y)};
 }
 function wallThicknessMm(value){
-const mm = drawingPositiveMm(value);
+const mm = drawingOffsetMm(value);
 if(mm > WALL_THICKNESS_MM_MAX)throw modelError("wallThicknessTooBig",{ max:WALL_THICKNESS_MM_MAX });
 return mm;
 }
@@ -28957,7 +28969,7 @@ function wallLengthMm(wall){
 if(!wall || !wall.aMm || !wall.bMm)return 0;
 return Math.round(Math.hypot(Number(wall.bMm.x)- Number(wall.aMm.x),Number(wall.bMm.y)- Number(wall.aMm.y)));
 }
-function addWall(project,{ schemeId,aMm,bMm,thicknessMm,thicknessOffsetMm = 0 } = {}){
+function addWall(project,{ schemeId,aMm,bMm,thicknessMm,thicknessOffsetMm = 0,thicknessAnchor } = {}){
 requireScheme(project,schemeId);
 const a = drawingPointMm(aMm);
 const b = drawingPointMm(bMm);
@@ -28966,6 +28978,13 @@ const mint = idMint(project);
 const wall = { id:mint.next("walls"),schemeId,aMm:a,bMm:b,thicknessMm:wallThicknessMm(thicknessMm)};
 const offset = wallThicknessOffsetValue(thicknessOffsetMm);
 if(offset)wall.thicknessOffsetMm = offset;
+if(thicknessAnchor !== undefined){
+wallThicknessAnchorValue(thicknessAnchor);
+wall.thicknessAnchor = thicknessAnchor;
+const anchored = wallThicknessAnchorOffset(wall.thicknessMm,thicknessAnchor);
+if(anchored)wall.thicknessOffsetMm = anchored;
+else delete wall.thicknessOffsetMm;
+}
 return {
 project:withProject(project,{ walls:[...wallsOf(project),wall],counters:mint.counters }),
 wall,
@@ -29003,6 +29022,15 @@ const offset = wallThicknessOffsetValue(patch.thicknessOffsetMm);
 if(offset)next.thicknessOffsetMm = offset;
 else delete next.thicknessOffsetMm;
 }
+if(Object.prototype.hasOwnProperty.call(patch,"thicknessAnchor")){
+if(patch.thicknessAnchor === null)delete next.thicknessAnchor;
+else { wallThicknessAnchorValue(patch.thicknessAnchor);next.thicknessAnchor = patch.thicknessAnchor;}
+}
+if(next.thicknessAnchor){
+const offset = wallThicknessAnchorOffset(next.thicknessMm,next.thicknessAnchor);
+if(offset)next.thicknessOffsetMm = offset;
+else delete next.thicknessOffsetMm;
+}
 if(next.aMm.x === next.bMm.x && next.aMm.y === next.bMm.y)throw modelError("wallPointsSame");
 const length = wallLengthMm(next);
 for(const opening of openingsInWall(project,wallId)){
@@ -29013,11 +29041,28 @@ return { project:withProject(project,{ walls }),wall:next };
 }
 function migrateWallThicknessOffsets(project){
 for(const wall of wallsOf(project)){
+if(wall.thicknessAnchor !== undefined){
+wallThicknessAnchorValue(wall.thicknessAnchor);
+if((wall.thicknessOffsetMm || 0)!== wallThicknessAnchorOffset(wall.thicknessMm,wall.thicknessAnchor))throw modelError("drawingMmInvalid");
+}
 if(!Object.prototype.hasOwnProperty.call(wall,"thicknessOffsetMm"))continue;
 if(typeof wall.thicknessOffsetMm !== "number")throw modelError("drawingMmInvalid");
 wallThicknessOffsetValue(wall.thicknessOffsetMm);
 }
 return project;
+}
+function wallThicknessAnchorValue(side){
+if(!["center","left","right"].includes(side))throw modelError("drawingMmInvalid");
+return side;
+}
+function wallThicknessAnchorOffset(thickness,side){
+return side === "left" ? thickness / 2:side === "right" ? -thickness / 2:0;
+}
+function setWallThicknessAnchor(project,wallId,side){
+const wall = requireWall(project,wallId);
+wallThicknessAnchorValue(side);
+if(wall.thicknessAnchor === side)return { project,changed:false };
+return { project:updateWall(project,wallId,{ thicknessAnchor:side }).project,changed:true };
 }
 function wallThicknessOffsetValue(value){
 if(!Number.isFinite(value)|| Math.abs(value)> DRAWING_MM_MAX || !Number.isInteger(value * 2))throw modelError("drawingMmInvalid");
@@ -29028,10 +29073,11 @@ const wall = requireWall(project,wallId);
 const thickness = wallThicknessMm(value);
 if(!["center","left","right"].includes(side))throw modelError("drawingMmInvalid");
 if(thickness === wall.thicknessMm)return { project,changed:false };
+if(wall.thicknessAnchor && side === "center")return { project:updateWall(project,wallId,{ thicknessMm:thickness }).project,changed:true };
 const delta = thickness - wall.thicknessMm;
 const offset =(Number(wall.thicknessOffsetMm)|| 0)+(side === "left" ? delta / 2:side === "right" ? -delta / 2:0);
 wallThicknessOffsetValue(offset);
-return { project:updateWall(project,wallId,{ thicknessMm:thickness,thicknessOffsetMm:offset }).project,changed:true };
+return { project:updateWall(project,wallId,{ thicknessMm:thickness,thicknessOffsetMm:offset,thicknessAnchor:null }).project,changed:true };
 }
 function deleteWall(project,wallId){
 const wall = requireWall(project,wallId);
@@ -38056,7 +38102,7 @@ result.lengthMm = points.slice(1).reduce((sum,point,i)=> sum + routingXYZDistanc
 return result;
 });
 const geometry = { floors:(project.schemes ||[]).map(scheme =>({ schemeId:scheme.id,originMm:schemeAnchorOriginMm(project,scheme.id),datum:state.routingSettings.floorDatums?.find(item => item.schemeId === scheme.id)|| null })),nodes,segments,surfaces,obstacles:[],problems,stamp };
-geometry.obstacles =[...state.routingConstraints.map(c =>({ ...c })),...(project.walls ||[]).map(wall =>({ id:wall.id,kind:"wall",schemeId:wall.schemeId,geometry:{ pointsMm:routingWallPolygon(wall)} }))];
+geometry.obstacles =[...state.routingConstraints.map(c =>({ ...c })),...(project.walls ||[]).filter(wall => Number(wall.thicknessMm)> 0).map(wall =>({ id:wall.id,kind:"wall",schemeId:wall.schemeId,geometry:{ pointsMm:routingWallPolygon(wall)} }))];
 if(!fast){
 geometry.problems.push(...routingConstraintProblems(project,geometry));
 geometry.problems.push(...routingDecisionProblems(project));
@@ -38333,6 +38379,7 @@ if(point.z > low + ROUTING_EPS_MM && point.z < high - ROUTING_EPS_MM)return true
 return false;
 }
 function routingWallPolygon(wall){
+if(!(Number(wall.thicknessMm)> 0))return[];
 wall = wallBodyGeometry(wall);
 const a = wall.aMm;const b = wall.bMm;const len = Math.hypot(b.x - a.x,b.y - a.y);
 if(!(len > 0))return[];
@@ -62460,7 +62507,7 @@ const here = floors[at];
 const above = floors[at + 1];
 if(!above)return {};
 const { dx,dy } = coverShift(at);
-const uppers = wallsOnScheme(project,above.schemeId).map(wallBodyGeometry).filter((wall)=> wallOwnHeightMm(wall)!== 0).map((wall)=>({
+const uppers = wallsOnScheme(project,above.schemeId).map(wallBodyGeometry).filter((wall)=> wallOwnHeightMm(wall)!== 0 && Number(wall.thicknessMm)> 0).map((wall)=>({
 aMm:{ x:Number(wall.aMm.x)+ dx,y:Number(wall.aMm.y)+ dy },
 bMm:{ x:Number(wall.bMm.x)+ dx,y:Number(wall.bMm.y)+ dy },
 thicknessMm:wall.thicknessMm,
@@ -62716,7 +62763,7 @@ return scene;
 function volumeSceneBuild(project,schemeId,options = {}){
 const scheme = findScheme(project,schemeId);
 if(!scheme)return null;
-const walls = wallsOnScheme(project,schemeId);
+const walls = wallsOnScheme(project,schemeId).filter(wall => Number(wall.thicknessMm)> 0);
 const hidden =
 options.hiddenObjectIds instanceof Set ? options.hiddenObjectIds:new Set(options.hiddenObjectIds ||[]);
 const objects = schemeObjectsOnScheme(project,schemeId).filter((object)=> !hidden.has(object.id));
@@ -81098,7 +81145,7 @@ tiles.focus();
 }
 
 const DRAW_PICKER_STEPS =["walls","openings","objects"];
-const WALL_THICKNESS_PRESETS_MM =[80,100,120,150,200,250,380];
+const WALL_THICKNESS_PRESETS_MM =[0,80,100,120,150,200,250,380];
 function drawPickerName(adding){
 if(adding === "openings")return strings.workshop.toolOpenings;
 if(adding === "objects")return strings.workshop.toolObjects;
@@ -81135,7 +81182,7 @@ way:strings.workshop["way_" + objects.way]|| strings.workshop.way_rect,
 });
 }
 const thickness = Number(walls.thicknessMm);
-return thickness > 0 ? text("drawPicker.noteWalls",{ thickness }):strings.drawPicker.noteEmpty;
+return Number.isFinite(thickness)&& thickness >= 0 ? text("drawPicker.noteWalls",{ thickness }):strings.drawPicker.noteEmpty;
 }
 function drawPickerSettings(options){
 const walls = options.walls || {};
@@ -81145,7 +81192,7 @@ const sizes = {};
 for(const[kind,value]of Object.entries(openings.sizes || {}))sizes[kind]= { ...value };
 return {
 adding:drawPickerStepOf(options.adding),
-walls:{ thicknessMm:Number(walls.thicknessMm)|| 100 },
+walls:{ thicknessMm:Number.isFinite(Number(walls.thicknessMm))&& Number(walls.thicknessMm)>= 0 ? Number(walls.thicknessMm):100,anchor:["center","left","right"].includes(walls.anchor)? walls.anchor:"center" },
 openings:{
 kind:OPENING_KINDS.includes(openings.kind)? openings.kind:OPENING_KIND_DEFAULT,
 sizes,
@@ -81171,10 +81218,10 @@ resolve(value);
 };
 const start =()=> finish({ ...settings });
 const startButton = uiButton("",{ class:"ui-btn ui-btn--accent",on:{ click:start } });
-const thickness = uiNumber(1,WALL_THICKNESS_MM_MAX);
+const thickness = uiNumber(0,WALL_THICKNESS_MM_MAX);
 uiApply(thickness,()=> {
 const value = Math.round(Number(thickness.value));
-if(value > 0)settings.walls.thicknessMm = Math.min(WALL_THICKNESS_MM_MAX,value);
+if(Number.isFinite(value)&& value >= 0)settings.walls.thicknessMm = Math.min(WALL_THICKNESS_MM_MAX,value);
 sync();
 });
 const thicknessChips = WALL_THICKNESS_PRESETS_MM.map((value)=>
@@ -81193,10 +81240,18 @@ sync();
 },
 }),
 );
+const wallAnchor = uiEl("select",{ class:"ui-select" },[
+uiEl("option",{ value:"center",text:strings.workshop.wallNewCenter }),
+uiEl("option",{ value:"left",text:strings.workshop.wallNewLeft }),
+uiEl("option",{ value:"right",text:strings.workshop.wallNewRight }),
+]);
+wallAnchor.addEventListener("change",()=> { settings.walls.anchor = wallAnchor.value;sync();});
 const wallsBody = uiEl("div",{ class:"drawPicker__body" },[
 uiEl("p",{ class:"ui-field__label",text:strings.drawPicker.wallsPresets }),
 uiEl("div",{ class:"ui-chips" },thicknessChips),
 uiField(strings.workshop.thicknessNew,thickness),
+uiField(strings.workshop.wallNewAnchor,wallAnchor),
+uiEl("p",{ class:"drawPicker__about",text:strings.workshop.wallZeroHint }),
 uiEl("p",{ class:"drawPicker__about",text:strings.drawPicker.wallsAbout }),
 ]);
 const openingTiles = createOpeningTiles({
@@ -81382,6 +81437,7 @@ heads[adding].setAttribute("aria-expanded",on ? "true":"false");
 notes[adding].textContent = drawPickerNote(adding,settings);
 }
 fieldValue(thickness,settings.walls.thicknessMm);
+wallAnchor.value = settings.walls.anchor;
 for(const chip of thicknessChips){
 chip.classList.toggle("is-on",Number(chip.dataset.thickness)=== settings.walls.thicknessMm);
 }
@@ -83596,6 +83652,7 @@ for(const constraint of project.routingConstraints||[])if(constraint.kind==='for
 for(const constraint of project.routingConstraints||[])if(!routingConstraintValid(constraint))proposal.diagnostics.push(routeIssue('input','routingConstraints',constraint.id,'geometry'));
 const wallFaces=[];
 for(const sourceWall of project.walls||[]){
+if(!(Number(sourceWall.thicknessMm)> 0))continue;
 const wall=wallBodyGeometry(sourceWall);
 const length=routeDistance(wall.aMm,wall.bMm);if(!length || wall.heightMm===0)continue;
 const normal={x:-(wall.bMm.y-wall.aMm.y)/length,y:(wall.bMm.x-wall.aMm.x)/length};
@@ -107208,7 +107265,7 @@ meters:(width / 4)*(WORKSHOP_SHEET.mmPerPx / 1000),
 if(!hasOrigin)next = setPlanOrigin(next,schemeId,{ at:WORKSHOP_ORIGIN_AT,turn:0 }).project;
 return { project:next,added:true,marks };
 }
-function workshopAddChain(project,schemeId,pointsMm,thicknessMm){
+function workshopAddChain(project,schemeId,pointsMm,thicknessMm,anchor){
 const segments = workshopChain(pointsMm);
 if(segments.length === 0)return { project,added:0,origin:false,marks:0 };
 const sheet = workshopEnsureSheet(project,schemeId);
@@ -107219,7 +107276,7 @@ next = workshopAttachOrigin(next,schemeId).project;
 origin = true;
 }
 for(const segment of segments){
-next = addWall(next,{ schemeId,aMm:segment.aMm,bMm:segment.bMm,thicknessMm }).project;
+next = addWall(next,{ schemeId,aMm:segment.aMm,bMm:segment.bMm,thicknessMm,...(anchor ? { thicknessAnchor:anchor }:{})}).project;
 }
 return { project:next,added:segments.length,origin,marks:sheet.marks };
 }
@@ -107827,6 +107884,7 @@ if(objects > 0)parts.push(text("workshop.objectCount",{ count:objects }));
 return parts;
 }
 let workshopThicknessMm = WORKSHOP_THICKNESS_DEFAULT_MM;
+let workshopWallAnchor = "center";
 let workshopOpeningKind = OPENING_KIND_DEFAULT;
 let workshopOpeningSizes = JSON.parse(JSON.stringify(WORKSHOP_OPENING_DEFAULTS));
 let workshopDoorHinge = OPENING_HINGES[0];
@@ -107945,7 +108003,19 @@ uiEl("option",{ value:"center",text:strings.workshop.thicknessCenter }),
 uiEl("option",{ value:"left",text:strings.workshop.thicknessLeft }),
 uiEl("option",{ value:"right",text:strings.workshop.thicknessRight }),
 ]);
-const thicknessInput = uiNumber(1,WALL_THICKNESS_MM_MAX);
+const wallAnchorInput = uiEl("select",{ class:"ui-select" },[
+uiEl("option",{ value:"",text:strings.workshop.wallAnchorUnchanged,disabled:true }),
+uiEl("option",{ value:"center",text:strings.workshop.wallAnchorCenter }),
+uiEl("option",{ value:"left",text:strings.workshop.wallAnchorLeft }),
+uiEl("option",{ value:"right",text:strings.workshop.wallAnchorRight }),
+]);
+wallAnchorInput.addEventListener("change",()=> {
+const wall = selectedWall();
+if(!wall)return;
+try { thicknessSideInput.value = "center";commit(setWallThicknessAnchor(project(),wall.id,wallAnchorInput.value).project,strings.history.wallAnchor);}
+catch(error){ fail(error);sync();}
+});
+const thicknessInput = uiNumber(0,WALL_THICKNESS_MM_MAX);
 uiApply(thicknessInput,()=> applyThickness());
 const wallNote = uiEl("p",{ class:"workshop__note" });
 const wallBad = uiBadLine();
@@ -107974,6 +108044,8 @@ const glassWallRow = uiCheckRow(glassWallBox,strings.workshop.wallGlass,strings.
 const wallDetail = uiEl("div",{ class:"workshop__detail ui-fields" },[
 uiField(strings.workshop.wallLength,wallLengthInput),
 uiEl("p",{ class:"workshop__note",text:strings.workshop.wallLengthHint }),
+uiField(strings.workshop.wallAnchor,wallAnchorInput),
+uiEl("p",{ class:"workshop__note",text:strings.workshop.wallAnchorHint }),
 uiField(strings.workshop.thicknessSide,thicknessSideInput),
 uiField(strings.workshop.thickness,thicknessInput),
 uiEl("p",{ class:"workshop__note",text:strings.workshop.thicknessSideHint }),
@@ -108427,7 +108499,7 @@ sync();
 return;
 }
 try {
-const result = workshopAddChain(project(),schemeId,points,workshopThicknessMm);
+const result = workshopAddChain(project(),schemeId,points,workshopThicknessMm,workshopWallAnchor);
 if(result.added === 0){
 sync();
 return;
@@ -108464,7 +108536,7 @@ sync();
 return;
 }
 const parsed = workshopParseFields([
-{ key:"thicknessMm",input:thicknessInput,value:thicknessInput.value,parse:drawingPositiveMm },
+{ key:"thicknessMm",input:thicknessInput,value:thicknessInput.value,parse:drawingOffsetMm },
 ]);
 if(uiMarkBad(wallBad,[thicknessInput],parsed.bad))return;
 if(parsed.values.thicknessMm === wall.thicknessMm)return;
@@ -109191,7 +109263,7 @@ function pickerSettings(){
 const sizes = objectSizes(null);
 return {
 adding:workshopAdding,
-walls:{ thicknessMm:workshopThicknessMm },
+walls:{ thicknessMm:workshopThicknessMm,anchor:workshopWallAnchor },
 openings:{
 kind:workshopOpeningKind,
 sizes:workshopOpeningSizes,
@@ -109220,7 +109292,8 @@ defaultsOf:workshopObjectDefaultsByKey,
 });
 if(!picked)return;
 const thickness = Math.round(Number(picked.walls.thicknessMm));
-if(thickness > 0)workshopThicknessMm = Math.min(WALL_THICKNESS_MM_MAX,thickness);
+if(Number.isFinite(thickness)&& thickness >= 0)workshopThicknessMm = Math.min(WALL_THICKNESS_MM_MAX,thickness);
+if(["center","left","right"].includes(picked.walls.anchor))workshopWallAnchor = picked.walls.anchor;
 workshopOpeningKind = picked.openings.kind;
 workshopOpeningSizes = picked.openings.sizes;
 workshopDoorHinge = picked.openings.hinge;
@@ -110280,7 +110353,14 @@ ctx.lineWidth = contour ? 1.5:Math.max(1,(band ? bandWidthMm():workshopThickness
 ctx.strokeStyle = accent;
 ctx.globalAlpha = contour ? 1:0.5;
 ctx.beginPath();
-points.forEach((point,index)=> {
+if(tool === "walls"){
+for(let index = 1;index < points.length;index += 1){
+const offset = workshopWallAnchor === "left" ? workshopThicknessMm / 2:workshopWallAnchor === "right" ? -workshopThicknessMm / 2:0;
+const body = wallBodyGeometry({ aMm:points[index - 1],bMm:points[index],thicknessOffsetMm:offset });
+const from = screenOf(body.aMm),to = screenOf(body.bMm);
+ctx.moveTo(from.x,from.y);ctx.lineTo(to.x,to.y);
+}
+} else points.forEach((point,index)=> {
 const at = screenOf(point);
 if(index === 0)ctx.moveTo(at.x,at.y);
 else ctx.lineTo(at.x,at.y);
@@ -110589,7 +110669,10 @@ if(named){
 const direction = { from:named.aLetter,to:named.bLetter };
 thicknessSideInput.options[1].textContent = text("workshop.thicknessLeft",direction);
 thicknessSideInput.options[2].textContent = text("workshop.thicknessRight",direction);
+wallAnchorInput.options[2].textContent = text("workshop.wallAnchorLeft",direction);
+wallAnchorInput.options[3].textContent = text("workshop.wallAnchorRight",direction);
 }
+wallAnchorInput.value = wall.thicknessAnchor || "";
 fieldValue(wallLengthInput,wallLengthMm(wall));
 fieldValue(thicknessInput,wall.thicknessMm);
 const own = wallOwnHeightMm(wall);

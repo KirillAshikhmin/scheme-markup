@@ -162,6 +162,7 @@ import {
   setWallHeight,
   setWallLength,
   setWallThickness,
+  setWallThicknessAnchor,
   setWallGlass,
   setWallPaint,
   moveSchemeObject,
@@ -953,7 +954,7 @@ export function workshopEnsureSheet(project, schemeId) {
  * У схемы **без** подложки привязки не появляется вовсе: поля `origin` у неё
  * быть не должно — привязывать не к чему (ADR 008).
  */
-export function workshopAddChain(project, schemeId, pointsMm, thicknessMm) {
+export function workshopAddChain(project, schemeId, pointsMm, thicknessMm, anchor) {
   const segments = workshopChain(pointsMm);
   if (segments.length === 0) return { project, added: 0, origin: false, marks: 0 };
   // Лист схемы без подложки заводится тем же шагом, что первая стена: без него
@@ -968,7 +969,7 @@ export function workshopAddChain(project, schemeId, pointsMm, thicknessMm) {
     origin = true;
   }
   for (const segment of segments) {
-    next = addWall(next, { schemeId, aMm: segment.aMm, bMm: segment.bMm, thicknessMm }).project;
+    next = addWall(next, { schemeId, aMm: segment.aMm, bMm: segment.bMm, thicknessMm, ...(anchor ? { thicknessAnchor: anchor } : {}) }).project;
   }
   return { project: next, added: segments.length, origin, marks: sheet.marks };
 }
@@ -2193,6 +2194,7 @@ export function workshopSummaryLines(project, schemeId, placement) {
 // к узлам живут **в состоянии сеанса** (`app.js`) и в настройках браузера, а
 // поле их только читает: одна отметка — один ответ на оба поля.
 let workshopThicknessMm = WORKSHOP_THICKNESS_DEFAULT_MM;
+let workshopWallAnchor = "center";
 // Умолчания проёмов — по виду и на сеанс: поправил окно на 1300, и следующее
 // окно встанет 1300, а дверь останется дверью.
 let workshopOpeningKind = OPENING_KIND_DEFAULT;
@@ -2459,7 +2461,19 @@ function createWorkshop({ api, hosts }) {
     uiEl("option", { value: "left", text: strings.workshop.thicknessLeft }),
     uiEl("option", { value: "right", text: strings.workshop.thicknessRight }),
   ]);
-  const thicknessInput = uiNumber(1, WALL_THICKNESS_MM_MAX);
+  const wallAnchorInput = uiEl("select", { class: "ui-select" }, [
+    uiEl("option", { value: "", text: strings.workshop.wallAnchorUnchanged, disabled: true }),
+    uiEl("option", { value: "center", text: strings.workshop.wallAnchorCenter }),
+    uiEl("option", { value: "left", text: strings.workshop.wallAnchorLeft }),
+    uiEl("option", { value: "right", text: strings.workshop.wallAnchorRight }),
+  ]);
+  wallAnchorInput.addEventListener("change", () => {
+    const wall = selectedWall();
+    if (!wall) return;
+    try { thicknessSideInput.value = "center"; commit(setWallThicknessAnchor(project(), wall.id, wallAnchorInput.value).project, strings.history.wallAnchor); }
+    catch (error) { fail(error); sync(); }
+  });
+  const thicknessInput = uiNumber(0, WALL_THICKNESS_MM_MAX);
   uiApply(thicknessInput, () => applyThickness());
   const wallNote = uiEl("p", { class: "workshop__note" });
   // Причина, по которой число не взяли, — строкой под пачкой, у самого поля
@@ -2504,6 +2518,8 @@ function createWorkshop({ api, hosts }) {
   const wallDetail = uiEl("div", { class: "workshop__detail ui-fields" }, [
     uiField(strings.workshop.wallLength, wallLengthInput),
     uiEl("p", { class: "workshop__note", text: strings.workshop.wallLengthHint }),
+    uiField(strings.workshop.wallAnchor, wallAnchorInput),
+    uiEl("p", { class: "workshop__note", text: strings.workshop.wallAnchorHint }),
     uiField(strings.workshop.thicknessSide, thicknessSideInput),
     uiField(strings.workshop.thickness, thicknessInput),
     uiEl("p", { class: "workshop__note", text: strings.workshop.thicknessSideHint }),
@@ -3200,7 +3216,7 @@ function createWorkshop({ api, hosts }) {
       return;
     }
     try {
-      const result = workshopAddChain(project(), schemeId, points, workshopThicknessMm);
+      const result = workshopAddChain(project(), schemeId, points, workshopThicknessMm, workshopWallAnchor);
       if (result.added === 0) {
         sync();
         return;
@@ -3248,7 +3264,7 @@ function createWorkshop({ api, hosts }) {
     // стояло `Number(...)` и молчаливый `sync()` на негодное, то есть «абв»
     // возвращало прежнюю толщину без единого слова.
     const parsed = workshopParseFields([
-      { key: "thicknessMm", input: thicknessInput, value: thicknessInput.value, parse: drawingPositiveMm },
+      { key: "thicknessMm", input: thicknessInput, value: thicknessInput.value, parse: drawingOffsetMm },
     ]);
     if (uiMarkBad(wallBad, [thicknessInput], parsed.bad)) return;
     if (parsed.values.thicknessMm === wall.thicknessMm) return;
@@ -4229,7 +4245,7 @@ function createWorkshop({ api, hosts }) {
     const sizes = objectSizes(null);
     return {
       adding: workshopAdding,
-      walls: { thicknessMm: workshopThicknessMm },
+      walls: { thicknessMm: workshopThicknessMm, anchor: workshopWallAnchor },
       openings: {
         kind: workshopOpeningKind,
         sizes: workshopOpeningSizes,
@@ -4267,7 +4283,8 @@ function createWorkshop({ api, hosts }) {
     });
     if (!picked) return;
     const thickness = Math.round(Number(picked.walls.thicknessMm));
-    if (thickness > 0) workshopThicknessMm = Math.min(WALL_THICKNESS_MM_MAX, thickness);
+    if (Number.isFinite(thickness) && thickness >= 0) workshopThicknessMm = Math.min(WALL_THICKNESS_MM_MAX, thickness);
+    if (["center", "left", "right"].includes(picked.walls.anchor)) workshopWallAnchor = picked.walls.anchor;
     workshopOpeningKind = picked.openings.kind;
     workshopOpeningSizes = picked.openings.sizes;
     workshopDoorHinge = picked.openings.hinge;
@@ -5891,7 +5908,14 @@ function createWorkshop({ api, hosts }) {
     ctx.strokeStyle = accent;
     ctx.globalAlpha = contour ? 1 : 0.5;
     ctx.beginPath();
-    points.forEach((point, index) => {
+    if (tool === "walls") {
+      for (let index = 1; index < points.length; index += 1) {
+        const offset = workshopWallAnchor === "left" ? workshopThicknessMm / 2 : workshopWallAnchor === "right" ? -workshopThicknessMm / 2 : 0;
+        const body = wallBodyGeometry({ aMm: points[index - 1], bMm: points[index], thicknessOffsetMm: offset });
+        const from = screenOf(body.aMm), to = screenOf(body.bMm);
+        ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y);
+      }
+    } else points.forEach((point, index) => {
       const at = screenOf(point);
       if (index === 0) ctx.moveTo(at.x, at.y);
       else ctx.lineTo(at.x, at.y);
@@ -6376,7 +6400,10 @@ function createWorkshop({ api, hosts }) {
         const direction = { from: named.aLetter, to: named.bLetter };
         thicknessSideInput.options[1].textContent = text("workshop.thicknessLeft", direction);
         thicknessSideInput.options[2].textContent = text("workshop.thicknessRight", direction);
+        wallAnchorInput.options[2].textContent = text("workshop.wallAnchorLeft", direction);
+        wallAnchorInput.options[3].textContent = text("workshop.wallAnchorRight", direction);
       }
+      wallAnchorInput.value = wall.thicknessAnchor || "";
       fieldValue(wallLengthInput, wallLengthMm(wall));
       fieldValue(thicknessInput, wall.thicknessMm);
       const own = wallOwnHeightMm(wall);

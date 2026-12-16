@@ -47,7 +47,7 @@ test("разделение сохраняет смещение у обоих у�
 });
 test("некорректная толщина и сторона отклоняются без частичных изменений", () => {
   const f = fixture(), before = JSON.stringify(f.project);
-  for (const value of [0, -1, Infinity, "мусор", 100000]) assert.throws(() => setWallThickness(f.project, f.wall.id, value, "left"));
+  for (const value of [-1, Infinity, "мусор", 100000]) assert.throws(() => setWallThickness(f.project, f.wall.id, value, "left"));
   assert.throws(() => setWallThickness(f.project, f.wall.id, 300, "bad"));
   assert.equal(JSON.stringify(f.project), before);
 });

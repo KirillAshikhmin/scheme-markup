@@ -190,6 +190,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
     for(const constraint of project.routingConstraints||[])if(!routingConstraintValid(constraint))proposal.diagnostics.push(routeIssue('input','routingConstraints',constraint.id,'geometry'));
     const wallFaces=[];
     for(const sourceWall of project.walls||[]) {
+      if (!(Number(sourceWall.thicknessMm) > 0)) continue;
       const wall=wallBodyGeometry(sourceWall);
       const length=routeDistance(wall.aMm,wall.bMm);if(!length || wall.heightMm===0)continue;
       const normal={x:-(wall.bMm.y-wall.aMm.y)/length,y:(wall.bMm.x-wall.aMm.x)/length};

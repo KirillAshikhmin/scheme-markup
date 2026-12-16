@@ -152,7 +152,7 @@ export function volumeStackScene(project, plan, optionsOf, was = null) {
     if (!above) return {};
     const { dx, dy } = coverShift(at);
     // Стена соседа высотой ноль никого не накрывает: её нет.
-    const uppers = wallsOnScheme(project, above.schemeId).map(wallBodyGeometry).filter((wall) => wallOwnHeightMm(wall) !== 0).map((wall) => ({
+    const uppers = wallsOnScheme(project, above.schemeId).map(wallBodyGeometry).filter((wall) => wallOwnHeightMm(wall) !== 0 && Number(wall.thicknessMm) > 0).map((wall) => ({
       aMm: { x: Number(wall.aMm.x) + dx, y: Number(wall.aMm.y) + dy },
       bMm: { x: Number(wall.bMm.x) + dx, y: Number(wall.bMm.y) + dy },
       thicknessMm: wall.thicknessMm,
@@ -607,7 +607,7 @@ export function volumeScene(project, schemeId, options = {}) {
 function volumeSceneBuild(project, schemeId, options = {}) {
   const scheme = findScheme(project, schemeId);
   if (!scheme) return null;
-  const walls = wallsOnScheme(project, schemeId);
+  const walls = wallsOnScheme(project, schemeId).filter(wall => Number(wall.thicknessMm) > 0);
   const hidden =
     options.hiddenObjectIds instanceof Set ? options.hiddenObjectIds : new Set(options.hiddenObjectIds || []);
   const objects = schemeObjectsOnScheme(project, schemeId).filter((object) => !hidden.has(object.id));
