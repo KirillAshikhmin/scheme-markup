@@ -292,6 +292,13 @@ export const MODELS_OBJECTS = {
     modelBox("plinth", { x: -0.46, width: 0.92, y: -0.46, depth: 0.12, z: 0, height: 0.03, material: "dark" }),
     modelBox("case", { y: -0.35, depth: 0.85 }),
   ),
+  // Два явных фасада: щель по центру различима и у закрытого шкафа.
+  // Каждая створка остаётся одной при любом пользовательском габарите.
+  cabinetDouble: modelParts(
+    modelBox("doorLeft", { x: -0.46, width: 0.44, y: -0.5, depth: 0.15, z: 0.03, height: 0.94, material: "light", leaf: true, leafSingle: true }),
+    modelBox("doorRight", { x: 0.02, width: 0.44, y: -0.5, depth: 0.15, z: 0.03, height: 0.94, material: "light", leaf: true, leafSingle: true }),
+    modelBox("case", { y: -0.35, depth: 0.85 }),
+  ),
   // ——— гардеробная, обувница и вешалка (правка 2026-10-27) ———
   //
   // Гардеробная система — открытая: стойка делит её на две секции, слева

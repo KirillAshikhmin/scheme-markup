@@ -572,7 +572,7 @@ export function volumeCupboardModel(model, frame) {
       parts.push(part);
       continue;
     }
-    const count = Math.max(1, Math.round((part.width * frame.widthMm) / VOLUME_CUPBOARD_LEAF_MM));
+    const count = part.leafSingle ? 1 : Math.max(1, Math.round((part.width * frame.widthMm) / VOLUME_CUPBOARD_LEAF_MM));
     const width = part.width / count;
     const board = Math.min(width, VOLUME_CUPBOARD_BOARD_MM / frame.widthMm);
     const reach = (width * frame.widthMm) / frame.depthMm;

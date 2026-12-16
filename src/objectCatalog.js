@@ -329,6 +329,17 @@ const CATALOG = [
     heightAboveFloorMm: 0,
     words: ["шкаф"],
   },
+  {
+    key: "cabinetDouble",
+    category: "furniture",
+    mount: "floor",
+    shape: "rect",
+    widthMm: 1000,
+    depthMm: 600,
+    heightMm: 2200,
+    heightAboveFloorMm: 0,
+    words: ["двухстворчатый шкаф", "шкаф двухстворчатый"],
+  },
   // ——— гардеробная, обувница и вешалка (правка 2026-10-27) ———
   //
   // Слова заказчика: «Помимо шкафа добавь ещё Гардеробная система - открытая,

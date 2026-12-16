@@ -5826,6 +5826,7 @@ export const strings = {
     counter: "Столешница",
     plumbing: "Сантехника",
     cabinet: "Шкаф",
+    cabinetDouble: "Двухстворчатый шкаф",
     wardrobeOpen: "Гардеробная система",
     shoeRack: "Обувница",
     coatRack: "Вешалка для курток",
