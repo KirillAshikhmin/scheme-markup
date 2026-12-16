@@ -8075,7 +8075,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5167952;
+    var PAGE_BYTES = 5167537;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -15029,7 +15029,7 @@ gridNoBridge:
 "На плане сетка появится, когда у схемы будут масштаб и привязка чертежа: без них миллиметру не от чего считаться в пикселях подложки. В чертеже она есть всегда.",
 gridSnap:"Притягивать к узлам",
 gridSnapHint:
-"Вершины чертежа садятся на узлы сетки. Снимите отметку, если план нарисован не по круглым числам: тогда работают прежние магниты холста — направляющие по вершинам цепочки и углы кратно 15°. Alt снимает притяжку на один клик.",
+"Вещи, перенос целой стены и концы линейки садятся на узлы сетки. Стены рисуются и правятся за вершину как линии «Схемы»: направляющие по вершинам цепочки и углы кратно 15°, сетка их не перебивает. Option/Alt снимает притяжку на один клик.",
 gridSnapOff:"Выбрано «Без сетки» — узлов нет, и притягиваться не к чему",
 overlay:"Наложить чертёж",
 overlayOff:"— нет —",
@@ -16549,7 +16549,7 @@ mm:"{value} мм",
 hintPlan:
 "Линейка: клик — начало отрезка, второй клик — конец, расстояние в метрах по масштабу плана. Третий клик начинает новый отрезок. Конец садится в угол чертежа — тот, что обведён кружком с буквой, а пойманный показан кольцом. Направление липнет к ровным углам и направляющим, Alt — свободно. Esc — убрать линейку.",
 hintDrawing:
-"Линейка: клик — начало отрезка, второй клик — конец, расстояние в миллиметрах чертежа. Третий клик начинает новый отрезок. Притяжка та же, что при рисовании, и в том же порядке: угол чертежа (кружок с буквой, пойманный показан кольцом), узел сетки, направляющие, ровный угол; Alt — свободно. Esc — убрать линейку.",
+"Линейка: клик — начало отрезка, второй клик — конец, расстояние в миллиметрах чертежа. Третий клик начинает новый отрезок. Притяжка для линейки: угол чертежа (кружок с буквой, пойманный показан кольцом), узел сетки, направляющие, ровный угол; Option/Alt — свободно. Esc — убрать линейку.",
 hintVolume:
 "Линейка: клик — начало отрезка, второй клик — конец. Концы ложатся на стену, пол, потолок, дверь, окно и откосы проёма; в воздух и в небо точка не встанет, а прозрачную мебель линейка проходит насквозь и мерит до поверхности за ней. Конец садится в угол той поверхности, на которую смотрит прицел: низ и верх угла стены, стык с полом и потолком, углы проёма — пойманный угол показан кольцом, Alt — свободно. Третий клик начинает новый отрезок. Esc — убрать линейку.",
 volumeParts:"по полу {floor}, по высоте {rise}",
@@ -16742,7 +16742,7 @@ calibrateHint:
 attach:"Привязать чертёж к плану",
 attachHint:"Начало координат чертежа встанет в середину подложки",
 hint:
-"Клик — вершина стены, двойной клик или Enter — конец цепочки, Backspace — убрать последнюю, Esc — отменить цепочку, ещё раз — выйти из добавления. Alt — без притяжки. Колесо — масштаб, перетаскивание с Shift — сдвиг. Ctrl+Z — отмена.",
+"Клик — вершина стены, двойной клик или Enter — конец цепочки, Backspace — убрать последнюю, Esc — отменить цепочку, ещё раз — выйти из добавления. Как у линий «Схемы»: направление липнет к углам через 15°, прежние вершины дают направляющие. Option/Alt — без притяжки. Колесо — масштаб, перетаскивание с Shift — сдвиг. Ctrl+Z — отмена.",
 hintOpenings:
 "Покажите на стену — проём сядет в неё серединой под курсор. Красный призрак не сядет, причина названа справа. Вид и размеры — в колонке. У двери Q и E листают четыре двери: петли у начала стены или у конца, открывание налево или направо; призрак показывает выбранную до клика. Esc — выйти из добавления. Колесо — масштаб, перетаскивание с Shift — сдвиг. Ctrl+Z — отмена.",
 hintObjects:
@@ -107266,37 +107266,14 @@ return { x:zero.x + turned.x * k,y:zero.y + turned.y * k };
 }
 function workshopSnapMm(pointsMm,cursorMm,view,options = {}){
 const points = Array.isArray(pointsMm)? pointsMm:[];
-if(options.free){
-const shown = draftSnap(points,cursorMm,WORKSHOP_UNIT,view,{ free:true });
-return { point:workshopRoundMm(cursorMm),angle:shown.angle,snapped:false,guides:[],grid:false,corner:null };
-}
-const caught = snapToCorners(options.corners,cursorMm,WORKSHOP_UNIT,view,options);
-if(caught.corner){
-const shown = draftSnap(points,caught.point,WORKSHOP_UNIT,view,{ free:true });
-return {
-point:workshopRoundMm(caught.point),
-angle:shown.angle,
-snapped:false,
-guides:[],
-grid:false,
-corner:caught.corner,
-};
-}
+const snap = draftSnap(points,cursorMm,WORKSHOP_UNIT,view,options);
 const gridMm = Number(options.gridMm)|| 0;
-if(options.gridSnap && gridMm > 0){
+if(options.free || snap.corner || options.lineSnap || !options.gridSnap || !(gridMm > 0)){
+return { ...snap,point:workshopRoundMm(snap.point),grid:false };
+}
 const node = { x:Math.round(cursorMm.x / gridMm)* gridMm,y:Math.round(cursorMm.y / gridMm)* gridMm };
 const shown = draftSnap(points,node,WORKSHOP_UNIT,view,{ free:true });
-return { point:workshopRoundMm(node),angle:shown.angle,snapped:false,guides:[],grid:true,corner:null };
-}
-const snap = draftSnap(points,cursorMm,WORKSHOP_UNIT,view,{});
-return {
-point:workshopRoundMm(snap.point),
-angle:snap.angle,
-snapped:snap.snapped,
-guides:snap.guides,
-grid:false,
-corner:null,
-};
+return { ...shown,point:workshopRoundMm(node),grid:true };
 }
 function workshopMoveAnchorMm(subject){
 if(!subject)return null;
@@ -108458,6 +108435,7 @@ return planToScreen(pointMm,WORKSHOP_UNIT,view);
 function snapOf(pointMm,free){
 return workshopSnapMm(draft ? draft.points:[],pointMm,view,{
 free,
+lineSnap:tool === "walls" && !anchorPick,
 gridMm:gridMm(),
 gridSnap:gridSnap(),
 corners:cornersMm(),
@@ -109889,7 +109867,7 @@ gridSnap:gridSnap(),
 corners:dragCatchesCorner()? dragCornersMm():[],
 };
 if(drag.kind === "vertex"){
-const snap = workshopSnapMm(vertexAnchor(drag),mmOf(event),view,options);
+const snap = workshopSnapMm(vertexAnchor(drag),mmOf(event),view,{ ...options,lineSnap:true });
 drag.toMm = snap.point;
 drag.snap = snap;
 markCorner(snap.corner);

@@ -255,7 +255,6 @@ import {
   samePathHandle,
   planToScreen,
   screenToPlan,
-  snapToCorners,
   snapSegment,
 } from "../render.js";
 import {
@@ -673,7 +672,8 @@ export function workshopPlanPointScreen(point, placement, view) {
  *     Узел сетки, перебей он угол, уводил бы вершину от соседней стены как раз
  *     там, где стены и сходятся — на чертеже, обведённом по чужому плану, узлы
  *     с углами не совпадают;
- *   сетка включена — узел сетки и больше ничего: точка на узле уже точная, и
+ *   `lineSnap` — та же логика линии «Схемы», без перебивания узлом сетки;
+ *   для остальных занятий сетка включена — узел сетки и больше ничего: точка на узле уже точная, и
  *     двигать её магнитом угла значило бы снять её с узла, который человек
  *     перед собой видит;
  *   сетка выключена — прежние магниты холста целиком (`render.draftSnap`):
@@ -689,37 +689,18 @@ export function workshopPlanPointScreen(point, placement, view) {
  */
 export function workshopSnapMm(pointsMm, cursorMm, view, options = {}) {
   const points = Array.isArray(pointsMm) ? pointsMm : [];
-  if (options.free) {
-    const shown = draftSnap(points, cursorMm, WORKSHOP_UNIT, view, { free: true });
-    return { point: workshopRoundMm(cursorMm), angle: shown.angle, snapped: false, guides: [], grid: false, corner: null };
-  }
-  const caught = snapToCorners(options.corners, cursorMm, WORKSHOP_UNIT, view, options);
-  if (caught.corner) {
-    const shown = draftSnap(points, caught.point, WORKSHOP_UNIT, view, { free: true });
-    return {
-      point: workshopRoundMm(caught.point),
-      angle: shown.angle,
-      snapped: false,
-      guides: [],
-      grid: false,
-      corner: caught.corner,
-    };
-  }
+  // Стены идут той же дверью, что линии «Схемы»: угол, направляющие,
+  // направление; Option/Alt снимает всё. Здесь только перевод в целые мм.
+  // Для остальных занятий сохранён узел сетки, но углы чертежа и свободный
+  // ход тоже считает общий draftSnap — второго расчёта этих магнитов нет.
+  const snap = draftSnap(points, cursorMm, WORKSHOP_UNIT, view, options);
   const gridMm = Number(options.gridMm) || 0;
-  if (options.gridSnap && gridMm > 0) {
-    const node = { x: Math.round(cursorMm.x / gridMm) * gridMm, y: Math.round(cursorMm.y / gridMm) * gridMm };
-    const shown = draftSnap(points, node, WORKSHOP_UNIT, view, { free: true });
-    return { point: workshopRoundMm(node), angle: shown.angle, snapped: false, guides: [], grid: true, corner: null };
+  if (options.free || snap.corner || options.lineSnap || !options.gridSnap || !(gridMm > 0)) {
+    return { ...snap, point: workshopRoundMm(snap.point), grid: false };
   }
-  const snap = draftSnap(points, cursorMm, WORKSHOP_UNIT, view, {});
-  return {
-    point: workshopRoundMm(snap.point),
-    angle: snap.angle,
-    snapped: snap.snapped,
-    guides: snap.guides,
-    grid: false,
-    corner: null,
-  };
+  const node = { x: Math.round(cursorMm.x / gridMm) * gridMm, y: Math.round(cursorMm.y / gridMm) * gridMm };
+  const shown = draftSnap(points, node, WORKSHOP_UNIT, view, { free: true });
+  return { ...shown, point: workshopRoundMm(node), grid: true };
 }
 
 /**
@@ -2992,6 +2973,7 @@ function createWorkshop({ api, hosts }) {
   function snapOf(pointMm, free) {
     return workshopSnapMm(draft ? draft.points : [], pointMm, view, {
       free,
+      lineSnap: tool === "walls" && !anchorPick,
       gridMm: gridMm(),
       gridSnap: gridSnap(),
       corners: cornersMm(),
@@ -5008,7 +4990,7 @@ function createWorkshop({ api, hosts }) {
       corners: dragCatchesCorner() ? dragCornersMm() : [],
     };
     if (drag.kind === "vertex") {
-      const snap = workshopSnapMm(vertexAnchor(drag), mmOf(event), view, options);
+      const snap = workshopSnapMm(vertexAnchor(drag), mmOf(event), view, { ...options, lineSnap: true });
       drag.toMm = snap.point;
       drag.snap = snap;
       markCorner(snap.corner);
