@@ -6448,6 +6448,8 @@ planLayerHint:
 planLayerNone:"Подложки у этой схемы нет",
 planLayerNoScale:
 "Масштаб плана не задан — миллиметру не от чего считаться в пикселях плана. Нажмите кнопку ниже: откроется план, и отрезок проводится прямо по нему",
+drawingRoomsLayer:"Помещения",
+drawingRoomsLayerHint:"Контуры, заливка и названия помещений в режиме «Чертёж». Скрытие не меняет помещения объекта.",
 drawingLayer:"Чертёж",
 drawingLayerHint:
 "Снимите — на плане уйдёт слой чертежа, в «Чертеже» погаснут стены и проёмы (вещи гасит отметка ниже: проёмы живут в стенах и уходят вместе с ними). Отметка уходит и в выгрузку.",
@@ -7785,6 +7787,8 @@ projects:{
 switch:"Переключить объект",
 create:"Новый объект",
 createTitle:"Создать объект",
+createDrawing:"С нуля — без подложки",
+createDrawingHint:"Создать объект с пустой схемой и сразу начать чертить стены по сетке",
 props:"Свойства объекта",
 namePlaceholder:"Квартира на Ленина",
 remove:"Удалить объект",
@@ -31413,7 +31417,7 @@ return(outline && outline.labelOffset)|| null;
 function outlineLabelAngleOf(outline){
 return outline && outline.labelAngle === 90 ? 90:0;
 }
-function outlineLabelBox(project,scheme,outline,view){
+function outlineLabelBox(project,scheme,outline,view,pointToScreen = null){
 const room = findRoom(project,outline.roomId);
 if(!room || !room.name)return null;
 const state = renderView(view);
@@ -31422,7 +31426,9 @@ const angle = outlineLabelAngleOf(outline);
 const offset = outlineLabelOffsetOf(outline);
 const dx = offset ? offset.dx:0;
 const dy = offset ? offset.dy:0;
-const center = planToScreen(outlineCenter(outline.points),scheme,state);
+const center = pointToScreen
+? pointToScreen(outlineCenter(outline.points))
+:planToScreen(outlineCenter(outline.points),scheme,state);
 const at = { x:center.x + dx * state.zoom,y:center.y + dy * state.zoom };
 const width = Math.max(font * 0.8,labelTextWidth(room.name,font,state.fontFamily,600));
 const anchor = angle === 90 ? { x:at.x,y:at.y + width / 2 }:{ x:at.x - width / 2,y:at.y };
@@ -31466,14 +31472,14 @@ ctx.strokeText(box.text,0,0);
 ctx.fillText(box.text,0,0);
 ctx.restore();
 }
-function drawOutlines(ctx,{ project,scheme,filter,view,mode,selectedOutlineId }){
+function drawOutlines(ctx,{ project,scheme,filter,view,mode,selectedOutlineId,pointToScreen }){
 const outlines = visibleOutlines(project,scheme,filter);
 if(outlines.length === 0)return;
 const state = renderView(view);
 const style = OUTLINE_STYLE[mode === "pale" ? "pale":"normal"];
 for(const outline of outlines){
 const color = outlineColor(project,outline);
-const screen = outlineScreen(scheme,outline,state);
+const screen = pointToScreen ? outline.points.map(pointToScreen):outlineScreen(scheme,outline,state);
 ctx.save();
 ctx.beginPath();
 screen.forEach((point,index)=>(index === 0 ? ctx.moveTo(point.x,point.y):ctx.lineTo(point.x,point.y)));
@@ -31487,7 +31493,7 @@ if(outline.id === selectedOutlineId)ctx.setLineDash([6,4]);
 ctx.stroke();
 ctx.restore();
 if(!roomHasFloor(project,outline.roomId))drawOutlineHatch(ctx,screen,color);
-const label = outlineLabelBox(project,scheme,outline,state);
+const label = outlineLabelBox(project,scheme,outline,state,pointToScreen);
 if(!label)continue;
 drawOutlineLabel(ctx,label,outlineTint(color,style.label));
 }
