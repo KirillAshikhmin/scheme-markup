@@ -1269,7 +1269,11 @@ body {
   box-shadow: 0 5px 22px #0d111726;
 }
 #workspace-tool-dock[hidden] { display: none; }
-#workspace-dock-tools { flex: 1 1 auto; min-width: 0; max-width: 680px; }
+#app.has-tool-dock #workspace-tool-dock { bottom:calc(12px + var(--workspace-properties-rise, 0px)); z-index:21; transition:bottom 220ms cubic-bezier(.2,.75,.25,1); }
+#app.has-tool-dock :is(#canvas-card, #mark-window) { bottom:0; }
+@media (prefers-reduced-motion: reduce) {
+  #app.has-tool-dock #workspace-tool-dock, #app.is-compact-workspace #panel-right { transition:none; }
+}
 #workspace-dock-common { display: flex; flex-direction: column; gap: 5px; flex: none; }
 #workspace-dock-common .ui-btn { min-height: 34px; }
 #workspace-tool-dock .panel__body { padding: 0; }
@@ -1668,7 +1672,11 @@ body {
   #app.is-compact-workspace .compact-pane-close { display:flex; flex:none; justify-content:flex-end; position:sticky; top:0; z-index:6; padding:4px 8px; background:var(--panel-bg); border-bottom:1px solid var(--panel-line); }
   #app.is-compact-workspace .compact-pane-close .ui-btn { min-height:40px; }
   #app.is-compact-workspace #canvas-host { min-width:0; }
-  #app.is-compact-workspace #workspace-tool-dock { bottom:64px; z-index:21; }
+  #app.is-compact-workspace #panel-right { z-index:20; display:flex; visibility:hidden; opacity:0; pointer-events:none; transition:opacity 150ms ease,visibility 0s linear 150ms; }
+  #app.is-compact-workspace #panel-right[hidden] { display:none !important; pointer-events:none; }
+  #app.is-compact-workspace[data-compact-pane="right"]:not(.is-right-hidden) #panel-right:not([hidden]) { visibility:visible; opacity:1; pointer-events:auto; transition:opacity 150ms ease,visibility 0s; }
+  #app.is-compact-workspace.is-right-hidden #panel-right { display:flex; }
+  #app.is-compact-workspace #workspace-tool-dock { z-index:21; }
   #app.is-compact-workspace:is([data-screen="routing"],[data-screen="scenarios"]) .panel-handle,
   #app.is-compact-workspace:is([data-screen="routing"],[data-screen="scenarios"]) :is(#panel-left,#panel-right),
   #app.is-compact-workspace[data-screen="volume"] #panel-right { display:none; }

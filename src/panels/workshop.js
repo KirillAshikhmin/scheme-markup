@@ -102,6 +102,7 @@ import {
   PLAN_SCALE_SHORT_SHARE,
   WALL_THICKNESS_MM_MAX,
   MARK_DIMENSION_MAX,
+  addOutline,
   addOutlineSlope,
   deleteOutlineSlope,
   outlineAtPoint,
@@ -122,6 +123,7 @@ import {
   drawingOffsetMm,
   drawingPositiveMm,
   findOpening,
+  findOutline,
   findRoom,
   findScheme,
   findSchemeObject,
@@ -167,6 +169,9 @@ import {
   setWallGlass,
   setWallPaint,
   moveSchemeObject,
+  moveOutlinePoint,
+  insertOutlinePoint,
+  removeOutlinePoint,
   splitWall,
   updateOpening,
   updateSchemeObject,
@@ -194,6 +199,7 @@ import {
   markOfObject,
 } from "../model.js";
 import { slopeArea, slopeCovers } from "../slopes.js";
+import { roomTraceAt } from "../roomTrace.js";
 import { slopeContourPatch, slopeContourSimple } from "../slopeEditing.js";
 import {
   CANVAS_FRESH_VERTEX_MS,
@@ -203,6 +209,8 @@ import {
   canvasStartScale,
   canvasUndoStep,
   canvasCommit,
+  canvasRoomTraceSaid,
+  CANVAS_MODE_ROOM_TRACE,
   canvasObjectDeviceDrop,
   canvasObjectDeviceMake,
 } from "../canvas.js";
@@ -1756,6 +1764,20 @@ export function workshopLengthAt(a, b, gap) {
  * значит и взять их нельзя. Иначе человек тащил бы за угол то, чего на поле
  * нет, и объяснить это было бы нечем.
  */
+export function workshopRoomManual(project, schemeId, roomId, pointsMm) {
+  const sheet = workshopEnsureSheet(project, schemeId).project;
+  const points = pointsMm.map((point) => planMmToFraction(sheet, schemeId, point));
+  if (points.some((point) => !point)) return { ok: false, reason: "noBridge" };
+  return { ok: true, ...addOutline(sheet, { schemeId, roomId, points }) };
+}
+
+export function workshopRoomTrace(project, schemeId, roomId, pointMm) {
+  const point = planMmToFraction(project, schemeId, pointMm);
+  const found = point ? roomTraceAt(project, schemeId, point) : { ok: false, reason: "noBridge" };
+  if (!found.ok) return found;
+  return { ...found, ...addOutline(project, { schemeId, roomId, points: found.points }) };
+}
+
 export function workshopPick(project, schemeId, pointMm, view, selected, hiddenObjectIds) {
   const walls = wallsOnScheme(project, schemeId);
   const zoom = Number(view && view.zoom) > 0 ? Number(view.zoom) : 1;
@@ -1834,7 +1856,7 @@ export function workshopPick(project, schemeId, pointMm, view, selected, hiddenO
  * `WORKSHOP_SUBJECTS` — всё, чем выделение бывает: на этот список смотрят и
  * три списка правой колонки, и `aliveSelection()`.
  */
-export const WORKSHOP_SUBJECTS = ["wall", "opening", "object"];
+export const WORKSHOP_SUBJECTS = ["wall", "opening", "object", "outline"];
 
 export function workshopSelectionOf(pick) {
   if (!pick) return null;
@@ -2257,6 +2279,8 @@ function createWorkshop({ api, hosts }) {
   // или поставил кто-то другой — план, объём или память вида.
   let placeStamp = 0;
   let draft = null; // {points: [мм], cursor: мм, snap: результат притяжки}
+  let roomDraft = null; // временные вершины в миллиметрах, вне объекта
+  let roomCursor = null;
   // Выделено может быть одно из трёх: стена, проём или объект на полу.
   // Одна переменная на всех — иначе «выделено два разных» стало бы состоянием,
   // которого в окне не бывает.
@@ -3066,6 +3090,7 @@ function createWorkshop({ api, hosts }) {
   }
 
   function setMode(next) {
+    if (["room", CANVAS_MODE_ROOM_TRACE].includes(getState().mode)) setState({ mode: "select" });
     setTool(workshopToolOf(next, workshopAdding));
   }
 
@@ -3073,6 +3098,7 @@ function createWorkshop({ api, hosts }) {
   // в добавление — вернулся к тому же, чем рисовал, а не к стенам через раз.
   function setAdding(kind) {
     if (!WORKSHOP_ADDING.includes(kind)) return;
+    if (["room", CANVAS_MODE_ROOM_TRACE].includes(getState().mode)) setState({ mode: "select" });
     workshopAdding = kind;
     setTool(kind);
   }
@@ -3131,6 +3157,9 @@ function createWorkshop({ api, hosts }) {
     // ответ про чужое число остался бы висеть (находка 9 разбора механик).
     clearBad();
     selected = next;
+    if (next && next.kind !== "outline" && (getState().selectedOutlineId || getState().inspectorRoomId)) {
+      setState({ selectedOutlineId: null, inspectorRoomId: null, editPathId: null });
+    }
     // Делили другую стену — ожидание с ней и уходит.
     if (splitPick && !(next && next.kind === "wall" && next.id === splitPick.wallId)) splitPick = null;
     // Выделенная стена попадает и в состояние сеанса: выделение у чертежа и у
@@ -4556,7 +4585,31 @@ function createWorkshop({ api, hosts }) {
     // Пока мерят, под руку не берётся ничего — по той же причине, по которой
     // ничего не берётся в ожидании точки привязки: нажатие обязано дойти до
     // клика, а не увести стену из-под линейки (таск 237).
-    if (tool === "edit" && !anchorPick && !splitPick && !slopeMode && !measuring()) {
+    if (tool === "edit" && !["room", CANVAS_MODE_ROOM_TRACE].includes(getState().mode) && !anchorPick && !splitPick && !slopeMode && !measuring()) {
+      const state = getState();
+      const outline = state.drawingRoomsShown !== false && state.selectedOutlineId && state.editPathId === state.selectedOutlineId
+        ? findOutline(project(), state.selectedOutlineId) : null;
+      if (outline && outline.schemeId === schemeId) {
+        const pointsMm = outline.points.map((point) => planFractionToMm(project(), schemeId, point)).filter(Boolean);
+        const handles = pathVertexHandles(WORKSHOP_UNIT, pointsMm, view);
+        const handle = hitPathHandle(handles, pointOf(event));
+        if (handle) {
+          select({ kind: "outline", id: outline.id });
+          drag = {
+            kind: "outlineVertex", id: outline.id, index: handle.index,
+            startMm: mmOf(event), start: { x: event.clientX, y: event.clientY, touch: event.pointerType === "touch" },
+            moved: false, toMm: pointsMm[handle.index], before: project(),
+          };
+          return;
+        }
+        const point = mmOf(event);
+        const edge = pointsMm.some((a, index) => segmentDistanceMm(point, a, pointsMm[(index + 1) % pointsMm.length]) <= WORKSHOP_WALL_PX / view.zoom);
+        if (edge) {
+          select({ kind: "outline", id: outline.id });
+          drag = { kind: "outlineEdge", start: { x: event.clientX, y: event.clientY, touch: event.pointerType === "touch" }, moved: false };
+          return;
+        }
+      }
       const pick = workshopPick(project(), schemeId, mmOf(event), view, selected, hiddenObjects());
       if (pick) {
         grab(pick, event);
@@ -4632,6 +4685,15 @@ function createWorkshop({ api, hosts }) {
       slopeTap(event);
       return;
     }
+    const roomMode = getState().mode;
+    if (roomMode === "room") {
+      roomDraftClick(event);
+      return;
+    }
+    if (roomMode === CANVAS_MODE_ROOM_TRACE) {
+      roomTraceClick(event);
+      return;
+    }
     if (tool === "walls") {
       addVertex(event);
       return;
@@ -4658,9 +4720,68 @@ function createWorkshop({ api, hosts }) {
       }
       return;
     }
+    if (tool === "edit" && getState().drawingRoomsShown !== false) {
+      const point = planMmToFraction(project(), schemeId, mmOf(event));
+      const outline = point && outlineAtPoint(project(), schemeId, point);
+      if (outline) {
+        select({ kind: "outline", id: outline.id });
+        setState({ selectedOutlineId: outline.id, selectedMarkIds: [], activeRoomId: outline.roomId, inspectorRoomId: outline.roomId, editPathId: outline.id });
+        return;
+      }
+    }
     // «Правка» по пустому месту снимает выделение — как клик по пустому месту
     // на холсте. Взятое под руку сюда не доходит: оно ушло в `drag`.
     select(null);
+    if (getState().selectedOutlineId || getState().inspectorRoomId) {
+      setState({ selectedOutlineId: null, inspectorRoomId: null, editPathId: null });
+    }
+  }
+
+  function roomDraftClick(event) {
+    const point = workshopSnapMm(roomDraft || [], mmOf(event), view, {
+      free: event.altKey, gridMm: gridMm(), gridSnap: gridSnap(), corners: cornersMm(),
+    }).point;
+    if (!roomDraft) roomDraft = [];
+    const kind = gestureDraftClick(roomDraft.map(screenOf), pointOf(event), WORKSHOP_VERTEX_PX);
+    if (kind !== "last" && kind !== "first") roomDraft.push(point);
+    roomCursor = point;
+    redraw();
+  }
+
+  function finishRoomDraft() {
+    if (!roomDraft || roomDraft.length < 3) {
+      notify(strings.canvas.outlineTooShort);
+      return;
+    }
+    const before = project();
+    try {
+      const made = workshopRoomManual(before, schemeId, getState().activeRoomId, roomDraft);
+      if (!made.ok) {
+        notify(canvasRoomTraceSaid(before, made), "error");
+        return;
+      }
+      canvasCommit(before, made.project, strings.history.addOutline, {
+        schemeId, selection: [], patch: { mode: "select", selectedOutlineId: made.outline.id, editPathId: made.outline.id, inspectorRoomId: made.outline.roomId },
+      });
+      roomDraft = null;
+      sync();
+    } catch (error) { fail(error); }
+  }
+
+  function roomTraceClick(event) {
+    const before = project();
+    try {
+      const found = workshopRoomTrace(before, schemeId, getState().activeRoomId, mmOf(event));
+      if (!found.ok) {
+        notify(canvasRoomTraceSaid(before, found), "error");
+        return;
+      }
+      const made = found;
+      canvasCommit(before, made.project, strings.history.addOutlineTraced, {
+        schemeId, selection: [], patch: { mode: "select", selectedOutlineId: made.outline.id, editPathId: made.outline.id, inspectorRoomId: made.outline.roomId },
+      });
+      notify(text("roomTrace.found", { area: formatMeters(found.areaMm2 / 1e6), count: found.points.length }));
+    } catch (error) { fail(error); }
   }
 
   function addVertex(event) {
@@ -4690,6 +4811,11 @@ function createWorkshop({ api, hosts }) {
 
   stage.addEventListener("dblclick", (event) => {
     event.preventDefault();
+    if (getState().mode === "room") {
+      if (roomDraft && gestureDraftEnd(roomDraft.map(screenOf), pointOf(event), WORKSHOP_VERTEX_PX) === "close") finishRoomDraft();
+      return;
+    }
+    if (getState().mode === CANVAS_MODE_ROOM_TRACE) return;
     if (slopeMode) {
       if (!active() || measuring()) return;
       if (slopeMode.draft) finishSlopeDraft();
@@ -4702,6 +4828,38 @@ function createWorkshop({ api, hosts }) {
     }
     // Правка: двойной клик по вершине полосы её убирает — как двойной клик по
     // вершине ломаной метки на холсте.
+    if (tool === "edit" && getState().drawingRoomsShown !== false && selected && selected.kind === "outline" && getState().editPathId === selected.id && !measuring() && !anchorPick && !splitPick) {
+      const outline = findOutline(project(), getState().selectedOutlineId);
+      if (outline && outline.schemeId === schemeId) {
+        const pointsMm = outline.points.map((point) => planFractionToMm(project(), schemeId, point)).filter(Boolean);
+        const target = mmOf(event);
+        let vertex = null;
+        pointsMm.forEach((point, index) => {
+          const gap = Math.hypot(point.x - target.x, point.y - target.y);
+          if (gap <= WORKSHOP_VERTEX_PX / view.zoom && (!vertex || gap < vertex.gap)) vertex = { index, gap };
+        });
+        try {
+          if (vertex) {
+            const after = removeOutlinePoint(project(), outline.id, vertex.index).project;
+            canvasCommit(project(), after, strings.history.outlineVertexRemove, { patch: { selectedOutlineId: outline.id } });
+            return;
+          }
+          let best = null;
+          for (let index = 0; index < pointsMm.length; index += 1) {
+            const a = pointsMm[index];
+            const b = pointsMm[(index + 1) % pointsMm.length];
+            const distance = segmentDistanceMm(target, a, b);
+            if (distance <= WORKSHOP_WALL_PX / view.zoom && (!best || distance < best.distance)) best = { index, distance };
+          }
+          if (best) {
+            const fraction = planMmToFraction(project(), schemeId, target);
+            const after = insertOutlinePoint(project(), outline.id, best.index, fraction).project;
+            canvasCommit(project(), after, strings.history.outlineVertexAdd, { patch: { selectedOutlineId: outline.id } });
+          }
+        } catch (error) { fail(error); }
+      }
+      return;
+    }
     if (tool === "edit") {
       dropObjectVertex(event);
       return;
@@ -4816,6 +4974,13 @@ function createWorkshop({ api, hosts }) {
       dragTo(event);
       return;
     }
+    if (getState().mode === "room" && roomDraft) {
+      roomCursor = workshopSnapMm(roomDraft, mmOf(event), view, {
+        free: event.altKey, gridMm: gridMm(), gridSnap: gridSnap(), corners: cornersMm(),
+      }).point;
+      redraw();
+      return;
+    }
     // Второй конец мерки идёт за рукой (таск 237): число живое, пока тянут.
     // Пальцем этого хода нет — палец на поле означает панораму, а мерку он
     // ставит тапом.
@@ -4928,6 +5093,12 @@ function createWorkshop({ api, hosts }) {
   // из предпросмотра, а в объект уходит только то место, где руку отпустили.
   // Иначе стек отмены набивался бы сотней шагов за одно движение мыши.
   function dragTo(event) {
+    if (drag.kind === "outlineEdge") return;
+    if (drag.kind === "outlineVertex") {
+      drag.toMm = mmOf(event);
+      redraw();
+      return;
+    }
     if (drag.kind === "slopeHandle") {
       const points = drag.slope.pointsMm;
       const index = drag.handle.index;
@@ -5115,6 +5286,7 @@ function createWorkshop({ api, hosts }) {
     if (!drag) return;
     const current = drag;
     drag = null;
+    if (event.type === "pointercancel" && current.kind === "outlineVertex") { redraw(); return; }
     // Руку отпустили — кольцо к ней больше не относится (таск 271): в
     // «Выделении» магнит живёт только в ведении, и оставленное кольцо обещало
     // бы притяжку там, где её уже нет. Кадр закажут ветки ниже — `paint` или
@@ -5147,6 +5319,11 @@ function createWorkshop({ api, hosts }) {
     try {
       if (current.kind === "objectHandle") {
         applyObjectHandle(current);
+      } else if (current.kind === "outlineVertex" && current.toMm && project() === current.before) {
+        const target = planMmToFraction(project(), schemeId, current.toMm);
+        if (!target) { sync(); return; }
+        const after = moveOutlinePoint(current.before, current.id, current.index, target).project;
+        canvasCommit(current.before, after, strings.history.outlineVertexMove, { patch: { selectedOutlineId: current.id } });
       } else if (current.kind === "vertex" && current.toMm) {
         const result = workshopMoveVertex(project(), schemeId, current.fromMm, current.toMm);
         if (result.moved > 0) commit(result.project, strings.history.wallVertex);
@@ -5233,6 +5410,13 @@ function createWorkshop({ api, hosts }) {
       return;
     }
     if (event.key === "Escape") {
+      if (["room", CANVAS_MODE_ROOM_TRACE].includes(getState().mode) && !measuring()) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (roomDraft && roomDraft.length) { roomDraft = null; redraw(); }
+        else setState({ mode: "select" });
+        return;
+      }
       // Линейка снимается первой (таск 237): она включена поверх занятий, и
       // своего черновика под ней не бывает — её клик до цепочки не доходит.
       if (measuring()) {
@@ -5504,6 +5688,7 @@ function createWorkshop({ api, hosts }) {
     // стена — главное на чертеже, и прятать её под габаритом нельзя.
     paintDrawing();
     paintRooms();
+    paintRoomDraft();
     paintSlopes();
     paintAnchor();
     paintSplit();
@@ -5793,8 +5978,47 @@ function createWorkshop({ api, hosts }) {
     drawOutlines(ctx, {
       project: project(), scheme,
       view: { zoom: view.zoom * (1000 / planPixelsPerMeter(project(), schemeId)) },
+      selectedOutlineId: getState().selectedOutlineId,
       pointToScreen: (point) => screenOf(planFractionToMm(project(), schemeId, point)),
     });
+    const state = getState();
+    const outline = state.selectedOutlineId && state.editPathId === state.selectedOutlineId
+      ? findOutline(project(), state.selectedOutlineId) : null;
+    if (!outline || outline.schemeId !== schemeId || tool !== "edit") return;
+    const points = outline.points.map((point) => planFractionToMm(project(), schemeId, point));
+    if (points.some((point) => !point)) return;
+    if (drag && drag.kind === "outlineVertex" && drag.id === outline.id && drag.moved) {
+      points[drag.index] = drag.toMm;
+      ctx.save();
+      ctx.strokeStyle = WORKSHOP_ACCENT;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      points.forEach((point, index) => {
+        const at = screenOf(point);
+        if (index === 0) ctx.moveTo(at.x, at.y); else ctx.lineTo(at.x, at.y);
+      });
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    }
+    drawPathHandles(ctx, pathVertexHandles(WORKSHOP_UNIT, points, view), WORKSHOP_ACCENT, null);
+  }
+
+  function paintRoomDraft() {
+    if (!roomDraft || !roomDraft.length) return;
+    const points = roomCursor ? [...roomDraft, roomCursor] : roomDraft;
+    ctx.save();
+    ctx.strokeStyle = WORKSHOP_ACCENT;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    points.forEach((point, index) => {
+      const at = screenOf(point);
+      if (index === 0) ctx.moveTo(at.x, at.y);
+      else ctx.lineTo(at.x, at.y);
+    });
+    ctx.stroke();
+    for (const point of roomDraft) handle(ctx, screenOf(point));
+    ctx.restore();
   }
 
   function paintDrawing() {
@@ -6736,6 +6960,23 @@ function createWorkshop({ api, hosts }) {
     // Слои и притяжка живут в «Интерфейсе» (таск 187, G281), а рисует их поле:
     // без этой строки галка меняла бы только себя — ровно та поломка, которую
     // заказчик и просил починить.
+    if ("mode" in changed && ["room", CANVAS_MODE_ROOM_TRACE].includes(state.mode) && active()) {
+      if (tool !== "edit") setTool("edit");
+      slopeMode = null;
+      anchorPick = null;
+      splitPick = null;
+      roomDraft = null;
+      sync();
+    } else if ("mode" in changed && state.mode !== "room") {
+      roomDraft = null;
+    }
+    if (("selectedOutlineId" in changed || "editPathId" in changed) && state.selectedOutlineId && state.editPathId === state.selectedOutlineId && active()) {
+      if (tool !== "edit") setTool("edit");
+      select({ kind: "outline", id: state.selectedOutlineId });
+      sync();
+    } else if ("selectedOutlineId" in changed) {
+      redraw();
+    }
     if (
       "planShown" in changed ||
       "drawingShown" in changed ||
@@ -6770,6 +7011,7 @@ function createWorkshop({ api, hosts }) {
     if (!selected) return false;
     if (selected.kind === "wall") return Boolean(findWall(project(), selected.id));
     if (selected.kind === "opening") return Boolean(findOpening(project(), selected.id));
+    if (selected.kind === "outline") return Boolean(findOutline(project(), selected.id));
     return Boolean(findSchemeObject(project(), selected.id));
   }
 

@@ -110,6 +110,8 @@ import {
   workshopPathAnchor,
   workshopPathSources,
   workshopPick,
+  workshopRoomManual,
+  workshopRoomTrace,
   workshopPointsExtend,
   workshopPointsInsert,
   workshopPointsMove,
@@ -156,6 +158,29 @@ function blankProject() {
   const added = addScheme(createProject(), { name: "от руки" });
   return { project: added.project, schemeId: added.scheme.id };
 }
+
+test("ручная обводка чертежа переводит миллиметры в доли и не меняет исходный объект", () => {
+  const base = blankProject();
+  const room = addRoom(base.project, "Комната");
+  const before = JSON.stringify(room.project);
+  const points = [{ x: 0, y: 0 }, { x: 3000, y: 0 }, { x: 3000, y: 2000 }, { x: 0, y: 2000 }];
+  const made = workshopRoomManual(room.project, base.schemeId, room.room.id, points);
+  assert.equal(made.ok, true);
+  assert.equal(JSON.stringify(room.project), before);
+  assert.equal(made.outline.roomId, room.room.id);
+  assert.deepEqual(made.outline.points.map((point) => planFractionToMm(made.project, base.schemeId, point)), points);
+});
+
+test("автообводка чертежа использует стены и отказывает на занятой области", () => {
+  const base = blankProject();
+  const room = addRoom(base.project, "Комната");
+  const walls = workshopAddChain(room.project, base.schemeId, ROOM, 100).project;
+  const made = workshopRoomTrace(walls, base.schemeId, room.room.id, { x: 2000, y: 1500 });
+  assert.equal(made.ok, true);
+  assert.equal(made.outline.schemeId, base.schemeId);
+  assert.ok(made.areaMm2 > 0);
+  assert.equal(workshopRoomTrace(made.project, base.schemeId, room.room.id, { x: 2000, y: 1500 }).reason, "taken");
+});
 
 const viewOf = (patch) => ({ zoom: 0.1, offsetX: 400, offsetY: 300, ...patch });
 

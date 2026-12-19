@@ -78,6 +78,27 @@ function mountWorkspace(host, api) {
   }).filter(Boolean);
   let previousPanels = null;
   let previousLayout = api.getState().layout;
+  const properties = document.getElementById("panel-right");
+  const overlays = [
+    document.getElementById(PANEL_IDS.canvasCard),
+    document.getElementById("mark-window"),
+  ].filter(Boolean);
+  const syncPropertiesInset = () => {
+    const compact = app.classList.contains("is-compact-workspace");
+    const rightVisible = properties && compact && app.dataset.compactPane === "right" && !app.classList.contains("is-right-hidden") && !properties.hidden;
+    let rise = rightVisible && canvas ? Math.max(0, canvas.getBoundingClientRect().bottom - properties.getBoundingClientRect().top) : 0;
+    for (const overlay of overlays) {
+      if ((overlay === card ? overlay.parentNode === canvas : canvas?.contains(overlay)) && !overlay.hidden && overlay.getClientRects().length && canvas) {
+        rise = Math.max(rise, canvas.getBoundingClientRect().bottom - overlay.getBoundingClientRect().top);
+      }
+    }
+    app.style.setProperty("--workspace-properties-rise", `${rise}px`);
+  };
+  const syncDockInset = () => {
+    if (!toolbar) return;
+    app.style.setProperty("--workspace-dock-inset", toolbar.hidden ? "12px" : `${toolbar.offsetHeight + 24}px`);
+    syncPropertiesInset();
+  };
   const focus = uiIconButton("panels", {
     title: strings.workspace.focus,
     on: { click: () => {
@@ -100,9 +121,21 @@ function mountWorkspace(host, api) {
   }
   // Ручки колонок и асинхронное восстановление настроек тоже меняют кнопку.
   new MutationObserver(syncFocus).observe(app, { attributes: true, attributeFilter: ["class"] });
-  if (toolbar) new ResizeObserver(() => {
-    app.style.setProperty("--workspace-dock-inset", toolbar.hidden ? "12px" : `${toolbar.offsetHeight + 24}px`);
-  }).observe(toolbar);
+  // Изменение высоты свойств (включая раскрытие секций) поднимает док
+  // только в компактной раскладке; inset журнала и развёртки не меняется.
+  if (properties && typeof ResizeObserver === "function") new ResizeObserver(syncPropertiesInset).observe(properties);
+  if (typeof ResizeObserver === "function") for (const overlay of overlays) new ResizeObserver(syncPropertiesInset).observe(overlay);
+  for (const overlay of [properties, ...overlays].filter(Boolean)) {
+    new MutationObserver(syncPropertiesInset).observe(overlay, { attributes: true, attributeFilter: ["hidden", "class", "style"] });
+  }
+  new MutationObserver(syncPropertiesInset).observe(app, { attributes: true, attributeFilter: ["class", "data-compact-pane"] });
+  if (toolbar && typeof ResizeObserver === "function") {
+    new ResizeObserver(syncDockInset).observe(toolbar);
+    // hidden не меняет размеры элемента: следим и за атрибутом, чтобы отступ
+    // обновлялся сразу при показе/скрытии панели.
+    new MutationObserver(syncDockInset).observe(toolbar, { attributes: true, attributeFilter: ["hidden"] });
+    syncDockInset();
+  }
   const header = document.getElementById("app-header");
   if (header) new ResizeObserver(() => {
     app.style.setProperty("--workspace-header-inset", `${header.offsetHeight + 6}px`);

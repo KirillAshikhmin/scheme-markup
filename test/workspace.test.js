@@ -45,6 +45,18 @@ test("свойства помещения берут выбранный конт
   assert.deepEqual(workspaceContext({ ...state, inspectorRoomId: "gone" }), { kind: "empty" });
 });
 
+test("режим Чертёж показывает свойства выбранного контура, но не карточку метки", () => {
+  const drawing = { ...state, screen: "drawing", selectedOutlineId: "1", editPathId: "1", selectedMarkIds: ["1"] };
+  assert.deepEqual(workspaceContext(drawing), { kind: "room", roomId: "1" });
+  assert.deepEqual(
+    workspaceContext({ ...drawing, selectedOutlineId: null, editPathId: null, inspectorRoomId: "2" }),
+    { kind: "room", roomId: "2" },
+  );
+  assert.deepEqual(
+    workspaceContext({ ...drawing, selectedOutlineId: null, editPathId: null, inspectorRoomId: null }),
+    { kind: "empty" },
+  );
+});
 test("настольный инспектор не забирает карточку у телефона, просмотра и других режимов", () => {
   for (const patch of [{ layout: "mobile" }, { app: "view" }, { screen: "volume" }, { screen: "scenarios" }, { project: null }]) {
     assert.deepEqual(workspaceContext({ ...state, selectedMarkIds: ["1"], ...patch }), { kind: "hidden" });

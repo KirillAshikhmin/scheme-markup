@@ -177,6 +177,7 @@ export function roomsOutlineAction(row) {
 function mountRoomsPanel(host, api) {
   const { getState, setState, subscribe, notify } = api;
   const list = uiEl("div", { class: "rooms" });
+  let listKey = null;
   const inspector = document.getElementById("workspace-room-properties");
   const input = uiEl("input", {
     class: "ui-input",
@@ -271,16 +272,18 @@ function mountRoomsPanel(host, api) {
     }
     if (action.kind === "trace") {
       input.value = "";
-      canvasStartRoomTrace(action.roomId);
+      if (state.screen === "drawing") {
+        setState({ activeRoomId: action.roomId, inspectorRoomId: action.roomId, mode: CANVAS_MODE_ROOM_TRACE, selectedOutlineId: null, selectedMarkIds: [], editPathId: null });
+      } else canvasStartRoomTrace(action.roomId);
       return;
     }
     try {
       const created = addRoom(state.project, action.name);
       input.value = "";
-      // Показывают пальцем внутрь комнаты на плане — его и показываем (таск 153).
-      setScreen(SCREEN_DEFAULT);
+      // При выборе точки нового контура остаёмся на текущем поле.
+      if (state.screen !== "drawing") setScreen(SCREEN_DEFAULT);
       canvasCommit(state.project, created.project, strings.history.addRoom, {
-        patch: { activeRoomId: created.room.id, mode: CANVAS_MODE_ROOM_TRACE, selectedOutlineId: null },
+        patch: { activeRoomId: created.room.id, inspectorRoomId: created.room.id, mode: CANVAS_MODE_ROOM_TRACE, selectedOutlineId: null, selectedMarkIds: [], editPathId: null },
       });
     } catch (error) {
       fail(error);
@@ -311,8 +314,8 @@ function mountRoomsPanel(host, api) {
       startDrawing(roomId);
       return;
     }
-    setScreen(SCREEN_DEFAULT);
-    setState({ mode: "select", selectedOutlineId: row.outlineId, selectedMarkIds: [], activeRoomId: roomId });
+    if (state.screen !== "drawing") setScreen(SCREEN_DEFAULT);
+    setState({ mode: "select", selectedOutlineId: row.outlineId, selectedMarkIds: [], activeRoomId: roomId, inspectorRoomId: roomId, editPathId: row.outlineId });
     notify(strings.rooms.outlineEditing);
   }
 
@@ -323,8 +326,9 @@ function mountRoomsPanel(host, api) {
       notify(strings.canvas.needScheme);
       return;
     }
-    setScreen(SCREEN_DEFAULT);
-    setState({ activeRoomId: roomId, mode: "room", selectedOutlineId: null });
+    const state = getState();
+    if (state.screen !== "drawing") setScreen(SCREEN_DEFAULT);
+    setState({ activeRoomId: roomId, inspectorRoomId: roomId, mode: "room", selectedOutlineId: null, selectedMarkIds: [], editPathId: null });
   }
 
   function rename(roomId, name) {
@@ -575,47 +579,62 @@ function mountRoomsPanel(host, api) {
     const context = workspaceContext(state);
     const selectedRoom = context.kind === "room" ? context.roomId : null;
     const byRoom = new Map(rows.map((row) => [row.room.id, row]));
-    const rowNode = (row) => uiEl("div", {
-      class: "rooms__row rooms__treeRow" + (selectedRoom === row.room.id ? " is-active" : ""),
-    }, [
-      uiEl("span", { class: "rooms__dot", attrs: { style: "background:" + row.room.color } }),
-      uiButton(row.room.name, {
-        class: "rooms__select", title: strings.workspace.selectedRoom + ": " + row.room.name,
-        attrs: { "aria-pressed": selectedRoom === row.room.id ? "true" : "false" },
-        on: { click: () => {
-          // Остаёмся там, где нажали: в «Чертеже» имя, цвет и пол правятся
-          // нижним листом, а контур с этого же листа уводит на план сам.
-          const fresh = getState();
-          if (fresh.project) setState(roomsSelection(fresh.project, fresh.schemeId, row.room.id));
-        } },
-      }),
-      uiEl("span", { class: "rooms__count", text: String(row.marks), title: text("rooms.marks", { count: row.marks }) }),
-    ]);
-    const groupNode = (title, groupRows) => uiEl("section", { class: "rooms__group" }, [
-      uiEl("div", { class: "rooms__groupHead" }, [
-        uiEl("span", { class: "rooms__groupTitle", text: title }),
-        uiEl("span", { class: "rooms__groupCount", text: String(groupRows.length) }),
-      ]),
-      ...groupRows.map(rowNode),
-    ]);
-    // Комнаты сгруппированы по этажам, а не свалены одним списком: у объекта
-    // бывает три плана, и без заголовков одинаковые имена «Спальня» читались
-    // бы как двойники. Группа без контура — последняя: ей ещё предстоит
-    // появиться на плане.
-    const layout = roomsByFloor(state.project, state.schemeId);
-    const groups = layout.groups
-      .map((group) => ({
-        title: roomsFloorLabel(group) || strings.rooms.noSchemeGroup,
-        rows: group.rooms.map((room) => byRoom.get(room.id)).filter(Boolean),
-      }))
-      .filter((group) => group.rows.length > 0);
-    if (layout.loose.length > 0) {
-      groups.push({
+    const nextListKey = JSON.stringify([state.schemeId, rows.map((row) => [row.room.id, row.room.name, row.room.color, row.marks, row.outlineId])]);
+    if (nextListKey !== listKey) {
+      listKey = nextListKey;
+      const rowNode = (row) => uiEl("div", {
+        class: "rooms__row rooms__treeRow" + (selectedRoom === row.room.id ? " is-active" : ""),
+      }, [
+        uiEl("span", { class: "rooms__dot", attrs: { style: "background:" + row.room.color } }),
+        uiButton(row.room.name, {
+          class: "rooms__select", title: strings.workspace.selectedRoom + ": " + row.room.name,
+          attrs: { "aria-pressed": selectedRoom === row.room.id ? "true" : "false" },
+          on: {
+            click: () => {
+              const fresh = getState();
+              if (!fresh.project) return;
+              const selection = roomsSelection(fresh.project, fresh.schemeId, row.room.id);
+              if (fresh.screen !== "drawing") setScreen(SCREEN_DEFAULT);
+              setState(selection);
+            },
+            dblclick: (event) => {
+              event.preventDefault();
+              const fresh = getState();
+              if (!fresh.project) return;
+              const selection = roomsSelection(fresh.project, fresh.schemeId, row.room.id);
+              if (fresh.screen !== "drawing") setScreen(SCREEN_DEFAULT);
+              setState({ ...selection, mode: selection.selectedOutlineId ? "select" : "room", editPathId: selection.selectedOutlineId });
+            },
+          },
+        }),
+        uiEl("span", { class: "rooms__count", text: String(row.marks), title: text("rooms.marks", { count: row.marks }) }),
+      ]);
+      const groupNode = (title, groupRows) => uiEl("section", { class: "rooms__group" }, [
+        uiEl("div", { class: "rooms__groupHead" }, [
+          uiEl("span", { class: "rooms__groupTitle", text: title }),
+          uiEl("span", { class: "rooms__groupCount", text: String(groupRows.length) }),
+        ]),
+        ...groupRows.map(rowNode),
+      ]);
+      const layout = roomsByFloor(state.project, state.schemeId);
+      const groups = layout.groups
+        .map((group) => ({
+          title: roomsFloorLabel(group) || strings.rooms.noSchemeGroup,
+          rows: group.rooms.map((room) => byRoom.get(room.id)).filter(Boolean),
+        }))
+        .filter((group) => group.rows.length > 0);
+      if (layout.loose.length > 0) groups.push({
         title: strings.rooms.noSchemeGroup,
         rows: layout.loose.map((room) => byRoom.get(room.id)).filter(Boolean),
       });
+      list.replaceChildren(...groups.map((group) => groupNode(group.title, group.rows)));
     }
-    list.replaceChildren(...groups.map((group) => groupNode(group.title, group.rows)));
+    rows.forEach((row, index) => {
+      const node = list.querySelectorAll(".rooms__row")[index];
+      if (!node) return;
+      node.classList.toggle("is-active", selectedRoom === row.room.id);
+      node.querySelector(".rooms__select")?.setAttribute("aria-pressed", String(selectedRoom === row.room.id));
+    });
     const chosen = rows.find((row) => row.room.id === selectedRoom);
     if (inspector) inspector.replaceChildren(...(chosen ? [roomEditor(state, chosen)] : []));
 

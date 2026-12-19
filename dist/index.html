@@ -1319,6 +1319,7 @@ min-width: 0;
 }
 .mark-row__ident .mark-row__label {
 flex: 0 1 auto;
+min-width: 1ch;
 }
 .mark-row .mark-row__number {
 flex: none;
@@ -2113,8 +2114,17 @@ z-index: 30;
 display: flex;
 justify-content: center;
 pointer-events: none;
+opacity: 0;
+visibility: hidden;
+transition: opacity 150ms ease, visibility 0s linear 150ms;
 }
-#mark-window[hidden] { display: none; }
+#mark-window:not([hidden]) {
+opacity: 1;
+visibility: visible;
+transition: opacity 150ms ease, visibility 0s;
+}
+#mark-window[hidden] { display: flex; pointer-events: none; }
+@starting-style { #mark-window:not([hidden]) { opacity: 0; } }
 .mark-window__box {
 pointer-events: auto;
 display: flex;
@@ -7421,7 +7431,11 @@ background: var(--panel-bg); color: var(--panel-text);
 box-shadow: 0 5px 22px #0d111726;
 }
 #workspace-tool-dock[hidden] { display: none; }
-#workspace-dock-tools { flex: 1 1 auto; min-width: 0; max-width: 680px; }
+#app.has-tool-dock #workspace-tool-dock { bottom:calc(12px + var(--workspace-properties-rise, 0px)); z-index:21; transition:bottom 220ms cubic-bezier(.2,.75,.25,1); }
+#app.has-tool-dock :is(#canvas-card, #mark-window) { bottom:0; }
+@media (prefers-reduced-motion: reduce) {
+#app.has-tool-dock #workspace-tool-dock, #app.is-compact-workspace #panel-right { transition:none; }
+}
 #workspace-dock-common { display: flex; flex-direction: column; gap: 5px; flex: none; }
 #workspace-dock-common .ui-btn { min-height: 34px; }
 #workspace-tool-dock .panel__body { padding: 0; }
@@ -7776,7 +7790,11 @@ position: fixed; top: var(--workspace-header-inset, 101px); left: 8px; right: 8p
 #app.is-compact-workspace .compact-pane-close { display:flex; flex:none; justify-content:flex-end; position:sticky; top:0; z-index:6; padding:4px 8px; background:var(--panel-bg); border-bottom:1px solid var(--panel-line); }
 #app.is-compact-workspace .compact-pane-close .ui-btn { min-height:40px; }
 #app.is-compact-workspace #canvas-host { min-width:0; }
-#app.is-compact-workspace #workspace-tool-dock { bottom:64px; z-index:21; }
+#app.is-compact-workspace #panel-right { z-index:20; display:flex; visibility:hidden; opacity:0; pointer-events:none; transition:opacity 150ms ease,visibility 0s linear 150ms; }
+#app.is-compact-workspace #panel-right[hidden] { display:none !important; pointer-events:none; }
+#app.is-compact-workspace[data-compact-pane="right"]:not(.is-right-hidden) #panel-right:not([hidden]) { visibility:visible; opacity:1; pointer-events:auto; transition:opacity 150ms ease,visibility 0s; }
+#app.is-compact-workspace.is-right-hidden #panel-right { display:flex; }
+#app.is-compact-workspace #workspace-tool-dock { z-index:21; }
 #app.is-compact-workspace:is([data-screen="routing"],[data-screen="scenarios"]) .panel-handle,
 #app.is-compact-workspace:is([data-screen="routing"],[data-screen="scenarios"]) :is(#panel-left,#panel-right),
 #app.is-compact-workspace[data-screen="volume"] #panel-right { display:none; }
@@ -8075,7 +8093,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5167537;
+    var PAGE_BYTES = 5181083;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -89900,6 +89918,7 @@ return row && row.outlineId ? "edit":"draw";
 function mountRoomsPanel(host,api){
 const { getState,setState,subscribe,notify } = api;
 const list = uiEl("div",{ class:"rooms" });
+let listKey = null;
 const inspector = document.getElementById("workspace-room-properties");
 const input = uiEl("input",{
 class:"ui-input",
@@ -89978,15 +89997,17 @@ return;
 }
 if(action.kind === "trace"){
 input.value = "";
-canvasStartRoomTrace(action.roomId);
+if(state.screen === "drawing"){
+setState({ activeRoomId:action.roomId,inspectorRoomId:action.roomId,mode:CANVAS_MODE_ROOM_TRACE,selectedOutlineId:null,selectedMarkIds:[],editPathId:null });
+} else canvasStartRoomTrace(action.roomId);
 return;
 }
 try {
 const created = addRoom(state.project,action.name);
 input.value = "";
-setScreen(SCREEN_DEFAULT);
+if(state.screen !== "drawing")setScreen(SCREEN_DEFAULT);
 canvasCommit(state.project,created.project,strings.history.addRoom,{
-patch:{ activeRoomId:created.room.id,mode:CANVAS_MODE_ROOM_TRACE,selectedOutlineId:null },
+patch:{ activeRoomId:created.room.id,inspectorRoomId:created.room.id,mode:CANVAS_MODE_ROOM_TRACE,selectedOutlineId:null,selectedMarkIds:[],editPathId:null },
 });
 } catch(error){
 fail(error);
@@ -90008,8 +90029,8 @@ if(roomsOutlineAction(row)!== "edit"){
 startDrawing(roomId);
 return;
 }
-setScreen(SCREEN_DEFAULT);
-setState({ mode:"select",selectedOutlineId:row.outlineId,selectedMarkIds:[],activeRoomId:roomId });
+if(state.screen !== "drawing")setScreen(SCREEN_DEFAULT);
+setState({ mode:"select",selectedOutlineId:row.outlineId,selectedMarkIds:[],activeRoomId:roomId,inspectorRoomId:roomId,editPathId:row.outlineId });
 notify(strings.rooms.outlineEditing);
 }
 function startDrawing(roomId){
@@ -90017,8 +90038,9 @@ if(!getState().schemeId){
 notify(strings.canvas.needScheme);
 return;
 }
-setScreen(SCREEN_DEFAULT);
-setState({ activeRoomId:roomId,mode:"room",selectedOutlineId:null });
+const state = getState();
+if(state.screen !== "drawing")setScreen(SCREEN_DEFAULT);
+setState({ activeRoomId:roomId,inspectorRoomId:roomId,mode:"room",selectedOutlineId:null,selectedMarkIds:[],editPathId:null });
 }
 function rename(roomId,name){
 const current = findRoom(project(),roomId);
@@ -90227,6 +90249,9 @@ return;
 const context = workspaceContext(state);
 const selectedRoom = context.kind === "room" ? context.roomId:null;
 const byRoom = new Map(rows.map((row)=>[row.room.id,row]));
+const nextListKey = JSON.stringify([state.schemeId,rows.map((row)=>[row.room.id,row.room.name,row.room.color,row.marks,row.outlineId])]);
+if(nextListKey !== listKey){
+listKey = nextListKey;
 const rowNode =(row)=> uiEl("div",{
 class:"rooms__row rooms__treeRow" +(selectedRoom === row.room.id ? " is-active":""),
 },[
@@ -90234,10 +90259,23 @@ uiEl("span",{ class:"rooms__dot",attrs:{ style:"background:" + row.room.color } 
 uiButton(row.room.name,{
 class:"rooms__select",title:strings.workspace.selectedRoom + ": " + row.room.name,
 attrs:{ "aria-pressed":selectedRoom === row.room.id ? "true":"false" },
-on:{ click:()=> {
+on:{
+click:()=> {
 const fresh = getState();
-if(fresh.project)setState(roomsSelection(fresh.project,fresh.schemeId,row.room.id));
-} },
+if(!fresh.project)return;
+const selection = roomsSelection(fresh.project,fresh.schemeId,row.room.id);
+if(fresh.screen !== "drawing")setScreen(SCREEN_DEFAULT);
+setState(selection);
+},
+dblclick:(event)=> {
+event.preventDefault();
+const fresh = getState();
+if(!fresh.project)return;
+const selection = roomsSelection(fresh.project,fresh.schemeId,row.room.id);
+if(fresh.screen !== "drawing")setScreen(SCREEN_DEFAULT);
+setState({ ...selection,mode:selection.selectedOutlineId ? "select":"room",editPathId:selection.selectedOutlineId });
+},
+},
 }),
 uiEl("span",{ class:"rooms__count",text:String(row.marks),title:text("rooms.marks",{ count:row.marks })}),
 ]);
@@ -90255,13 +90293,18 @@ title:roomsFloorLabel(group)|| strings.rooms.noSchemeGroup,
 rows:group.rooms.map((room)=> byRoom.get(room.id)).filter(Boolean),
 }))
 .filter((group)=> group.rows.length > 0);
-if(layout.loose.length > 0){
-groups.push({
+if(layout.loose.length > 0)groups.push({
 title:strings.rooms.noSchemeGroup,
 rows:layout.loose.map((room)=> byRoom.get(room.id)).filter(Boolean),
 });
-}
 list.replaceChildren(...groups.map((group)=> groupNode(group.title,group.rows)));
+}
+rows.forEach((row,index)=> {
+const node = list.querySelectorAll(".rooms__row")[index];
+if(!node)return;
+node.classList.toggle("is-active",selectedRoom === row.room.id);
+node.querySelector(".rooms__select")?.setAttribute("aria-pressed",String(selectedRoom === row.room.id));
+});
 const chosen = rows.find((row)=> row.room.id === selectedRoom);
 if(inspector)inspector.replaceChildren(...(chosen ?[roomEditor(state,chosen)]:[]));
 }
@@ -107703,6 +107746,18 @@ x:(a.x + b.x)/ 2 + normal.x * side * gap,
 y:(a.y + b.y)/ 2 + normal.y * side * gap,
 };
 }
+function workshopRoomManual(project,schemeId,roomId,pointsMm){
+const sheet = workshopEnsureSheet(project,schemeId).project;
+const points = pointsMm.map((point)=> planMmToFraction(sheet,schemeId,point));
+if(points.some((point)=> !point))return { ok:false,reason:"noBridge" };
+return { ok:true,...addOutline(sheet,{ schemeId,roomId,points })};
+}
+function workshopRoomTrace(project,schemeId,roomId,pointMm){
+const point = planMmToFraction(project,schemeId,pointMm);
+const found = point ? roomTraceAt(project,schemeId,point):{ ok:false,reason:"noBridge" };
+if(!found.ok)return found;
+return { ...found,...addOutline(project,{ schemeId,roomId,points:found.points })};
+}
 function workshopPick(project,schemeId,pointMm,view,selected,hiddenObjectIds){
 const walls = wallsOnScheme(project,schemeId);
 const zoom = Number(view && view.zoom)> 0 ? Number(view.zoom):1;
@@ -107768,7 +107823,7 @@ return { kind:"wall",id:wall.id,wallId:wall.id,atMm:null };
 }
 return null;
 }
-const WORKSHOP_SUBJECTS =["wall","opening","object"];
+const WORKSHOP_SUBJECTS =["wall","opening","object","outline"];
 function workshopSelectionOf(pick){
 if(!pick)return null;
 if(pick.kind === "vertex")return { kind:"wall",id:pick.wallId };
@@ -107990,6 +108045,8 @@ let view = { zoom:1,offsetX:0,offsetY:0 };
 let fitted = false;
 let placeStamp = 0;
 let draft = null;
+let roomDraft = null;
+let roomCursor = null;
 let selected = null;
 let ghost = null;
 let objectGhost = null;
@@ -108488,10 +108545,12 @@ function mode(){
 return workshopModeOf(tool);
 }
 function setMode(next){
+if(["room",CANVAS_MODE_ROOM_TRACE].includes(getState().mode))setState({ mode:"select" });
 setTool(workshopToolOf(next,workshopAdding));
 }
 function setAdding(kind){
 if(!WORKSHOP_ADDING.includes(kind))return;
+if(["room",CANVAS_MODE_ROOM_TRACE].includes(getState().mode))setState({ mode:"select" });
 workshopAdding = kind;
 setTool(kind);
 }
@@ -108528,6 +108587,9 @@ const same = Boolean(selected)=== Boolean(next)&&(!next ||(selected.kind === nex
 if(same)return;
 clearBad();
 selected = next;
+if(next && next.kind !== "outline" &&(getState().selectedOutlineId || getState().inspectorRoomId)){
+setState({ selectedOutlineId:null,inspectorRoomId:null,editPathId:null });
+}
 if(splitPick && !(next && next.kind === "wall" && next.id === splitPick.wallId))splitPick = null;
 const wallId = next && next.kind === "wall" ? next.id:null;
 if(getState().selectedWallId !== wallId)setState({ selectedWallId:wallId });
@@ -109558,7 +109620,31 @@ syncCursor();
 return;
 }
 if(slopeMode && !slopeMode.draft && !measuring()&& grabSlopeHandle(event))return;
-if(tool === "edit" && !anchorPick && !splitPick && !slopeMode && !measuring()){
+if(tool === "edit" && !["room",CANVAS_MODE_ROOM_TRACE].includes(getState().mode)&& !anchorPick && !splitPick && !slopeMode && !measuring()){
+const state = getState();
+const outline = state.drawingRoomsShown !== false && state.selectedOutlineId && state.editPathId === state.selectedOutlineId
+? findOutline(project(),state.selectedOutlineId):null;
+if(outline && outline.schemeId === schemeId){
+const pointsMm = outline.points.map((point)=> planFractionToMm(project(),schemeId,point)).filter(Boolean);
+const handles = pathVertexHandles(WORKSHOP_UNIT,pointsMm,view);
+const handle = hitPathHandle(handles,pointOf(event));
+if(handle){
+select({ kind:"outline",id:outline.id });
+drag = {
+kind:"outlineVertex",id:outline.id,index:handle.index,
+startMm:mmOf(event),start:{ x:event.clientX,y:event.clientY,touch:event.pointerType === "touch" },
+moved:false,toMm:pointsMm[handle.index],before:project(),
+};
+return;
+}
+const point = mmOf(event);
+const edge = pointsMm.some((a,index)=> segmentDistanceMm(point,a,pointsMm[(index + 1)% pointsMm.length])<= WORKSHOP_WALL_PX / view.zoom);
+if(edge){
+select({ kind:"outline",id:outline.id });
+drag = { kind:"outlineEdge",start:{ x:event.clientX,y:event.clientY,touch:event.pointerType === "touch" },moved:false };
+return;
+}
+}
 const pick = workshopPick(project(),schemeId,mmOf(event),view,selected,hiddenObjects());
 if(pick){
 grab(pick,event);
@@ -109607,6 +109693,15 @@ if(slopeMode){
 slopeTap(event);
 return;
 }
+const roomMode = getState().mode;
+if(roomMode === "room"){
+roomDraftClick(event);
+return;
+}
+if(roomMode === CANVAS_MODE_ROOM_TRACE){
+roomTraceClick(event);
+return;
+}
 if(tool === "walls"){
 addVertex(event);
 return;
@@ -109625,7 +109720,63 @@ placeObject(workshopPlacePointMm(objectGhost,event.altKey,snap.point),null);
 }
 return;
 }
+if(tool === "edit" && getState().drawingRoomsShown !== false){
+const point = planMmToFraction(project(),schemeId,mmOf(event));
+const outline = point && outlineAtPoint(project(),schemeId,point);
+if(outline){
+select({ kind:"outline",id:outline.id });
+setState({ selectedOutlineId:outline.id,selectedMarkIds:[],activeRoomId:outline.roomId,inspectorRoomId:outline.roomId,editPathId:outline.id });
+return;
+}
+}
 select(null);
+if(getState().selectedOutlineId || getState().inspectorRoomId){
+setState({ selectedOutlineId:null,inspectorRoomId:null,editPathId:null });
+}
+}
+function roomDraftClick(event){
+const point = workshopSnapMm(roomDraft ||[],mmOf(event),view,{
+free:event.altKey,gridMm:gridMm(),gridSnap:gridSnap(),corners:cornersMm(),
+}).point;
+if(!roomDraft)roomDraft =[];
+const kind = gestureDraftClick(roomDraft.map(screenOf),pointOf(event),WORKSHOP_VERTEX_PX);
+if(kind !== "last" && kind !== "first")roomDraft.push(point);
+roomCursor = point;
+redraw();
+}
+function finishRoomDraft(){
+if(!roomDraft || roomDraft.length < 3){
+notify(strings.canvas.outlineTooShort);
+return;
+}
+const before = project();
+try {
+const made = workshopRoomManual(before,schemeId,getState().activeRoomId,roomDraft);
+if(!made.ok){
+notify(canvasRoomTraceSaid(before,made),"error");
+return;
+}
+canvasCommit(before,made.project,strings.history.addOutline,{
+schemeId,selection:[],patch:{ mode:"select",selectedOutlineId:made.outline.id,editPathId:made.outline.id,inspectorRoomId:made.outline.roomId },
+});
+roomDraft = null;
+sync();
+} catch(error){ fail(error);}
+}
+function roomTraceClick(event){
+const before = project();
+try {
+const found = workshopRoomTrace(before,schemeId,getState().activeRoomId,mmOf(event));
+if(!found.ok){
+notify(canvasRoomTraceSaid(before,found),"error");
+return;
+}
+const made = found;
+canvasCommit(before,made.project,strings.history.addOutlineTraced,{
+schemeId,selection:[],patch:{ mode:"select",selectedOutlineId:made.outline.id,editPathId:made.outline.id,inspectorRoomId:made.outline.roomId },
+});
+notify(text("roomTrace.found",{ area:formatMeters(found.areaMm2 / 1e6),count:found.points.length }));
+} catch(error){ fail(error);}
 }
 function addVertex(event){
 const snap = snapOf(mmOf(event),event.altKey);
@@ -109645,6 +109796,11 @@ paint();
 }
 stage.addEventListener("dblclick",(event)=> {
 event.preventDefault();
+if(getState().mode === "room"){
+if(roomDraft && gestureDraftEnd(roomDraft.map(screenOf),pointOf(event),WORKSHOP_VERTEX_PX)=== "close")finishRoomDraft();
+return;
+}
+if(getState().mode === CANVAS_MODE_ROOM_TRACE)return;
 if(slopeMode){
 if(!active()|| measuring())return;
 if(slopeMode.draft)finishSlopeDraft();
@@ -109653,6 +109809,38 @@ return;
 }
 if(tool === "walls"){
 finishChain();
+return;
+}
+if(tool === "edit" && getState().drawingRoomsShown !== false && selected && selected.kind === "outline" && getState().editPathId === selected.id && !measuring()&& !anchorPick && !splitPick){
+const outline = findOutline(project(),getState().selectedOutlineId);
+if(outline && outline.schemeId === schemeId){
+const pointsMm = outline.points.map((point)=> planFractionToMm(project(),schemeId,point)).filter(Boolean);
+const target = mmOf(event);
+let vertex = null;
+pointsMm.forEach((point,index)=> {
+const gap = Math.hypot(point.x - target.x,point.y - target.y);
+if(gap <= WORKSHOP_VERTEX_PX / view.zoom &&(!vertex || gap < vertex.gap))vertex = { index,gap };
+});
+try {
+if(vertex){
+const after = removeOutlinePoint(project(),outline.id,vertex.index).project;
+canvasCommit(project(),after,strings.history.outlineVertexRemove,{ patch:{ selectedOutlineId:outline.id } });
+return;
+}
+let best = null;
+for(let index = 0;index < pointsMm.length;index += 1){
+const a = pointsMm[index];
+const b = pointsMm[(index + 1)% pointsMm.length];
+const distance = segmentDistanceMm(target,a,b);
+if(distance <= WORKSHOP_WALL_PX / view.zoom &&(!best || distance < best.distance))best = { index,distance };
+}
+if(best){
+const fraction = planMmToFraction(project(),schemeId,target);
+const after = insertOutlinePoint(project(),outline.id,best.index,fraction).project;
+canvasCommit(project(),after,strings.history.outlineVertexAdd,{ patch:{ selectedOutlineId:outline.id } });
+}
+} catch(error){ fail(error);}
+}
 return;
 }
 if(tool === "edit"){
@@ -109733,6 +109921,13 @@ if(drag){
 if(!drag.moved && !workshopHandMoved(drag.start,{ x:event.clientX,y:event.clientY }))return;
 drag.moved = true;
 dragTo(event);
+return;
+}
+if(getState().mode === "room" && roomDraft){
+roomCursor = workshopSnapMm(roomDraft,mmOf(event),view,{
+free:event.altKey,gridMm:gridMm(),gridSnap:gridSnap(),corners:cornersMm(),
+}).point;
+redraw();
 return;
 }
 if(measuring()){
@@ -109818,6 +110013,12 @@ redraw();
 }
 }
 function dragTo(event){
+if(drag.kind === "outlineEdge")return;
+if(drag.kind === "outlineVertex"){
+drag.toMm = mmOf(event);
+redraw();
+return;
+}
 if(drag.kind === "slopeHandle"){
 const points = drag.slope.pointsMm;
 const index = drag.handle.index;
@@ -109954,6 +110155,7 @@ return;
 if(!drag)return;
 const current = drag;
 drag = null;
+if(event.type === "pointercancel" && current.kind === "outlineVertex"){ redraw();return;}
 markCorner(null);
 if(current.kind === "slopeHandle"){
 slopeHover = null;
@@ -109972,6 +110174,11 @@ return;
 try {
 if(current.kind === "objectHandle"){
 applyObjectHandle(current);
+} else if(current.kind === "outlineVertex" && current.toMm && project()=== current.before){
+const target = planMmToFraction(project(),schemeId,current.toMm);
+if(!target){ sync();return;}
+const after = moveOutlinePoint(current.before,current.id,current.index,target).project;
+canvasCommit(current.before,after,strings.history.outlineVertexMove,{ patch:{ selectedOutlineId:current.id } });
 } else if(current.kind === "vertex" && current.toMm){
 const result = workshopMoveVertex(project(),schemeId,current.fromMm,current.toMm);
 if(result.moved > 0)commit(result.project,strings.history.wallVertex);
@@ -110031,6 +110238,13 @@ event.stopPropagation();
 return;
 }
 if(event.key === "Escape"){
+if(["room",CANVAS_MODE_ROOM_TRACE].includes(getState().mode)&& !measuring()){
+event.preventDefault();
+event.stopPropagation();
+if(roomDraft && roomDraft.length){ roomDraft = null;redraw();}
+else setState({ mode:"select" });
+return;
+}
 if(measuring()){
 event.preventDefault();
 event.stopPropagation();
@@ -110199,6 +110413,7 @@ paintOverlay();
 if(spot.kind === "ready")paintOrigin();
 paintDrawing();
 paintRooms();
+paintRoomDraft();
 paintSlopes();
 paintAnchor();
 paintSplit();
@@ -110362,8 +110577,46 @@ if(!scheme || !planFractionToMm(project(),schemeId,{ x:0,y:0 }))return;
 drawOutlines(ctx,{
 project:project(),scheme,
 view:{ zoom:view.zoom *(1000 / planPixelsPerMeter(project(),schemeId))},
+selectedOutlineId:getState().selectedOutlineId,
 pointToScreen:(point)=> screenOf(planFractionToMm(project(),schemeId,point)),
 });
+const state = getState();
+const outline = state.selectedOutlineId && state.editPathId === state.selectedOutlineId
+? findOutline(project(),state.selectedOutlineId):null;
+if(!outline || outline.schemeId !== schemeId || tool !== "edit")return;
+const points = outline.points.map((point)=> planFractionToMm(project(),schemeId,point));
+if(points.some((point)=> !point))return;
+if(drag && drag.kind === "outlineVertex" && drag.id === outline.id && drag.moved){
+points[drag.index]= drag.toMm;
+ctx.save();
+ctx.strokeStyle = WORKSHOP_ACCENT;
+ctx.lineWidth = 2;
+ctx.beginPath();
+points.forEach((point,index)=> {
+const at = screenOf(point);
+if(index === 0)ctx.moveTo(at.x,at.y);else ctx.lineTo(at.x,at.y);
+});
+ctx.closePath();
+ctx.stroke();
+ctx.restore();
+}
+drawPathHandles(ctx,pathVertexHandles(WORKSHOP_UNIT,points,view),WORKSHOP_ACCENT,null);
+}
+function paintRoomDraft(){
+if(!roomDraft || !roomDraft.length)return;
+const points = roomCursor ?[...roomDraft,roomCursor]:roomDraft;
+ctx.save();
+ctx.strokeStyle = WORKSHOP_ACCENT;
+ctx.lineWidth = 2;
+ctx.beginPath();
+points.forEach((point,index)=> {
+const at = screenOf(point);
+if(index === 0)ctx.moveTo(at.x,at.y);
+else ctx.lineTo(at.x,at.y);
+});
+ctx.stroke();
+for(const point of roomDraft)handle(ctx,screenOf(point));
+ctx.restore();
 }
 function paintDrawing(){
 drawDrawing(ctx,{
@@ -110977,6 +111230,23 @@ measureWanted = state.measuring === true;
 markCorner(null);
 sync();
 }
+if("mode" in changed &&["room",CANVAS_MODE_ROOM_TRACE].includes(state.mode)&& active()){
+if(tool !== "edit")setTool("edit");
+slopeMode = null;
+anchorPick = null;
+splitPick = null;
+roomDraft = null;
+sync();
+} else if("mode" in changed && state.mode !== "room"){
+roomDraft = null;
+}
+if(("selectedOutlineId" in changed || "editPathId" in changed)&& state.selectedOutlineId && state.editPathId === state.selectedOutlineId && active()){
+if(tool !== "edit")setTool("edit");
+select({ kind:"outline",id:state.selectedOutlineId });
+sync();
+} else if("selectedOutlineId" in changed){
+redraw();
+}
 if(
 "planShown" in changed ||
 "drawingShown" in changed ||
@@ -111002,6 +111272,7 @@ function aliveSelection(){
 if(!selected)return false;
 if(selected.kind === "wall")return Boolean(findWall(project(),selected.id));
 if(selected.kind === "opening")return Boolean(findOpening(project(),selected.id));
+if(selected.kind === "outline")return Boolean(findOutline(project(),selected.id));
 return Boolean(findSchemeObject(project(),selected.id));
 }
 function destroy(){
@@ -113979,6 +114250,27 @@ return { node,anchor,target,screen,mobileTarget };
 }).filter(Boolean);
 let previousPanels = null;
 let previousLayout = api.getState().layout;
+const properties = document.getElementById("panel-right");
+const overlays =[
+document.getElementById(PANEL_IDS.canvasCard),
+document.getElementById("mark-window"),
+].filter(Boolean);
+const syncPropertiesInset =()=> {
+const compact = app.classList.contains("is-compact-workspace");
+const rightVisible = properties && compact && app.dataset.compactPane === "right" && !app.classList.contains("is-right-hidden")&& !properties.hidden;
+let rise = rightVisible && canvas ? Math.max(0,canvas.getBoundingClientRect().bottom - properties.getBoundingClientRect().top):0;
+for(const overlay of overlays){
+if((overlay === card ? overlay.parentNode === canvas:canvas?.contains(overlay))&& !overlay.hidden && overlay.getClientRects().length && canvas){
+rise = Math.max(rise,canvas.getBoundingClientRect().bottom - overlay.getBoundingClientRect().top);
+}
+}
+app.style.setProperty("--workspace-properties-rise",`${rise}px`);
+};
+const syncDockInset =()=> {
+if(!toolbar)return;
+app.style.setProperty("--workspace-dock-inset",toolbar.hidden ? "12px":`${toolbar.offsetHeight + 24}px`);
+syncPropertiesInset();
+};
 const focus = uiIconButton("panels",{
 title:strings.workspace.focus,
 on:{ click:()=> {
@@ -114000,9 +114292,17 @@ focus.setAttribute("aria-pressed",String(active));
 focus.classList.toggle("is-on",active);
 }
 new MutationObserver(syncFocus).observe(app,{ attributes:true,attributeFilter:["class"]});
-if(toolbar)new ResizeObserver(()=> {
-app.style.setProperty("--workspace-dock-inset",toolbar.hidden ? "12px":`${toolbar.offsetHeight + 24}px`);
-}).observe(toolbar);
+if(properties && typeof ResizeObserver === "function")new ResizeObserver(syncPropertiesInset).observe(properties);
+if(typeof ResizeObserver === "function")for(const overlay of overlays)new ResizeObserver(syncPropertiesInset).observe(overlay);
+for(const overlay of[properties,...overlays].filter(Boolean)){
+new MutationObserver(syncPropertiesInset).observe(overlay,{ attributes:true,attributeFilter:["hidden","class","style"]});
+}
+new MutationObserver(syncPropertiesInset).observe(app,{ attributes:true,attributeFilter:["class","data-compact-pane"]});
+if(toolbar && typeof ResizeObserver === "function"){
+new ResizeObserver(syncDockInset).observe(toolbar);
+new MutationObserver(syncDockInset).observe(toolbar,{ attributes:true,attributeFilter:["hidden"]});
+syncDockInset();
+}
 const header = document.getElementById("app-header");
 if(header)new ResizeObserver(()=> {
 app.style.setProperty("--workspace-header-inset",`${header.offsetHeight + 6}px`);

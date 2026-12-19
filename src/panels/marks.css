@@ -284,6 +284,7 @@
 
 .mark-row__ident .mark-row__label {
   flex: 0 1 auto;
+  min-width: 1ch;
 }
 
 /* Номер правится в строке: поле по содержимому — четыре цифры потолка
@@ -1467,9 +1468,18 @@
   display: flex;
   justify-content: center;
   pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 150ms ease, visibility 0s linear 150ms;
 }
 
-#mark-window[hidden] { display: none; }
+#mark-window:not([hidden]) {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 150ms ease, visibility 0s;
+}
+#mark-window[hidden] { display: flex; pointer-events: none; }
+@starting-style { #mark-window:not([hidden]) { opacity: 0; } }
 
 .mark-window__box {
   pointer-events: auto;
