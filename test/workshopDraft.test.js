@@ -63,6 +63,14 @@ test("у проёма и вещи по умолчаниям дочерчиват
   assert.deepEqual(workshopDraftFate("edit", "rect", [point(0, 0), point(100, 100)]), { drop: "none" });
 });
 
+test("контур комнаты делит черновик и привязку со стенами, но Enter сохраняет помещение", () => {
+  const source = readFileSync(WORKSHOP_SRC, "utf8");
+  assert.match(source, /if \(roomMode === "room"\)\s*\{\s*addVertex\(event\)/);
+  assert.match(source, /lineSnap: \(tool === "walls" \|\| getState\(\)\.mode === "room"\)/);
+  assert.match(source, /if \(getState\(\)\.mode === "room"\) finishRoomDraft\(\);\s*else if/);
+  assert.doesNotMatch(source, /\broomDraft\b|\broomCursor\b/);
+});
+
 test("слова про начатое есть на каждый случай и говорят про Ctrl+Z", () => {
   assert.match(strings.workshop.draftSettled, /Ctrl\+Z/);
   for (const key of ["draftShort", "draftFlat", "draftScheme"]) {

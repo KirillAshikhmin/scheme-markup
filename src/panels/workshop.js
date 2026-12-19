@@ -2279,8 +2279,6 @@ function createWorkshop({ api, hosts }) {
   // или поставил кто-то другой — план, объём или память вида.
   let placeStamp = 0;
   let draft = null; // {points: [мм], cursor: мм, snap: результат притяжки}
-  let roomDraft = null; // временные вершины в миллиметрах, вне объекта
-  let roomCursor = null;
   // Выделено может быть одно из трёх: стена, проём или объект на полу.
   // Одна переменная на всех — иначе «выделено два разных» стало бы состоянием,
   // которого в окне не бывает.
@@ -2997,7 +2995,7 @@ function createWorkshop({ api, hosts }) {
   function snapOf(pointMm, free) {
     return workshopSnapMm(draft ? draft.points : [], pointMm, view, {
       free,
-      lineSnap: tool === "walls" && !anchorPick,
+      lineSnap: (tool === "walls" || getState().mode === "room") && !anchorPick,
       gridMm: gridMm(),
       gridSnap: gridSnap(),
       corners: cornersMm(),
@@ -4687,7 +4685,7 @@ function createWorkshop({ api, hosts }) {
     }
     const roomMode = getState().mode;
     if (roomMode === "room") {
-      roomDraftClick(event);
+      addVertex(event);
       return;
     }
     if (roomMode === CANVAS_MODE_ROOM_TRACE) {
@@ -4737,33 +4735,22 @@ function createWorkshop({ api, hosts }) {
     }
   }
 
-  function roomDraftClick(event) {
-    const point = workshopSnapMm(roomDraft || [], mmOf(event), view, {
-      free: event.altKey, gridMm: gridMm(), gridSnap: gridSnap(), corners: cornersMm(),
-    }).point;
-    if (!roomDraft) roomDraft = [];
-    const kind = gestureDraftClick(roomDraft.map(screenOf), pointOf(event), WORKSHOP_VERTEX_PX);
-    if (kind !== "last" && kind !== "first") roomDraft.push(point);
-    roomCursor = point;
-    redraw();
-  }
-
   function finishRoomDraft() {
-    if (!roomDraft || roomDraft.length < 3) {
+    if (!draft || draft.points.length < 3) {
       notify(strings.canvas.outlineTooShort);
       return;
     }
     const before = project();
     try {
-      const made = workshopRoomManual(before, schemeId, getState().activeRoomId, roomDraft);
+      const made = workshopRoomManual(before, schemeId, getState().activeRoomId, draft.points);
       if (!made.ok) {
         notify(canvasRoomTraceSaid(before, made), "error");
         return;
       }
+      draft = null;
       canvasCommit(before, made.project, strings.history.addOutline, {
         schemeId, selection: [], patch: { mode: "select", selectedOutlineId: made.outline.id, editPathId: made.outline.id, inspectorRoomId: made.outline.roomId },
       });
-      roomDraft = null;
       sync();
     } catch (error) { fail(error); }
   }
@@ -4802,7 +4789,7 @@ function createWorkshop({ api, hosts }) {
     // ломаную метки. Открытому росчерку — цепочке стен, полосе — клик в первую
     // вершину, наоборот, нужен: кольцо он замыкает повтором точки, отметки
     // «замкнуто» у него нет.
-    if (kind === "first" && workshopObjectWay === "contour" && tool === "objects") return;
+    if (kind === "first" && (getState().mode === "room" || (workshopObjectWay === "contour" && tool === "objects"))) return;
     draft.points.push(snap.point);
     draft.cursor = snap.point;
     draft.snap = snap;
@@ -4812,7 +4799,7 @@ function createWorkshop({ api, hosts }) {
   stage.addEventListener("dblclick", (event) => {
     event.preventDefault();
     if (getState().mode === "room") {
-      if (roomDraft && gestureDraftEnd(roomDraft.map(screenOf), pointOf(event), WORKSHOP_VERTEX_PX) === "close") finishRoomDraft();
+      if (draft && gestureDraftEnd(draft.points.map(screenOf), pointOf(event), WORKSHOP_VERTEX_PX) === "close") finishRoomDraft();
       return;
     }
     if (getState().mode === CANVAS_MODE_ROOM_TRACE) return;
@@ -4974,13 +4961,6 @@ function createWorkshop({ api, hosts }) {
       dragTo(event);
       return;
     }
-    if (getState().mode === "room" && roomDraft) {
-      roomCursor = workshopSnapMm(roomDraft, mmOf(event), view, {
-        free: event.altKey, gridMm: gridMm(), gridSnap: gridSnap(), corners: cornersMm(),
-      }).point;
-      redraw();
-      return;
-    }
     // Второй конец мерки идёт за рукой (таск 237): число живое, пока тянут.
     // Пальцем этого хода нет — палец на поле означает панораму, а мерку он
     // ставит тапом.
@@ -5023,7 +5003,7 @@ function createWorkshop({ api, hosts }) {
       if (markCorner(snap ? snap.corner : null) || moved) redraw();
       return;
     }
-    if (tool === "walls" || objectDrawn()) {
+    if (tool === "walls" || objectDrawn() || getState().mode === "room") {
       // Предпросмотра до первого клика нет — как и на холсте: тянуть резинку
       // не от чего. **Кольцо магнита при этом показывается** (таск 266): первая
       // вершина садится в угол ровно так же, как все следующие, и прыгать молча
@@ -5413,7 +5393,7 @@ function createWorkshop({ api, hosts }) {
       if (["room", CANVAS_MODE_ROOM_TRACE].includes(getState().mode) && !measuring()) {
         event.preventDefault();
         event.stopPropagation();
-        if (roomDraft && roomDraft.length) { roomDraft = null; redraw(); }
+        if (draft && draft.points.length) { draft = null; redraw(); }
         else setState({ mode: "select" });
         return;
       }
@@ -5482,7 +5462,8 @@ function createWorkshop({ api, hosts }) {
       // У контура «закончить» может значить только «замкнуть»: незамкнутый
       // контур объектом не становится (G193), и Enter его замыкает, а не
       // оставляет полосой.
-      if (workshopObjectWay === "contour" && tool === "objects") finishContour();
+      if (getState().mode === "room") finishRoomDraft();
+      else if (workshopObjectWay === "contour" && tool === "objects") finishContour();
       else if (tool === "objects") finishBand();
       else finishChain();
       return;
@@ -5688,7 +5669,6 @@ function createWorkshop({ api, hosts }) {
     // стена — главное на чертеже, и прятать её под габаритом нельзя.
     paintDrawing();
     paintRooms();
-    paintRoomDraft();
     paintSlopes();
     paintAnchor();
     paintSplit();
@@ -6004,23 +5984,6 @@ function createWorkshop({ api, hosts }) {
     drawPathHandles(ctx, pathVertexHandles(WORKSHOP_UNIT, points, view), WORKSHOP_ACCENT, null);
   }
 
-  function paintRoomDraft() {
-    if (!roomDraft || !roomDraft.length) return;
-    const points = roomCursor ? [...roomDraft, roomCursor] : roomDraft;
-    ctx.save();
-    ctx.strokeStyle = WORKSHOP_ACCENT;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    points.forEach((point, index) => {
-      const at = screenOf(point);
-      if (index === 0) ctx.moveTo(at.x, at.y);
-      else ctx.lineTo(at.x, at.y);
-    });
-    ctx.stroke();
-    for (const point of roomDraft) handle(ctx, screenOf(point));
-    ctx.restore();
-  }
-
   function paintDrawing() {
     drawDrawing(ctx, {
       project: project(),
@@ -6088,9 +6051,10 @@ function createWorkshop({ api, hosts }) {
       if (ghostObject) paintObjectGhost(ghostObject);
       return;
     }
-    const band = objectDrawn() && workshopObjectWay === "polyline";
-    const contour = objectDrawn() && workshopObjectWay === "contour";
-    if ((tool !== "walls" && !band && !contour) || !draft) return;
+    const room = getState().mode === "room";
+    const band = !room && objectDrawn() && workshopObjectWay === "polyline";
+    const contour = !room && objectDrawn() && workshopObjectWay === "contour";
+    if ((tool !== "walls" && !band && !contour && !room) || !draft) return;
     const points = [...draft.points, draft.cursor];
     const accent = band || contour ? DRAWING_OBJECT : WORKSHOP_ACCENT;
     // Направляющие по прежним вершинам — **под** черновиком, как на плане:
@@ -6103,9 +6067,9 @@ function createWorkshop({ api, hosts }) {
     // Контур обводят по месту, и толщины у него нет: он не стена и не полоса, а
     // габарит, который из него выйдет. Поэтому линия тонкая, а габарит показан
     // призраком — см. ниже.
-    ctx.lineWidth = contour ? 1.5 : Math.max(1, (band ? bandWidthMm() : workshopThicknessMm) * view.zoom);
+    ctx.lineWidth = contour || room ? 1.5 : Math.max(1, (band ? bandWidthMm() : workshopThicknessMm) * view.zoom);
     ctx.strokeStyle = accent;
-    ctx.globalAlpha = contour ? 1 : 0.5;
+    ctx.globalAlpha = contour || room ? 1 : 0.5;
     ctx.beginPath();
     if (tool === "walls") {
       for (let index = 1; index < points.length; index += 1) {
@@ -6121,7 +6085,7 @@ function createWorkshop({ api, hosts }) {
     });
     ctx.stroke();
     ctx.globalAlpha = 1;
-    if (!contour) {
+    if (!contour && !room) {
       ctx.lineWidth = 1;
       ctx.strokeStyle = DRAWING_EDGE;
       ctx.beginPath();
@@ -6965,10 +6929,10 @@ function createWorkshop({ api, hosts }) {
       slopeMode = null;
       anchorPick = null;
       splitPick = null;
-      roomDraft = null;
       sync();
-    } else if ("mode" in changed && state.mode !== "room") {
-      roomDraft = null;
+    } else if ("mode" in changed && state.mode !== "room" && tool === "edit" && draft) {
+      draft = null;
+      redraw();
     }
     if (("selectedOutlineId" in changed || "editPathId" in changed) && state.selectedOutlineId && state.editPathId === state.selectedOutlineId && active()) {
       if (tool !== "edit") setTool("edit");
