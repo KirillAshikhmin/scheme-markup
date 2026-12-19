@@ -1304,7 +1304,6 @@ body {
 #app.has-tool-dock[data-screen="drawing"] #workspace-dock-common { padding-top: 2px; }
 #app.has-tool-dock #sim-journal { bottom: var(--workspace-dock-inset, 120px); }
 #app.has-tool-dock .elev--bottom { bottom: var(--workspace-dock-inset, 120px); }
-#app.has-tool-dock :is(#canvas-card, #mark-window) { bottom: var(--workspace-dock-inset, 120px); }
 #app.has-tool-dock #canvas-overlay .elev--top { top: var(--workspace-sim-inset, 8px); }
 #app.is-field-bare #workspace-tool-dock { display: none; }
 #workspace-focus { order: 5; }
