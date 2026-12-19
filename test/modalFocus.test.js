@@ -49,12 +49,14 @@ test("окно фокусируется этой дверью, второго `f
   assert.doesNotMatch(entry, /target\.focus\(/);
 });
 
-test("окно прокручивается само — иначе правило не о чем", () => {
-  // Правило существует ровно потому, что `.modal` выше экрана прокручивается
-  // внутри себя. Пропадёт прокрутка — пропадёт и повод, и эта строка скажет,
-  // что правило пора пересмотреть, а не тихо носить дальше.
+test("прокручивается содержимое окна, а кнопки остаются на месте", () => {
   const css = readFileSync(join(srcDir, "panels", "panels.css"), "utf8");
-  const rule = css.slice(css.indexOf("\n.modal {"), css.indexOf("\n.modal--fit"));
-  assert.match(rule, /max-height:\s*90vh/);
-  assert.match(rule, /overflow:\s*auto/);
+  const modal = css.slice(css.indexOf("\n.modal {"), css.indexOf("\n.modal--fit"));
+  const body = css.slice(css.indexOf("\n.modal > .modal__body {"), css.indexOf("\n.modal > .modal__title,"));
+  assert.match(modal, /max-height:\s*90vh/);
+  assert.match(modal, /display:\s*flex/);
+  assert.match(modal, /overflow:\s*hidden/);
+  assert.match(body, /min-height:\s*0/);
+  assert.match(body, /overflow:\s*auto/);
+  assert.match(css, /\.modal > \.modal__actions\s*\{\s*flex-shrink:\s*0/);
 });

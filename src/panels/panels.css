@@ -284,7 +284,9 @@
 .modal {
   width: min(92vw, 720px);
   max-height: 90vh;
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   padding: 16px 18px;
   border-radius: 10px;
   border: 1px solid var(--panel-line);
@@ -477,8 +479,19 @@
   display: none;
 }
 
+/* Тело прокручивается отдельно: команды всегда остаются на месте. */
+.modal > .modal__body {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.modal > .modal__title,
+.modal > .modal__actions { flex-shrink: 0; }
+
 .modal__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 14px;
