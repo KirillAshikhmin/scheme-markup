@@ -473,9 +473,49 @@ function routingLedChecks(project, geometry) {
 
 export const ROUTING_CHECK_METHOD = "routing-checks:2";
 
+// Один набор зависимостей на проход. Отчёты хранят упорядоченные ссылки
+// на строки, в том числе общих соседей. structuredClone и Worker сохраняют
+// эти ссылки. Между проходами кэш не живёт, в том числе при правке на месте.
+function routingCheckDependencies(project) {
+  const segments = new Map((project.routingSegments || []).map(s => [s.id, s]));
+  const nodes = new Map((project.routingNodes || []).map(n => [n.id, n]));
+  const cables = new Map();
+  const floors = new Map();
+  for (const cable of project.routingCables || []) {
+    const { review, ...data } = cable;
+    cables.set(cable, data);
+    const ids = new Set();
+    for (const step of cable.walk) {
+      const segment = segments.get(step.segmentId);
+      if (!segment) continue;
+      for (const id of [segment.fromNodeId, segment.toNodeId]) {
+        if (nodes.has(id)) ids.add(nodes.get(id).schemeId);
+      }
+    }
+    floors.set(cable, [...ids]);
+  }
+  return { project, cables, floors, digests: new WeakMap() };
+}
+
+// Раньше каждый inputStamp содержал ещё одну копию нескольких мегабайт
+// соседних трасс. Сохраняем состав, порядок и значения всех входов. Отпечаток
+// каждой общей строки считается один раз, отдельно от состава конкретной зоны.
+function routingCheckStamp(input, dependencies) {
+  const digest = row => {
+    if (!row || typeof row !== "object") return routingStampDigest(row);
+    if (!dependencies.digests.has(row)) dependencies.digests.set(row, routingStampDigest(row));
+    return dependencies.digests.get(row);
+  };
+  const compact = group => Object.fromEntries(Object.entries(group).map(([key, value]) =>
+    [key, Array.isArray(value) ? value.map(digest) : value]));
+  const scoped = compact(input);
+  for (const key of ["physical", "separation"]) if (input[key]) scoped[key] = compact(input[key]);
+  return "routing-check:1:" + routingStampDigest(scoped);
+}
+
 /** Exact inputs for the chosen area. House state, UI, names of other floors,
  * timestamps and unrelated devices cannot invalidate this report. */
-export function routingCheckInput(project, kind, selection = {}) {
+export function routingCheckInput(project, kind, selection = {}, dependencies = routingCheckDependencies(project), compact = false) {
   const all = !Object.keys(selection).length;
   const explicitLines = new Set(selection.lineIds || []);
   const cables = (project.routingCables || []).filter(c => all || (selection.cableIds || []).includes(c.id) || c.roles.some(r => explicitLines.has(r.lineId)));
@@ -501,7 +541,7 @@ export function routingCheckInput(project, kind, selection = {}) {
   };
   const busLineIds = new Set(lines.filter(line => ["dali","modbusRtu"].includes(line.system)).map(line => line.id));
   const busGeometry = kind === "topology" && busLineIds.size ? buildRoutingGeometry(project) : null;
-  const cableData = cables.map(({ review, ...cable }) => cable);
+  const cableData = cables.map(cable => dependencies.cables.get(cable));
   const lineData = lines.map(({ review, ...line }) => ({...line,
     ...(busGeometry && busLineIds.has(line.id) ? {
       // A scoped cable report checks its whole bus. Capture every used length
@@ -521,31 +561,51 @@ export function routingCheckInput(project, kind, selection = {}) {
     profiles: (project.routingProfiles || []).filter(p => profileIds.has(p.id)) };
   if (kind === "topology") {
     const bus = lines.some(l => ["dali","modbusRtu"].includes(l.system));
-    const designStamp=routingInputStamp({marks:(project.marks||[]).filter(m=>m.electrical||!electricalMarkIsPhysical(project,m)).map(m=>({id:m.id,electrical:m.electrical,physical:electricalMarkIsPhysical(project,m)})),nodes:(project.routingNodes||[]).filter(n=>n.data?.serviceAccess||n.data?.loadSnapshot||n.data?.loadQuantity!=null||n.ports?.some(p=>p.ioBinding)).map(n=>({id:n.id,loadSnapshot:n.data?.loadSnapshot,loadQuantity:n.data?.loadQuantity,serviceAccess:n.data?.serviceAccess,ledAccess:n.data?.ledConditions?.accessible,ports:n.ports})),groups:(project.routingLines||[]).filter(l=>l.settings?.powerGroup).map(l=>({id:l.id,group:l.settings.powerGroup}))});
-    return { ...common, designStamp, ...(routingContactMode(project)?{contactStamp:routingStampDigest(routingContactSnapshot(project))}:{}), nodes: nodes.map(n => ({ id: n.id, ports: n.ports||[], kind: n.kind, ...(n.host?{host:n.host}:{}) })), ...(bus ? { physical } : {}) };
+    // Старые отчёты содержат полную строку designStamp.
+    const stamp = compact ? routingStampDigest : routingInputStamp;
+    const designStamp = dependencies[compact ? "design" : "legacyDesign"] ??= stamp({
+      marks: (project.marks || []).filter(m => m.electrical || !electricalMarkIsPhysical(project, m))
+        .map(m => ({ id:m.id, electrical:m.electrical, physical:electricalMarkIsPhysical(project,m) })),
+      nodes: (project.routingNodes || []).filter(n => n.data?.serviceAccess || n.data?.loadSnapshot || n.data?.loadQuantity != null || n.ports?.some(p => p.ioBinding))
+        .map(n => ({ id:n.id, loadSnapshot:n.data?.loadSnapshot, loadQuantity:n.data?.loadQuantity,
+          serviceAccess:n.data?.serviceAccess, ledAccess:n.data?.ledConditions?.accessible, ports:n.ports })),
+      groups: (project.routingLines || []).filter(l => l.settings?.powerGroup).map(l => ({ id:l.id, group:l.settings.powerGroup })),
+    });
+    const contacts = dependencies.contacts ??= routingContactMode(project)
+      ? { contactStamp:routingStampDigest(routingContactSnapshot(project)) } : {};
+    return { ...common, designStamp, ...contacts,
+      nodes: nodes.map(n => ({ id:n.id, ports:n.ports || [], kind:n.kind, ...(n.host ? {host:n.host} : {}) })),
+      ...(bus ? { physical } : {}) };
   }
   // Separation checks also depend on other systems in the same physical floor.
-  const neighbouring = (project.routingCables || []).filter(c => !cables.includes(c) && c.walk.some(step => {
-    const segment = project.routingSegments?.find(s => s.id === step.segmentId);
-    return segment && [segment.fromNodeId,segment.toNodeId].some(id => project.routingNodes?.some(n => n.id === id && schemeIds.has(n.schemeId)));
-  }));
-  const neighbourSegments = (project.routingSegments || []).filter(s => neighbouring.some(c => c.walk.some(step => step.segmentId === s.id)));
+  const selected = new Set(cables);
+  const neighbouring = (project.routingCables || []).filter(c =>
+    !selected.has(c) && dependencies.floors.get(c).some(id => schemeIds.has(id)));
+  const neighbourIds = new Set(neighbouring.flatMap(c => c.walk.map(step => step.segmentId)));
+  const neighbourSegments = (project.routingSegments || []).filter(s => neighbourIds.has(s.id));
+  const neighbourNodes = new Set(neighbourSegments.flatMap(s => [s.fromNodeId, s.toNodeId]));
   return { ...common, physical, sections, separation: { distanceMm: project.routingSettings?.systemDistanceMm ?? null, ...(project.routingSettings?.separationRules?.length?{rules:project.routingSettings.separationRules}:{}),
-    cables: neighbouring.map(({review,...c}) => c), segments: neighbourSegments,
-    nodes: (project.routingNodes || []).filter(n => neighbourSegments.some(s => s.fromNodeId === n.id || s.toNodeId === n.id)) } };
+    cables: neighbouring.map(c => dependencies.cables.get(c)), segments: neighbourSegments,
+    nodes: (project.routingNodes || []).filter(n => neighbourNodes.has(n.id)) } };
 }
 
-export function routingIssueState(project, report) {
+export function routingIssueState(project, report, context = {}) {
   if (!report) return "idle";
   if (!project || !["geometry","topology"].includes(report.kind) || report.methodVersion !== ROUTING_CHECK_METHOD || !report.inputSnapshot || !report.results || !Array.isArray(report.results.issues)) return "stale";
-  const current = routingCheckInput(project, report.kind, report.inputSnapshot.selection || {});
-  return report.inputStamp === routingInputStamp(current) && report.inputStamp === routingInputStamp(report.inputSnapshot) ? "current" : "stale";
+  if (context.dependencies?.project !== project) context.dependencies = routingCheckDependencies(project);
+  const dependencies = context.dependencies;
+  const compact = report.inputStamp?.startsWith?.("routing-check:1:");
+  const stamp = compact ? input => routingCheckStamp(input, dependencies) : routingInputStamp;
+  const current = routingCheckInput(project, report.kind, report.inputSnapshot.selection || {}, dependencies, compact);
+  return report.inputStamp === stamp(current) && report.inputStamp === stamp(report.inputSnapshot) ? "current" : "stale";
 }
 
 export function buildRoutingReport(project, kind = "geometry", selection = {}, context = {}) {
   if (!["geometry", "topology"].includes(kind)) throw new Error("routing check kind");
-  const inputSnapshot = routingCheckInput(project, kind, selection);
-  const inputStamp = routingInputStamp(inputSnapshot);
+  if (context.dependencies?.project !== project) context.dependencies = routingCheckDependencies(project);
+  const dependencies = context.dependencies;
+  const inputSnapshot = routingCheckInput(project, kind, selection, dependencies, true);
+  const inputStamp = routingCheckStamp(inputSnapshot, dependencies);
   const chosen = new Set([...(inputSnapshot.cables || []).map(c => "routingCables:" + c.id), ...(inputSnapshot.lines || []).map(l => "routingLines:" + l.id),
     ...(inputSnapshot.physical?.nodes || inputSnapshot.nodes || []).map(n => "routingNodes:" + n.id), ...(inputSnapshot.physical?.segments || []).map(s => "routingSegments:" + s.id),
     ...(inputSnapshot.sections || []).map(s => "routingLedSections:" + s.id), ...(inputSnapshot.physical?.constraints || []).map(s => "routingConstraints:" + s.id), ...(inputSnapshot.physical?.marks || []).map(s => "marks:" + s.id)]);

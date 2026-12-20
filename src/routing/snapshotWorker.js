@@ -1,29 +1,28 @@
-// Вход потока снимка выдачи: «Сколько кабеля» и «Журнал» считают пути,
-// ведомости и раскладку секундами. Считать их на главной нити — значит
-// заморозить окно вместе с заставкой ожидания; поток оставляет интерфейс
-// живым.
+// Проверка и выдача выполняются в независимых экземплярах Worker.
+// Та же функция обслуживает явный локальный расчёт при работе с диска.
 import { buildRoutingOutputSnapshot } from "./presentation.js";
+import { validateRouting } from "./checks.js";
 import { createRoutingCheckSession } from "../projectChecks.js";
 
+export function routingSnapshotWork(data) {
+  if (data.kind === "reports") {
+    const session = createRoutingCheckSession();
+    const reports = session.run(data.project);
+    // validateRouting для той же редакции уже посчитан при создании отчётов.
+    return { reports, states: session.reportStates(data.project), issues: validateRouting(data.project) };
+  }
+  return { snapshot: buildRoutingOutputSnapshot(data.project, data.options || {}) };
+}
+
 export function routingSnapshotWorkerMain(scope) {
-  scope.onmessage = (event) => {
-    const data = event && event.data;
-    if (!data || typeof data !== "object" || typeof data.token !== "number" || !data.project) return;
-    if (data.kind === "reports") {
-      try {
-        const session = createRoutingCheckSession();
-        const reports = session.run(data.project);
-        scope.postMessage({ token: data.token, kind: "reports", reports, states: session.reportStates(data.project) });
-      } catch (error) {
-        scope.postMessage({ token: data.token, kind: "reports", error: String(error && error.message ? error.message : error) });
-      }
-      return;
-    }
+  scope.onmessage = event => {
+    const data = event?.data;
+    if (!data || typeof data.token !== "number" || !data.project) return;
+    const reply = { token: data.token, kind: data.kind === "reports" ? "reports" : "snapshot" };
     try {
-      const snapshot = buildRoutingOutputSnapshot(data.project, data.options || {});
-      scope.postMessage({ token: data.token, kind: "snapshot", snapshot });
+      scope.postMessage({ ...reply, ...routingSnapshotWork(data) });
     } catch (error) {
-      scope.postMessage({ token: data.token, kind: "snapshot", error: String(error && error.message ? error.message : error) });
+      scope.postMessage({ ...reply, error: String(error?.message || error) });
     }
   };
 }

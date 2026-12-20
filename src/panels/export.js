@@ -11,10 +11,10 @@ import { brotliCompress, brotliReachable } from "../brotliCodec.js";
 import { scenarioLibIndex, scenarioLibRefOf } from "../scenarioLib.js";
 import { strings, text } from "../strings.js";
 import { VIEW_LINK_PARAM, viewLinkPack } from "../viewLink.js";
-import { buildRoutingOutputSnapshot, buildRoutingSheets, routingOutputDateTime, routingOutputReports } from "../routing/presentation.js";
+import { buildRoutingSheets, routingOutputDateTime } from "../routing/presentation.js";
 import { routingOutputCsv } from "../routing/outputCsv.js";
-import { routingSnapshotRequest, routingSnapshotCached } from "../routingCheckClient.js";
-import { busyShow, busyHide } from "./busy.js";
+import { routingSnapshotRequest, routingSnapshotCancel } from "../routingCheckClient.js";
+import { routingLocalFallback } from "./routingJobs.js";
 import { ROUTING_SYSTEMS } from "../routing/model.js";
 import { routingWorkspaceChecks } from "../projectChecks.js";
 import {
@@ -69,7 +69,7 @@ import { GOST_FORMATS } from "../gostSheet.js";
 import { monoSameShapes, monoSameText } from "../mono.js";
 import { canvasStartScale } from "../canvas.js";
 import { projectPropsDialog } from "./projectProps.js";
-import { uiButton, uiDialogDepth, uiEl, uiIconLabelButton, uiModal } from "./ui.js";
+import { uiButton, uiDialogDepth, uiEl, uiField, uiIconLabelButton, uiModal } from "./ui.js";
 
 // Выбор пользователя живёт между открытиями диалога: разбивку и множитель
 // выставляют один раз на объект, а выгружают много раз.
@@ -1354,10 +1354,11 @@ function hasRoutingOutput(project) {
   return Boolean(project?.equipmentBoards?.length || project?.equipmentUnits?.some(unit=>unit.electrical) || project?.routingNodes?.some(node=>node.position) || project?.routingLines?.length || project?.routingCables?.length || project?.routingLedSections?.length);
 }
 
-export function exportRoutingDialog(api, selected = null) {
-  const state=api.getState(), project=selected?.project || state.project, words=strings.routingOutput;
+export function exportRoutingDialog(api, selected = null, onClose = null) {
+  const state=api.getState(), words=strings.routingOutput;
+  let project=selected?.project || state.project;
   if(!project || !appAllows("viewRouting",state))return;
-  const schemes=schemesInOrder(project), reports=selected?.reports || routingOutputReports(project,routingWorkspaceChecks.reports(project));
+  const schemes=schemesInOrder(project);
   const choices=schemes.map(scheme=>{
     const input=uiEl("input",{attrs:{type:"checkbox",checked:"checked"}});
     return {scheme,input,label:uiEl("label",{class:"ui-check"},[input,uiEl("span",{text:scheme.name})])};
@@ -1375,47 +1376,60 @@ export function exportRoutingDialog(api, selected = null) {
   const body=uiEl("div",{class:"routing-output-dialog"},[floors,systems,snapshotLabel,uiField(words.csvKind,csvKind),status]);
   let snapshot=null;
   let snapshotToken=0;
-  let snapshotBusy=false;
+  let pendingToken=null, preparing=false, closed=false, failure="";
   function snapshotReady() {
     const kind=csvKind.value, tables=snapshot?.tables.filter(table=>table.rows.length)||[];
     csvKind.replaceChildren(...tables.map(table=>uiEl("option",{value:table.kind,text:table.title})));
     if(tables.some(table=>table.kind===kind))csvKind.value=kind;
-    csv.disabled=!tables.length;pdf.disabled=!snapshot?.sheets.length;csvKind.disabled=csv.disabled;
+    csv.disabled=preparing||!tables.length;pdf.disabled=preparing||!snapshot?.sheets.length;csvKind.disabled=csv.disabled;
     snapshotLabel.textContent=snapshot?words.snapshot+" · "+routingOutputDateTime(snapshot.createdAt)+" · "+strings.routingOutput.states[snapshot.view.checks.electrical.outputState]:"";
   }
-  function stopSnapshotBusy(){if(snapshotBusy){busyHide();snapshotBusy=false;}}
+  function invalidateSnapshot() {
+    ++snapshotToken;
+    if (pendingToken != null) routingSnapshotCancel(pendingToken);
+    pendingToken=null;
+    body.setAttribute("aria-busy","false");
+  }
   function selectSnapshot() {
+    invalidateSnapshot();
+    const token=snapshotToken;
+    snapshot=null;
     const schemeIds=choices.filter(choice=>choice.input.checked).map(choice=>choice.scheme.id);
     const chosenSystems=systemChoices.filter(choice=>choice.input.checked).map(choice=>choice.key);
-    const systemsOption=chosenSystems.length&&chosenSystems.length<ROUTING_SYSTEMS.length?{systems:chosenSystems}:{};
-    snapshot=null;status.textContent="";
-    if(!schemeIds.length){status.textContent=words.selectFloor;snapshotReady();return;}
+    if (!schemeIds.length || !chosenSystems.length) {
+      status.textContent = !schemeIds.length ? words.selectFloor : words.selectSystem;
+      snapshotReady();
+      return;
+    }
+    const systemsOption=chosenSystems.length<ROUTING_SYSTEMS.length?{systems:chosenSystems}:{};
     if(selected && schemeIds.length===schemes.length){
       try {
         const sheets=buildRoutingSheets(selected.view,null,{schemes,schemeIds,madeAt:new Date(selected.createdAt).toLocaleDateString("ru-RU"),revision:selected.revision,outputTables:selected.tables,...systemsOption});
         snapshot={...selected,sheets};
+        failure=status.textContent="";
       } catch(error) {
-        status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});
+        failure=status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});
       }
       snapshotReady();return;
     }
-    // Снимок на всю квартиру считает пути и ведомости секундами: его делает
-    // поток, а окно показывает ожидание, пока главная нить свободна.
-    const key=JSON.stringify({schemeIds,systems:chosenSystems});
-    const cached=routingSnapshotCached(project,key);
-    const token=++snapshotToken;
-    const apply=result=>{
-      if(token!==snapshotToken)return;
-      stopSnapshotBusy();
-      if(result.error){try{snapshot=buildRoutingOutputSnapshot(project,{reports,schemes,schemeIds,readonly:!appAllows("checkRouting",state),...systemsOption});}catch(error){status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});}}
-      else snapshot=result.snapshot;
-      status.textContent="";snapshotReady();
-    };
-    if(cached){apply({snapshot:cached});return;}
+    const reports=selected?.reports || routingWorkspaceChecks.reports(project);
+    const options={reports,schemes,schemeIds,readonly:!appAllows("checkRouting",state),...systemsOption};
     snapshotReady();
-    status.textContent=strings.routingCalculation.loading;
-    if(!snapshotBusy){snapshotBusy=true;busyShow();}
-    routingSnapshotRequest(project,{reports,schemes,schemeIds,readonly:!appAllows("checkRouting",state),...systemsOption},apply,key);
+    body.setAttribute("aria-busy","true");
+    status.textContent=[failure,strings.routingCalculation.loading].filter(Boolean).join(" ");
+    let done=false;
+    const request=routingSnapshotRequest(project,options,result=>{
+      done=true;
+      if(token!==snapshotToken)return;
+      pendingToken=null;
+      body.setAttribute("aria-busy","false");
+      snapshot=result.snapshot || null;
+      if (result.error) failure=text("routingOutput.failed",{message:result.error});
+      if (snapshot) failure="";
+      status.textContent=failure || (result.cancelled ? words.cancelled : "");
+      snapshotReady();
+    },"",routingLocalFallback);
+    if(!done)pendingToken=request;
   }
   const csv=uiButton(words.downloadCsv,{attrs:{"data-routing-export-csv":""},on:{click:()=>{
     const table=snapshot?.tables.find(item=>item.kind===csvKind.value);
@@ -1428,7 +1442,8 @@ export function exportRoutingDialog(api, selected = null) {
   const pdf=uiButton(words.download,{class:"ui-btn ui-btn--accent",attrs:{"data-routing-export-pdf":""},on:{click:async()=>{
     if(!snapshot?.sheets.length)return;
     const issued=snapshot, images=new Map();
-    floors.disabled=csv.disabled=csvKind.disabled=pdf.disabled=true;
+    preparing=true;
+    floors.disabled=systems.disabled=csv.disabled=csvKind.disabled=pdf.disabled=true;
     status.textContent=words.preparing;
     try {
       for (const sheet of issued.sheets.filter(sheet=>sheet.kind==="plan")) {
@@ -1440,16 +1455,32 @@ export function exportRoutingDialog(api, selected = null) {
       }
       const file=await exportRoutingPdf(issued.project,issued.sheets,{images});
       exportDownload(file,exportFileName(issued.project,words.suffix,"pdf"));
-      status.textContent=words.handedOff;
+      if (snapshot===issued) status.textContent=words.handedOff;
     } catch (error) {
-      status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});
+      if (snapshot===issued) status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});
     } finally {
       for (const image of images.values()) releasePlanImage(image);
-      floors.disabled=pdf.disabled=false;csvKind.disabled=csv.disabled=!csvKind.options.length;
+      preparing=false;
+      floors.disabled=systems.disabled=false;
+      snapshotReady();
     }
   }}});
-  const closeButton=uiButton(strings.dialog.close,{attrs:{"data-routing-output-close":""},on:{click:()=>{stopSnapshotBusy();snapshotToken+=1;modal.close();}}});
-  const modal=uiModal({title:words.title,body,actions:[csv,pdf,closeButton],primary:pdf});
+  const unsubscribe = routingWorkspaceChecks.subscribe(changed => {
+    if (changed !== state.project) return;
+    selected=null;
+    project=changed;
+    selectSnapshot();
+  });
+  function closeOutput() {
+    if (closed) return;
+    closed=true;
+    unsubscribe();
+    invalidateSnapshot();
+    modal.close();
+    onClose?.();
+  }
+  const closeButton=uiButton(strings.dialog.close,{attrs:{"data-routing-output-close":""},on:{click:closeOutput}});
+  const modal=uiModal({title:words.title,body,actions:[csv,pdf,closeButton],primary:pdf,onCancel:closeOutput});
   modal.card.classList.add("routing-calculation-modal");
   const head=uiEl("div",{class:"routing-calculation-head"});
   head.append(modal.card.querySelector(".modal__title"),closeButton);modal.card.prepend(head);

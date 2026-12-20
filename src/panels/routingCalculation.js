@@ -4,12 +4,12 @@ import { canvasCommit } from "../canvas.js";
 import { ROUTING_PROFILE_FIELDS, ROUTING_ELECTRICAL_FIELDS, ROUTING_LED_CONDITIONS_FIELDS, routingLedCalculationPatch, routingLedWiringPatch, routingElectricalSettingsPatch, routingProfilePatch, routingProfileAssignmentPatch, routingReportForScope } from "../routing/model.js";
 import { ROUTING_ALLOWANCE_FIELDS, buildCalculationInput, buildElectricalReport, routingElectricalReportState, buildLedSupplyReport, routingLedReportState, suggestElectricalCharacteristics } from "../routing/calculations.js";
 import { buildRoutingInput, proposePowerSupplyPlacement } from "../routing/planner.js";
-import { buildRoutingOutputSnapshot, routingOutputCell, routingReportOutputState, routingCableTypeSummary } from "../routing/presentation.js";
+import { routingOutputCell, routingReportOutputState, routingCableTypeSummary } from "../routing/presentation.js";
 import { routingWorkspaceChecks } from "../projectChecks.js";
 import { exportRoutingDialog } from "./export.js";
 import { routingRuleSet } from "../routing/rules.js";
-import { routingSnapshotRequest, routingSnapshotCached } from "../routingCheckClient.js";
-import { busyShow, busyHide } from "./busy.js";
+import { routingSnapshotRequest, routingSnapshotCached, routingSnapshotCancel } from "../routingCheckClient.js";
+import { routingLocalFallback } from "./routingJobs.js";
 import { strings, text } from "../strings.js";
 import { uiEl, uiButton, uiField, uiModal } from "./ui.js";
 
@@ -31,8 +31,10 @@ export function openRoutingCalculation(api,options={}) {
   const electricalDrafts=new Map();let electricalPreview=null;let electricalLineId=options.lineId||"";
   let mode=options.page||"library",family=options.family||"cable",targetValue=options.target?options.target.collection+":"+options.target.id:"",unsubscribe=()=>{},closed=false;
   const error=uiEl("p",{class:"routing-error",attrs:{role:"alert","data-passport-error":""}});
-  let quantityBusy=false;
-  const close=()=>{stopPlacement();closed=true;unsubscribe();if(quantityBusy){busyHide();quantityBusy=false;}document.removeEventListener("keydown",trapCalculationFocus);modal.close();options.onClose?.();};
+  const unsubscribeReports=routingWorkspaceChecks.subscribe(changed=>{
+    if (changed===project() && !modal.card.hidden && ["summary","journal"].includes(mode)) render();
+  });
+  const close=()=>{stopPlacement();closed=true;unsubscribe();unsubscribeReports();if(quantityPending?.token!=null)routingSnapshotCancel(quantityPending.token);document.removeEventListener("keydown",trapCalculationFocus);modal.close();options.onClose?.();};
   const modal=uiModal({title:w.title,body,actions:[uiButton(w.close,{attrs:{"data-routing-calculation-close":""},on:{click:close}})],onCancel:close});
   modal.card.classList.add("routing-calculation-modal");
   const modalHead=uiEl("div",{class:"routing-calculation-head"});
@@ -191,28 +193,34 @@ export function openRoutingCalculation(api,options={}) {
   }
   let quantityPending=null;
   function quantitySnapshot(){
-    const p=project(),reports=routingWorkspaceChecks.reports(p);
-    if(quantityView?.project===p && quantityView?.reports===reports)return quantityView.snapshot;
-    // Снимок считает пути и все ведомости секундами. Его считает отдельный
-    // поток, а окно показывает модель и подсказки; главная нить остаётся живой.
-    const cached=routingSnapshotCached(p);
-    if(cached){quantityView={project:p,reports,snapshot:cached};return cached;}
-    if(quantityPending?.project===p && quantityPending.reports===reports)return null;
+    const p=project(), reports=routingWorkspaceChecks.reports(p);
     const options={reports,readonly:!appAllows("checkRouting",api.getState()),print:false};
-    quantityPending={project:p,reports};
-    if(!quantityBusy){quantityBusy=true;busyShow();}
-    routingSnapshotRequest(p,options,result=>{
-      if(quantityBusy){busyHide();quantityBusy=false;}
-      if(quantityPending?.project===p)quantityPending=null;
-      const snapshot=result.error?buildRoutingOutputSnapshot(p,options):result.snapshot;
-      quantityView={project:p,reports,snapshot};
-      if(!closed)render();
-    });
+    const matches=entry=>entry?.project===p && entry.reports===reports && entry.readonly===options.readonly;
+    if(matches(quantityView))return quantityView.snapshot;
+    if(matches(quantityPending))return null;
+    const request={project:p,reports,readonly:options.readonly};
+    quantityView=null;
+    const cached=routingSnapshotCached(p,"",options);
+    if(cached){quantityView={...request,snapshot:cached};return cached;}
+    quantityPending=request;
+    request.token=routingSnapshotRequest(p,options,result=>{
+      if(closed || quantityPending!==request)return;
+      quantityPending=null;
+      if(project()!==p || routingWorkspaceChecks.reports(p)!==reports)return;
+      quantityView={...request,snapshot:result.snapshot,error:result.error
+        ? text("routingOutput.failed",{message:result.error}) : result.cancelled ? strings.routingOutput.cancelled : ""};
+      if(["summary","journal"].includes(mode))render();
+    },"",routingLocalFallback);
     return null;
+  }
+  function quantityStatus(attribute) {
+    const message=quantityView?.error;
+    body.append(uiEl("p",{class:message?"routing-error":"routing-note",attrs:{[attribute]:"",role:"status"},text:message||w.loading}));
+    if (message) body.append(uiButton(strings.routingCalculation.retrySnapshot,{on:{click:()=>{quantityView=null;render();}}}));
   }
   function summary(){
     const snapshot=quantitySnapshot();
-    if(!snapshot){body.append(uiEl("p",{class:"routing-note",attrs:{"data-cable-summary-loading":""},text:w.loading}));return;}
+    if(!snapshot){quantityStatus("data-cable-summary-loading");return;}
     const schedule=snapshot.schedule;
     body.append(uiEl("p",{class:"routing-note",text:w.summaryHint}));
     if(!schedule?.cables?.length){body.append(uiEl("p",{attrs:{"data-cable-summary-empty":""},text:w.emptySummary}));return;}
@@ -240,9 +248,9 @@ export function openRoutingCalculation(api,options={}) {
   function journal(){
     const words=strings.routingOutput;
     const snapshot=quantitySnapshot();
-    if(!snapshot){body.append(uiEl("p",{class:"routing-note",attrs:{"data-cable-journal-loading":""},text:w.loading}));return;}
+    if(!snapshot){quantityStatus("data-cable-journal-loading");return;}
     const schedule=snapshot.schedule;
-    body.append(uiEl("div",{class:"routing-actions"},[uiButton(words.title,{attrs:{"data-routing-output-open":""},on:{click:()=>exportRoutingDialog(api,snapshot)}})]));
+    body.append(uiEl("div",{class:"routing-actions"},[uiButton(words.title,{attrs:{"data-routing-output-open":""},on:{click:()=>exportRoutingDialog(api,snapshot,()=>{if(quantityView?.reports!==routingWorkspaceChecks.reports(project()))render();})}})]));
     if (schedule) body.append(uiEl("p",{attrs:{"data-quantity-status":schedule.report.status},text:w[schedule.report.status]}));
     if (!snapshot.tables.some(table=>table.kind==="journal" && table.rows.length)) body.append(uiEl("p",{text:w.emptyJournal}));
     for(const table of snapshot.tables){

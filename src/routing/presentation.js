@@ -6,6 +6,7 @@ import { buildCalculationInput, calculateCableQuantities, routingElectricalRepor
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry, routingPassageStamp, routingPointWorld } from "./geometry.js";
 import { routingLaidCablePath, routingSegmentLayout } from "./layout.js";
 import { routingState, routingDecisionValid, routingDecisionStamp, routingInputStampScope } from "./model.js";
+import { routingContactGraphWithin } from "./terminals.js";
 import { validateRouting, routingIssueState } from "./checks.js";
 
 import { labelOf, planMmToFraction } from "../model.js";
@@ -440,9 +441,9 @@ export function routingClusterIssueMarkers(markers, toScreen, cellPx = 24) {
   return [...clusters.values()];
 }
 
-function routingViewCheck(project, reports, kind, cable = null) {
+function routingViewCheck(project, reports, kind, cable, stateOf) {
   const matching = reports.filter(r => r.kind === kind && (!cable || !Object.keys(r.inputSnapshot?.selection || {}).length || r.inputSnapshot?.selection?.cableIds?.includes(cable.id) || r.inputSnapshot?.selection?.lineIds?.some(id => cable.roles.some(role => role.lineId === id))));
-  const states = matching.map(r => routingIssueState(project, r));
+  const states = matching.map(stateOf);
   const covered = (collection,id) => matching.some(r => !Object.keys(r.inputSnapshot?.selection || {}).length || r.inputSnapshot?.[collection]?.some(item=>item.id===id));
   const complete = cable || (project.routingCables || []).every(c=>covered("cables",c.id)) && (kind!=="geometry" || (project.routingLedSections || []).every(s=>covered("sections",s.id)));
   const state = !states.length || !complete ? "idle" : states.every(s => s === "current") ? "current" : "stale";
@@ -456,18 +457,18 @@ export function routingOutputReports(project, sessionReports) {
   return [...new Set([...(sessionReports || []), ...(project.routingReports || [])])];
 }
 
-export function routingReportOutputState(project, report) {
+export function routingReportOutputState(project, report, context = {}) {
   if (!report) return "notRun";
   if (report.kind === "publicSummary") return report.results?.outputState || (report.issuedState === "checked" ? "actual" : "draft");
   const current = report.kind === "electrical" ? routingElectricalReportState(project, report)
-    : report.kind === "ledSupply" ? routingLedReportState(project, report) : routingIssueState(project, report);
+    : report.kind === "ledSupply" ? routingLedReportState(project, report) : routingIssueState(project, report, context);
   if (current !== "current") return "stale";
   const calculation = report.results?.calculation;
   if (calculation?.status === "partial") return calculation.checks?.some(check => check.reason === "ledInternalModel" && check.status === "incomplete") ? "draft" : "partial";
   return report.issuedState === "checked" && (!calculation || calculation.status === "complete") ? "actual" : "draft";
 }
 
-function routingElectricalOverview(project, reports, cable, reportState = report=>routingReportOutputState(project,report)) {
+export function routingElectricalOverview(project, reports, cable, reportState = report=>routingReportOutputState(project,report)) {
   const released = reports.filter(r => r.kind === "publicSummary" && r.results?.electricalState);
   if (released.length && reports.every(r=>r.kind==="publicSummary")) {
     const captured = cable ? released.flatMap(report=>report.results.cableStates || []).find(row=>row.cableId===cable.id)?.checks.electrical : released.find(report=>report.results.checks)?.results.checks.electrical;
@@ -506,8 +507,13 @@ export function buildRoutingView(project, selection = null, context = {}) {
   // получают полный синхронный результат.
   const deferred = context.deferChecks === true && !issued.length && !context.readonly;
   const geometry = context.geometry || buildRoutingGeometry(project, { constraints: !deferred });
+  const checkContext = {}, checkStates = new Map();
+  function stateOf(report) {
+    if (!checkStates.has(report)) checkStates.set(report, context.validity?.get(report) || routingIssueState(project, report, checkContext));
+    return checkStates.get(report);
+  }
   function check(kind, cable) {
-    if (!issued.length) return routingViewCheck(project,reports,kind,cable);
+    if (!issued.length) return routingViewCheck(project, reports, kind, cable, stateOf);
     const precise = cable ? issued.flatMap(report=>report.results?.cableStates || []).find(row=>row.cableId===cable.id)?.checks[kind]
       : issued.find(report=>report.results?.checks)?.results.checks[kind];
     if (precise) return {...precise,issues:[]};
@@ -524,7 +530,7 @@ export function buildRoutingView(project, selection = null, context = {}) {
     return states.get(report);
   }
   // Отложенная проверка уже решена выше: и геометрия, и проверки совпадают.
-  const pendingCheck = {state:"pending",outputState:"pending",ready:false,issues:[],applicable:true};
+  const pendingCheck = {state:context.stopped ? "idle" : "pending",outputState:context.stopped ? "notRun" : "pending",ready:false,issues:[],applicable:true};
   const checks = deferred ? {geometry:pendingCheck,topology:pendingCheck,electrical:pendingCheck}
     : {geometry:check("geometry"),topology:check("topology"),electrical:routingElectricalOverview(project,reports,null,reportState)};
   const findings = issued.length ? issued.flatMap(report=>report.results?.issues || []) : context.readonly ? reports.flatMap(report=>report.results?.issues || []) : deferred ? [] : [...(context.validateResults || validateRouting(project,{geometry})),...reports.filter(report=>["electrical","ledSupply"].includes(report.kind)&&reportState(report)!=="stale").flatMap(report=>report.results?.issues || [])];
@@ -1266,7 +1272,7 @@ export function routingPublicOutputTables(tables) {
   });
 }
 
-function routingFreezeOutput(item) {
+export function routingFreezeOutput(item) {
   if (item && typeof item==="object" && !Object.isFrozen(item)) {
     Object.values(item).forEach(routingFreezeOutput);
     Object.freeze(item);
@@ -1276,13 +1282,14 @@ function routingFreezeOutput(item) {
 
 /** Create once when a set of floors is selected. File retries retain this object. */
 export function buildRoutingOutputSnapshot(source, options = {}) {
-  const project=structuredClone(source);
+  // Один граф ссылок для проекта и отчётов. Повторно копировать общие
+  // строки и сохранённые в проекте расчёты при этом не приходится.
+  const { project, reports } = structuredClone({ project: source, reports: routingOutputReports(source, options.reports) });
   // Объект ниже не меняется до конца снимка: печать проекта считается один
   // раз, а не в каждой ведомости.
-  return routingInputStampScope(project, () => buildRoutingOutputSnapshotOf(project, source, options));
+  return routingContactGraphWithin(project, () => routingInputStampScope(project, () => buildRoutingOutputSnapshotOf(project, reports, options)));
 }
-function buildRoutingOutputSnapshotOf(project, source, options) {
-  const reports=structuredClone(routingOutputReports(source,options.reports));
+function buildRoutingOutputSnapshotOf(project, reports, options) {
   const view=buildRoutingView(project,null,{reports,exactReports:true,readonly:options.readonly});
   const schemes=options.schemes || project.schemes;
   const schemeIds=options.schemeIds;

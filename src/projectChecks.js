@@ -2,6 +2,7 @@ import {objectAccessReport} from "./installationInspection.js";
 import {effectiveMarkGeometry,effectiveSchemeObject,objectClearanceGeometry} from "./model.js";
 import {clearanceObstacles,clearanceMaterialOverlap} from "./clearanceGeometry.js";
 import { buildRoutingReport, routingIssueState, validateRouting } from "./routing/checks.js";
+import { routingElectricalOverview, routingOutputReports, routingFreezeOutput } from "./routing/presentation.js";
 import { routingContactGraphWithin } from "./routing/terminals.js";
 import { routingInputStampScope } from "./routing/model.js";
 // Проверка полноты — рекомендации инженеру, без назначения значений.
@@ -138,16 +139,19 @@ export function projectChecks(project) {
       furnitureByScheme.set(mark.schemeId, schemeObjectsOnScheme(project, mark.schemeId).filter((object) => {
         const entry = objectCatalogEntry(schemeObjectKeyOf(project, object));
         return entry && entry.category === "furniture" && object.shape === "rect" && Number.isFinite(object.heightMm) && object.heightMm > 0;
+      }).map(object => {
+        const geometry = objectClearanceGeometry(project, object);
+        const corners = schemeObjectCorners(geometry.completeness === "known" ? object : effectiveSchemeObject(project, object));
+        return { object, geometry, corners };
       }));
     }
-    for (const object of furnitureByScheme.get(mark.schemeId)) {
+    for (const { object, geometry, corners } of furnitureByScheme.get(mark.schemeId)) {
       if (object.id === markObjectId(mark)) continue;
-      const geometry=objectClearanceGeometry(project,object);
       if(geometry.completeness!=="known"){
-        if(pointInOutline(physical.pointMm||place.atMm,schemeObjectCorners(effectiveSchemeObject(project,object))))result.push(projectCheckIssue("checkFurnitureGeometry",project,mark,object));
+        if(pointInOutline(physical.pointMm||place.atMm,corners))result.push(projectCheckIssue("checkFurnitureGeometry",project,mark,object));
         continue;
       }
-      if(physical.body?clearanceObstacles(physical.body,[geometry]).length:!explicit&&!geometry.volumes.length&&height>object.heightAboveFloorMm&&height<schemeObjectTopMm(object)&&pointInOutline(place.atMm,schemeObjectCorners(object)))result.push(projectCheckIssue("checkFurnitureOverlap",project,mark,object));
+      if(physical.body?clearanceObstacles(physical.body,[geometry]).length:!explicit&&!geometry.volumes.length&&height>object.heightAboveFloorMm&&height<schemeObjectTopMm(object)&&pointInOutline(place.atMm,corners))result.push(projectCheckIssue("checkFurnitureOverlap",project,mark,object));
     }
   }
   return result;
@@ -173,11 +177,18 @@ export function createProjectCheckSession() {
 // existing lifecycle and never supply a ready flag for routing.
 export function createRoutingCheckSession() {
   const reports = new Map();
-  const states = new Map();
+  const states = new Map(), listeners = new Set(), validity = new WeakMap();
+  const empty = Object.freeze([]);
+  const rowsOf = project => project ? reports.get(project.id) || project.routingReports || empty : empty;
   const keep = (project, rows, next) => {
+    const changed = rowsOf(project) !== rows;
     reports.set(project.id, rows);
-    if (next) states.set(project.id, { project, reports: rows, states: next });
+    if (next) states.set(project.id, { project, states: next });
     else states.delete(project.id);
+    if (changed) {
+      validity.set(project, new Map(rows.filter(r => next?.[r.kind] === "current").map(r => [r, "current"])));
+      for (const listener of listeners) listener(project);
+    }
   };
   return {
     run(project) {
@@ -189,11 +200,21 @@ export function createRoutingCheckSession() {
         const context = {issues:validateRouting(project)};
         for (const cable of project.routingCables || []) for (const kind of ["geometry","topology"]) result.push(buildRoutingReport(project,kind,{cableIds:[cable.id]},context));
         for (const section of project.routingLedSections || []) result.push(buildRoutingReport(project,"geometry",{sectionIds:[section.id]},context));
-        keep(project, result, routingReportStates(project, result));
-        return result;
+        // Только что рассчитанные отчёты и их входы относятся к этой
+        // редакции. Повторный обход нужен лишь при смене объекта.
+        // Отделяем входы от редактируемого проекта одной копией всего
+        // графа. Соседи общие и не могут быть изменены через другой отчёт.
+        const rows = routingFreezeOutput(structuredClone(result));
+        keep(project, rows, routingReportStates(project, rows, true));
+        return rows;
       }));
     },
-    reports(project) { return project ? reports.get(project.id) || project.routingReports || [] : []; },
+    reports: rowsOf,
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    rememberValidity(project, rows, values) {
+      if (rows === rowsOf(project)) validity.set(project, new Map(rows.map((row, i) => [row, values[i]])));
+    },
+    validity(project) { return validity.get(project); },
     /** Актуальность для той же редакции объекта, если её уже считали. */
     reportStates(project) {
       const row = project ? states.get(project.id) : null;
@@ -211,14 +232,14 @@ export function createRoutingCheckSession() {
 /** Актуальность отчётов по видам проверки. Пересчёт входа отчёта тяжёлый:
  * в главной нити его спрашивают на каждый отчёт, поэтому поток считает это
  * вместе с самими отчётами и отдаёт готовые состояния. */
-export function routingReportStates(project, reports) {
-  const out = {};
+export function routingReportStates(project, reports, fresh = false, validity = null) {
+  const out = {}, context = {};
   for (const kind of ["geometry", "topology"]) {
     const chosen = (reports || []).filter(report => report.kind === kind);
-    const states = chosen.map(report => routingIssueState(project, report));
+    const states = chosen.map(report => fresh ? "current" : validity?.get(report) || routingIssueState(project, report, context));
     out[kind] = !states.length ? "idle" : states.every(state => state === "current") ? "current" : "stale";
   }
-  out.electrical = "idle";
+  out.electrical = routingElectricalOverview(project, routingOutputReports(project, reports)).outputState;
   return out;
 }
 export const routingWorkspaceChecks = createRoutingCheckSession();

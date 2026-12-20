@@ -1,6 +1,8 @@
 import { routingContactGraph, routingContactKey } from "./terminals.js";
 
 export function routingContactProject(input) {
+  // Сохранение ссылки позволяет использовать граф текущего прохода.
+  if (input.routingNodes && input.routingTerminals && input.routingCables && input.routingLines) return input;
   if (input.routingNodes) return {...input,routingTerminals:input.routingTerminals||[],routingCables:input.routingCables||[],routingLines:input.routingLines||[]};
   const merge = (previous, current) => [...new Map([...(previous || []), ...(current || [])].map(row => [row.id, row])).values()];
   return {routingNodes:merge(input.contactNetwork?.nodes,input.nodes),routingTerminals:input.terminals || [],

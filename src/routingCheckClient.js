@@ -1,210 +1,143 @@
-// Один поток проверки трасс на страницу. Кабельная панель и счётчик
-// предупреждений спрашивают у него один и тот же проект: повторный расчёт той
-// же редакции переиспользует готовый ответ или ждёт текущий.
-//
-// Поток получает проект один раз; ответ несёт номер запроса. Новая редакция
-// отменяет прежний расчёт, а запоздавший ответ не применяется.
-let worker = null;
-let broken = false;
-let seq = 0;
-let cache = null;
-// Снимок выдачи — своя нить на том же файле: проверка и ведомости не ждут
-// друг друга, а долгий снимок не задерживает замечания.
-let snapshotWorker = null;
-let snapshotBroken = false;
-let snapshotCache = null;
-// Отчёты проверок («Проверить») считаются тем же тяжёлым графом: своя нить.
-let reportsWorker = null;
-let reportsBroken = false;
-let reportsCache = null;
+import { routingWorkspaceChecks } from "./projectChecks.js";
+import { routingFreezeOutput } from "./routing/presentation.js";
 
-function fail() {
-  broken = true;
-  worker = null;
-  if (cache && !cache.done) {
-    const callbacks = cache.callbacks.slice();
-    cache.callbacks = [];
-    for (const callback of callbacks) callback({ error: "worker" });
+// Три независимых задания. Проверка не ждёт выгрузку, два подписчика на
+// один ключ ждут один и тот же ответ. Заменённое задание тоже завершает
+// ожидание подписчиков, но его ответ уже не меняет ни кэш, ни интерфейс.
+let routingTaskSequence = 0;
+function routingWorkerTask(file, kind, read) {
+  let slot = null;
+  let broken = false;
+  function notify(job, result) {
+    for (const callback of job.callbacks.splice(0)) {
+      try { callback(result); }
+      catch (error) { queueMicrotask(() => { throw error; }); }
+    }
   }
-  cache = null;
+  function stop(job) {
+    job.worker?.terminate();
+    job.worker = null;
+  }
+  function cancel(token) {
+    const job = slot;
+    if (!job || token != null && job.token !== token) return;
+    slot = null;
+    stop(job);
+    notify(job, { cancelled: true });
+  }
+  function matches(project, key) {
+    return slot && slot.project === project && slot.key === key;
+  }
+  function request(project, key, payload, callback, fallback) {
+    if (!project) { callback({ error: "project" }); return null; }
+    if (matches(project, key)) {
+      const job = slot;
+      if (job.result) callback(job.result);
+      else job.callbacks.push(callback);
+      return job.token;
+    }
+    const previous = slot;
+    const job = { project, key, callbacks: [callback], token: ++routingTaskSequence };
+    slot = job;
+    if (previous) { stop(previous); notify(previous, { cancelled: true }); }
+    if (slot !== job) return null;
+    const message = { token: job.token, ...(kind ? { kind } : {}), project, ...payload };
+    function finish(result) {
+      if (slot !== job) return;
+      stop(job);
+      if (result.error || result.cancelled) slot = null;
+      else job.result = result;
+      notify(job, result);
+    }
+    async function fail() {
+      if (slot !== job || job.result || job.failed) return;
+      job.failed = true;
+      stop(job);
+      broken = true;
+      if (!fallback) { finish({ error: "worker" }); return; }
+      try { finish(await fallback(message, () => slot === job)); }
+      catch (error) { finish({ error: String(error?.message || error) }); }
+    }
+    try {
+      const worker = job.worker = new globalThis.Worker(file);
+      worker.onmessage = event => {
+        const data = event?.data;
+        if (slot !== job || job.worker !== worker || data?.token !== job.token || data.kind !== kind) return;
+        if (data.error) { fail(); return; }
+        broken = false;
+        finish(read(data));
+      };
+      worker.onerror = worker.onmessageerror = fail;
+      worker.postMessage(message);
+    } catch { fail(); }
+    return job.token;
+  }
+  return {
+    request, cancel, broken: () => broken,
+    cached: (project, key) => matches(project, key) ? slot.result : null,
+    invalidate(project) { if (slot?.project.id === project.id) cancel(); },
+  };
 }
 
-function ensure() {
-  if (broken) return null;
-  if (worker) return worker;
-  try {
-    const WorkerClass = globalThis.Worker;
-    if (typeof WorkerClass !== "function") return null;
-    worker = new WorkerClass("routing-check-worker.js");
-    worker.onmessage = event => {
-      const data = event && event.data;
-      if (!data || !cache || data.token !== cache.token) return;
-      if (data.error) { fail(); return; }
-      cache.done = true;
-      cache.issues = data.issues || [];
-      const callbacks = cache.callbacks.slice();
-      cache.callbacks = [];
-      for (const callback of callbacks) callback({ issues: cache.issues });
-    };
-    worker.onerror = fail;
-    return worker;
-  } catch {
-    broken = true;
-    worker = null;
-    return null;
-  }
-}
+const routingIssuesTask = routingWorkerTask("routing-check-worker.js", undefined, data => ({
+  issues: data.issues || [], validity: data.validity,
+}));
+const routingReportsTask = routingWorkerTask("routing-snapshot-worker.js", "reports", data => ({
+  reports: routingFreezeOutput(data.reports || []), states: data.states, issues: data.issues,
+}));
+const routingOutputTask = routingWorkerTask("routing-snapshot-worker.js", "snapshot", data => ({ snapshot: data.snapshot }));
 
-function failSnapshot() {
-  snapshotBroken = true;
-  snapshotWorker = null;
-  if (snapshotCache && !snapshotCache.done) {
-    const callbacks = snapshotCache.callbacks.slice();
-    snapshotCache.callbacks = [];
-    for (const callback of callbacks) callback({ error: "worker" });
-  }
-  snapshotCache = null;
-}
+routingWorkspaceChecks.subscribe(project => routingOutputTask.invalidate(project));
 
-function ensureSnapshot() {
-  if (snapshotBroken) return null;
-  if (snapshotWorker) return snapshotWorker;
-  try {
-    const WorkerClass = globalThis.Worker;
-    if (typeof WorkerClass !== "function") return null;
-    snapshotWorker = new WorkerClass("routing-snapshot-worker.js");
-    snapshotWorker.onmessage = event => {
-      const data = event && event.data;
-      if (!data || data.kind !== "snapshot" || !snapshotCache || data.token !== snapshotCache.token) return;
-      if (data.error) { failSnapshot(); return; }
-      snapshotCache.done = true;
-      snapshotCache.snapshot = data.snapshot;
-      const callbacks = snapshotCache.callbacks.slice();
-      snapshotCache.callbacks = [];
-      for (const callback of callbacks) callback({ snapshot: snapshotCache.snapshot });
-    };
-    snapshotWorker.onerror = failSnapshot;
-    return snapshotWorker;
-  } catch {
-    snapshotBroken = true;
-    snapshotWorker = null;
-    return null;
-  }
-}
-
-function failReports() {
-  reportsBroken = true;
-  reportsWorker = null;
-  if (reportsCache && !reportsCache.done) {
-    const callbacks = reportsCache.callbacks.slice();
-    reportsCache.callbacks = [];
-    for (const callback of callbacks) callback({ error: "worker" });
-  }
-  reportsCache = null;
-}
-
-function ensureReports() {
-  if (reportsBroken) return null;
-  if (reportsWorker) return reportsWorker;
-  try {
-    const WorkerClass = globalThis.Worker;
-    if (typeof WorkerClass !== "function") return null;
-    reportsWorker = new WorkerClass("routing-snapshot-worker.js");
-    reportsWorker.onmessage = event => {
-      const data = event && event.data;
-      if (!data || data.kind !== "reports" || !reportsCache || data.token !== reportsCache.token) return;
-      if (data.error) { failReports(); return; }
-      reportsCache.done = true;
-      reportsCache.reports = data.reports || [];
-      reportsCache.states = data.states || null;
-      const callbacks = reportsCache.callbacks.slice();
-      reportsCache.callbacks = [];
-      for (const callback of callbacks) callback({ reports: reportsCache.reports, states: reportsCache.states });
-    };
-    reportsWorker.onerror = failReports;
-    return reportsWorker;
-  } catch {
-    reportsBroken = true;
-    reportsWorker = null;
-    return null;
-  }
-}
-
-export function routingReportsRequest(project, callback) {
-  if (!project) { callback({ error: "project" }); return null; }
-  if (reportsCache && reportsCache.project === project) {
-    if (reportsCache.done) { callback({ reports: reportsCache.reports, states: reportsCache.states }); return reportsCache.token; }
-    reportsCache.callbacks.push(callback);
-    return reportsCache.token;
-  }
-  if (reportsWorker) { reportsWorker.terminate(); reportsWorker = null; }
-  const instance = ensureReports();
-  if (!instance) { callback({ error: "worker" }); return null; }
-  const token = ++seq;
-  reportsCache = { project, token, done: false, reports: null, states: null, callbacks: [callback] };
-  instance.postMessage({ token, kind: "reports", project });
-  return token;
+export function routingReportsRequest(project, callback, fallback) {
+  return routingReportsTask.request(project, "reports", {}, callback, fallback);
 }
 
 export function routingCheckBroken() {
-  return broken;
+  return routingIssuesTask.broken();
 }
 
 export function routingCheckCached(project) {
-  return cache && cache.project === project && cache.done ? cache.issues : null;
+  return routingReportsTask.cached(project, "reports")?.issues || routingIssuesTask.cached(project, "issues")?.issues || null;
 }
 
-/** Запросить проверку редакции. `geometry` — уже построенная геометрия плана,
- * если она есть: тогда поток не строит её заново. Ответ приходит один раз
- * каждому подписчику; повторный запрос той же редакции ждёт текущий или берёт
- * готовый. */
 export function routingCheckRequest(project, geometry, callback) {
   if (!project) { callback({ issues: [] }); return null; }
-  if (cache && cache.project === project) {
-    if (cache.done) { callback({ issues: cache.issues }); return cache.token; }
-    cache.callbacks.push(callback);
-    return cache.token;
-  }
-  // Другая редакция: старый расчёт не нужен, поток перезапускается.
-  if (worker) { worker.terminate(); worker = null; }
-  const instance = ensure();
-  if (!instance) { callback({ error: "worker" }); return null; }
-  const token = ++seq;
-  cache = { project, token, done: false, issues: null, callbacks: [callback] };
-  instance.postMessage({ token, project, geometry: geometry || null });
-  return token;
+  const cached = routingCheckCached(project);
+  if (cached) { callback({ issues: cached }); return null; }
+  const reports = routingWorkspaceChecks.reports(project);
+  return routingIssuesTask.request(project, "issues", { geometry: geometry || null, reports }, result => {
+    if (result.validity) routingWorkspaceChecks.rememberValidity(project, reports, result.validity);
+    callback(result);
+  });
 }
 
-/** Снимок выдачи по редакции. Ответ один раз каждому подписчику; повторный
- * запрос той же редакции ждёт текущий или берёт готовый. */
-export function routingSnapshotRequest(project, options, callback, key = "") {
-  if (!project) { callback({ error: "project" }); return null; }
-  if (snapshotCache && snapshotCache.project === project && snapshotCache.key === key) {
-    if (snapshotCache.done) { callback({ snapshot: snapshotCache.snapshot }); return snapshotCache.token; }
-    snapshotCache.callbacks.push(callback);
-    return snapshotCache.token;
-  }
-  if (snapshotWorker) { snapshotWorker.terminate(); snapshotWorker = null; }
-  const instance = ensureSnapshot();
-  if (!instance) { callback({ error: "worker" }); return null; }
-  const token = ++seq;
-  snapshotCache = { project, key, token, done: false, snapshot: null, callbacks: [callback] };
-  instance.postMessage({ token, kind: "snapshot", project, options: options || {} });
-  return token;
+// В ключ входят все параметры выдачи и сами редакции отчётов. Список
+// отчётов может быть заново собран из тех же записей. Сериализовать их
+// входные данные для ключа нельзя: там общий граф соседних трасс.
+const routingReportKeys = new WeakMap();
+let routingReportSequence = 0;
+function routingSnapshotKey(options, key) {
+  const reports = (options.reports || []).map(report => {
+    if (!routingReportKeys.has(report)) routingReportKeys.set(report, ++routingReportSequence);
+    return routingReportKeys.get(report);
+  });
+  return JSON.stringify([key, { ...options, reports }]);
 }
 
-export function routingSnapshotCached(project, key = "") {
-  return snapshotCache && snapshotCache.project === project && snapshotCache.key === key && snapshotCache.done ? snapshotCache.snapshot : null;
+export function routingSnapshotRequest(project, options, callback, key = "", fallback) {
+  return routingOutputTask.request(project, routingSnapshotKey(options || {}, key), { options: options || {} }, callback, fallback);
 }
 
-/** Отмена снимка: результат не применяется, поток освобождается. */
-export function routingSnapshotCancel() {
-  if (snapshotWorker) { snapshotWorker.terminate(); snapshotWorker = null; }
-  snapshotCache = null;
+export function routingSnapshotCached(project, key = "", options = {}) {
+  return routingOutputTask.cached(project, routingSnapshotKey(options, key))?.snapshot || null;
 }
 
-/** Отмена: результат не применяется, поток освобождается. */
+export function routingSnapshotCancel(token) {
+  routingOutputTask.cancel(token);
+}
+
 export function routingCheckCancel() {
-  if (worker) { worker.terminate(); worker = null; }
-  cache = null;
+  routingIssuesTask.cancel();
+  routingReportsTask.cancel();
 }

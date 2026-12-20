@@ -1,5 +1,5 @@
 import { validateRouting } from "../routing/checks.js";
-import { routingIssueTarget } from "../routing/presentation.js";
+import { routingElectricalOverview, routingIssueTarget } from "../routing/presentation.js";
 // Предупреждения объекта: всё, что нашёл `model.validate`, одним списком со
 // счётчиком в шапке.
 //
@@ -46,8 +46,8 @@ import {
   validate,
 } from "../model.js";
 import { PROJECT_CHECK_CODES, createProjectCheckSession, routingReportStates, routingWorkspaceChecks } from "../projectChecks.js";
-import { routingCheckRequest, routingReportsRequest } from "../routingCheckClient.js";
-import { busyHide, busyShow } from "./busy.js";
+import { routingCheckRequest } from "../routingCheckClient.js";
+import { routingRunChecks } from "./routingJobs.js";
 import { strings, text } from "../strings.js";
 import { canvasCommit } from "../canvas.js";
 import { uiButton, uiDialogDepth, uiEl, uiIcon, uiIconButton } from "./ui.js";
@@ -380,7 +380,7 @@ function mountWarningsPanel(host, api) {
   let model = warningsModel(null);
   const checks = createProjectCheckSession();
   let open = false;
-  let routingCheckPending = false;
+  let routingCheckPending = null, routingNotice = "", routingIssuesAvailable = false;
   // Состояние отчётов считается в потоке: на главной нити пересчёт входа
   // каждого отчёта занимает секунды. Кэш не даёт пересчитать его снова при
   // следующей отрисовке списка.
@@ -788,79 +788,56 @@ function mountWarningsPanel(host, api) {
   // только эти три строки, а готовое состояние отчётов берётся из ответа.
   function reportStatesOf(project) {
     const reports = routingWorkspaceChecks.reports(project);
-    if (reportStatesCache.project === project && reportStatesCache.reports === reports) return reportStatesCache.states;
-    // Состояние мог посчитать другой экран — например, «Проверить» в кабелях.
     const shared = routingWorkspaceChecks.reportStates(project);
-    if (shared) {
-      reportStatesCache = { project, reports, states: shared };
-      return shared;
-    }
-    // Тот же набор отчётов на другой редакции объекта уже не актуален.
-    // Пересчитывать каждый отчёт на главной нити нельзя — это секунды.
-    if (reportStatesCache.reports === reports) {
-      const has = kind => reports.some(report => report.kind === kind);
-      const states = { geometry: has("geometry") ? "stale" : "idle", topology: has("topology") ? "stale" : "idle", electrical: "idle" };
-      reportStatesCache = { project, reports, states };
-      return states;
-    }
-    const states = routingReportStates(project, reports);
-    reportStatesCache = { project, reports, states };
+    if (shared) return shared;
+    const validity = routingWorkspaceChecks.validity(project);
+    if (reportStatesCache.project === project && reportStatesCache.reports === reports && reportStatesCache.validity === validity) return reportStatesCache.states;
+    // Подробные статусы для изменённого объекта приходят вместе с замечаниями.
+    // Пока они не готовы, никакая старая проверка не объявляется действующей.
+    const pending = kind => reports.some(r => r.kind === kind) ? "stale" : "idle";
+    const states = validity ? routingReportStates(project, reports, false, validity) : {
+      geometry: pending("geometry"), topology: pending("topology"),
+      electrical: routingElectricalOverview(project, project.routingReports || []).outputState,
+    };
+    reportStatesCache = { project, reports, validity, states };
     return states;
   }
 
   function reportStateLabel(kind, status) {
-    if (kind === "electrical") return strings.routing.checkKinds.electrical + " · " + strings.routing.electricalNotRun;
-    return strings.routing.checkKinds[kind] + " · " + strings.routing.checkStates[status];
+    const label = kind === "electrical" ? strings.routingOutput.states[status] : strings.routing.checkStates[status];
+    return strings.routing.checkKinds[kind] + " · " + label;
   }
 
-  function syncRoutingReportStates(project, states = reportStatesOf(project)) {
-    if (!open) return;
+  function syncRoutingReportStates(project) {
+    if (!open || project !== getState().project) return;
+    const states = reportStatesOf(project);
     for (const kind of ["geometry", "topology", "electrical"]) {
       const line = drop.querySelector('[data-warnings-routing-state="' + kind + '"]');
       if (line) line.textContent = reportStateLabel(kind, states[kind]);
     }
+    const button = drop.querySelector("[data-warnings-routing-check]");
+    if (button) button.disabled = routingCheckPending === project;
+    const status = drop.querySelector("[data-warnings-routing-status]");
+    if (status) status.textContent = routingNotice;
   }
+  routingWorkspaceChecks.subscribe(syncRoutingReportStates);
 
-  // «Проверить трассы» — в фоне и с окном ожидания: отчёты перебирают все
-  // кабели секундами, и на главной нити окно ожидания замёрзло бы вместе с
-  // интерфейсом. После ответа обновляем только строки отчётов, а не весь
-  // список предупреждений.
   function runRoutingCheck() {
-    const state = getState();
-    if (!appAllows("checkRouting", state) || routingCheckPending) return;
-    const project = state.project;
-    if (!project) return;
-    routingCheckPending = true;
-    busyShow();
-    routingReportsRequest(project, result => {
-      routingCheckPending = false;
-      if (getState().project !== project) { busyHide(); return; }
-      if (result.error) {
-        // Поток недоступен — считаем здесь, как прежде.
-        setTimeout(() => {
-          try {
-            if (getState().project === project) {
-              routingWorkspaceChecks.run(project);
-              const reports = routingWorkspaceChecks.reports(project);
-              const states = routingWorkspaceChecks.reportStates(project);
-              reportStatesCache = { project, reports, states };
-              syncRoutingReportStates(project, states);
-            }
-          } finally {
-            busyHide();
-          }
-        }, 0);
-        return;
+    const state = getState(), project = state.project;
+    if (!project || !appAllows("checkRouting", state) || routingCheckPending === project) return;
+    routingCheckPending = project;
+    routingNotice = strings.routing.issueCheckPending;
+    syncRoutingReportStates(project);
+    routingRunChecks(project, () => getState().project === project && routingCheckPending === project, result => {
+      routingCheckPending = null;
+      routingNotice = result.error ? text("routing.issueCheckFailed", {message:result.error}) : result.cancelled ? strings.routing.issueCheckCancelled : "";
+      if (result.issues && !routingIssuesAvailable) {
+        model = warningsModel(project, checks.issues(project), result.issues);
+        routingIssuesAvailable = true;
+        renderToggle();
+        renderDrop();
       }
-      try {
-        const states = result.states || routingReportStates(project, result.reports);
-        routingWorkspaceChecks.adopt(project, result.reports, states);
-        const reports = routingWorkspaceChecks.reports(project);
-        reportStatesCache = { project, reports, states };
-        syncRoutingReportStates(project, states);
-      } finally {
-        busyHide();
-      }
+      syncRoutingReportStates(project);
     });
   }
 
@@ -894,6 +871,8 @@ function mountWarningsPanel(host, api) {
     if(state.project.routingVersion && appAllows("viewRouting",state)) {
       const routing=uiEl("div",{class:"warnings__section"});
       routing.append(uiButton(strings.routing.check,{class:"ui-btn ui-btn--wide",attrs:{"data-warnings-routing-check":""},on:{click:runRoutingCheck}}));
+      routing.querySelector("[data-warnings-routing-check]").disabled = routingCheckPending === state.project;
+      routing.append(uiEl("p",{class:"warnings__why",attrs:{role:"status","data-warnings-routing-status":""},text:routingNotice}));
       const reportStates=reportStatesOf(state.project);
       for(const kind of ["geometry","topology","electrical"])routing.append(uiEl("p",{class:"warnings__why",attrs:{"data-warnings-routing-state":kind},text:reportStateLabel(kind,reportStates[kind])}));
       for(const issue of model.routingIssues || [])routing.append(uiButton(text(issue.messageKey,issue.args),{class:"ui-btn ui-btn--wide routing-error",on:{click:()=>{
@@ -955,6 +934,9 @@ function mountWarningsPanel(host, api) {
     host.hidden = !shown;
     if (!shown && open) setOpen(false);
     if (modelProject !== project) {
+      routingCheckPending = null;
+      routingNotice = "";
+      routingIssuesAvailable = false;
       model = { total: null, level: "ask", groups: [], accepted: [], routingIssues: [] };
       renderToggle();
     }
@@ -971,8 +953,9 @@ function mountWarningsPanel(host, api) {
         // Проверка трасс — в потоке: счётчик сначала показывает «идёт
         // проверка», а список остальных предупреждений появляется сразу же.
         routingCheckRequest(project, null, result => {
-          if (token !== refreshToken || getState().project !== project) return;
-          model = warningsModel(project, checks.issues(project), result.error ? [] : result.issues || []);
+          if (getState().project !== project || routingIssuesAvailable && !result.issues) return;
+          routingIssuesAvailable = Boolean(result.issues);
+          model = warningsModel(project, checks.issues(project), result.issues || []);
           renderToggle();
           if (open) renderDrop();
         });

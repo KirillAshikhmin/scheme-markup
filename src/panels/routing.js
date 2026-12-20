@@ -30,8 +30,8 @@ import { routingEditPatch, routingAffectedCables } from "../routing/editing.js";
 import { routingPlanItems, drawRoutingPlan, hitRoutingPlan, routingPlanLegend, routingPlanLabels, layoutRoutingLabels, drawRoutingLabels } from "../routing/render.js";
 import { ROUTING_SYSTEM_ORDER, routingSystemPaint, routingSystemList, routingSystemText } from "../routing/systemStyle.js";
 import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry, routingLedGeometry, routingLedHostGeometry, routingLedHostStamp, routingLedPoint } from "../routing/geometry.js";
-import { routingCheckRequest, routingCheckCancel, routingCheckCached, routingReportsRequest } from "../routingCheckClient.js";
-import { busyShow, busyHide } from "./busy.js";
+import { routingCheckRequest, routingCheckCancel, routingCheckCached } from "../routingCheckClient.js";
+import { routingRunChecks } from "./routingJobs.js";
 import { routingSegmentLayout, routingLayoutOrderProposal, routingAutoLayout, routingAutoLayoutMap, routingLaidCablePaths, routingPreviewCabinetExits, routingPreviewBendProblems, routingPreviewRiserProblems } from "../routing/layout.js";
 import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingPlannerIssueGroups, routingIssueSummary, routingIssuePlanMarkers, routingClusterIssueMarkers, routingIssuePairLabel, routingFilterIssues, routingRoomIndex, routingCableInRoom, routingIssueRooms, routingSelectionCableIds, routingLineMarks } from "../routing/presentation.js";
 import { canvasCommit } from "../canvas.js";
@@ -1411,7 +1411,6 @@ function mountRouting(host, api) {
     const cached = routingCheckCached(project);
     if (cached) { checksProject = project; checksIssues = cached; return cached; }
     if (checksProject === project) return checksIssues;
-    if (checksPending) return null;
     checksProject = project; checksIssues = null; checksPending = true; checksCancelled = false;
     const token = ++checksToken;
     routingCheckRequest(project, null, result => {
@@ -1419,7 +1418,7 @@ function mountRouting(host, api) {
       // Отказ worker запоминаем для этой редакции. Сброс checksProject
       // запускал новый запрос из render, а синхронный отказ — новую render
       // до переполнения стека. Явная «Проверить» по-прежнему доступна.
-      if (result.error) { checksPending = false; render(); return; }
+      if (result.error || result.cancelled) { checksPending = false; render(); return; }
       checksIssues = result.issues; checksPending = false; render();
     });
     return null;
@@ -1433,10 +1432,14 @@ function mountRouting(host, api) {
     render();
   }
   function refreshView(source = getState().project) {
+    if (checksProject !== source) {
+      checksPending = false;
+      if (notice === words.issueCheckPending) notice = "";
+    }
     const canCheck = appAllows("checkRouting", getState());
-    const issues = canCheck ? ensureChecks(source) : null;
-    const ready = canCheck && checksProject === source && checksIssues;
-    return buildRoutingView(source,getState().routingSelection,{reports:routingReportsNow(),readonly:!canCheck,...(ready?{validateResults:checksIssues}:{}),...(canCheck&&!ready?{deferChecks:true}:{}),filters:{query,system,group,reserve:status,status:checkStatus,schemeId:floorFilter}});
+    if (canCheck) ensureChecks(source);
+    const ready = canCheck && checksProject === source && checksIssues && !checksPending;
+    return buildRoutingView(source,getState().routingSelection,{reports:routingReportsNow(),validity:routingWorkspaceChecks.validity(source),readonly:!canCheck,...(ready?{validateResults:checksIssues}:{}),...(canCheck&&!ready?{deferChecks:true,stopped:!checksPending}:{}),filters:{query,system,group,reserve:status,status:checkStatus,schemeId:floorFilter}});
   }
   function togglePane(name) { root.classList.remove("is-plan-only");root.dataset.pane = root.dataset.pane === name ? "" : name; }
   function runChecks() {
@@ -1446,42 +1449,12 @@ function mountRouting(host, api) {
     checksProject = project; checksIssues = null; checksPending = true; checksCancelled = false;
     const token = ++checksToken;
     notice = words.issueCheckPending;
-    busyShow();
     render();
-    // Отчёты («Проверить») считаются в потоке: перебор всех кабелей занимает
-    // секунды, и держать их на главной нити нельзя — окно ожидания тогда
-    // замёрзло бы вместе с интерфейсом. Замечания спрашиваются там же, в
-    // потоке проверок; окно уходит, когда готовы оба ответа.
-    let waiting = 2;
-    const finish = () => {
-      waiting -= 1;
-      if (waiting > 0) return;
-      busyHide();
-      if (token !== checksToken || checksCancelled || getState().project !== project) return;
+    routingRunChecks(project, () => token === checksToken && !checksCancelled && getState().project === project, result => {
+      checksPending = false;
+      checksIssues = result.issues || routingCheckCached(project);
+      notice = result.error ? text("routing.issueCheckFailed", {message:result.error}) : result.cancelled ? words.issueCheckCancelled : "";
       render();
-    };
-    routingReportsRequest(project, result => {
-      if (token !== checksToken || checksCancelled || getState().project !== project) { finish(); return; }
-      if (result.error) {
-        // Поток недоступен — считаем здесь, как прежде.
-        setTimeout(() => {
-          if (token !== checksToken || checksCancelled || getState().project !== project) { finish(); return; }
-          routingWorkspaceChecks.run(project);
-          checksPending = false; checksProject = null;
-          finish();
-        }, 0);
-        return;
-      }
-      routingWorkspaceChecks.adopt(project, result.reports, result.states);
-      checksPending = false; checksProject = null;
-      finish();
-    });
-    routingCheckRequest(project, null, result => {
-      if (token === checksToken && !checksCancelled && getState().project === project && !result.error) {
-        checksIssues = result.issues;
-        checksProject = project;
-      }
-      finish();
     });
   }
 
@@ -2223,6 +2196,9 @@ function mountRouting(host, api) {
   new MutationObserver(() => { if (getState().screen === "routing") render(); }).observe(document.getElementById("app"), { attributes: true, attributeFilter: ["class"] });
   simWatch(()=>{if(getState().screen==="routing" && display==="volume")paint();});
   volumeParamsWatch(()=>{volumeProject=null;if(getState().screen==="routing" && display==="volume")paint();});
+  routingWorkspaceChecks.subscribe(project => {
+    if (getState().project === project && !checksPending && getState().screen === "routing") render();
+  });
   document.addEventListener("routing-issue",event=>{if(getState().screen==="routing")focusIssue(event.detail);});
   subscribe((state, changed) => { if ("project" in changed || "screen" in changed || "schemeId" in changed) stopVolumeNavigation(); if (["project", "screen", "schemeId", "routingSelection", "layout", "measuring", "routingPlanShown", "drawingShown", "markLabelsShown"].some(key => key in changed)) render(changed); });
   render();
