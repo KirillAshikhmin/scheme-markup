@@ -8102,7 +8102,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5180353;
+    var PAGE_BYTES = 5208358;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -16615,7 +16615,32 @@ objectHide:"Скрыть с экрана: вещь уйдёт с чертежа 
 objectShow:"Показать на экране",
 mode:"Режим",
 modeSelect:"Выделение",
-modeSelectHint:"Выделять и двигать: вершина цепочки тянется за ручку, стена — за середину, проём — вдоль своей стены",
+modeSelectHint:"Выделять и двигать: вершина цепочки тянется за ручку, стена — за середину, проём — вдоль своей стены. Ctrl/Cmd добавляет элементы в выбор",
+selectBox:"Рамка",
+selectBoxHint:"Включить рамочное выделение стен, проёмов и вещей; Ctrl/Cmd-рамка добавляет или исключает элементы. Shift или средняя кнопка — панорама",
+groupCount:"Выбрано: {walls} стен, {openings} проёмов, {objects} вещей",
+groupPropertiesTitle:"Свойства выбранного на чертеже",
+groupPropertiesHint:"Отметьте только нужные поля. Правка действует на указанное рядом число стен, проёмов или вещей, остальные параметры сохранятся. При ошибке не применяется ничего. Длина стены и ручки геометрии остаются в одиночной карточке.",
+groupField:"{label} · элементов: {count}",
+groupKind_wall:"Стены",
+groupKind_opening:"Проёмы",
+groupKind_object:"Вещи",
+groupOpeningKind:"Вид проёма",
+groupHinge:"Петли",
+groupSwing:"Открывание",
+groupYes:"Да",
+groupNo:"Нет",
+groupNotSet:"Не задано",
+groupInherited:"Пусто — без своей высоты, по помещению",
+groupColorHint:"#RRGGBB; пусто — снять свой цвет",
+groupEditHistory:"общие свойства элементов чертежа",
+groupMoveHistory:"перенос группы чертежа",
+groupRemoveHistory:"удаление группы чертежа",
+groupRemoveTitle:"Удалить выбранное на чертеже?",
+groupRemoveAsk:"Выбрано элементов: {count}. Вместе со стенами уйдут ещё не выбранные проёмы: {openings}. Всю операцию можно отменить одним Ctrl/Cmd+Z.",
+groupDetachHint:"Связанные метки останутся на своих прежних сохранённых местах; связь с удалёнными вещами снимется.",
+groupEmpty:"Группа не содержит элементов",
+groupMountingInvalid:"Одну из выбранных вещей нельзя перенести: проверьте её монтажную посадку. Группа осталась на месте.",
 modeAdd:"Добавление",
 anchorPickHint:
 "Щёлкните по чертежу: туда встанет точка привязки. Притянется к углу чертежа, а дальше от углов — к узлу сетки; Alt поставит миллиметр под курсором. Esc — передумать",
@@ -29913,7 +29938,10 @@ if(!SCHEME_OBJECT_SHAPES.includes(shape))throw modelError("schemeObjectShapeUnkn
 if(Object.prototype.hasOwnProperty.call(patch,"kindId")&& !findSchemeObjectKind(project,patch.kindId)){
 throw modelError("schemeObjectKindNotFound");
 }
+const {catalogKey:oldCatalog,kindId:oldKind,pointsMm:oldPoints,atMm:oldAt,
+widthMm:oldWidth,depthMm:oldDepth,turnDeg:oldTurn,mirror:oldMirror,colors:oldColors,...retained}=current;
 const next = {
+...retained,
 id:current.id,
 schemeId:current.schemeId,
 ...schemeObjectNaming(current,patch),
@@ -30013,6 +30041,140 @@ object.shape === "polyline"
 ? { pointsMm:(object.pointsMm ||[]).map((point)=>({ x:Number(point.x)+ dx,y:Number(point.y)+ dy }))}
 :{ atMm:{ x:Number(object.atMm.x)+ dx,y:Number(object.atMm.y)+ dy } };
 return updateSchemeObject(project,objectId,patch);
+}
+function moveDrawingSelection(project,selection,deltaMm){
+const dx = Math.round(Number(deltaMm && deltaMm.x)|| 0);
+const dy = Math.round(Number(deltaMm && deltaMm.y)|| 0);
+if(!dx && !dy)return { project,moved:0 };
+const chosen = new Set((selection ||[]).map((item)=> item.kind + ":" + item.id));
+let next = project;
+let moved = 0;
+for(const wall of wallsOf(project))if(chosen.has("wall:" + wall.id)){
+const current = findWall(next,wall.id);
+if(!current)continue;
+next = updateWall(next,wall.id,{ aMm:{ x:current.aMm.x + dx,y:current.aMm.y + dy },bMm:{ x:current.bMm.x + dx,y:current.bMm.y + dy } }).project;
+moved += 1;
+}
+const openingMoves =[];
+for(const opening of openingsOf(project))if(chosen.has("opening:" + opening.id)&& !chosen.has("wall:" + opening.wallId)){
+const wall = findWall(next,opening.wallId);
+if(!wall)continue;
+const length = wallLengthMm(wall);
+const projection = length ?((wall.bMm.x - wall.aMm.x)* dx +(wall.bMm.y - wall.aMm.y)* dy)/ length:0;
+const siblings = openingsInWall(project,opening.wallId).filter((item)=>chosen.has("opening:"+item.id));
+const lower = -Math.min(...siblings.map((item)=>item.atMm));
+const upper = length-Math.max(...siblings.map((item)=>item.atMm+item.widthMm));
+const atMm = opening.atMm + Math.max(lower,Math.min(upper,Math.round(projection)));
+if(atMm !== opening.atMm){
+openingMoves.push({ id:opening.id,patch:{ atMm } });
+moved += 1;
+}
+}
+next = drawingOpeningBatch(next,openingMoves);
+for(const object of schemeObjectsOf(project))if(chosen.has("object:" + object.id)){
+if(drawingSelectionHostMoves(project,object,chosen)){ moved += 1;continue;}
+const result = moveSchemeObject(next,object.id,{ x:dx,y:dy });
+if(result.project === next || result.problems?.length)throw new Error(strings.workshop.groupMountingInvalid);
+next = result.project;
+moved += 1;
+}
+return { project:next,moved };
+}
+function drawingSelectionHostMoves(project,object,chosen,seen = new Set()){
+if(seen.has(object.id))return false;
+seen.add(object.id);
+const host=object.mounting?.host;
+if(!host)return false;
+if(host.kind==="wall")return chosen.has("wall:"+host.id);
+if(host.kind==="opening"){
+const opening=findOpening(project,host.id);
+return chosen.has("opening:"+host.id)||Boolean(opening&&chosen.has("wall:"+opening.wallId));
+}
+if(host.kind==="objectSection"){
+if(chosen.has("object:"+host.id))return true;
+const parent=findSchemeObject(project,host.id);
+return Boolean(parent&&drawingSelectionHostMoves(project,parent,chosen,seen));
+}
+return false;
+}
+function drawingOpeningBatch(project,changes){
+if(!changes.length)return project;
+const ids = new Set(changes.map((change)=> change.id));
+const originals = openingsOf(project);
+const replacements = new Map();
+for(const change of changes){
+const isolated = withProject(project,{ openings:originals.filter((opening)=> !ids.has(opening.id)|| opening.id === change.id)});
+replacements.set(change.id,updateOpening(isolated,change.id,change.patch).opening);
+}
+const openings = originals.map((opening)=> replacements.get(opening.id)|| opening);
+const candidate = withProject(project,{ openings });
+for(const opening of replacements.values())checkOpeningFree(candidate,opening);
+return candidate;
+}
+function updateDrawingSelection(project,selection,patches = {}){
+const chosen = new Set((selection ||[]).map((item)=> item.kind + ":" + item.id));
+let next = project;
+const wallPatch = patches.wall || {};
+for(const wall of wallsOf(project))if(chosen.has("wall:" + wall.id)){
+if(Object.hasOwn(wallPatch,"lengthMm"))next = setWallLength(next,wall.id,wallPatch.lengthMm).project;
+if(Object.hasOwn(wallPatch,"thicknessMm"))next = setWallThickness(next,wall.id,wallPatch.thicknessMm).project;
+if(Object.hasOwn(wallPatch,"anchor"))next = setWallThicknessAnchor(next,wall.id,wallPatch.anchor).project;
+if(Object.hasOwn(wallPatch,"glass"))next = setWallGlass(next,wall.id,wallPatch.glass).project;
+for(const side of WALL_PAINT_SIDES)if(Object.hasOwn(wallPatch,"paint_" + side))next = setWallPaint(next,wall.id,side,wallPatch["paint_" + side]).project;
+}
+if(Object.hasOwn(wallPatch,"heightMm")){
+const height = wallHeightValueMm(wallPatch.heightMm);
+const walls = wallsOf(next).map((wall)=> {
+if(!chosen.has("wall:"+wall.id)|| wallOwnHeightMm(wall)=== height)return wall;
+const {heightMm:dropped,...rest}=wall;
+return height === null ? rest:{...wall,heightMm:height};
+});
+if(walls.some((wall,index)=>wall!==wallsOf(next)[index]))next=withProject(next,{walls});
+}
+if(patches.opening && Object.keys(patches.opening).length){
+const changes = openingsOf(next).filter((opening)=> chosen.has("opening:" + opening.id)).map((opening)=> {
+const patch = { ...patches.opening };
+const kind=Object.hasOwn(patch,"kind")?patch.kind:opening.kind;
+if(!openingHasLeaf(kind)){ delete patch.hinge;delete patch.swing;}
+if(!openingCanGlaze(kind))delete patch.glazed;
+return { id:opening.id,patch };
+});
+if(changes.length)next = drawingOpeningBatch(next,changes);
+}
+if(Object.hasOwn(wallPatch,"heightMm"))for(const wall of wallsOf(next))if(chosen.has("wall:"+wall.id)){
+for(const opening of openingsInWall(next,wall.id))checkOpeningHeight(next,wall,opening);
+}
+if(patches.object)for(const object of schemeObjectsOf(next))if(chosen.has("object:" + object.id)){
+const patch = { ...patches.object };
+if(schemeObjectMountOf(project,object)=== "ceiling"){
+delete patch.heightAboveFloorMm;
+if(Object.hasOwn(patch,"dropMm"))patch.heightAboveFloorMm=patch.dropMm;
+}
+delete patch.dropMm;
+if(object.mounting){ delete patch.heightAboveFloorMm;delete patch.turnDeg;}
+for(const part of SCHEME_OBJECT_COLOR_PARTS)delete patch["color_" + part];
+if(object.shape === "polyline"){ delete patch.widthMm;delete patch.turnDeg;delete patch.mirror;}
+if(Object.keys(patch).length)next = updateSchemeObject(next,object.id,patch).project;
+for(const part of SCHEME_OBJECT_COLOR_PARTS)if(Object.hasOwn(patches.object,"color_" + part))next = setSchemeObjectColor(next,object.id,part,patches.object["color_" + part]).project;
+}
+return { project:next,changed:next !== project };
+}
+function deleteDrawingSelection(project,selection,options = {}){
+const chosen = new Set((selection ||[]).map((item)=> item.kind + ":" + item.id));
+const confirmations =[];
+if(!options.confirmPlacement)for(const object of schemeObjectsOf(project))if(chosen.has("object:" + object.id)){
+const result = deleteSchemeObject(project,object.id);
+if(result.needsPlacementConfirmation)confirmations.push({objectId:object.id,placementBefore:result.placementBefore,placementAfter:result.placementAfter});
+}
+if(confirmations.length)return {project,removed:0,needsPlacementConfirmation:true,confirmations};
+let next = project;
+let removed = 0;
+for(const wall of wallsOf(project))if(chosen.has("wall:" + wall.id)&& findWall(next,wall.id)){ next = deleteWall(next,wall.id).project;removed += 1;}
+for(const opening of openingsOf(project))if(chosen.has("opening:" + opening.id)&& findOpening(next,opening.id)){ next = deleteOpening(next,opening.id).project;removed += 1;}
+for(const object of schemeObjectsOf(project))if(chosen.has("object:" + object.id)&& findSchemeObject(next,object.id)){
+next = deleteSchemeObject(next,object.id,{confirmPlacement:true}).project;removed += 1;
+}
+return { project:next,removed,needsPlacementConfirmation:false };
 }
 function deleteSchemeObject(project,objectId,options={}){
 const object = findSchemeObject(project,objectId);
@@ -79488,6 +79650,99 @@ flush:async()=> { await ready;await writing;},
 };
 }
 
+function drawingSelectionKey(item){ return item.kind + ":" + item.id;}
+function drawingSelectionToggle(selected,hits){
+const entries =[...(selected ||[]),...(hits ||[])].filter((item)=> item &&["wall","opening","object"].includes(item.kind));
+const byKey = new Map(entries.map((item)=>[drawingSelectionKey(item),item]));
+return markSelectionToggle((selected ||[]).filter((item)=> item.kind !== "outline").map(drawingSelectionKey),(hits ||[]).map(drawingSelectionKey)).map((key)=> byKey.get(key));
+}
+function drawingSelectionSubjects(project,schemeId,options = {}){
+const result =[];
+if(options.walls !== false)for(const wall of wallsOnScheme(project,schemeId)){
+result.push({ kind:"wall",id:wall.id });
+for(const opening of openingsInWall(project,wall.id))result.push({ kind:"opening",id:opening.id });
+}
+const hidden = new Set(options.hiddenObjectIds ||[]);
+if(options.objects !== false)for(const object of schemeObjectsOnScheme(project,schemeId)){
+if(!hidden.has(object.id))result.push({ kind:"object",id:object.id });
+}
+return result;
+}
+function drawingSelectionBand(a,b,width){
+const dx = b.x - a.x,dy = b.y - a.y,length = Math.hypot(dx,dy);
+const nx = length ? -dy / length * width / 2:0,ny = length ? dx / length * width / 2:0;
+return[{x:a.x+nx,y:a.y+ny},{x:b.x+nx,y:b.y+ny},{x:b.x-nx,y:b.y-ny},{x:a.x-nx,y:a.y-ny}];
+}
+function drawingSelectionPolygons(project,item){
+if(item.kind === "wall"){
+const wall = findWall(project,item.id);
+if(!wall)return[];
+const body = wallBodyGeometry(wall);
+return[drawingSelectionBand(body.aMm,body.bMm,wall.thicknessMm)];
+}
+if(item.kind === "opening"){
+const opening =(project.openings ||[]).find((entry)=> entry.id === item.id);
+const wall = opening && findWall(project,opening.wallId);
+const body = wall && wallBodyGeometry(wall),vector = body && wallVectors(body);
+if(!vector)return[];
+const point =(at)=>({x:body.aMm.x+vector.u.x*at,y:body.aMm.y+vector.u.y*at});
+return[drawingSelectionBand(point(opening.atMm),point(opening.atMm+opening.widthMm),wall.thicknessMm)];
+}
+const source =(project.schemeObjects ||[]).find((entry)=> entry.id === item.id);
+if(!source)return[];
+const object = effectiveSchemeObject(project,source);
+if(object.shape !== "polyline")return[schemeObjectCorners(object)];
+return(object.pointsMm ||[]).slice(1).map((point,index)=> drawingSelectionBand(object.pointsMm[index],point,object.depthMm));
+}
+function drawingSelectionPolygonHit(points,rect){
+if(!points.length)return false;
+if(points.some((point,index)=> markSelectionSegment(point,points[(index+1)%points.length],rect)))return true;
+const p = {x:rect.x,y:rect.y};
+let inside = false;
+for(let i=0,j=points.length-1;i<points.length;j=i++){
+const a=points[i],b=points[j];
+if((a.y>p.y)!==(b.y>p.y)&& p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)inside=!inside;
+}
+return inside;
+}
+function drawingSelectionInRect(project,schemeId,view,box,options = {}){
+const rect = markSelectionBox(box);
+if(!rect || !rect.width || !rect.height)return[];
+const screen =(point)=>({x:point.x*view.zoom+view.offsetX,y:point.y*view.zoom+view.offsetY});
+return drawingSelectionSubjects(project,schemeId,options).filter((item)=>
+drawingSelectionPolygons(project,item).some((polygon)=> drawingSelectionPolygonHit(polygon.map(screen),rect)));
+}
+function drawingSelectionProperties(project,selection){
+const chosen = new Set((selection ||[]).map(drawingSelectionKey));
+const groups = { wall:(project.walls ||[]).filter((item)=> chosen.has("wall:"+item.id)),opening:(project.openings ||[]).filter((item)=> chosen.has("opening:"+item.id)),object:(project.schemeObjects ||[]).filter((item)=> chosen.has("object:"+item.id))};
+const fields =[];
+const add =(kind,key,label,read,options = {})=> {
+const items = groups[kind].filter(options.applies ||(()=> true));
+if(!items.length)return;
+const values = items.map(read),mixed = values.some((value)=> value !== values[0]);
+fields.push({kind,key,label,count:items.length,value:mixed?null:values[0],mixed,...options});
+};
+add("wall","thicknessMm",strings.workshop.thickness,(wall)=>wall.thicknessMm);
+add("wall","anchor",strings.workshop.wallAnchor,wallThicknessAnchorOf,{choices:[["center",strings.workshop.wallAnchorCenter],["left",strings.elevation.side_left],["right",strings.elevation.side_right]]});
+add("wall","heightMm",strings.workshop.wallHeight,wallOwnHeightMm,{nullable:true});
+add("wall","glass",strings.workshop.wallGlass,wallGlassOf,{boolean:true});
+for(const side of["left","right"])add("wall","paint_"+side,strings.workshop.paint+" · "+strings.elevation["side_"+side],(wall)=>wallPaintOf(wall,side),{color:true,nullable:true});
+add("opening","kind",strings.workshop.groupOpeningKind,(opening)=>opening.kind,{choices:OPENING_KINDS.map((kind)=>[kind,openingTitle({kind})])});
+for(const[key,label]of[["widthMm","openingWidth"],["heightMm","openingHeight"],["heightAboveFloorMm","openingFloor"],["atMm","openingAt"]])add("opening",key,strings.workshop[label],(opening)=>opening[key]);
+add("opening","glazed",strings.workshop.openingGlazed,(opening)=>openingGlazed(opening),{boolean:true,applies:(opening)=>openingCanGlaze(opening.kind)});
+add("opening","hinge",strings.workshop.groupHinge,(opening)=>opening.hinge,{choices:OPENING_HINGES.map((key)=>[key,strings.openingHinges[key]]),applies:(opening)=>openingHasLeaf(opening.kind)});
+add("opening","swing",strings.workshop.groupSwing,(opening)=>opening.swing,{choices:OPENING_SWINGS.map((key)=>[key,strings.openingSwings[key]]),applies:(opening)=>openingHasLeaf(opening.kind)});
+add("object","catalogKey",strings.workshop.objectChange,(object)=>schemeObjectKeyOf(project,object),{choices:objectCatalogInOrder().map((entry)=>[entry.key,entry.name])});
+add("object","widthMm",strings.workshop.objectWidth,(object)=>object.widthMm,{applies:(object)=>object.shape!=="polyline"});
+add("object","depthMm",strings.workshop.objectDepth,(object)=>object.depthMm);
+add("object","turnDeg",strings.workshop.objectTurn,(object)=>object.turnDeg||0,{applies:(object)=>object.shape!=="polyline" && !object.mounting});
+add("object","heightMm",strings.workshop.objectHeight,(object)=>object.heightMm??null,{nullable:true});
+add("object","heightAboveFloorMm",strings.workshop.objectFloor,(object)=>object.heightAboveFloorMm||0,{applies:(object)=>!object.mounting && schemeObjectMountOf(project,object)!=="ceiling"});
+add("object","dropMm",strings.workshop.objectDrop,(object)=>object.heightAboveFloorMm||0,{applies:(object)=>!object.mounting && schemeObjectMountOf(project,object)==="ceiling"});
+for(const part of["main","second"])add("object","color_"+part,strings.workshop["objectColor_"+part],(object)=>schemeObjectColors(object)[part],{color:true,nullable:true});
+return fields;
+}
+
 const FPS_WINDOW_MS = 1000;
 const FPS_GAP_MS = 250;
 function fpsMeterOn(search = "",hash = ""){
@@ -108048,6 +108303,7 @@ const WORKSHOP_OVERLAY_ALPHA = 0.45;
 function createWorkshop({ api,hosts }){
 const { getState,setState,notify,subscribe } = api;
 let schemeId = getState().schemeId;
+let workshopProjectId = getState().project.id;
 if(!findScheme(getState().project,schemeId))return null;
 let tool = workshopInitialTool(getState().project,schemeId);
 let view = { zoom:1,offsetX:0,offsetY:0 };
@@ -108055,6 +108311,11 @@ let fitted = false;
 let placeStamp = 0;
 let draft = null;
 let selected = null;
+let selectedItems =[];
+let boxMode = false;
+let selectionSync = false;
+let spacePan = false;
+let selectionBox = null;
 let ghost = null;
 let objectGhost = null;
 let anchorPick = null;
@@ -108105,12 +108366,24 @@ const stage = uiEl("div",{ class:"workshop__stage",attrs:{ tabindex:"-1" } },[no
 const ctx = node.getContext ? node.getContext("2d"):null;
 const selectButton = uiButton(strings.workshop.modeSelect,{
 title:strings.workshop.modeSelectHint,
-on:{ click:()=> setMode("select")},
+on:{ click:()=> { boxMode = false;setMode("select");sync();} },
 });
 const addButton = uiButton(strings.workshop.modeAdd,{
 title:strings.workshop.modeAddHint,
 on:{ click:()=> setMode("add")},
 });
+const boxButton = uiButton(strings.workshop.selectBox,{
+title:strings.workshop.selectBoxHint,
+on:{ click:()=> { const next = !boxMode;setMode("select");boxMode = next;sync();} },
+});
+const groupStatus = uiEl("p",{ class:"workshop__note" });
+const groupProperties = uiButton(strings.selectionEdit.open,{ on:{ click:()=> openDrawingGroupProperties()} });
+const groupRemove = uiButton(strings.workshop.remove,{
+class:"ui-btn ui-btn--danger ui-btn--wide",
+on:{ click:()=> removeGroup()},
+});
+const groupPanel = uiEl("div",{ class:"workshop__group ui-fields" },[groupStatus,groupRemove]);
+groupPanel.hidden = true;
 const hintPlate = createFieldPlate({ side:"left",setting:WORKSHOP_HINT_SETTING,collapsed:true });
 const summaryPlate = createFieldPlate({ side:"right",setting:WORKSHOP_SUMMARY_SETTING,collapsed:true });
 const addIcon = uiEl("span",{ class:"workshop__thingIcon" });
@@ -108359,11 +108632,11 @@ uiEl("div",{ class:"workshop__panel" },[
 uiEl("p",{ class:"workshop__toolsLabel",text:strings.workshop.adding }),
 addPlate,
 uiEl("p",{ class:"workshop__toolsLabel",text:strings.workshop.mode }),
-uiEl("div",{ class:"workshop__tools" },[selectButton,addButton]),
+uiEl("div",{ class:"workshop__tools" },[selectButton,boxButton,addButton,groupProperties]),
 modeNote,
 ]),
 );
-hosts.walls.replaceChildren(wallsList,wallsFoot);
+hosts.walls.replaceChildren(groupPanel,wallsList,wallsFoot);
 hosts.openings.replaceChildren(openingsList);
 hosts.objects.replaceChildren(objectsList);
 const listSpecs = {
@@ -108584,22 +108857,105 @@ objectGhost = null;
 press = null;
 clearBad();
 selected = null;
+selectedItems =[];
+boxMode = false;
+drag = null;
+selectionBox = null;
 splitPick = null;
 tool = next;
 if(getState().selectedWallId)setState({ selectedWallId:null });
 sync();
 }
 function select(next){
-const same = Boolean(selected)=== Boolean(next)&&(!next ||(selected.kind === next.kind && selected.id === next.id));
-if(same)return;
-clearBad();
-selected = next;
-if(next && next.kind !== "outline" &&(getState().selectedOutlineId || getState().inspectorRoomId)){
-setState({ selectedOutlineId:null,inspectorRoomId:null,editPathId:null });
+selectMany(next ?[next]:[]);
 }
-if(splitPick && !(next && next.kind === "wall" && next.id === splitPick.wallId))splitPick = null;
-const wallId = next && next.kind === "wall" ? next.id:null;
-if(getState().selectedWallId !== wallId)setState({ selectedWallId:wallId });
+function pickForSelection(pointMm,handles = true){
+const source = layerOn("drawingShown")? project():{...project(),walls:[]};
+const hidden = getState().objectsShown === false ? schemeObjectsOnScheme(project(),schemeId).map((object)=>object.id):hiddenObjects();
+return workshopPick(source,schemeId,pointMm,view,handles?selected:null,hidden);
+}
+function selectionOptions(){
+return { walls:layerOn("drawingShown"),objects:getState().objectsShown !== false,hiddenObjectIds:getState().hiddenObjectIds };
+}
+function selectMany(items){
+const onlyOutline = items.length === 1 && items[0].kind === "outline";
+const visible = new Set(drawingSelectionSubjects(project(),schemeId,selectionOptions()).map(drawingSelectionKey));
+selectedItems =[...new Map((items ||[]).filter((item)=> onlyOutline || visible.has(drawingSelectionKey(item))).map((item)=>[drawingSelectionKey(item),{kind:item.kind,id:item.id}])).values()];
+selected = selectedItems.length === 1 ? selectedItems[0]:null;
+clearBad();
+if(!onlyOutline && selectedItems.length){
+if(getState().selectedOutlineId || getState().inspectorRoomId)setState({ selectedOutlineId:null,inspectorRoomId:null,editPathId:null });
+}
+if(splitPick && !(selected && selected.kind === "wall" && selected.id === splitPick.wallId))splitPick = null;
+const wallId = selected && selected.kind === "wall" ? selected.id:null;
+selectionSync = true;
+try { if(getState().selectedWallId !== wallId)setState({ selectedWallId:wallId });}
+finally { selectionSync = false;}
+sync();
+}
+function toggleSelection(item){
+if(item)selectMany(drawingSelectionToggle(selectedItems,[item]));
+}
+function openDrawingGroupProperties(){
+if(selectedItems.length < 2)return;
+const before = project(),targets = selectedItems.map((item)=>({...item}));
+const fields = drawingSelectionProperties(before,targets);
+const bad = uiBadLine();
+const controls =[];
+const sections =["wall","opening","object"].map((kind)=> {
+const rows = fields.filter((field)=> field.kind === kind).map((field)=> {
+const checked = uiEl("input",{type:"checkbox",attrs:{"aria-label":strings.selectionEdit.changed+" · "+field.label}});
+let input;
+if(field.choices || field.boolean){
+const choices = field.boolean ?[["true",strings.workshop.groupYes],["false",strings.workshop.groupNo]]:field.choices;
+input = uiEl("select",{class:"ui-select"},[uiEl("option",{value:"",text:field.mixed?strings.selectionEdit.mixed:strings.workshop.groupNotSet,disabled:true}),...choices.map(([value,label])=>uiEl("option",{value:String(value),text:label}))]);
+input.value = field.mixed || field.value == null ? "":String(field.value);
+} else {
+input = field.color ? uiEl("input",{class:"ui-input",type:"text"}):uiNumber(0,DRAWING_MM_MAX);
+input.value = field.mixed || field.value == null ? "":String(field.value);
+input.placeholder = field.mixed ? strings.selectionEdit.mixed:field.color ? strings.workshop.groupColorHint:field.nullable ? strings.workshop.groupInherited:"";
+}
+input.setAttribute("data-drawing-property",kind+"."+field.key);
+input.addEventListener("input",()=>{checked.checked=true;});
+input.addEventListener("change",()=>{checked.checked=true;});
+const title = text("workshop.groupField",{label:field.label,count:field.count});
+controls.push({field,input,checked});
+return uiEl("div",{class:"ui-fields"},[uiEl("label",{class:"ui-check"},[checked,uiEl("span",{text:title})]),input,
+...(field.mixed ?[uiEl("p",{class:"workshop__note",text:strings.selectionEdit.mixed})]:[]),
+...(field.nullable ?[uiEl("p",{class:"workshop__note",text:field.color?strings.workshop.groupColorHint:strings.workshop.groupInherited})]:[])]);
+});
+return rows.length ? uiEl("section",{class:"ui-fields"},[uiEl("h3",{text:strings.workshop["groupKind_"+kind]}),...rows]):null;
+}).filter(Boolean);
+let modal;
+modal = uiModal({
+title:strings.workshop.groupPropertiesTitle,
+body:uiEl("div",{class:"ui-fields"},[uiEl("p",{text:strings.workshop.groupPropertiesHint}),...sections,bad]),
+actions:[uiButton(strings.dialog.cancel,{on:{click:()=>modal.close()}}),uiButton(strings.selectionEdit.apply,{class:"ui-btn ui-btn--accent",on:{click:()=>{
+if(project()!== before || JSON.stringify(targets)!== JSON.stringify(selectedItems)){ bad.textContent=strings.selectionEdit.stale;return;}
+const patches = {};
+for(const {field,input,checked} of controls)if(checked.checked){
+let value=input.value;
+if(field.boolean){ if(!value){ bad.textContent=strings.selectionEdit.mixed;return;} value=value==="true";}
+if(field.choices && !value){ bad.textContent=strings.selectionEdit.mixed;return;}
+(patches[field.kind]||= {})[field.key]=value;
+}
+try { const result=updateDrawingSelection(before,targets,patches);if(result.changed)commit(result.project,strings.workshop.groupEditHistory);modal.close();}
+catch(error){bad.textContent=error.message||String(error);}
+}}})],
+});
+}
+async function removeGroup(){
+if(selectedItems.length < 2)return;
+const before=project(),targets=selectedItems.map((item)=>({...item}));
+try {
+const offer=deleteDrawingSelection(before,targets);
+const implicit=(before.openings||[]).filter((opening)=>targets.some((item)=>item.kind==="wall"&&item.id===opening.wallId)&&!targets.some((item)=>item.kind==="opening"&&item.id===opening.id)).length;
+const agreed=await uiConfirm({title:strings.workshop.groupRemoveTitle,message:text("workshop.groupRemoveAsk",{count:targets.length,openings:implicit})+(offer.needsPlacementConfirmation?"\n"+offer.confirmations.map((item)=>schemeObjectNameOf(before,findSchemeObject(before,item.objectId))+": "+mountingDetachMessage(item.placementBefore,item.placementAfter)).join("\n"):""),confirmLabel:strings.workshop.remove});
+if(!agreed)return;
+if(project()!==before||JSON.stringify(targets)!==JSON.stringify(selectedItems)){fail(new Error(strings.selectionEdit.stale));return;}
+const result=offer.needsPlacementConfirmation?deleteDrawingSelection(before,targets,{confirmPlacement:true}):offer;
+if(result.removed){selectMany([]);commit(result.project,strings.workshop.groupRemoveHistory);}
+} catch(error){fail(error);}
 sync();
 }
 function clearBad(){
@@ -108830,6 +109186,7 @@ settleDraft();
 splitPick = null;
 anchorPick = null;
 selected = null;
+selectedItems=[];boxMode=false;drag=null;selectionBox=null;
 hover = null;
 hoverHandle = null;
 slopeMode = { draft:null,chosen:null };
@@ -109621,13 +109978,21 @@ if(fingers.size > 2)return;
 if(event.button !== 0 && event.button !== 1)return;
 event.preventDefault();
 if(typeof stage.focus === "function")stage.focus({ preventScroll:true });
-if(event.button === 1 || event.shiftKey){
+if(event.button === 1 || event.shiftKey || spacePan){
 pan = { x:event.clientX,y:event.clientY };
 syncCursor();
 return;
 }
 if(slopeMode && !slopeMode.draft && !measuring()&& grabSlopeHandle(event))return;
 if(tool === "edit" && !["room",CANVAS_MODE_ROOM_TRACE].includes(getState().mode)&& !anchorPick && !splitPick && !slopeMode && !measuring()){
+const boxPick = event.pointerType !== "touch" && boxMode ? pickForSelection(mmOf(event),false):null;
+const boxSubject = workshopSelectionOf(boxPick);
+const selectedHit = boxSubject && selectedItems.some((item)=>drawingSelectionKey(item)===drawingSelectionKey(boxSubject));
+if(event.pointerType !== "touch" && boxMode && !selectedHit && onField(event)){
+const at=pointOf(event);
+drag={kind:"selectionBox",start:at,end:at,toggle:event.ctrlKey||event.metaKey,moved:false,event,before:project(),selected:[...selectedItems]};
+selectionBox=drag;redraw();return;
+}
 const state = getState();
 const outline = state.drawingRoomsShown !== false && state.selectedOutlineId && state.editPathId === state.selectedOutlineId
 ? findOutline(project(),state.selectedOutlineId):null;
@@ -109652,7 +110017,7 @@ drag = { kind:"outlineEdge",start:{ x:event.clientX,y:event.clientY,touch:event.
 return;
 }
 }
-const pick = workshopPick(project(),schemeId,mmOf(event),view,selected,hiddenObjects());
+const pick = pickForSelection(mmOf(event));
 if(pick){
 grab(pick,event);
 return;
@@ -109661,13 +110026,16 @@ return;
 press = { x:event.clientX,y:event.clientY,touch:event.pointerType === "touch" };
 });
 function grab(pick,event){
-if(pick.kind === "hinge" || pick.kind === "swing"){
-flipDoor(pick.kind);
+const subject = pick.kind === "hinge" || pick.kind === "swing" ? {kind:"opening",id:pick.id}:workshopSelectionOf(pick);
+if(event.ctrlKey || event.metaKey){
+toggleSelection(subject);
 return;
 }
-select(workshopSelectionOf(pick));
+if(pick.kind === "hinge" || pick.kind === "swing"){ flipDoor(pick.kind);return;}
+const inGroup = selectedItems.length > 1 && selectedItems.some((item)=> item.kind === subject.kind && item.id === subject.id);
+if(!inGroup)select(subject);
 drag = {
-kind:pick.kind,
+kind:inGroup ? "group":pick.kind,
 id:pick.id,
 wallId:pick.wallId,
 atMm:pick.atMm,
@@ -109676,6 +110044,8 @@ startMm:mmOf(event),
 start:{ x:event.clientX,y:event.clientY,touch:event.pointerType === "touch" },
 moved:false,
 };
+drag.before = project();
+if(inGroup)drag.selection =[...selectedItems];
 if(pick.kind === "object")drag.anchorMm = workshopMoveAnchorMm(findSchemeObject(project(),pick.id));
 if(pick.kind === "wall")drag.anchorMm = workshopMoveAnchorMm(findWall(project(),pick.id));
 if(pick.kind === "objectHandle"){
@@ -109841,6 +110211,7 @@ canvasCommit(project(),after,strings.history.outlineVertexAdd,{ patch:{ selected
 return;
 }
 if(tool === "edit"){
+if(selectedItems.length>1 || boxMode)return;
 dropObjectVertex(event);
 return;
 }
@@ -109915,7 +110286,8 @@ pan = { x:event.clientX,y:event.clientY };
 return;
 }
 if(drag){
-if(!drag.moved && !workshopHandMoved(drag.start,{ x:event.clientX,y:event.clientY }))return;
+const start=drag.kind==="selectionBox"?{x:drag.event.clientX,y:drag.event.clientY}:drag.start;
+if(!drag.moved && !workshopHandMoved(start,{ x:event.clientX,y:event.clientY }))return;
 drag.moved = true;
 dragTo(event);
 return;
@@ -109988,7 +110360,7 @@ objectGhost = next ? { pointMm:next,free:Boolean(event.altKey)}:null;
 if(markCorner(snap ? snap.corner:null)|| moved)redraw();
 return;
 }
-const pick = workshopPick(project(),schemeId,mmOf(event),view,selected,hiddenObjects());
+const pick = pickForSelection(mmOf(event));
 const handle = pick && pick.kind === "objectHandle" ? pick.handle:null;
 const next = pick ? pick.kind + ":" + pick.id + ":" +(handle ? handle.kind + handle.index:""):null;
 if(next !== hover){
@@ -110003,6 +110375,13 @@ redraw();
 }
 }
 function dragTo(event){
+if(drag.kind === "selectionBox"){
+drag.end = pointOf(event);
+drag.moved = true;
+selectionBox = drag;
+redraw();
+return;
+}
 if(drag.kind === "outlineEdge")return;
 if(drag.kind === "outlineVertex"){
 drag.toMm = mmOf(event);
@@ -110048,6 +110427,15 @@ view,
 { free:event.altKey,gridMm:gridMm(),gridSnap:gridSnap()},
 ).point;
 }
+redraw();
+return;
+}
+if(drag.kind === "group"){
+const snap = workshopMoveDeltaMm(drag.anchorMm || drag.startMm,drag.startMm,mmOf(event),view,{free:event.altKey,gridMm:gridMm(),gridSnap:gridSnap(),corners:[]});
+drag.deltaMm = snap.deltaMm;
+markCorner(snap.corner);
+try { drag.preview=moveDrawingSelection(drag.before,drag.selection,drag.deltaMm).project;drag.error=null;}
+catch(error){drag.preview=null;drag.error=error;}
 redraw();
 return;
 }
@@ -110129,6 +110517,18 @@ if(!wall)return[];
 const same = wall.aMm.x === current.fromMm.x && wall.aMm.y === current.fromMm.y;
 return[same ? wall.bMm:wall.aMm];
 }
+function finishSelectionBox(box){
+selectionBox = null;
+if(!box.moved){
+const pick=pickForSelection(mmOf(box.event),false);
+const subject=workshopSelectionOf(pick);
+if(subject){if(box.toggle)toggleSelection(subject);else select(subject);}
+else if(!box.toggle)tap(box.event);
+redraw();return;
+}
+const hits = drawingSelectionInRect(project(),schemeId,view,box,selectionOptions());
+selectMany(box.toggle ? drawingSelectionToggle(selectedItems,hits):hits);
+}
 function onPointerEnd(event){
 if(fingers.has(event.pointerId)){
 fingers.delete(event.pointerId);
@@ -110145,8 +110545,10 @@ return;
 if(!drag)return;
 const current = drag;
 drag = null;
-if(event.type === "pointercancel" && current.kind === "outlineVertex"){ redraw();return;}
+if(event.type === "pointercancel"){ selectionBox = null;markCorner(null);redraw();return;}
+if(current.before && project()!== current.before){ selectionBox=null;sync();return;}
 markCorner(null);
+if(current.kind === "selectionBox"){ finishSelectionBox(current);return;}
 if(current.kind === "slopeHandle"){
 slopeHover = null;
 if(event.type !== "pointercancel" &&(current.moved || current.handle.kind === "insert"))applySlopeHandle(current);
@@ -110179,6 +110581,9 @@ if(result.moved)commit(result.project,strings.history.wallMove);
 const attempt = workshopTryOpening(project(),{ atMm:current.atMm },current.id);
 if(attempt.ok)commit(attempt.project,strings.history.openingMove);
 else notify(attempt.message,"error");
+} else if(current.kind === "group" && current.deltaMm){
+if(current.error)throw current.error;
+if(current.preview && current.preview !== current.before)commit(current.preview,strings.workshop.groupMoveHistory);
 } else if(current.kind === "object" && current.deltaMm){
 const object = findSchemeObject(project(),current.id);
 if(object)commit(movedObject(object,current.deltaMm),strings.history.objectMove);
@@ -110202,6 +110607,7 @@ const typing = uiTypingTarget(event.target);
 const inField = uiFieldTarget(event.target);
 const control = event.ctrlKey || event.metaKey;
 if(control && event.code === "KeyZ" && !typing){
+if(drag?.kind!=="slopeHandle"){drag=null;selectionBox=null;press=null;markCorner(null);}
 event.preventDefault();
 event.stopPropagation();
 cancelSlopeDrag();
@@ -110210,6 +110616,7 @@ else canvasUndoStep();
 return;
 }
 if(control && event.code === "KeyY" && !typing){
+if(drag?.kind!=="slopeHandle"){drag=null;selectionBox=null;press=null;markCorner(null);}
 event.preventDefault();
 event.stopPropagation();
 cancelSlopeDrag();
@@ -110217,6 +110624,7 @@ canvasRedoStep();
 return;
 }
 if(control || inField)return;
+if(event.code==="Space"){event.preventDefault();event.stopPropagation();spacePan=true;syncCursor();return;}
 if(panKeyDown(event.code)){
 event.preventDefault();
 event.stopPropagation();
@@ -110226,6 +110634,11 @@ if(nav.zoomKey(event)){
 event.preventDefault();
 event.stopPropagation();
 return;
+}
+if(event.key === "Escape"){
+if(drag){ event.preventDefault();event.stopPropagation();selectionBox=null;drag=null;press=null;markCorner(null);redraw();return;}
+if(selectedItems.length > 1){ event.preventDefault();event.stopPropagation();select(null);return;}
+if(boxMode){ event.preventDefault();event.stopPropagation();boxMode=false;sync();return;}
 }
 if(event.key === "Escape"){
 if(["room",CANVAS_MODE_ROOM_TRACE].includes(getState().mode)&& !measuring()){
@@ -110324,6 +110737,9 @@ event.stopPropagation();
 stepDoor(event.code === "KeyQ" ? -1:1);
 return;
 }
+if((event.key === "Delete" || event.key === "Backspace")&& selectedItems.length > 1){
+event.preventDefault();event.stopPropagation();removeGroup();return;
+}
 if((event.key === "Delete" || event.key === "Backspace")&& selected){
 event.preventDefault();
 event.stopPropagation();
@@ -110340,9 +110756,11 @@ function panNow(){
 return typeof performance !== "undefined" && performance.now ? performance.now():Date.now();
 }
 function onKeyUp(event){
+if(event.code==="Space"){spacePan=false;syncCursor();}
 panKeyUp(event.code);
 }
 function onBlur(){
+spacePan=false;pan=null;press=null;drag=null;selectionBox=null;markCorner(null);redraw();
 panKeyUp(null);
 }
 function onResize(){
@@ -110403,6 +110821,7 @@ drawDrawingGrid(ctx,drawingUnitBridge(view),box,gridMm(),16);
 paintOverlay();
 if(spot.kind === "ready")paintOrigin();
 paintDrawing();
+paintSelectionOverlay();
 paintRooms();
 paintSlopes();
 paintAnchor();
@@ -110437,6 +110856,15 @@ try {
 ctx.drawImage(bitmap,-spot.at.x * spot.width,-spot.at.y * spot.height,spot.width,spot.height);
 } catch(error){
 }
+ctx.restore();
+}
+function paintSelectionOverlay(){
+ctx.save();ctx.strokeStyle=WORKSHOP_ACCENT;ctx.lineWidth=2;
+if(selectedItems.length>1)for(const item of selectedItems)for(const polygon of drawingSelectionPolygons(drag?.preview||project(),item)){
+const points=polygon.map(screenOf);if(!points.length)continue;
+ctx.beginPath();points.forEach((point,index)=>index?ctx.lineTo(point.x,point.y):ctx.moveTo(point.x,point.y));ctx.closePath();ctx.stroke();
+}
+if(selectionBox){const rect=markSelectionBox(selectionBox);if(rect){ctx.globalAlpha=.12;ctx.fillStyle=WORKSHOP_ACCENT;ctx.fillRect(rect.x,rect.y,rect.width,rect.height);ctx.globalAlpha=1;ctx.setLineDash([5,4]);ctx.strokeRect(rect.x,rect.y,rect.width,rect.height);}}
 ctx.restore();
 }
 function paintOrigin(){
@@ -110525,6 +110953,7 @@ function bridge(){
 return drawingUnitBridge(view);
 }
 function wallEnds(wall){
+if(drag && drag.kind === "group" && drag.preview)return findWall(drag.preview,wall.id)|| wall;
 if(drag && drag.moved && drag.kind === "vertex" && drag.toMm){
 const a = wall.aMm.x === drag.fromMm.x && wall.aMm.y === drag.fromMm.y ? drag.toMm:wall.aMm;
 const b = wall.bMm.x === drag.fromMm.x && wall.bMm.y === drag.fromMm.y ? drag.toMm:wall.bMm;
@@ -110540,9 +110969,8 @@ bMm:{ x:wall.bMm.x + drag.deltaMm.x,y:wall.bMm.y + drag.deltaMm.y },
 return wall;
 }
 function movedOpening(opening){
-if(drag && drag.moved && drag.kind === "opening" && drag.id === opening.id && drag.atMm !== null){
-return { ...opening,atMm:drag.atMm };
-}
+if(drag && drag.kind === "group" && drag.preview)return findOpening(drag.preview,opening.id)|| opening;
+if(drag && drag.moved && drag.kind === "opening" && drag.id === opening.id && drag.atMm !== null)return { ...opening,atMm:drag.atMm };
 return opening;
 }
 function shiftObject(object){
@@ -110550,14 +110978,13 @@ if(drag && drag.moved && drag.kind === "objectHandle" && drag.id === object.id){
 const patch = workshopObjectPatch(object,drag.handle,drag.toMm,{ free:drag.free });
 return patch ? { ...object,...patch }:object;
 }
+if(drag && drag.kind === "group" && drag.preview){
+const preview=findSchemeObject(drag.preview,object.id);
+return preview?effectiveSchemeObject(drag.preview,preview):object;
+}
 if(!(drag && drag.moved && drag.kind === "object" && drag.id === object.id && drag.deltaMm))return object;
 const deltaMm = drag.deltaMm;
-if(object.shape === "polyline"){
-return {
-...object,
-pointsMm:(object.pointsMm ||[]).map((point)=>({ x:point.x + deltaMm.x,y:point.y + deltaMm.y })),
-};
-}
+if(object.shape === "polyline")return { ...object,pointsMm:(object.pointsMm ||[]).map((point)=>({ x:point.x + deltaMm.x,y:point.y + deltaMm.y }))};
 return { ...object,atMm:{ x:object.atMm.x + deltaMm.x,y:object.atMm.y + deltaMm.y } };
 }
 function paintRooms(){
@@ -110813,6 +111240,12 @@ return Number(objectSizes(null).depthMm)|| 600;
 }
 function sync(){
 const current = project();
+if(selectedItems.length && !(selectedItems.length===1&&selectedItems[0].kind==="outline")){
+const visible=new Set(drawingSelectionSubjects(current,schemeId,selectionOptions()).map(drawingSelectionKey));
+selectedItems=selectedItems.filter((item)=>visible.has(drawingSelectionKey(item)));
+selected=selectedItems.length===1?selectedItems[0]:null;
+}
+if(drag?.before&&drag.before!==current){drag=null;selectionBox=null;}
 if(drag && drag.kind === "slopeHandle" &&(!active()|| current !== drag.baseProject || !slopeMode))cancelSlopeDrag();
 if(splitPick && !findWall(current,splitPick.wallId))splitPick = null;
 const spot = placement();
@@ -110820,6 +111253,15 @@ const wall = selectedWall();
 const now = mode();
 selectButton.className = "ui-btn" +(now === "select" ? " ui-btn--accent":"");
 addButton.className = "ui-btn" +(now === "add" ? " ui-btn--accent":"");
+boxButton.className="ui-btn"+(boxMode?" ui-btn--accent":"");
+boxButton.setAttribute("aria-pressed",String(boxMode));
+groupPanel.hidden = selectedItems.length < 2;
+groupProperties.hidden = selectedItems.length < 2;
+if(selectedItems.length >= 2){
+const counts = { wall:0,opening:0,object:0 };
+for(const item of selectedItems)if(counts[item.kind]!== undefined)counts[item.kind]+= 1;
+groupStatus.textContent = text("workshop.groupCount",{ walls:counts.wall,openings:counts.opening,objects:counts.object });
+}
 syncAddPlate();
 syncModeNote();
 syncDetails(current,wall);
@@ -110833,7 +111275,7 @@ alert:spot.kind === "noScale",
 });
 syncCursor();
 publishWorkshopNow({
-mode:now,
+mode:boxMode && now === "select" ? "marquee":now,
 tool,
 adding:workshopAdding,
 thicknessMm:workshopThicknessMm,
@@ -110841,12 +111283,13 @@ openingKind:workshopOpeningKind,
 openingGlazed:workshopOpeningGlazed,
 objectKey:workshopObjectKey,
 objectWay:workshopObjectWay,
+boxMode,selectedItems:selectedItems.map((item)=>({...item})),
 });
 redraw();
 }
 function syncCursor(){
 node.style.cursor = cursorFor({
-pan:Boolean(pan),
+pan:Boolean(pan)|| spacePan,
 pull:Boolean(slopeHover && slopeHover.kind === "vertex"),
 press:Boolean(slopeHover && slopeHover.kind === "insert"),
 place:Boolean(anchorPick)|| Boolean(splitPick)|| Boolean(slopeMode && slopeMode.draft)|| tool !== "edit",
@@ -110894,7 +111337,7 @@ attrs:{
 "aria-pressed":open ? "true":"false",
 "aria-expanded":open ? "true":"false",
 },
-on:{ click:()=> select(open ? null:{ kind:row.kind,id:row.id })},
+on:{ click:(event)=> { const item={kind:row.kind,id:row.id};if(event.ctrlKey||event.metaKey)toggleSelection(item);else select(open&&selectedItems.length===1?null:item);} },
 },
 [
 uiEl("span",{ class:"workshop__listName",text:row.label }),
@@ -110918,7 +111361,7 @@ eye.append(off ? uiIcon("viewOff"):uiIcon("view"));
 head.push(eye);
 }
 const parts =[uiEl("div",{ class:"workshop__listRow" },head)];
-if(open && detail)parts.push(detail);
+if(open && detail && selectedItems.length===1)parts.push(detail);
 return uiEl("div",{ class:"workshop__listItem" +(open ? " is-open":"")},parts);
 }
 function syncList(current){
@@ -110931,12 +111374,12 @@ const chosen = selected && selected.kind === group.kind ? selected.id:null;
 const key =
 JSON.stringify(group.rows)+
 "|" +
-chosen +
+chosen + "|" + selectedItems.map(drawingSelectionKey).join(",")+
 (group.kind === "object" ? "|" +[...hidden].sort().join(","):"");
 setSectionBadge(spec.section,group.rows.length || "");
 if(key === listKeys[group.kind])continue;
 listKeys[group.kind]= key;
-const parts = group.rows.map((row)=> listRow(row,hidden,row.id === chosen,spec.detail));
+const parts = group.rows.map((row)=> listRow(row,hidden,selectedItems.some((item)=>item.kind===row.kind&&item.id===row.id),spec.detail));
 if(parts.length === 0)parts.push(uiEl("p",{ class:"panel__empty",text:spec.empty }));
 spec.list.replaceChildren(...parts);
 if(chosen && chosen !== listChosen[group.kind])revealRow(spec.list.querySelector(".workshop__listItem.is-open"));
@@ -111165,13 +111608,15 @@ if(!findScheme(state.project,state.schemeId)){
 destroy();
 return;
 }
-if(state.schemeId !== schemeId){
+if(state.schemeId !== schemeId || state.project.id !== workshopProjectId){
 if(draft ||(slopeMode && slopeMode.draft))notify(strings.workshop.draftScheme);
 cancelSlopeDrag();
 slopeMode = null;
 slopeHover = null;
 freshSlopeVertex = null;
 schemeId = state.schemeId;
+workshopProjectId = state.project.id;
+selectedItems=[];boxMode=false;drag=null;selectionBox=null;spacePan=false;
 draft = null;
 ghost = null;
 objectGhost = null;
@@ -111197,7 +111642,7 @@ if("screen" in changed && state.screen !== "drawing"){
 cancelSlopeDrag();
 setMode("select");
 }
-if("selectedWallId" in changed)adoptWall(state);
+if("selectedWallId" in changed && !selectionSync)adoptWall(state);
 if("wallSide" in changed || "elevationViews" in changed || "elevationGrow" in changed || "elevationShown" in changed)
 sync();
 if("measuring" in changed){
@@ -111206,6 +111651,7 @@ markCorner(null);
 sync();
 }
 if("mode" in changed &&["room",CANVAS_MODE_ROOM_TRACE].includes(state.mode)&& active()){
+selected=null;selectedItems=[];boxMode=false;drag=null;selectionBox=null;
 if(tool !== "edit")setTool("edit");
 slopeMode = null;
 anchorPick = null;

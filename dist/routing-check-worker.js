@@ -8036,7 +8036,32 @@ objectHide:"Скрыть с экрана: вещь уйдёт с чертежа 
 objectShow:"Показать на экране",
 mode:"Режим",
 modeSelect:"Выделение",
-modeSelectHint:"Выделять и двигать: вершина цепочки тянется за ручку, стена — за середину, проём — вдоль своей стены",
+modeSelectHint:"Выделять и двигать: вершина цепочки тянется за ручку, стена — за середину, проём — вдоль своей стены. Ctrl/Cmd добавляет элементы в выбор",
+selectBox:"Рамка",
+selectBoxHint:"Включить рамочное выделение стен, проёмов и вещей; Ctrl/Cmd-рамка добавляет или исключает элементы. Shift или средняя кнопка — панорама",
+groupCount:"Выбрано: {walls} стен, {openings} проёмов, {objects} вещей",
+groupPropertiesTitle:"Свойства выбранного на чертеже",
+groupPropertiesHint:"Отметьте только нужные поля. Правка действует на указанное рядом число стен, проёмов или вещей, остальные параметры сохранятся. При ошибке не применяется ничего. Длина стены и ручки геометрии остаются в одиночной карточке.",
+groupField:"{label} · элементов: {count}",
+groupKind_wall:"Стены",
+groupKind_opening:"Проёмы",
+groupKind_object:"Вещи",
+groupOpeningKind:"Вид проёма",
+groupHinge:"Петли",
+groupSwing:"Открывание",
+groupYes:"Да",
+groupNo:"Нет",
+groupNotSet:"Не задано",
+groupInherited:"Пусто — без своей высоты, по помещению",
+groupColorHint:"#RRGGBB; пусто — снять свой цвет",
+groupEditHistory:"общие свойства элементов чертежа",
+groupMoveHistory:"перенос группы чертежа",
+groupRemoveHistory:"удаление группы чертежа",
+groupRemoveTitle:"Удалить выбранное на чертеже?",
+groupRemoveAsk:"Выбрано элементов: {count}. Вместе со стенами уйдут ещё не выбранные проёмы: {openings}. Всю операцию можно отменить одним Ctrl/Cmd+Z.",
+groupDetachHint:"Связанные метки останутся на своих прежних сохранённых местах; связь с удалёнными вещами снимется.",
+groupEmpty:"Группа не содержит элементов",
+groupMountingInvalid:"Одну из выбранных вещей нельзя перенести: проверьте её монтажную посадку. Группа осталась на месте.",
 modeAdd:"Добавление",
 anchorPickHint:
 "Щёлкните по чертежу: туда встанет точка привязки. Притянется к углу чертежа, а дальше от углов — к узлу сетки; Alt поставит миллиметр под курсором. Esc — передумать",
@@ -21362,7 +21387,10 @@ if(!SCHEME_OBJECT_SHAPES.includes(shape))throw modelError("schemeObjectShapeUnkn
 if(Object.prototype.hasOwnProperty.call(patch,"kindId")&& !findSchemeObjectKind(project,patch.kindId)){
 throw modelError("schemeObjectKindNotFound");
 }
+const {catalogKey:oldCatalog,kindId:oldKind,pointsMm:oldPoints,atMm:oldAt,
+widthMm:oldWidth,depthMm:oldDepth,turnDeg:oldTurn,mirror:oldMirror,colors:oldColors,...retained}=current;
 const next = {
+...retained,
 id:current.id,
 schemeId:current.schemeId,
 ...schemeObjectNaming(current,patch),
@@ -21462,6 +21490,140 @@ object.shape === "polyline"
 ? { pointsMm:(object.pointsMm ||[]).map((point)=>({ x:Number(point.x)+ dx,y:Number(point.y)+ dy }))}
 :{ atMm:{ x:Number(object.atMm.x)+ dx,y:Number(object.atMm.y)+ dy } };
 return updateSchemeObject(project,objectId,patch);
+}
+function moveDrawingSelection(project,selection,deltaMm){
+const dx = Math.round(Number(deltaMm && deltaMm.x)|| 0);
+const dy = Math.round(Number(deltaMm && deltaMm.y)|| 0);
+if(!dx && !dy)return { project,moved:0 };
+const chosen = new Set((selection ||[]).map((item)=> item.kind + ":" + item.id));
+let next = project;
+let moved = 0;
+for(const wall of wallsOf(project))if(chosen.has("wall:" + wall.id)){
+const current = findWall(next,wall.id);
+if(!current)continue;
+next = updateWall(next,wall.id,{ aMm:{ x:current.aMm.x + dx,y:current.aMm.y + dy },bMm:{ x:current.bMm.x + dx,y:current.bMm.y + dy } }).project;
+moved += 1;
+}
+const openingMoves =[];
+for(const opening of openingsOf(project))if(chosen.has("opening:" + opening.id)&& !chosen.has("wall:" + opening.wallId)){
+const wall = findWall(next,opening.wallId);
+if(!wall)continue;
+const length = wallLengthMm(wall);
+const projection = length ?((wall.bMm.x - wall.aMm.x)* dx +(wall.bMm.y - wall.aMm.y)* dy)/ length:0;
+const siblings = openingsInWall(project,opening.wallId).filter((item)=>chosen.has("opening:"+item.id));
+const lower = -Math.min(...siblings.map((item)=>item.atMm));
+const upper = length-Math.max(...siblings.map((item)=>item.atMm+item.widthMm));
+const atMm = opening.atMm + Math.max(lower,Math.min(upper,Math.round(projection)));
+if(atMm !== opening.atMm){
+openingMoves.push({ id:opening.id,patch:{ atMm } });
+moved += 1;
+}
+}
+next = drawingOpeningBatch(next,openingMoves);
+for(const object of schemeObjectsOf(project))if(chosen.has("object:" + object.id)){
+if(drawingSelectionHostMoves(project,object,chosen)){ moved += 1;continue;}
+const result = moveSchemeObject(next,object.id,{ x:dx,y:dy });
+if(result.project === next || result.problems?.length)throw new Error(strings.workshop.groupMountingInvalid);
+next = result.project;
+moved += 1;
+}
+return { project:next,moved };
+}
+function drawingSelectionHostMoves(project,object,chosen,seen = new Set()){
+if(seen.has(object.id))return false;
+seen.add(object.id);
+const host=object.mounting?.host;
+if(!host)return false;
+if(host.kind==="wall")return chosen.has("wall:"+host.id);
+if(host.kind==="opening"){
+const opening=findOpening(project,host.id);
+return chosen.has("opening:"+host.id)||Boolean(opening&&chosen.has("wall:"+opening.wallId));
+}
+if(host.kind==="objectSection"){
+if(chosen.has("object:"+host.id))return true;
+const parent=findSchemeObject(project,host.id);
+return Boolean(parent&&drawingSelectionHostMoves(project,parent,chosen,seen));
+}
+return false;
+}
+function drawingOpeningBatch(project,changes){
+if(!changes.length)return project;
+const ids = new Set(changes.map((change)=> change.id));
+const originals = openingsOf(project);
+const replacements = new Map();
+for(const change of changes){
+const isolated = withProject(project,{ openings:originals.filter((opening)=> !ids.has(opening.id)|| opening.id === change.id)});
+replacements.set(change.id,updateOpening(isolated,change.id,change.patch).opening);
+}
+const openings = originals.map((opening)=> replacements.get(opening.id)|| opening);
+const candidate = withProject(project,{ openings });
+for(const opening of replacements.values())checkOpeningFree(candidate,opening);
+return candidate;
+}
+function updateDrawingSelection(project,selection,patches = {}){
+const chosen = new Set((selection ||[]).map((item)=> item.kind + ":" + item.id));
+let next = project;
+const wallPatch = patches.wall || {};
+for(const wall of wallsOf(project))if(chosen.has("wall:" + wall.id)){
+if(Object.hasOwn(wallPatch,"lengthMm"))next = setWallLength(next,wall.id,wallPatch.lengthMm).project;
+if(Object.hasOwn(wallPatch,"thicknessMm"))next = setWallThickness(next,wall.id,wallPatch.thicknessMm).project;
+if(Object.hasOwn(wallPatch,"anchor"))next = setWallThicknessAnchor(next,wall.id,wallPatch.anchor).project;
+if(Object.hasOwn(wallPatch,"glass"))next = setWallGlass(next,wall.id,wallPatch.glass).project;
+for(const side of WALL_PAINT_SIDES)if(Object.hasOwn(wallPatch,"paint_" + side))next = setWallPaint(next,wall.id,side,wallPatch["paint_" + side]).project;
+}
+if(Object.hasOwn(wallPatch,"heightMm")){
+const height = wallHeightValueMm(wallPatch.heightMm);
+const walls = wallsOf(next).map((wall)=> {
+if(!chosen.has("wall:"+wall.id)|| wallOwnHeightMm(wall)=== height)return wall;
+const {heightMm:dropped,...rest}=wall;
+return height === null ? rest:{...wall,heightMm:height};
+});
+if(walls.some((wall,index)=>wall!==wallsOf(next)[index]))next=withProject(next,{walls});
+}
+if(patches.opening && Object.keys(patches.opening).length){
+const changes = openingsOf(next).filter((opening)=> chosen.has("opening:" + opening.id)).map((opening)=> {
+const patch = { ...patches.opening };
+const kind=Object.hasOwn(patch,"kind")?patch.kind:opening.kind;
+if(!openingHasLeaf(kind)){ delete patch.hinge;delete patch.swing;}
+if(!openingCanGlaze(kind))delete patch.glazed;
+return { id:opening.id,patch };
+});
+if(changes.length)next = drawingOpeningBatch(next,changes);
+}
+if(Object.hasOwn(wallPatch,"heightMm"))for(const wall of wallsOf(next))if(chosen.has("wall:"+wall.id)){
+for(const opening of openingsInWall(next,wall.id))checkOpeningHeight(next,wall,opening);
+}
+if(patches.object)for(const object of schemeObjectsOf(next))if(chosen.has("object:" + object.id)){
+const patch = { ...patches.object };
+if(schemeObjectMountOf(project,object)=== "ceiling"){
+delete patch.heightAboveFloorMm;
+if(Object.hasOwn(patch,"dropMm"))patch.heightAboveFloorMm=patch.dropMm;
+}
+delete patch.dropMm;
+if(object.mounting){ delete patch.heightAboveFloorMm;delete patch.turnDeg;}
+for(const part of SCHEME_OBJECT_COLOR_PARTS)delete patch["color_" + part];
+if(object.shape === "polyline"){ delete patch.widthMm;delete patch.turnDeg;delete patch.mirror;}
+if(Object.keys(patch).length)next = updateSchemeObject(next,object.id,patch).project;
+for(const part of SCHEME_OBJECT_COLOR_PARTS)if(Object.hasOwn(patches.object,"color_" + part))next = setSchemeObjectColor(next,object.id,part,patches.object["color_" + part]).project;
+}
+return { project:next,changed:next !== project };
+}
+function deleteDrawingSelection(project,selection,options = {}){
+const chosen = new Set((selection ||[]).map((item)=> item.kind + ":" + item.id));
+const confirmations =[];
+if(!options.confirmPlacement)for(const object of schemeObjectsOf(project))if(chosen.has("object:" + object.id)){
+const result = deleteSchemeObject(project,object.id);
+if(result.needsPlacementConfirmation)confirmations.push({objectId:object.id,placementBefore:result.placementBefore,placementAfter:result.placementAfter});
+}
+if(confirmations.length)return {project,removed:0,needsPlacementConfirmation:true,confirmations};
+let next = project;
+let removed = 0;
+for(const wall of wallsOf(project))if(chosen.has("wall:" + wall.id)&& findWall(next,wall.id)){ next = deleteWall(next,wall.id).project;removed += 1;}
+for(const opening of openingsOf(project))if(chosen.has("opening:" + opening.id)&& findOpening(next,opening.id)){ next = deleteOpening(next,opening.id).project;removed += 1;}
+for(const object of schemeObjectsOf(project))if(chosen.has("object:" + object.id)&& findSchemeObject(next,object.id)){
+next = deleteSchemeObject(next,object.id,{confirmPlacement:true}).project;removed += 1;
+}
+return { project:next,removed,needsPlacementConfirmation:false };
 }
 function deleteSchemeObject(project,objectId,options={}){
 const object = findSchemeObject(project,objectId);

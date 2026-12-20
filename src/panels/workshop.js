@@ -1,3 +1,5 @@
+import { drawingSelectionInRect, drawingSelectionSubjects, drawingSelectionToggle, drawingSelectionKey, drawingSelectionPolygons, drawingSelectionProperties } from "../drawingSelection.js";
+import { markSelectionBox } from "../markSelection.js";
 import { wallBodyGeometry } from "../wallBodyGeometry.js";
 import {mountingDetachMessage} from "../mountingPresentation.js";
 import {effectiveSchemeObject} from "../model.js";
@@ -161,6 +163,9 @@ import {
   setRoomWallHeight,
   setSchemeAnchor,
   setSchemeWallHeight,
+  moveDrawingSelection,
+  updateDrawingSelection,
+  deleteDrawingSelection,
   setWallHeight,
   setWallLength,
   setWallThickness,
@@ -2268,6 +2273,7 @@ function createWorkshop({ api, hosts }) {
   // выбрали другую в списке схем — чертят её же, не выходя из режима. Прежде
   // окно открывалось на одну схему и закрывалось, чтобы сменить её.
   let schemeId = getState().schemeId;
+  let workshopProjectId = getState().project.id;
   if (!findScheme(getState().project, schemeId)) return null;
 
   // Чем мастерская занята при открытии: подложка без калибровки — масштабом,
@@ -2279,10 +2285,13 @@ function createWorkshop({ api, hosts }) {
   // или поставил кто-то другой — план, объём или память вида.
   let placeStamp = 0;
   let draft = null; // {points: [мм], cursor: мм, snap: результат притяжки}
-  // Выделено может быть одно из трёх: стена, проём или объект на полу.
-  // Одна переменная на всех — иначе «выделено два разных» стало бы состоянием,
-  // которого в окне не бывает.
-  let selected = null; // {kind: "wall"|"opening"|"object", id}
+  // Единственный предмет получает прежние карточку и ручки. Группа — нет.
+  let selected = null; // одиночный элемент сохраняет существующие ручки и карточку
+  let selectedItems = []; // смешанный выбор стен, проёмов и вещей
+  let boxMode = false;
+  let selectionSync = false;
+  let spacePan = false;
+  let selectionBox = null;
   // Призрак проёма под курсором и причина, по которой он не сядет: считается
   // той же попыткой записи, что и сам клик, поэтому красным он становится
   // ровно тогда, когда клик не прошёл бы.
@@ -2393,12 +2402,24 @@ function createWorkshop({ api, hosts }) {
   // одним рядом кнопок, и первый в нём терялся: «Правку» заказчик не нашёл.
   const selectButton = uiButton(strings.workshop.modeSelect, {
     title: strings.workshop.modeSelectHint,
-    on: { click: () => setMode("select") },
+    on: { click: () => { boxMode = false; setMode("select"); sync(); } },
   });
   const addButton = uiButton(strings.workshop.modeAdd, {
     title: strings.workshop.modeAddHint,
     on: { click: () => setMode("add") },
   });
+  const boxButton = uiButton(strings.workshop.selectBox, {
+    title: strings.workshop.selectBoxHint,
+    on: { click: () => { const next = !boxMode; setMode("select"); boxMode = next; sync(); } },
+  });
+  const groupStatus = uiEl("p", { class: "workshop__note" });
+  const groupProperties = uiButton(strings.selectionEdit.open, { on: { click: () => openDrawingGroupProperties() } });
+  const groupRemove = uiButton(strings.workshop.remove, {
+    class: "ui-btn ui-btn--danger ui-btn--wide",
+    on: { click: () => removeGroup() },
+  });
+  const groupPanel = uiEl("div", { class: "workshop__group ui-fields" }, [groupStatus, groupRemove]);
+  groupPanel.hidden = true;
   // Две плашки поверх поля, по общему правилу всех трёх режимов (G228):
   // **подсказка слева** со знаком «?» — про руки, **сводка справа** со знаком
   // «i» — про чертёж (размеры плана, счёт стен, проёмов и объектов). Обе
@@ -2744,11 +2765,11 @@ function createWorkshop({ api, hosts }) {
       uiEl("p", { class: "workshop__toolsLabel", text: strings.workshop.adding }),
       addPlate,
       uiEl("p", { class: "workshop__toolsLabel", text: strings.workshop.mode }),
-      uiEl("div", { class: "workshop__tools" }, [selectButton, addButton]),
+      uiEl("div", { class: "workshop__tools" }, [selectButton, boxButton, addButton, groupProperties]),
       modeNote,
     ]),
   );
-  hosts.walls.replaceChildren(wallsList, wallsFoot);
+  hosts.walls.replaceChildren(groupPanel, wallsList, wallsFoot);
   hosts.openings.replaceChildren(openingsList);
   hosts.objects.replaceChildren(objectsList);
   // Три списка: раздел разметки (счётчик в его заголовке), ящик строк, слово на
@@ -3140,6 +3161,10 @@ function createWorkshop({ api, hosts }) {
     // стены перебивали бы умолчания проёма, за которым человек и переключился.
     clearBad();
     selected = null;
+    selectedItems = [];
+    boxMode = false;
+    drag = null;
+    selectionBox = null;
     splitPick = null;
     tool = next;
     // Выделенная стена живёт и в состоянии сеанса: сняли выделение — полоса
@@ -3149,28 +3174,104 @@ function createWorkshop({ api, hosts }) {
   }
 
   function select(next) {
-    const same = Boolean(selected) === Boolean(next) && (!next || (selected.kind === next.kind && selected.id === next.id));
-    if (same) return;
-    // Красное поле и причина — про прежнее выделенное: выделили другое, и
-    // ответ про чужое число остался бы висеть (находка 9 разбора механик).
+    selectMany(next ? [next] : []);
+  }
+
+  function pickForSelection(pointMm, handles = true) {
+    const source = layerOn("drawingShown") ? project() : {...project(),walls:[]};
+    const hidden = getState().objectsShown === false ? schemeObjectsOnScheme(project(),schemeId).map((object)=>object.id) : hiddenObjects();
+    return workshopPick(source,schemeId,pointMm,view,handles?selected:null,hidden);
+  }
+
+  function selectionOptions() {
+    return { walls: layerOn("drawingShown"), objects: getState().objectsShown !== false, hiddenObjectIds: getState().hiddenObjectIds };
+  }
+
+  function selectMany(items) {
+    const onlyOutline = items.length === 1 && items[0].kind === "outline";
+    const visible = new Set(drawingSelectionSubjects(project(), schemeId, selectionOptions()).map(drawingSelectionKey));
+    selectedItems = [...new Map((items || []).filter((item) => onlyOutline || visible.has(drawingSelectionKey(item))).map((item) => [drawingSelectionKey(item), {kind:item.kind,id:item.id}])).values()];
+    selected = selectedItems.length === 1 ? selectedItems[0] : null;
     clearBad();
-    selected = next;
-    if (next && next.kind !== "outline" && (getState().selectedOutlineId || getState().inspectorRoomId)) {
-      setState({ selectedOutlineId: null, inspectorRoomId: null, editPathId: null });
+    if (!onlyOutline && selectedItems.length) {
+      if (getState().selectedOutlineId || getState().inspectorRoomId) setState({ selectedOutlineId: null, inspectorRoomId: null, editPathId: null });
     }
-    // Делили другую стену — ожидание с ней и уходит.
-    if (splitPick && !(next && next.kind === "wall" && next.id === splitPick.wallId)) splitPick = null;
-    // Выделенная стена попадает и в состояние сеанса: выделение у чертежа и у
-    // плана общее, и полоса развёртки выезжает по одному правилу на оба поля
-    // (G227) — выделена стена, и галка «Развёртка выделенной стены» в
-    // «Интерфейсе проекта» включена. Режима «Развёртка» для этого больше нет.
-    const wallId = next && next.kind === "wall" ? next.id : null;
-    if (getState().selectedWallId !== wallId) setState({ selectedWallId: wallId });
+    if (splitPick && !(selected && selected.kind === "wall" && selected.id === splitPick.wallId)) splitPick = null;
+    const wallId = selected && selected.kind === "wall" ? selected.id : null;
+    selectionSync = true;
+    try { if (getState().selectedWallId !== wallId) setState({ selectedWallId: wallId }); }
+    finally { selectionSync = false; }
     sync();
   }
 
-  // Снять ответ про негодное число во всех трёх пачках (находка 9 разбора
-  // механик): он относился к тому, что было выделено.
+  function toggleSelection(item) {
+    if (item) selectMany(drawingSelectionToggle(selectedItems, [item]));
+  }
+
+  function openDrawingGroupProperties() {
+    if (selectedItems.length < 2) return;
+    const before = project(), targets = selectedItems.map((item) => ({...item}));
+    const fields = drawingSelectionProperties(before, targets);
+    const bad = uiBadLine();
+    const controls = [];
+    const sections = ["wall", "opening", "object"].map((kind) => {
+      const rows = fields.filter((field) => field.kind === kind).map((field) => {
+        const checked = uiEl("input", {type:"checkbox",attrs:{"aria-label":strings.selectionEdit.changed+" · "+field.label}});
+        let input;
+        if (field.choices || field.boolean) {
+          const choices = field.boolean ? [["true",strings.workshop.groupYes],["false",strings.workshop.groupNo]] : field.choices;
+          input = uiEl("select", {class:"ui-select"}, [uiEl("option", {value:"",text:field.mixed?strings.selectionEdit.mixed:strings.workshop.groupNotSet,disabled:true}), ...choices.map(([value,label])=>uiEl("option",{value:String(value),text:label}))]);
+          input.value = field.mixed || field.value == null ? "" : String(field.value);
+        } else {
+          input = field.color ? uiEl("input", {class:"ui-input",type:"text"}) : uiNumber(0,DRAWING_MM_MAX);
+          input.value = field.mixed || field.value == null ? "" : String(field.value);
+          input.placeholder = field.mixed ? strings.selectionEdit.mixed : field.color ? strings.workshop.groupColorHint : field.nullable ? strings.workshop.groupInherited : "";
+        }
+        input.setAttribute("data-drawing-property",kind+"."+field.key);
+        input.addEventListener("input",()=>{checked.checked=true;});
+        input.addEventListener("change",()=>{checked.checked=true;});
+        const title = text("workshop.groupField",{label:field.label,count:field.count});
+        controls.push({field,input,checked});
+        return uiEl("div", {class:"ui-fields"}, [uiEl("label",{class:"ui-check"},[checked,uiEl("span",{text:title})]),input,
+          ...(field.mixed ? [uiEl("p",{class:"workshop__note",text:strings.selectionEdit.mixed})] : []),
+          ...(field.nullable ? [uiEl("p",{class:"workshop__note",text:field.color?strings.workshop.groupColorHint:strings.workshop.groupInherited})] : [])]);
+      });
+      return rows.length ? uiEl("section", {class:"ui-fields"}, [uiEl("h3",{text:strings.workshop["groupKind_"+kind]}), ...rows]) : null;
+    }).filter(Boolean);
+    let modal;
+    modal = uiModal({
+      title: strings.workshop.groupPropertiesTitle,
+      body: uiEl("div",{class:"ui-fields"},[uiEl("p",{text:strings.workshop.groupPropertiesHint}),...sections,bad]),
+      actions: [uiButton(strings.dialog.cancel,{on:{click:()=>modal.close()}}),uiButton(strings.selectionEdit.apply,{class:"ui-btn ui-btn--accent",on:{click:()=>{
+        if (project() !== before || JSON.stringify(targets) !== JSON.stringify(selectedItems)) { bad.textContent=strings.selectionEdit.stale; return; }
+        const patches = {};
+        for (const {field,input,checked} of controls) if (checked.checked) {
+          let value=input.value;
+          if (field.boolean) { if (!value) { bad.textContent=strings.selectionEdit.mixed; return; } value=value==="true"; }
+          if (field.choices && !value) { bad.textContent=strings.selectionEdit.mixed; return; }
+          (patches[field.kind] ||= {})[field.key]=value;
+        }
+        try { const result=updateDrawingSelection(before,targets,patches); if(result.changed)commit(result.project,strings.workshop.groupEditHistory); modal.close(); }
+        catch(error){bad.textContent=error.message||String(error);}
+      }}})],
+    });
+  }
+
+  async function removeGroup() {
+    if (selectedItems.length < 2) return;
+    const before=project(),targets=selectedItems.map((item)=>({...item}));
+    try {
+      const offer=deleteDrawingSelection(before,targets);
+      const implicit=(before.openings||[]).filter((opening)=>targets.some((item)=>item.kind==="wall"&&item.id===opening.wallId)&&!targets.some((item)=>item.kind==="opening"&&item.id===opening.id)).length;
+      const agreed=await uiConfirm({title:strings.workshop.groupRemoveTitle,message:text("workshop.groupRemoveAsk",{count:targets.length,openings:implicit})+(offer.needsPlacementConfirmation?"\n"+offer.confirmations.map((item)=>schemeObjectNameOf(before,findSchemeObject(before,item.objectId))+": "+mountingDetachMessage(item.placementBefore,item.placementAfter)).join("\n"):""),confirmLabel:strings.workshop.remove});
+      if(!agreed)return;
+      if(project()!==before||JSON.stringify(targets)!==JSON.stringify(selectedItems)){fail(new Error(strings.selectionEdit.stale));return;}
+      const result=offer.needsPlacementConfirmation?deleteDrawingSelection(before,targets,{confirmPlacement:true}):offer;
+      if(result.removed){selectMany([]);commit(result.project,strings.workshop.groupRemoveHistory);}
+    } catch(error){fail(error);}
+    sync();
+  }
+
   function clearBad() {
     uiMarkBad(wallBad, [thicknessInput, wallHeightInput, wallLengthInput]);
     uiMarkBad(openingBad, [openingWidth, openingHeight, openingFloor, openingAt]);
@@ -3458,6 +3559,7 @@ function createWorkshop({ api, hosts }) {
       splitPick = null;
       anchorPick = null;
       selected = null;
+      selectedItems=[];boxMode=false;drag=null;selectionBox=null;
       hover = null;
       hoverHandle = null;
       slopeMode = { draft: null, chosen: null };
@@ -4567,7 +4669,7 @@ function createWorkshop({ api, hosts }) {
     if (typeof stage.focus === "function") stage.focus({ preventScroll: true });
     // Средняя кнопка и Shift просят панораму прямо, без разбора: ими её и
     // просят. Остаются ради привычки — на холсте так же (там ещё и пробел).
-    if (event.button === 1 || event.shiftKey) {
+    if (event.button === 1 || event.shiftKey || spacePan) {
       pan = { x: event.clientX, y: event.clientY };
       syncCursor();
       return;
@@ -4584,6 +4686,14 @@ function createWorkshop({ api, hosts }) {
     // ничего не берётся в ожидании точки привязки: нажатие обязано дойти до
     // клика, а не увести стену из-под линейки (таск 237).
     if (tool === "edit" && !["room", CANVAS_MODE_ROOM_TRACE].includes(getState().mode) && !anchorPick && !splitPick && !slopeMode && !measuring()) {
+      const boxPick = event.pointerType !== "touch" && boxMode ? pickForSelection(mmOf(event),false) : null;
+      const boxSubject = workshopSelectionOf(boxPick);
+      const selectedHit = boxSubject && selectedItems.some((item)=>drawingSelectionKey(item)===drawingSelectionKey(boxSubject));
+      if (event.pointerType !== "touch" && boxMode && !selectedHit && onField(event)) {
+        const at=pointOf(event);
+        drag={kind:"selectionBox",start:at,end:at,toggle:event.ctrlKey||event.metaKey,moved:false,event,before:project(),selected:[...selectedItems]};
+        selectionBox=drag;redraw();return;
+      }
       const state = getState();
       const outline = state.drawingRoomsShown !== false && state.selectedOutlineId && state.editPathId === state.selectedOutlineId
         ? findOutline(project(), state.selectedOutlineId) : null;
@@ -4608,7 +4718,7 @@ function createWorkshop({ api, hosts }) {
           return;
         }
       }
-      const pick = workshopPick(project(), schemeId, mmOf(event), view, selected, hiddenObjects());
+      const pick = pickForSelection(mmOf(event));
       if (pick) {
         grab(pick, event);
         return;
@@ -4625,13 +4735,16 @@ function createWorkshop({ api, hosts }) {
   // переключают дверь по нажатию: перетаскиванием дверь не «приоткроешь», у
   // неё четыре положения, а не непрерывный угол.
   function grab(pick, event) {
-    if (pick.kind === "hinge" || pick.kind === "swing") {
-      flipDoor(pick.kind);
+    const subject = pick.kind === "hinge" || pick.kind === "swing" ? {kind:"opening",id:pick.id} : workshopSelectionOf(pick);
+    if (event.ctrlKey || event.metaKey) {
+      toggleSelection(subject);
       return;
     }
-    select(workshopSelectionOf(pick));
+    if (pick.kind === "hinge" || pick.kind === "swing") { flipDoor(pick.kind); return; }
+    const inGroup = selectedItems.length > 1 && selectedItems.some((item) => item.kind === subject.kind && item.id === subject.id);
+    if (!inGroup) select(subject);
     drag = {
-      kind: pick.kind,
+      kind: inGroup ? "group" : pick.kind,
       id: pick.id,
       wallId: pick.wallId,
       atMm: pick.atMm,
@@ -4640,13 +4753,12 @@ function createWorkshop({ api, hosts }) {
       start: { x: event.clientX, y: event.clientY, touch: event.pointerType === "touch" },
       moved: false,
     };
+    drag.before = project();
+    if (inGroup) drag.selection = [...selectedItems];
     // Опора переноса: ею взятое садится на узел сетки (дефект D40). Берётся на
     // нажатии — пока вещь ещё та, за которую взялись.
     if (pick.kind === "object") drag.anchorMm = workshopMoveAnchorMm(findSchemeObject(project(), pick.id));
     if (pick.kind === "wall") drag.anchorMm = workshopMoveAnchorMm(findWall(project(), pick.id));
-    // Ручка пути: место, где она стоит, уже и есть ответ — клик по ней без
-    // движения ставит вершину туда, где её нарисовали. Ровно так ведёт себя
-    // холст (`canvasPathAddCommit` берёт точку нажатия, если рука не поехала).
     if (pick.kind === "objectHandle") {
       drag.handle = pick.handle;
       drag.toMm = workshopRoundMm(screenToPlan({ x: pick.handle.x, y: pick.handle.y }, WORKSHOP_UNIT, view));
@@ -4848,6 +4960,7 @@ function createWorkshop({ api, hosts }) {
       return;
     }
     if (tool === "edit") {
+      if (selectedItems.length>1 || boxMode) return;
       dropObjectVertex(event);
       return;
     }
@@ -4956,7 +5069,8 @@ function createWorkshop({ api, hosts }) {
     if (drag) {
       // Тап пальцем по стене её не двигает: мерка пальцевая, и четыре точки
       // дрожи остаются тапом, а не шагом «перенос стены» в истории.
-      if (!drag.moved && !workshopHandMoved(drag.start, { x: event.clientX, y: event.clientY })) return;
+      const start=drag.kind==="selectionBox"?{x:drag.event.clientX,y:drag.event.clientY}:drag.start;
+      if (!drag.moved && !workshopHandMoved(start, { x: event.clientX, y: event.clientY })) return;
       drag.moved = true;
       dragTo(event);
       return;
@@ -5049,7 +5163,7 @@ function createWorkshop({ api, hosts }) {
       if (markCorner(snap ? snap.corner : null) || moved) redraw();
       return;
     }
-    const pick = workshopPick(project(), schemeId, mmOf(event), view, selected, hiddenObjects());
+    const pick = pickForSelection(mmOf(event));
     const handle = pick && pick.kind === "objectHandle" ? pick.handle : null;
     const next = pick ? pick.kind + ":" + pick.id + ":" + (handle ? handle.kind + handle.index : "") : null;
     if (next !== hover) {
@@ -5073,6 +5187,13 @@ function createWorkshop({ api, hosts }) {
   // из предпросмотра, а в объект уходит только то место, где руку отпустили.
   // Иначе стек отмены набивался бы сотней шагов за одно движение мыши.
   function dragTo(event) {
+    if (drag.kind === "selectionBox") {
+      drag.end = pointOf(event);
+      drag.moved = true;
+      selectionBox = drag;
+      redraw();
+      return;
+    }
     if (drag.kind === "outlineEdge") return;
     if (drag.kind === "outlineVertex") {
       drag.toMm = mmOf(event);
@@ -5126,6 +5247,15 @@ function createWorkshop({ api, hosts }) {
           { free: event.altKey, gridMm: gridMm(), gridSnap: gridSnap() },
         ).point;
       }
+      redraw();
+      return;
+    }
+    if (drag.kind === "group") {
+      const snap = workshopMoveDeltaMm(drag.anchorMm || drag.startMm,drag.startMm,mmOf(event),view,{free:event.altKey,gridMm:gridMm(),gridSnap:gridSnap(),corners:[]});
+      drag.deltaMm = snap.deltaMm;
+      markCorner(snap.corner);
+      try { drag.preview=moveDrawingSelection(drag.before,drag.selection,drag.deltaMm).project;drag.error=null; }
+      catch(error){drag.preview=null;drag.error=error;}
       redraw();
       return;
     }
@@ -5247,6 +5377,19 @@ function createWorkshop({ api, hosts }) {
     return [same ? wall.bMm : wall.aMm];
   }
 
+  function finishSelectionBox(box) {
+    selectionBox = null;
+    if (!box.moved) {
+      const pick=pickForSelection(mmOf(box.event),false);
+      const subject=workshopSelectionOf(pick);
+      if(subject){if(box.toggle)toggleSelection(subject);else select(subject);}
+      else if(!box.toggle)tap(box.event);
+      redraw();return;
+    }
+    const hits = drawingSelectionInRect(project(),schemeId,view,box,selectionOptions());
+    selectMany(box.toggle ? drawingSelectionToggle(selectedItems,hits) : hits);
+  }
+
   function onPointerEnd(event) {
     if (fingers.has(event.pointerId)) {
       fingers.delete(event.pointerId);
@@ -5266,12 +5409,14 @@ function createWorkshop({ api, hosts }) {
     if (!drag) return;
     const current = drag;
     drag = null;
-    if (event.type === "pointercancel" && current.kind === "outlineVertex") { redraw(); return; }
+    if (event.type === "pointercancel") { selectionBox = null; markCorner(null); redraw(); return; }
+    if (current.before && project() !== current.before) { selectionBox=null;sync();return; }
     // Руку отпустили — кольцо к ней больше не относится (таск 271): в
     // «Выделении» магнит живёт только в ведении, и оставленное кольцо обещало
     // бы притяжку там, где её уже нет. Кадр закажут ветки ниже — `paint` или
     // `sync` зовётся на каждом пути.
     markCorner(null);
+    if (current.kind === "selectionBox") { finishSelectionBox(current); return; }
     if (current.kind === "slopeHandle") {
       slopeHover = null;
       if (event.type !== "pointercancel" && (current.moved || current.handle.kind === "insert")) applySlopeHandle(current);
@@ -5314,6 +5459,9 @@ function createWorkshop({ api, hosts }) {
         const attempt = workshopTryOpening(project(), { atMm: current.atMm }, current.id);
         if (attempt.ok) commit(attempt.project, strings.history.openingMove);
         else notify(attempt.message, "error");
+      } else if (current.kind === "group" && current.deltaMm) {
+        if (current.error) throw current.error;
+        if (current.preview && current.preview !== current.before) commit(current.preview, strings.workshop.groupMoveHistory);
       } else if (current.kind === "object" && current.deltaMm) {
         const object = findSchemeObject(project(), current.id);
         if (object) commit(movedObject(object, current.deltaMm), strings.history.objectMove);
@@ -5357,6 +5505,7 @@ function createWorkshop({ api, hosts }) {
     const inField = uiFieldTarget(event.target);
     const control = event.ctrlKey || event.metaKey;
     if (control && event.code === "KeyZ" && !typing) {
+      if(drag?.kind!=="slopeHandle"){drag=null;selectionBox=null;press=null;markCorner(null);}
       event.preventDefault();
       event.stopPropagation();
       cancelSlopeDrag();
@@ -5365,6 +5514,7 @@ function createWorkshop({ api, hosts }) {
       return;
     }
     if (control && event.code === "KeyY" && !typing) {
+      if(drag?.kind!=="slopeHandle"){drag=null;selectionBox=null;press=null;markCorner(null);}
       event.preventDefault();
       event.stopPropagation();
       cancelSlopeDrag();
@@ -5372,6 +5522,7 @@ function createWorkshop({ api, hosts }) {
       return;
     }
     if (control || inField) return;
+    if(event.code==="Space"){event.preventDefault();event.stopPropagation();spacePan=true;syncCursor();return;}
     // Стрелки возят вид — как на холсте, той же кривой разгона (дефект D23).
     if (panKeyDown(event.code)) {
       event.preventDefault();
@@ -5388,6 +5539,11 @@ function createWorkshop({ api, hosts }) {
       event.preventDefault();
       event.stopPropagation();
       return;
+    }
+    if (event.key === "Escape") {
+      if (drag) { event.preventDefault(); event.stopPropagation(); selectionBox=null; drag=null;press=null;markCorner(null);redraw(); return; }
+      if (selectedItems.length > 1) { event.preventDefault(); event.stopPropagation(); select(null); return; }
+      if (boxMode) { event.preventDefault(); event.stopPropagation(); boxMode=false; sync(); return; }
     }
     if (event.key === "Escape") {
       if (["room", CANVAS_MODE_ROOM_TRACE].includes(getState().mode) && !measuring()) {
@@ -5523,6 +5679,9 @@ function createWorkshop({ api, hosts }) {
       stepDoor(event.code === "KeyQ" ? -1 : 1);
       return;
     }
+    if ((event.key === "Delete" || event.key === "Backspace") && selectedItems.length > 1) {
+      event.preventDefault(); event.stopPropagation(); removeGroup(); return;
+    }
     if ((event.key === "Delete" || event.key === "Backspace") && selected) {
       event.preventDefault();
       event.stopPropagation();
@@ -5548,10 +5707,12 @@ function createWorkshop({ api, hosts }) {
   }
 
   function onKeyUp(event) {
+    if(event.code==="Space"){spacePan=false;syncCursor();}
     panKeyUp(event.code);
   }
 
   function onBlur() {
+    spacePan=false;pan=null;press=null;drag=null;selectionBox=null;markCorner(null);redraw();
     panKeyUp(null);
   }
 
@@ -5668,6 +5829,7 @@ function createWorkshop({ api, hosts }) {
     // Объекты под стенами: колонна в стене и короб у стены принадлежат полу, а
     // стена — главное на чертеже, и прятать её под габаритом нельзя.
     paintDrawing();
+    paintSelectionOverlay();
     paintRooms();
     paintSlopes();
     paintAnchor();
@@ -5726,6 +5888,16 @@ function createWorkshop({ api, hosts }) {
     } catch (error) {
       // Картинку могли закрыть (схему переключили) — кадр не повод падать.
     }
+    ctx.restore();
+  }
+
+  function paintSelectionOverlay() {
+    ctx.save();ctx.strokeStyle=WORKSHOP_ACCENT;ctx.lineWidth=2;
+    if(selectedItems.length>1)for(const item of selectedItems)for(const polygon of drawingSelectionPolygons(drag?.preview||project(),item)){
+      const points=polygon.map(screenOf);if(!points.length)continue;
+      ctx.beginPath();points.forEach((point,index)=>index?ctx.lineTo(point.x,point.y):ctx.moveTo(point.x,point.y));ctx.closePath();ctx.stroke();
+    }
+    if(selectionBox){const rect=markSelectionBox(selectionBox);if(rect){ctx.globalAlpha=.12;ctx.fillStyle=WORKSHOP_ACCENT;ctx.fillRect(rect.x,rect.y,rect.width,rect.height);ctx.globalAlpha=1;ctx.setLineDash([5,4]);ctx.strokeRect(rect.x,rect.y,rect.width,rect.height);}}
     ctx.restore();
   }
 
@@ -5911,6 +6083,7 @@ function createWorkshop({ api, hosts }) {
   // Что под рукой прямо сейчас: пока тащат, кадр рисуется из предпросмотра, а
   // в объект уходит только то место, где руку отпустили.
   function wallEnds(wall) {
+    if (drag && drag.kind === "group" && drag.preview) return findWall(drag.preview,wall.id) || wall;
     if (drag && drag.moved && drag.kind === "vertex" && drag.toMm) {
       const a = wall.aMm.x === drag.fromMm.x && wall.aMm.y === drag.fromMm.y ? drag.toMm : wall.aMm;
       const b = wall.bMm.x === drag.fromMm.x && wall.bMm.y === drag.fromMm.y ? drag.toMm : wall.bMm;
@@ -5927,27 +6100,25 @@ function createWorkshop({ api, hosts }) {
   }
 
   function movedOpening(opening) {
-    if (drag && drag.moved && drag.kind === "opening" && drag.id === opening.id && drag.atMm !== null) {
-      return { ...opening, atMm: drag.atMm };
-    }
+    if (drag && drag.kind === "group" && drag.preview) return findOpening(drag.preview,opening.id) || opening;
+    if (drag && drag.moved && drag.kind === "opening" && drag.id === opening.id && drag.atMm !== null) return { ...opening, atMm: drag.atMm };
     return opening;
   }
 
   function shiftObject(object) {
     // Правка за ручку: кадр рисуется тем самым патчем, который уйдёт в объект
-    // по отпусканию, — одна дверь на предпросмотр и на запись.
+    // по отпусканию — одна дверь на предпросмотр и на запись.
     if (drag && drag.moved && drag.kind === "objectHandle" && drag.id === object.id) {
       const patch = workshopObjectPatch(object, drag.handle, drag.toMm, { free: drag.free });
       return patch ? { ...object, ...patch } : object;
     }
+    if (drag && drag.kind === "group" && drag.preview) {
+      const preview=findSchemeObject(drag.preview,object.id);
+      return preview?effectiveSchemeObject(drag.preview,preview):object;
+    }
     if (!(drag && drag.moved && drag.kind === "object" && drag.id === object.id && drag.deltaMm)) return object;
     const deltaMm = drag.deltaMm;
-    if (object.shape === "polyline") {
-      return {
-        ...object,
-        pointsMm: (object.pointsMm || []).map((point) => ({ x: point.x + deltaMm.x, y: point.y + deltaMm.y })),
-      };
-    }
+    if (object.shape === "polyline") return { ...object, pointsMm: (object.pointsMm || []).map((point) => ({ x: point.x + deltaMm.x, y: point.y + deltaMm.y })) };
     return { ...object, atMm: { x: object.atMm.x + deltaMm.x, y: object.atMm.y + deltaMm.y } };
   }
 
@@ -6308,6 +6479,12 @@ function createWorkshop({ api, hosts }) {
 
   function sync() {
     const current = project();
+    if(selectedItems.length && !(selectedItems.length===1&&selectedItems[0].kind==="outline")){
+      const visible=new Set(drawingSelectionSubjects(current,schemeId,selectionOptions()).map(drawingSelectionKey));
+      selectedItems=selectedItems.filter((item)=>visible.has(drawingSelectionKey(item)));
+      selected=selectedItems.length===1?selectedItems[0]:null;
+    }
+    if(drag?.before&&drag.before!==current){drag=null;selectionBox=null;}
     if (drag && drag.kind === "slopeHandle" && (!active() || current !== drag.baseProject || !slopeMode)) cancelSlopeDrag();
     // Стену, которую ждали разделить, убрали отменой или удалением.
     if (splitPick && !findWall(current, splitPick.wallId)) splitPick = null;
@@ -6317,6 +6494,15 @@ function createWorkshop({ api, hosts }) {
     // Левая колонка: чем занят и что поставит следующий клик.
     selectButton.className = "ui-btn" + (now === "select" ? " ui-btn--accent" : "");
     addButton.className = "ui-btn" + (now === "add" ? " ui-btn--accent" : "");
+    boxButton.className="ui-btn"+(boxMode?" ui-btn--accent":"");
+    boxButton.setAttribute("aria-pressed",String(boxMode));
+    groupPanel.hidden = selectedItems.length < 2;
+    groupProperties.hidden = selectedItems.length < 2;
+    if (selectedItems.length >= 2) {
+      const counts = { wall: 0, opening: 0, object: 0 };
+      for (const item of selectedItems) if (counts[item.kind] !== undefined) counts[item.kind] += 1;
+      groupStatus.textContent = text("workshop.groupCount", { walls: counts.wall, openings: counts.opening, objects: counts.object });
+    }
     syncAddPlate();
     // Строка под кнопками — словами: по плашке не видно, ставится вещь кликом
     // или тянется цепочкой. То же правило, что у меток (`tools.kindPointHint`).
@@ -6339,7 +6525,7 @@ function createWorkshop({ api, hosts }) {
     // поля: режим и занятие. Публикуется здесь, потому что `sync` — общая
     // дверь всех смен инструмента, а своей подписки у сводки нет.
     publishWorkshopNow({
-      mode: now,
+      mode: boxMode && now === "select" ? "marquee" : now,
       tool,
       adding: workshopAdding,
       thicknessMm: workshopThicknessMm,
@@ -6347,6 +6533,7 @@ function createWorkshop({ api, hosts }) {
       openingGlazed: workshopOpeningGlazed,
       objectKey: workshopObjectKey,
       objectWay: workshopObjectWay,
+      boxMode, selectedItems: selectedItems.map((item)=>({...item})),
     });
     redraw();
   }
@@ -6368,7 +6555,7 @@ function createWorkshop({ api, hosts }) {
    */
   function syncCursor() {
     node.style.cursor = cursorFor({
-      pan: Boolean(pan),
+      pan: Boolean(pan) || spacePan,
       pull: Boolean(slopeHover && slopeHover.kind === "vertex"),
       press: Boolean(slopeHover && slopeHover.kind === "insert"),
       place: Boolean(anchorPick) || Boolean(splitPick) || Boolean(slopeMode && slopeMode.draft) || tool !== "edit",
@@ -6442,7 +6629,7 @@ function createWorkshop({ api, hosts }) {
         // Клик по строке — то же выделение, что клик по вещи в поле: второй
         // правды о выделенном в режиме нет. Повторный клик снимает выделение,
         // и пачка параметров сворачивается.
-        on: { click: () => select(open ? null : { kind: row.kind, id: row.id }) },
+        on: { click: (event) => { const item={kind:row.kind,id:row.id}; if(event.ctrlKey||event.metaKey)toggleSelection(item);else select(open&&selectedItems.length===1?null:item); } },
       },
       [
         uiEl("span", { class: "workshop__listName", text: row.label }),
@@ -6469,7 +6656,7 @@ function createWorkshop({ api, hosts }) {
     // Пачка полей **переезжает** в выделенную строку, а не создаётся заново:
     // поля заведены один раз на породу, и набранное в них число не теряется от
     // перерисовки соседей.
-    if (open && detail) parts.push(detail);
+    if (open && detail && selectedItems.length===1) parts.push(detail);
     return uiEl("div", { class: "workshop__listItem" + (open ? " is-open" : "") }, parts);
   }
 
@@ -6491,12 +6678,12 @@ function createWorkshop({ api, hosts }) {
       const key =
         JSON.stringify(group.rows) +
         "|" +
-        chosen +
+        chosen + "|" + selectedItems.map(drawingSelectionKey).join(",") +
         (group.kind === "object" ? "|" + [...hidden].sort().join(",") : "");
       setSectionBadge(spec.section, group.rows.length || "");
       if (key === listKeys[group.kind]) continue;
       listKeys[group.kind] = key;
-      const parts = group.rows.map((row) => listRow(row, hidden, row.id === chosen, spec.detail));
+      const parts = group.rows.map((row) => listRow(row, hidden, selectedItems.some((item)=>item.kind===row.kind&&item.id===row.id), spec.detail));
       // Список пуст — колонка говорит об этом словом, а не пустотой, и словом
       // своим у каждого списка: «стен пока нет» и «вещей пока нет» — разные
       // ответы, и общий на три врал бы двум.
@@ -6836,7 +7023,7 @@ function createWorkshop({ api, hosts }) {
     // Схему сменили в списке — чертят её же, не выходя из режима (таск 153).
     // Всё, что относилось к прежней схеме, снимается: черновик, выделение и
     // вписанный кадр — у новой схемы свой масштаб и свой габарит.
-    if (state.schemeId !== schemeId) {
+    if (state.schemeId !== schemeId || state.project.id !== workshopProjectId) {
       // Дочертить начатое здесь некуда: оно принадлежит покинутой схеме, а шаг
       // истории вернул бы её в кадр (`commit` зовёт `canvasCommit` с её
       // `schemeId`) и спорил бы с кликом человека по списку. Поэтому слово, а
@@ -6847,6 +7034,8 @@ function createWorkshop({ api, hosts }) {
       slopeHover = null;
       freshSlopeVertex = null;
       schemeId = state.schemeId;
+      workshopProjectId = state.project.id;
+      selectedItems=[];boxMode=false;drag=null;selectionBox=null;spacePan=false;
       draft = null;
       ghost = null;
       objectGhost = null;
@@ -6907,7 +7096,7 @@ function createWorkshop({ api, hosts }) {
     //
     // Порядок внутри важен: `setMode` зовёт `setTool`, а тот обнуляет
     // `selectedWallId` в состоянии — поэтому занятие меняется **до** выбора.
-    if ("selectedWallId" in changed) adoptWall(state);
+    if ("selectedWallId" in changed && !selectionSync) adoptWall(state);
     // Галка «Развёртка выделенной стены» — одна на план и на чертёж (G227):
     // сняли её в «Интерфейсе» — полоса уходит и отсюда. Без этой строки
     // поверхность о ней не узнавала: проверено живым прогоном.
@@ -6925,6 +7114,7 @@ function createWorkshop({ api, hosts }) {
     // без этой строки галка меняла бы только себя — ровно та поломка, которую
     // заказчик и просил починить.
     if ("mode" in changed && ["room", CANVAS_MODE_ROOM_TRACE].includes(state.mode) && active()) {
+      selected=null;selectedItems=[];boxMode=false;drag=null;selectionBox=null;
       if (tool !== "edit") setTool("edit");
       slopeMode = null;
       anchorPick = null;

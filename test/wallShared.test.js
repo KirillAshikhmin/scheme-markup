@@ -55,7 +55,7 @@ test("подхват зовётся на обе двери: смену выде�
   // Смена экрана `selectedWallId` не меняет, и своей ветки он не поднял бы —
   // ровно тот случай, с которого находка и начинается.
   const text = readFileSync(join(srcDir, "panels", "workshop.js"), "utf8");
-  assert.ok(/if \("selectedWallId" in changed\) adoptWall\(state\);/.test(text), "ветка подписки пропала");
+  assert.ok(/if \("selectedWallId" in changed && !selectionSync\) adoptWall\(state\);/.test(text), "ветка подписки должна принимать внешний выбор, но не собственную синхронизацию группы");
   const screenAt = text.indexOf('if ("screen" in changed && state.screen === "drawing") {');
   assert.ok(screenAt > 0, "ветка возвращения в чертёж пропала");
   assert.ok(

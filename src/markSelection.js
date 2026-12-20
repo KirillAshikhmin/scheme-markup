@@ -16,7 +16,7 @@ export function markSelectionBox(box) {
 
 // Liang–Barsky: пересечение отрезка с замкнутым прямоугольником. Выбирает
 // и длинную линию, у которой обе вершины остались за рамкой.
-function markSelectionSegment(a, b, rect) {
+export function markSelectionSegment(a, b, rect) {
   let enter = 0;
   let leave = 1;
   const dx = b.x - a.x;
