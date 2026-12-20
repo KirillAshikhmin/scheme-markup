@@ -162,7 +162,7 @@ function mountFilePanel(host, api) {
     title: strings.file.saveHint,
     on: { click: () => saveToFile() },
   });
-  const saveLinkItem = uiIconButton("link", {
+  const saveLinkItem = uiIconButton("share", {
     label: strings.workflowUi.share,
     title: strings.file.saveLinkHint,
     on: { click: () => { if (!saveLinkItem.disabled) exportLinkDialog(api); } },

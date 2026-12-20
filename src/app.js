@@ -1207,14 +1207,12 @@ function syncLayout() {
     // Кнопка живёт только там, где экран сам выбрал просмотр: на телефоне —
     // дорога к полной версии, на десктопе её нет и быть не должно.
     toggle.hidden = layoutAutoMode() !== "mobile";
-    // Значком, а не словом: «Полная версия» занимала в шапке 127 точек — на
-    // восьмидюймовом планшете это разница между одной строкой и двумя. Карандаш
-    // и глаз — пара «править / смотреть»; слово при этом не потеряно, оно в
-    // подсказке и в `aria-label`, как у остальных кнопок-значков.
+    // Короткое слово у карандаша подсказывает, как открыть правку.
     const toEdit = mode === "mobile";
     const label = toEdit ? strings.mobile.full : strings.mobile.view;
     toggle.className = "ui-btn ui-btn--icon";
     toggle.replaceChildren(toEdit ? uiIcon("edit") : uiIcon("view"));
+    if (toEdit) toggle.append(strings.mobile.edit);
     toggle.title = toEdit ? strings.mobile.fullHint : strings.mobile.viewHint;
     toggle.setAttribute("aria-label", label);
   }

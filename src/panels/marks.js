@@ -737,6 +737,21 @@ function openMarksCompactAll(plan, { stale } = {}) {
   });
 }
 
+// При множественном выделении раскрытая метка остаётся выделенной, но
+// сворачивается. В раскладке с отдельными свойствами меняется только цвет.
+export function marksSelectionChanges(before, after, docked) {
+  const changes = [];
+  for (const id of new Set([...before, ...after])) {
+    const current = after.has(id);
+    const open = !docked && current && after.size === 1;
+    const wasOpen = !docked && before.has(id) && before.size === 1;
+    if (before.has(id) !== current || wasOpen !== open) {
+      changes.push({ id, current, open, rebuild: wasOpen !== open });
+    }
+  }
+  return changes;
+}
+
 function mountMarksPanel(host, api) {
   const { getState, setState, notify } = api;
   const filters = filtersBox(api);
@@ -1648,31 +1663,9 @@ function mountMarksPanel(host, api) {
     render();
   }
 
-  function render() {
-    pending = false;
-    const state = getState();
-    const context = workspaceContext(state);
-    const docked = Boolean(inspector) && context.kind !== "hidden";
-    if (inspector) inspector.replaceChildren();
-    // Сам список — тоже умение (`markList`): страница, где его не спрашивают,
-    // показала бы его и там, где смотреть не на что.
-    host.hidden = !appAllows("markList", state);
-    // В настольном списке строки не раскрываются: свойства переехали в нижний
-    // лист, и треугольник раскрытия больше ничего не обещает.
-    host.classList.toggle("is-docked", docked);
-    syncCompact(state);
-    if (!state.project || !state.schemeId) {
-      syncFilters(state, 0, 0);
-      // «Загрузите план схемы, чтобы начать разметку» — слово тому, кто
-      // размечает. У заказчика план грузить нечем, и о пустой странице ему
-      // говорит её середина (`strings.view.empty`), а не список меток: второй
-      // раз то же самое — шум (ревью ветки, F1).
-      const empty = appAllows("editHints", state)
-        ? [uiEl("p", { class: "panel__empty", text: strings.panels.canvasEmpty })]
-        : [];
-      list.replaceChildren(...empty);
-      return;
-    }
+  let rendered = null;
+
+  function fillRows(state, selected, docked) {
     // Порядок строк — только из фильтров, и никакой своей перестановки:
     // выделенную показывает прокрутка, а место в списке у метки остаётся
     // прежним. Сдвинь его — и список перестанет сходиться с легендой
@@ -1704,9 +1697,8 @@ function mountMarksPanel(host, api) {
               : strings.panels.marksEmpty,
         }),
       );
-      return;
+      return null;
     }
-    const selected = new Set(state.selectedMarkIds);
     // Повтор номера ищется по всему объекту, а не по видимым строкам: два Т1 на
     // разных схемах — такой же повтор, и предупредить о нём надо в обеих.
     const repeats = new Map();
@@ -1714,15 +1706,65 @@ function mountMarksPanel(host, api) {
       for (const markId of item.markIds) repeats.set(markId, item.count);
     }
     const controllers = marksControllerIndex(state.project);
-    list.replaceChildren(
-      ...rows.map((row) => {
-        const node = markRow(state, row, !docked && selected.size === 1 && selected.has(row.mark.id), repeats, controllers);
-        node.classList.toggle("is-current", selected.has(row.mark.id));
-        return node;
-      }),
-    );
+    const entries = new Map();
+    for (const row of rows) {
+      const current = selected.has(row.mark.id);
+      const node = markRow(state, row, !docked && selected.size === 1 && current, repeats, controllers);
+      node.classList.toggle("is-current", current);
+      entries.set(row.mark.id, { row, node });
+    }
+    list.replaceChildren(...Array.from(entries.values(), (entry) => entry.node));
+    return { entries, selected, repeats, controllers, docked };
+  }
+
+
+  function render(selectionOnly = false) {
+    pending = false;
+    const state = getState();
+    const context = workspaceContext(state);
+    const docked = Boolean(inspector) && context.kind !== "hidden";
+    if (inspector) inspector.replaceChildren();
+    // Сам список — тоже умение (`markList`): страница, где его не спрашивают,
+    // показала бы его и там, где смотреть не на что.
+    host.hidden = !appAllows("markList", state);
+    // В настольном списке строки не раскрываются: свойства переехали в нижний
+    // лист, и треугольник раскрытия больше ничего не обещает.
+    host.classList.toggle("is-docked", docked);
+    syncCompact(state);
+    if (!state.project || !state.schemeId) {
+      rendered = null;
+      syncFilters(state, 0, 0);
+      // «Загрузите план схемы, чтобы начать разметку» — слово тому, кто
+      // размечает. У заказчика план грузить нечем, и о пустой странице ему
+      // говорит её середина (`strings.view.empty`), а не список меток: второй
+      // раз то же самое — шум (ревью ветки, F1).
+      const empty = appAllows("editHints", state)
+        ? [uiEl("p", { class: "panel__empty", text: strings.panels.canvasEmpty })]
+        : [];
+      list.replaceChildren(...empty);
+      return;
+    }
+    const selected = new Set(state.selectedMarkIds);
+    if (selectionOnly && rendered && rendered.docked === docked) {
+      const { entries, repeats, controllers } = rendered;
+      for (const change of marksSelectionChanges(rendered.selected, selected, docked)) {
+        const entry = entries.get(change.id);
+        if (!entry) continue; // Скрыта фильтром или на другой схеме.
+        if (change.rebuild) {
+          const next = markRow(state, entry.row, change.open, repeats, controllers);
+          entry.node.replaceWith(next);
+          entry.node = next;
+        }
+        entry.node.classList.toggle("is-current", change.current);
+      }
+      rendered.selected = selected;
+    } else {
+      rendered = fillRows(state, selected, docked);
+    }
+    if (!rendered) return;
+    const { entries, repeats, controllers } = rendered;
     if (docked && context.kind === "mark") {
-      const row = rows.find((entry) => entry.mark.id === context.ids[0]);
+      const row = entries.get(context.ids[0])?.row;
       if (row) {
         inspector.append(markRow(state, row, true, repeats, controllers, { grouped: true }));
         // Голова метки — заголовок нижнего листа: значок, код, номер и тип
@@ -1737,7 +1779,7 @@ function mountMarksPanel(host, api) {
     // прокрутку нельзя: иначе список возвращался бы к выделенной метке после
     // каждой перерисовки.
     const selection = state.selectedMarkIds.join(",");
-    const current = list.querySelector(".mark-row.is-current");
+    const current = selected.size === 1 ? entries.get(state.selectedMarkIds[0])?.node : selected.size ? list.querySelector(".mark-row.is-current") : null;
     const shown = { selection, box: current ? marksRowBox(current) : null };
     const need = marksScrollNeed({ selection: shownSelection, box: shownBox }, shown);
     // «Не поднимать» причитается ровно той метке, по строке которой нажали.
@@ -1768,23 +1810,15 @@ function mountMarksPanel(host, api) {
   host.addEventListener("focusout", flushMarkFields);
   if (inspector) inspector.addEventListener("focusout", flushMarkFields);
   api.subscribe((state, changed) => {
-    if (
-      !(
-        "project" in changed ||
-        "schemeId" in changed ||
-        "filter" in changed ||
-        "selectedMarkIds" in changed ||
-        "layout" in changed ||
-        "screen" in changed
-      )
-    ) {
-      return;
-    }
+    const rebuild = "project" in changed || "schemeId" in changed || "filter" in changed ||
+      "layout" in changed || "screen" in changed;
+    if (!rebuild && !("selectedMarkIds" in changed)) return;
     if (typing()) {
       pending = true;
       return;
     }
-    render();
+    // Отложенная правка могла поменять фильтр или саму метку.
+    render(!rebuild && !pending);
   });
   render();
   // Настройки читаются асинхронно, как у разделов панели: блок стартует

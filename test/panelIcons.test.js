@@ -149,3 +149,10 @@ test("в панелях не осталось кнопок с символом �
   }
   assert.deepEqual(found, [], "подпись кнопки — символ шрифта; нарисуй значок в UI_ICONS");
 });
+
+test("поделиться ссылкой и показать связи можно отличить по рисунку", () => {
+  assert.ok(drawn.has("share") && drawn.has("link"));
+  assert.notDeepEqual(drawn.get("share"), drawn.get("link"));
+  assert.match(readFileSync(join(SRC_DIR, "panels", "file.js"), "utf8"), /uiIconButton\("share"/);
+  assert.match(readFileSync(join(SRC_DIR, "panels", "links.js"), "utf8"), /uiIconButton\("link"/);
+});
