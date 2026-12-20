@@ -33,6 +33,7 @@ import {
   VOLUME_LAND_RGB,
   VOLUME_LAYER_BASE,
   VOLUME_SLAB_RGB,
+  VOLUME_PLANE_EPS_MM,
   VOLUME_WALL_RGB,
 } from "./measures.js";
 import { volumeAt, volumeClockwise, volumeFace, volumeFaceNormal, volumePainted, volumeShadowShift } from "./faces.js";
@@ -90,6 +91,7 @@ import {
   volumeWallsTopMm,
 } from "./floors.js";
 import { volumeTagIndoor, volumeTagRoom, volumeTagThing } from "./walk.js";
+import { volumeRoomSeams } from "./roomSeams.js";
 import { volumeFloorSurfaceFaces } from "./floorSurfaces.js";
 
 /**
@@ -163,9 +165,8 @@ export function volumeStackScene(project, plan, optionsOf, was = null) {
       if (spans.length > 0) covers.set(wall.id, spans);
     }
     // Дыры двусвета (таск 229, G343): контуры помещений **без пола** этажом
-    // выше, переведённые в координаты этого этажа. Перекрытия там нет, и
-    // комнате под дырой низ плиты потолком уже не работает — своего потолка она
-    // не рисует.
+    // выше, переведённые в координаты этого этажа. В их пределах
+    // из плоского потолка вычитается площадь проёма.
     const voids = volumeRooms(project, above.schemeId)
       .filter((room) => room.hasFloor === false)
       .map((room) => volumeShiftPoints(room.pointsMm, { x: dx, y: dy }));
@@ -894,6 +895,7 @@ function volumeSceneBuild(project, schemeId, options = {}) {
     };
     if (lifted) landMm = outline.rect;
   }
+  const flatCeilings = new Set();
   for (const room of rooms) {
     // **Пол помещения — он же перекрытие** (таск 209, G317): одно правило, а не
     // два похожих. Есть пол — есть плита с кромкой, на которой стоит этаж выше;
@@ -912,11 +914,10 @@ function volumeSceneBuild(project, schemeId, options = {}) {
       );
       volumeSlabFaces(room.pointsMm, 0, faces);
     }
-    // **Потолок под дырой двусвета не рисуется** (таск 229, G343): помещение
-    // этажом выше без пола — значит перекрытия над этой комнатой нет, и низу
-    // плиты, которым её потолок и был, стоять негде. Мерку считает одно место
-    // (`volumeCeilingUnderVoid`), доводы ей даёт стопка — как и накрытиям стен.
-    if (volumeCeilingUnderVoid(room, options.voids, options.capMm, options.roofVoids)) continue;
+    // В плоскости перекрытия вырезаем точный контур второго света вместе
+    // со стыками. У высокого зала со скатной крышей остаётся крыша сверху.
+    const inSlab = Math.abs(room.heightMm - (options.capMm - VOLUME_SLAB_MM)) <= VOLUME_PLANE_EPS_MM;
+    if ((!inSlab || room.slopes) && volumeCeilingUnderVoid(room, options.voids, options.capMm, options.roofVoids)) continue;
     // **Потолка нет у помещения, открытого небу** (правка после сборки
     // сценариев): балкон, у которого стены к улице ниже этажа, или помещение,
     // которому потолок сняли рукой. Пол при этом остаётся — «только пол».
@@ -995,6 +996,7 @@ function volumeSceneBuild(project, schemeId, options = {}) {
       }
       continue;
     }
+    flatCeilings.add(room);
     // **Потолок двусторонний** (таск 211, дефект D62): снизу это потолок
     // комнаты, сверху — крыша. До таска у него была одна сторона, нормалью
     // вниз, и сверху он отбрасывался отбором — поэтому в кадре сверху потолок
@@ -1363,7 +1365,8 @@ function volumeSceneBuild(project, schemeId, options = {}) {
     // «ТП» в квадратном метре посреди комнаты спорил бы с трубами.
     if (!place.warmFloor && (markImages || !place.model)) volumeMarkViewLines(place, faces);
   }
-  faces = volumeFloorSurfaceFaces(faces);
+  const seams = volumeRoomSeams(rooms, walls, flatCeilings, { roofOff: options.roofOff === true, storeyMm: schemeHeight.mm, wallHeights });
+  faces = volumeFloorSurfaceFaces(faces, { seams, rooms, voids: options.voids, capMm: options.capMm });
   volumeTagIndoor(faces, rooms);
   // Помещение без потолка — под открытым небом (правка после сборки
   // сценариев): его грани светит небо, как улицу, и снег на них идёт.

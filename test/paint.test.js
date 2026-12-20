@@ -267,8 +267,10 @@ test("в «Объёме» стеклянная стена — стекло: пр
     assert.equal(volumeIsWall(face), false, "стекло осталось стеной для пятен ламп");
   }
   assert.ok(own.every(onWall), "стеклом стало что-то кроме этой стены");
-  // Граней столько же: стекло — та же стена другого вида.
-  assert.equal(scene.faces.length, before.faces.length);
+  // У стекла нет непрозрачного верха, вычитаемого из крыши. Саму стену
+  // по-прежнему составляют те же боковые грани с теми же проёмами.
+  const sides = faces => faces.filter(f => onWall(f) && !f.thing && !f.markId && Math.abs(f.n.z) < 0.001).map(f => f.p);
+  assert.deepEqual(sides(scene.faces), sides(before.faces));
   assert.equal(scene.shadowBoxes.length, before.shadowBoxes.length - 1, "стеклянная стена бросает тень дома");
   // Остальные стены — прежние.
   assert.equal(scene.faces.filter((face) => face.glass).length, own.length);
