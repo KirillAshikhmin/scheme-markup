@@ -1986,6 +1986,7 @@ body {
 /* Сравнение кабелей и быстрые действия в карточке. */
 .routing-quick { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
 .routing-quick .ui-btn { flex:1 1 98px; min-height:38px; white-space:normal; }
+.routing-height-chart { display:block; width:100%; height:auto; background:#111c29; border-radius:5px; }
 .routing-compare { display:grid; gap:7px; padding:10px; margin:10px 0; border:1px solid var(--panel-line); border-radius:9px; font-size:13px; font-variant-numeric:tabular-nums; }
 .routing-compare .ui-btn, .routing-commands .ui-btn { max-width:100%; white-space:normal; }
 .routing-compare summary { cursor:pointer; padding:6px 0; }

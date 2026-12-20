@@ -174,9 +174,9 @@ export function routingSegmentLayout(project, segmentId) {
  * обходит осевую вершину петлёй и не разворачивается назад. Смена места в
  * пучке на прямой — короткий переход. Вертикальные рёбра (спуск) в плане не
  * смещаются: пучок на стене идёт тем же ровным рядом, что и на потолке. */
-export function routingOffsetPolyline(edges, { stepDeg = 10, onBendProblem = null, desiredRadiusAt = null, onBend = null } = {}) {
+export function routingOffsetPolyline(edges, { stepDeg = 10, alignRisers = false, onBendProblem = null, desiredRadiusAt = null, onBend = null } = {}) {
   const xy = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
-  const { straight, turns: geometryTurns, problems } = routingOffsetBendGeometry(edges, { stepDeg });
+  const { straight, turns: geometryTurns, problems } = routingOffsetBendGeometry(edges, { stepDeg, alignRisers });
   for (const problem of problems) onBendProblem?.(problem);
   const turns = geometryTurns.map(bend => {
     if (!bend) return null;
@@ -687,7 +687,24 @@ function routingUnbundledCablePath(project, cableId, geometry, options = {}) {
     while (current.edgeSegmentIds.length < current.edges.length) current.edgeSegmentIds.push(segment.id);
     const next = step.reverse ? segment.schemeId : segment.toSchemeId;
     if (next !== current.schemeId || walkIndex === walk.length - 1) {
-      pieces.push({ ...current, points: routingOffsetPolyline(current.edges, { onBendProblem: problem => bendProblems.push({ ...problem, schemeId: current.schemeId }) }) });
+      const solve = alignRisers => {
+        const issues = [];
+        const points = routingOffsetPolyline(current.edges, {alignRisers,
+          onBendProblem: problem => issues.push({...problem, schemeId:current.schemeId})});
+        return {points, issues, alignRisers};
+      };
+      const adjustable = current.schemeId === next && !current.segmentIds.some(id => {
+        const s = segmentById.get(id);
+        return !layoutOf(id)?.configured || s.locked || s.passageId && s.passageId !== "0";
+      });
+      let solution = solve(cable.layout?.alignRisers === true);
+      if (options.auto && adjustable && cable.layout?.alignRisers == null &&
+          solution.issues.some(issue => issue.reason === "spatialBend")) {
+        const alternate = solve(true);
+        if (alternate.issues.length < solution.issues.length) solution = alternate;
+      }
+      bendProblems.push(...solution.issues);
+      pieces.push({...current, points:solution.points, alignRisers:solution.alignRisers});
       current = null;
     }
   }
@@ -807,11 +824,12 @@ function routingBundlePaths(paths, geometry) {
         const eligible = proposals.filter(member => member.piece === piece);
         if (!eligible.length) {
           if (proposals.some(member => member.piece.schemeId === piece.schemeId))
-            routingOffsetPolyline(piece.edges, { onBendProblem: problem => bendProblems.push({ ...problem, schemeId: piece.schemeId }) });
+            routingOffsetPolyline(piece.edges, { alignRisers:piece.alignRisers, onBendProblem: problem => bendProblems.push({ ...problem, schemeId: piece.schemeId }) });
           return piece;
         }
         const find = bend => eligible.find(member => member.bendIndex === bend.index);
         const points = routingOffsetPolyline(piece.edges, {
+          alignRisers: piece.alignRisers,
           desiredRadiusAt: bend => find(bend)?.radiusMm,
           onBend: bend => {
             const member = find(bend);
@@ -1416,4 +1434,68 @@ function routingVisiblePath(path) {
     points: piece.edges.length ? [piece.edges[0][0], ...piece.edges.map(e => e[1])] : [],
   }));
   return { ...path, pieces, points: pieces.flatMap(p => p.points), lengthMm: path.axisLengthMm, axis: true };
+}
+
+// На прямой после отвода в ряду остаётся свободное место. Предлагаем
+// продолжить соседние полосы в прежнем порядке, без уплотнения у стыка.
+// Противоречивый порядок, проход, узкий крепёж или замок требуют ручной правки.
+export function routingCorridorChanges(project, geometry, cableId) {
+  const cable = project.routingCables.find(c => c.id === cableId);
+  if (!cable) return [];
+  const spans = new Map(geometry.segments.map(s => [s.id, s]));
+  const source = new Map(project.routingSegments.map(s => [s.id, s]));
+  const changes = [];
+  let chain = [];
+  const propose = () => {
+    if (chain.length < 2) return;
+    const offsets = new Map();
+    for (const {layout} of chain) for (const [id, place] of layout.offsets)
+      offsets.set(id, Math.max(offsets.get(id) || 0, place.offsetMm));
+    const batch = [];
+    for (const {segment, layout} of chain) {
+      let edge = 0, changed = false;
+      const extraBeforeMm = {...segment.layout.extraBeforeMm};
+      for (const id of layout.rows[0]) {
+        const place = layout.offsets.get(id);
+        const center = offsets.get(id);
+        const gap = center - place.diameterMm / 2 - edge;
+        if (gap < -1e-6) return;
+        if (gap > 1e-6) extraBeforeMm[id] = gap;
+        else delete extraBeforeMm[id];
+        edge = center + place.diameterMm / 2 + layout.gapMm;
+        if (Math.abs(center - place.offsetMm) > 1e-6) changed = true;
+      }
+      const width = edge - layout.gapMm;
+      if ([layout.availableWidth, layout.fasteningWidth].some(limit => Number.isFinite(limit) && width > limit + 1e-6)) return;
+      if (changed) batch.push({...segment,layout:{...segment.layout,extraBeforeMm}});
+    }
+    changes.push(...batch);
+  };
+  const seen = new Set();
+  for (const step of cable.walk) {
+    const s = spans.get(step.segmentId);
+    if (!s || seen.has(s.id)) return [];
+    seen.add(s.id);
+    const segment = source.get(s.id);
+    const layout = segment?.layout && routingSegmentLayout(project, s.id);
+    if (!layout || layout.rows.length !== 1 || !layout.offsets.has(cableId) ||
+        layout.unplaced.length || layout.unknown.length || segment.locked ||
+        (segment.passageId && segment.passageId !== "0") || s.schemeId !== s.toSchemeId ||
+        s.points.length !== 2 || Math.abs(s.points[0].z - s.points[1].z) > 1e-6) {
+      propose(); chain = []; continue;
+    }
+    const a = s.points[step.reverse ? 1 : 0], b = s.points[step.reverse ? 0 : 1];
+    const length = Math.hypot(b.x-a.x,b.y-a.y);
+    if (length < 1e-6) { propose(); chain=[]; continue; }
+    const dx = (b.x-a.x)/length, dy = (b.y-a.y)/length;
+    const side = (layout.side === "right") !== Boolean(step.reverse);
+    const previous = chain.at(-1);
+    if (previous && (previous.side !== side || previous.dx * dx + previous.dy * dy < 1-1e-9 ||
+        Math.hypot(previous.b.x-a.x,previous.b.y-a.y,previous.b.z-a.z) > 1e-6)) {
+      propose(); chain = [];
+    }
+    chain.push({segment, layout, side, dx, dy, b});
+  }
+  propose();
+  return changes;
 }

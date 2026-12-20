@@ -42,7 +42,7 @@ export function routingSharedBendGroups(paths, options = {}) {
       }
       if (edges.some(edge => Math.abs(edge[0].z - edge[1].z) > bundleGroupEpsilon))
         skipped.push({ reason: 'riserPiece', cableId: path.cableId });
-      const { turns } = routingOffsetBendGeometry(edges);
+      const { turns } = routingOffsetBendGeometry(edges, { alignRisers: piece.alignRisers });
       for (const bend of turns) {
         if (!bend || bend.spatial) continue;
         const { inDir, outDir, point } = bend;

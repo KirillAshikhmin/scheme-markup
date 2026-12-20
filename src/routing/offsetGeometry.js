@@ -1,7 +1,7 @@
 /** Общая подготовка смещённого пути до скругления. Планировщик пучка и
  * отрисовка получают одни вершины ПОСЛЕ склейки, митеров и удаления игл.
  * Индекс вершины устойчив к выбору радиуса; объект и исходные edges не меняются. */
-export function routingOffsetBendGeometry(edges, { stepDeg = 10 } = {}) {
+export function routingOffsetBendGeometry(edges, { stepDeg = 10, alignRisers = false } = {}) {
   const problems = [];
   const xy = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
   const zOf = point => Number.isFinite(point.z) ? point.z : null;
@@ -92,12 +92,21 @@ export function routingOffsetBendGeometry(edges, { stepDeg = 10 } = {}) {
     const corner = merged[first][0];
     const sharedAxis = [merged[first - 1][1], ...merged.slice(first, last + 1).flatMap(edge => edge.slice(0, 2)), merged[last + 1][0]]
       .every(p => xy(p, corner) < 1e-6);
-    if (!continuousRiser || !samePlace || !sharedAxis || Math.abs(Math.abs(cross) - 1) > 1e-9) { first = last; continue; }
+    // Продолжение ряда выхода по вертикали. У отдельно заданного
+    // места подъёма, не совпадающего с выходом, приоритет над подбором.
+    const continues = alignRisers && Math.abs(after.offset) > 1e-6 &&
+      parts.slice(first, last + 1).every(part => Math.abs(part.offset - after.offset) < 1e-6);
+    if (!continuousRiser || !(samePlace || continues) || !sharedAxis || Math.abs(Math.abs(cross) - 1) > 1e-9) { first = last; continue; }
     const dx = after.a.x - before.a.x, dy = after.a.y - before.a.y;
     const incoming = (dx * after.dir.y - dy * after.dir.x) / cross;
     const outgoing = (dx * before.dir.y - dy * before.dir.x) / cross;
     if (incoming < 0 || incoming > xy(before.a, before.b) + joinLimitMm ||
         outgoing < -joinLimitMm || outgoing > xy(after.a, after.b)) { first = last; continue; }
+    if (!samePlace) {
+      const radius = Math.max(before.bend, after.bend, parts[first].bend, parts[last].bend);
+      if (incoming < radius || xy(after.a, after.b) - outgoing < radius ||
+          Math.abs(parts[last].b.z - parts[first].a.z) < 2 * radius) { first = last; continue; }
+    }
     const at = { x: before.a.x + before.dir.x * incoming, y: before.a.y + before.dir.y * incoming };
     Object.assign(before.b, at);
     Object.assign(after.a, at);
@@ -382,8 +391,9 @@ export function routingOffsetBendGeometry(edges, { stepDeg = 10 } = {}) {
     bend.beforeMm + 1e-6 < bend.minimumMm + (turns[bend.index - 1]?.minimumMm || 0) * (turns[bend.index - 1]?.halfTurn || 0) ||
     bend.afterMm + 1e-6 < bend.minimumMm + (turns[bend.index + 1]?.minimumMm || 0) * (turns[bend.index + 1]?.halfTurn || 0)
   ));
+  // Вычисляем дефицит до исключения соседей, иначе у второй дуги
+  // исчезает уже занятое первой место.
   for (const bend of rejected) {
-    turns[bend.index] = null;
     if (!problems.some(problem => problem.reason === 'spatialBend' &&
         xy(problem.point, bend.point) < 1e-6 && Math.abs((problem.point.z ?? 0) - bend.point.z) < 1e-6 &&
         problem.requiredMm >= bend.minimumMm)) {
@@ -393,5 +403,6 @@ export function routingOffsetBendGeometry(edges, { stepDeg = 10 } = {}) {
       problems.push({ point: { ...bend.point }, requiredMm: bend.minimumMm, drawnMm: 0, reason: 'spatialBend', deficitMm });
     }
   }
+  for (const bend of rejected) turns[bend.index] = null;
   return { straight, turns, problems };
 }

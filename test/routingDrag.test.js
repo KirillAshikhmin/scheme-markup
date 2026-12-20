@@ -187,3 +187,61 @@ test("план и 3D используют одну версию, приняты�
     else assert.ok(points.some(p=>p.y===5));
   }
 });
+
+test("выравнивание сохраняет место после отвода и не проходит сквозь замок или узкую полосу",async()=>{
+  const {routingCorridorChanges,routingSegmentLayout}=await import("../src/routing/layout.js");
+  const p=fixture();
+  const project={...p,routingSegments:p.routingSegments.map(s=>({...s,layout:{...s.layout,extraBeforeMm:{"1":s.id==="2"?0:40}}}))};
+  const geometry=buildRoutingGeometry(project,{constraints:false});
+  assert.equal(typeof routingCorridorChanges,"function");
+  const changes = routingCorridorChanges(project,geometry,"1");
+  assert.deepEqual(changes.map(s=>s.id),["2"]);
+  const q = model.applyRoutingPatch(project,{put:{routingSegments:changes}}).project;
+  assert.equal(routingSegmentLayout(q,"2").offsets.get("1").offsetMm,45);
+  assert.equal(routingSegmentLayout(project,"2").offsets.get("1").offsetMm,5);
+  for (const tweak of [s=>({...s,locked:true}),s=>({...s,layout:{...s.layout,widthMm:30}}),s=>({...s,passageId:"10"})]){
+    const guarded={...project,routingSegments:project.routingSegments.map(s=>s.id==="2"?tweak(s):s)};
+    assert.deepEqual(routingCorridorChanges(guarded,buildRoutingGeometry(guarded,{constraints:false}),"1"),[]);
+  }
+});
+
+test("выравнивание не меняет порядок кабелей ради продолжения чужого места",async()=>{
+  const {routingCorridorChanges}=await import("../src/routing/layout.js");
+  const p=fixture(),project={...p,routingCables:[...p.routingCables,{...p.routingCables[0],id:"2"}],
+    routingSegments:p.routingSegments.map(s=>({...s,layout:{rows:[s.id==="2"?["2","1"]:["1","2"]],gapMm:5}}))};
+  assert.equal(typeof routingCorridorChanges,"function");
+  assert.deepEqual(routingCorridorChanges(project,buildRoutingGeometry(project,{constraints:false}),"1"),[]);
+});
+
+test("выравнивание пучка готовит одну обратимую правку и перечисляет изменённые пути",()=>{
+  const base=fixture(),project={...base,routingSegments:base.routingSegments.map(s=>({...s,layout:{...s.layout,extraBeforeMm:{"1":s.id==="2"?0:40}}}))};
+  const old=structuredClone(project);
+  const geometry=buildRoutingGeometry(project,{constraints:false});
+  assert.equal(typeof editing.routingAlignCorridor,"function");
+  const proposed=editing.routingAlignCorridor(project,geometry,"1");
+  assert.ok(proposed.candidate?.changed);
+  assert.deepEqual(proposed.changes.map(c=>c.id),["1"]);
+  assert.deepEqual(proposed.patch.put.routingSegments.map(s=>s.id),["2"]);
+  assert.deepEqual(project,old);
+});
+
+test("принятое место ряда сохраняется в ZIP и не смешивается с представлением карточки",async()=>{
+  const {packProject,unpackProject}=await import("../src/projectFile.js");
+  const base=fixture();
+  const project={...base,routingSegments:base.routingSegments.map(s=>({...s,layout:{...s.layout,extraBeforeMm:{"1":40}}}))};
+  const q=editing.routingAcceptLayout(project,buildRoutingGeometry(project),"1").candidate.project;
+  const reopened=(await unpackProject(await packProject(q,new Map()))).project;
+  assert.equal(reopened.routingCables[0].layout.startOnRow,true);
+  assert.deepEqual(reopened.routingCables[0].walk,project.routingCables[0].walk);
+  assert.ok(!("path" in reopened.routingCables[0]));
+  const saved=routingLaidCablePaths(reopened,buildRoutingGeometry(reopened)).get("1");
+  assert.equal(saved.points[0].y,45);
+});
+
+test("перед записью сообщаем о новых пересечениях даже при неизменном общем количестве",()=>{
+  const issue = (a,b) => ({refs:[{id:a},{id:b}]});
+  const old = [issue("1","2"),issue("2","3")];
+  const next = [issue("2","1"),issue("2","4")];
+  assert.deepEqual(editing.routingNewCrossings(old,next),[next[1]]);
+  assert.deepEqual(editing.routingNewCrossings(old,[old[0],...old]),[old[0]]);
+});

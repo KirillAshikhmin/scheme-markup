@@ -113,9 +113,9 @@ test('итоговый ZIP: все допустимые группы дейст�
     assert.equal(plan.complete, true);
     assert.ok(plan.groups.length >= 30, 'не потеряны группы, ранее отвергнутые по длине сырого ребра');
     for (const group of plan.groups) {
-      const expectedRadius = Math.max(...group.members.map(m => routingOffsetBendGeometry(m.piece.edges).turns[m.bendIndex].minimumMm));
+      const expectedRadius = Math.max(...group.members.map(m => routingOffsetBendGeometry(m.piece.edges, { alignRisers: m.piece.alignRisers }).turns[m.bendIndex].minimumMm));
       for (const member of group.members) {
-        const bend = routingOffsetBendGeometry(member.piece.edges).turns[member.bendIndex];
+        const bend = routingOffsetBendGeometry(member.piece.edges, { alignRisers: member.piece.alignRisers }).turns[member.bendIndex];
         const { point, inDir, outDir } = bend, radius = member.radiusMm;
         const from = { x: point.x - inDir.x * radius, y: point.y - inDir.y * radius };
         const to = { x: point.x + outDir.x * radius, y: point.y + outDir.y * radius };

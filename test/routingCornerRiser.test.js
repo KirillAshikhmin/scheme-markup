@@ -57,3 +57,19 @@ test('существующий подъём без зеркальной пере
   ]);
   assert.ok(result.straight.some(p => p.x === 0 && p.y === -80 && p.z === 2700));
 });
+
+test('предложение на углу продолжает выходную полосу вверх и резервирует оба поворота', () => {
+  const edges = [
+    [point(0,0,1000),point(1000,0,1000),135,98],
+    [point(1000,0,1000),point(1000,0,2700),103,98],
+    [point(1000,0,2700),point(1000,-1000,2700),103,98],
+  ];
+  const result=routingOffsetBendGeometry(edges,{alignRisers:true});
+  assert.deepEqual(result.problems,[]);
+  assert.deepEqual(result.straight.slice(1,-1).map(p=>[p.x,p.y,p.z]),[[1103,135,1000],[1103,135,2700]]);
+  assert.equal(result.turns.filter(t=>t?.spatial).length,2);
+  const old=routingOffsetBendGeometry(edges);
+  assert.ok(old.problems.length);
+  const independent=[edges[0],[edges[1][0],edges[1][1],40,98],edges[2]];
+  assert.deepEqual(routingOffsetBendGeometry(independent,{alignRisers:true}),routingOffsetBendGeometry(independent));
+});

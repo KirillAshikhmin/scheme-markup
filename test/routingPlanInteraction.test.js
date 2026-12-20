@@ -86,3 +86,23 @@ test("с кабеля доступны все его линии ровно по 
   const cable = {roles:[{lineId:"1"},{lineId:"3"},{lineId:"1"}]};
   assert.deepEqual(panel.routingCableLines(lines,cable),[lines[0],lines[2]]);
 });
+
+test("общий план скрывает подпись, сохраняя попадание в точку устройства", () => {
+  const cache = panel.routingLabelCache();
+  const entries = [{key:"m",kind:"mark",markIds:["1"],text:"Датчик",point:{x:200,y:90}}];
+  const options = {bounds,measure,showText:()=>false};
+  const items = cache.place(entries,view,options);
+  assert.equal(items[0].box,null);
+  assert.equal(panel.routingLabelHit(items,entries[0].point)?.markIds[0],"1");
+  assert.ok(cache.place(entries,view,{bounds,measure})[0].box);
+});
+
+test("профиль различает точки подъёма на одной координате плана и учитывает длину участка", () => {
+  const points = [{x:0,y:0,z:100},{x:0,y:0,z:500},{x:300,y:400,z:500}];
+  const profile = panel.routingHeightProfile(points,{x:0,y:0,z:400});
+  assert.equal(profile.lengthMm,900);
+  assert.equal(profile.atMm,300);
+  assert.equal(profile.zMm,400);
+  assert.equal(panel.routingHeightProfile(points,{x:150,y:200,z:500}).atMm,650);
+  assert.equal(panel.routingHeightProfile([points[0],points[0]],null),null);
+});

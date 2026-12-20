@@ -327,7 +327,7 @@ return { complete:true,radii };
 }
 
 // src/routing/offsetGeometry.js
-function routingOffsetBendGeometry(edges,{ stepDeg = 10 } = {}){
+function routingOffsetBendGeometry(edges,{ stepDeg = 10,alignRisers = false } = {}){
 const problems =[];
 const xy =(a,b)=> Math.hypot(b.x - a.x,b.y - a.y);
 const zOf = point => Number.isFinite(point.z)? point.z:null;
@@ -406,12 +406,19 @@ parts.slice(first,last + 1).every(part => Math.abs(Math.abs(part.offset)- offset
 const corner = merged[first][0];
 const sharedAxis =[merged[first - 1][1],...merged.slice(first,last + 1).flatMap(edge => edge.slice(0,2)),merged[last + 1][0]]
 .every(p => xy(p,corner)< 1e-6);
-if(!continuousRiser || !samePlace || !sharedAxis || Math.abs(Math.abs(cross)- 1)> 1e-9){ first = last;continue;}
+const continues = alignRisers && Math.abs(after.offset)> 1e-6 &&
+parts.slice(first,last + 1).every(part => Math.abs(part.offset - after.offset)< 1e-6);
+if(!continuousRiser || !(samePlace || continues)|| !sharedAxis || Math.abs(Math.abs(cross)- 1)> 1e-9){ first = last;continue;}
 const dx = after.a.x - before.a.x,dy = after.a.y - before.a.y;
 const incoming =(dx * after.dir.y - dy * after.dir.x)/ cross;
 const outgoing =(dx * before.dir.y - dy * before.dir.x)/ cross;
 if(incoming < 0 || incoming > xy(before.a,before.b)+ joinLimitMm ||
 outgoing < -joinLimitMm || outgoing > xy(after.a,after.b)){ first = last;continue;}
+if(!samePlace){
+const radius = Math.max(before.bend,after.bend,parts[first].bend,parts[last].bend);
+if(incoming < radius || xy(after.a,after.b)- outgoing < radius ||
+Math.abs(parts[last].b.z - parts[first].a.z)< 2 * radius){ first = last;continue;}
+}
 const at = { x:before.a.x + before.dir.x * incoming,y:before.a.y + before.dir.y * incoming };
 Object.assign(before.b,at);
 Object.assign(after.a,at);
@@ -654,7 +661,6 @@ bend.beforeMm + 1e-6 < bend.minimumMm +(turns[bend.index - 1]?.minimumMm || 0)*(
 bend.afterMm + 1e-6 < bend.minimumMm +(turns[bend.index + 1]?.minimumMm || 0)*(turns[bend.index + 1]?.halfTurn || 0)
 ));
 for(const bend of rejected){
-turns[bend.index]= null;
 if(!problems.some(problem => problem.reason === 'spatialBend' &&
 xy(problem.point,bend.point)< 1e-6 && Math.abs((problem.point.z ?? 0)- bend.point.z)< 1e-6 &&
 problem.requiredMm >= bend.minimumMm)){
@@ -664,6 +670,7 @@ bend.minimumMm + reserve(turns[bend.index + 1])- bend.afterMm);
 problems.push({ point:{ ...bend.point },requiredMm:bend.minimumMm,drawnMm:0,reason:'spatialBend',deficitMm });
 }
 }
+for(const bend of rejected)turns[bend.index]= null;
 return { straight,turns,problems };
 }
 
@@ -705,7 +712,7 @@ continue;
 }
 if(edges.some(edge => Math.abs(edge[0].z - edge[1].z)> bundleGroupEpsilon))
 skipped.push({ reason:'riserPiece',cableId:path.cableId });
-const { turns } = routingOffsetBendGeometry(edges);
+const { turns } = routingOffsetBendGeometry(edges,{ alignRisers:piece.alignRisers });
 for(const bend of turns){
 if(!bend || bend.spatial)continue;
 const { inDir,outDir,point } = bend;
@@ -905,9 +912,9 @@ fasteningWidth,
 fasteningDeficitMm:fasteningWidth != null ? Math.max(0,usedWidth - fasteningWidth):null,
 };
 }
-function routingOffsetPolyline(edges,{ stepDeg = 10,onBendProblem = null,desiredRadiusAt = null,onBend = null } = {}){
+function routingOffsetPolyline(edges,{ stepDeg = 10,alignRisers = false,onBendProblem = null,desiredRadiusAt = null,onBend = null } = {}){
 const xy =(a,b)=> Math.hypot(b.x - a.x,b.y - a.y);
-const { straight,turns:geometryTurns,problems } = routingOffsetBendGeometry(edges,{ stepDeg });
+const { straight,turns:geometryTurns,problems } = routingOffsetBendGeometry(edges,{ stepDeg,alignRisers });
 for(const problem of problems)onBendProblem?.(problem);
 const turns = geometryTurns.map(bend => {
 if(!bend)return null;
@@ -1361,7 +1368,24 @@ current.edges.push([a,mid,previewExit.offset,bendRadiusMm],[mid,b,offsetMm,bendR
 while(current.edgeSegmentIds.length < current.edges.length)current.edgeSegmentIds.push(segment.id);
 const next = step.reverse ? segment.schemeId:segment.toSchemeId;
 if(next !== current.schemeId || walkIndex === walk.length - 1){
-pieces.push({ ...current,points:routingOffsetPolyline(current.edges,{ onBendProblem:problem => bendProblems.push({ ...problem,schemeId:current.schemeId })})});
+const solve = alignRisers => {
+const issues =[];
+const points = routingOffsetPolyline(current.edges,{alignRisers,
+onBendProblem:problem => issues.push({...problem,schemeId:current.schemeId})});
+return {points,issues,alignRisers};
+};
+const adjustable = current.schemeId === next && !current.segmentIds.some(id => {
+const s = segmentById.get(id);
+return !layoutOf(id)?.configured || s.locked || s.passageId && s.passageId !== "0";
+});
+let solution = solve(cable.layout?.alignRisers === true);
+if(options.auto && adjustable && cable.layout?.alignRisers == null &&
+solution.issues.some(issue => issue.reason === "spatialBend")){
+const alternate = solve(true);
+if(alternate.issues.length < solution.issues.length)solution = alternate;
+}
+bendProblems.push(...solution.issues);
+pieces.push({...current,points:solution.points,alignRisers:solution.alignRisers});
 current = null;
 }
 }
@@ -1459,11 +1483,12 @@ const pieces = old.pieces.map(piece => {
 const eligible = proposals.filter(member => member.piece === piece);
 if(!eligible.length){
 if(proposals.some(member => member.piece.schemeId === piece.schemeId))
-routingOffsetPolyline(piece.edges,{ onBendProblem:problem => bendProblems.push({ ...problem,schemeId:piece.schemeId })});
+routingOffsetPolyline(piece.edges,{ alignRisers:piece.alignRisers,onBendProblem:problem => bendProblems.push({ ...problem,schemeId:piece.schemeId })});
 return piece;
 }
 const find = bend => eligible.find(member => member.bendIndex === bend.index);
 const points = routingOffsetPolyline(piece.edges,{
+alignRisers:piece.alignRisers,
 desiredRadiusAt:bend => find(bend)?.radiusMm,
 onBend:bend => {
 const member = find(bend);
@@ -1995,6 +2020,66 @@ points:piece.edges.length ?[piece.edges[0][0],...piece.edges.map(e => e[1])]:[],
 }));
 return { ...path,pieces,points:pieces.flatMap(p => p.points),lengthMm:path.axisLengthMm,axis:true };
 }
+function routingCorridorChanges(project,geometry,cableId){
+const cable = project.routingCables.find(c => c.id === cableId);
+if(!cable)return[];
+const spans = new Map(geometry.segments.map(s =>[s.id,s]));
+const source = new Map(project.routingSegments.map(s =>[s.id,s]));
+const changes =[];
+let chain =[];
+const propose =()=> {
+if(chain.length < 2)return;
+const offsets = new Map();
+for(const {layout} of chain)for(const[id,place]of layout.offsets)
+offsets.set(id,Math.max(offsets.get(id)|| 0,place.offsetMm));
+const batch =[];
+for(const {segment,layout} of chain){
+let edge = 0,changed = false;
+const extraBeforeMm = {...segment.layout.extraBeforeMm};
+for(const id of layout.rows[0]){
+const place = layout.offsets.get(id);
+const center = offsets.get(id);
+const gap = center - place.diameterMm / 2 - edge;
+if(gap < -1e-6)return;
+if(gap > 1e-6)extraBeforeMm[id]= gap;
+else delete extraBeforeMm[id];
+edge = center + place.diameterMm / 2 + layout.gapMm;
+if(Math.abs(center - place.offsetMm)> 1e-6)changed = true;
+}
+const width = edge - layout.gapMm;
+if([layout.availableWidth,layout.fasteningWidth].some(limit => Number.isFinite(limit)&& width > limit + 1e-6))return;
+if(changed)batch.push({...segment,layout:{...segment.layout,extraBeforeMm}});
+}
+changes.push(...batch);
+};
+const seen = new Set();
+for(const step of cable.walk){
+const s = spans.get(step.segmentId);
+if(!s || seen.has(s.id))return[];
+seen.add(s.id);
+const segment = source.get(s.id);
+const layout = segment?.layout && routingSegmentLayout(project,s.id);
+if(!layout || layout.rows.length !== 1 || !layout.offsets.has(cableId)||
+layout.unplaced.length || layout.unknown.length || segment.locked ||
+(segment.passageId && segment.passageId !== "0")|| s.schemeId !== s.toSchemeId ||
+s.points.length !== 2 || Math.abs(s.points[0].z - s.points[1].z)> 1e-6){
+propose();chain =[];continue;
+}
+const a = s.points[step.reverse ? 1:0],b = s.points[step.reverse ? 0:1];
+const length = Math.hypot(b.x-a.x,b.y-a.y);
+if(length < 1e-6){ propose();chain=[];continue;}
+const dx =(b.x-a.x)/length,dy =(b.y-a.y)/length;
+const side =(layout.side === "right")!== Boolean(step.reverse);
+const previous = chain.at(-1);
+if(previous &&(previous.side !== side || previous.dx * dx + previous.dy * dy < 1-1e-9 ||
+Math.hypot(previous.b.x-a.x,previous.b.y-a.y,previous.b.z-a.z)> 1e-6)){
+propose();chain =[];
+}
+chain.push({segment,layout,side,dx,dy,b});
+}
+propose();
+return changes;
+}
 
 // src/slopeEditing.js
 function slopeContourPatch(slope,handle,pointMm){
@@ -2297,7 +2382,7 @@ return item.kind === "port" && typeof item.schemeId === "string" && typeof item.
 if(kind === "routingNodes")return typeof item.schemeId === "string" &&["waypoint","port","junction","ledFeed","powerSupply","controller"].includes(item.kind)&& typeof item.label === "string" && item.position &&[item.position.xMm,item.position.yMm,item.position.offsetMm].every(Number.isFinite)&&["floor","ceiling","absolute"].includes(item.position.zRef)&&(item.position.zRef === "absolute" || item.position.offsetMm >= 0)&&(!item.ports || Array.isArray(item.ports)&& item.ports.every(port => typeof port.label === "string" && typeof port.kind === "string" && Array.isArray(port.signals)&&(!Object.hasOwn(port,"channel")|| Number.isInteger(port.channel)&& port.channel >= 1)));
 if(kind === "routingSegments")return typeof item.fromNodeId === "string" && typeof item.toNodeId === "string" && typeof item.locked === "boolean" && routingSegmentLayoutValid(item.layout);
 if(kind === "routingLines")return ROUTING_SYSTEMS.includes(item.system)&& typeof item.label === "string" && typeof item.topology === "string" && item.source && typeof item.source.portId === "string" && Array.isArray(item.members)&& item.members.every(member => typeof member.portId === "string")&& item.settings && item.review;
-if(kind === "routingCables")return(item.layout?.startOnRow == null || typeof item.layout.startOnRow === "boolean")&& typeof item.label === "string" && item.from && item.to &&["connected","reserve"].includes(item.status)&& Array.isArray(item.walk)&& item.walk.every(step => typeof step.segmentId === "string" && typeof step.reverse === "boolean")&& Array.isArray(item.roles)&& item.roles.every(role => typeof role.lineId === "string" && Array.isArray(role.coreMap))&& item.allowance && item.review && Object.values(item.allowance).every(value => value === null || typeof value === "number" && value >= 0);
+if(kind === "routingCables")return["startOnRow","alignRisers"].every(key => item.layout?.[key]== null || typeof item.layout[key]=== "boolean")&& typeof item.label === "string" && item.from && item.to &&["connected","reserve"].includes(item.status)&& Array.isArray(item.walk)&& item.walk.every(step => typeof step.segmentId === "string" && typeof step.reverse === "boolean")&& Array.isArray(item.roles)&& item.roles.every(role => typeof role.lineId === "string" && Array.isArray(role.coreMap))&& item.allowance && item.review && Object.values(item.allowance).every(value => value === null || typeof value === "number" && value >= 0);
 if(kind === "routingConstraints")return routingConstraintValid(item);
 if(kind === "routingProfiles")return typeof item.label === "string" &&["installation","cable","load","led","powerSupply","busInterface","protection"].includes(item.family)&& Number.isInteger(item.revision)&& item.revision >= 1 && item.data;
 if(kind === "routingLedSections")return typeof item.markId === "string" && item.start && item.end && Array.isArray(item.feedNodeIds)&& item.profileSnapshot && item.channelMap;
@@ -7049,7 +7134,12 @@ routing:{
 "detachSegment":"Отделить участок",
 "detachWhole":"Отделить всю ветвь",
 "detachHint":"Меняются связи участков. Проверьте пути до применения.",
-"changeDistance":"{cable} · по расчёту {saved} мм · на плане {preview} мм",
+"changeDistance":"{cable} · по журналу {saved} мм · предложение {preview} мм",
+"changedCables":"Кабели и изменение длины",
+"extraCrossings":"Дополнительные пересечения на одной высоте · {count}",
+"heightProfile":"Профиль высот",
+"heightRange":"Отметки от {min} до {max} мм",
+"heightPosition":"От начала пути ≈ {distance} мм, отметка {height} мм",
 "pathChanges":"Изменение путей · {count}",
 "applyRoute":"Применить изменения",
 "unusedSegments":"Свободные участки · {count}",
@@ -7059,6 +7149,15 @@ routing:{
 "unusedClear":"Убрать прежние отступы",
 "unusedSaved":"Убраны отступы свободного участка",
 "layoutMode":"Раскладка",
+"alignBundle":"Выровнять пучок",
+"alignPreview":"Пунктиром показан новый ряд. Замечаний по изгибам выбранного кабеля было {before}, станет {after}.",
+"alignApplied":"Выровнены места в пучке",
+"alignRisers":"Подъём на повороте",
+"alignRisersAuto":"Предлагать стык",
+"alignRisersYes":"Стык двух рядов",
+"alignRisersNo":"Исходная вертикаль",
+"alignRisersHint":"Меняется положение вертикального участка на стыке рядов. Проверьте место подъёма.",
+"affectedCount":"Кабели на участке · {count}",
 "placementVersion":"Версия раскладки",
 "placementSaved":"По журналу",
 "placementPreview":"Предложение",
@@ -7264,6 +7363,8 @@ noRuns:"Совпадающих участков не найдено — реше
 none:"Локальных решений нет.",
 },
 problems:{
+"corridorUnchanged":"Для этого пути нет непрерывного ряда, который можно выровнять с сохранением зазоров.",
+"corridorConflict":"При выравнивании появятся дополнительные пересечения или замечания по изгибам. Проверьте соседние участки вручную.",
 "layoutManual":"Путь нельзя точно закрепить текущими настройками. Проверьте привязку выхода, диаметры и места в рядах.",
 "layoutCrossing":"Пути двух кабелей пересекаются на одной высоте. Проверьте их положение.",
 "previewBend":"Раскладка: изгиб показан круче заданного радиуса.",

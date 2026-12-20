@@ -26,13 +26,13 @@ import { routingCableContacts, routingConnectionsButton, routingConnectionsPicke
 import { PANEL_IDS, registerPanel, appAllows, panelHidden, setPanelHidden, setScreen } from "../app.js";
 import { createRoutingLine, setRoutingLedFeeds, applyRoutingPatch, applyRoutingProposal, routingInputStamp, findScheme, schemesInOrder, labelOf, markSizes, markPlace, effectiveMarkPlace,effectiveMarkGeometry, planFractionToMm, drawingBoundsMm, schemeAnchorOriginMm, setSchemeAnchor, setSchemeWallHeight, schemeAnchorOf, wallHeightOf, nextIds, wallCornerTargets } from "../model.js";
 import { ROUTING_SYSTEMS, routingIssue } from "../routing/model.js";
-import { routingAcceptLayout, routingEditPatch, routingAffectedCables, routingGestureFrame } from "../routing/editing.js";
+import { routingAlignCorridor, routingAcceptLayout, routingEditPatch, routingAffectedCables, routingGestureFrame } from "../routing/editing.js";
 import { routingPlanItems, drawRoutingPlan, hitRoutingPlan, routingPlanLegend, routingPlanLabels, layoutRoutingLabels, drawRoutingLabels } from "../routing/render.js";
 import { ROUTING_SYSTEM_ORDER, routingSystemPaint, routingSystemList, routingSystemText } from "../routing/systemStyle.js";
 import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry, routingLedGeometry, routingLedHostGeometry, routingLedHostStamp, routingLedPoint } from "../routing/geometry.js";
 import { routingCheckRequest, routingCheckCancel, routingCheckCached } from "../routingCheckClient.js";
 import { routingRunChecks } from "./routingJobs.js";
-import { routingUnusedSegments, routingSegmentLayout, routingLayoutOrderProposal, routingAutoLayout, routingPlacementView, routingLayoutSettings, routingPathCrossings, routingPreviewCabinetExits, routingPreviewBendProblems, routingPreviewRiserProblems } from "../routing/layout.js";
+import { routingCorridorChanges, routingUnusedSegments, routingSegmentLayout, routingLayoutOrderProposal, routingAutoLayout, routingPlacementView, routingLayoutSettings, routingPathCrossings, routingPreviewCabinetExits, routingPreviewBendProblems, routingPreviewRiserProblems } from "../routing/layout.js";
 import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingPlannerIssueGroups, routingIssueSummary, routingIssuePlanMarkers, routingClusterIssueMarkers, routingIssuePairLabel, routingFilterIssues, routingRoomIndex, routingCableInRoom, routingIssueRooms, routingSelectionCableIds, routingLineMarks } from "../routing/presentation.js";
 import { canvasCommit } from "../canvas.js";
 import { drawDrawing, drawMeasure, drawingUnitBridge, drawFont, draftSnap } from "../render.js";
@@ -206,7 +206,7 @@ export function routingLabelCache() {
       return labels;
     },
     reset() { last = null; widths.clear(); offsets.clear(); },
-    place(entries, view, {bounds, occupied = [], measure}) {
+    place(entries, view, {bounds, occupied = [], measure, showText}) {
       if (last !== entries || zoom !== view.zoom) {
         offsets.clear();
         if (last !== entries) widths.clear();
@@ -220,7 +220,7 @@ export function routingLabelCache() {
       const projected = entries.map(entry => {
         const point = toScreen(entry.point);
         const row = {...entry, point, box: null};
-        if (!inside(point)) return row;
+        if (!inside(point) || (showText && !showText(entry))) return row;
         const old = offsets.get(entry.key);
         if (old) {
           const box = {x:point.x + old.dx, y:point.y + old.dy, width:old.width, height:old.height};
@@ -249,6 +249,55 @@ export function routingLabelCache() {
       return projected;
     },
   };
+}
+
+// Развёртка по длине пути. Ближайшую точку ищем в пространстве,
+// поэтому нижний и верхний концы вертикали различаются и на профиле.
+export function routingHeightProfile(points, target) {
+  let lengthMm = 0;
+  let nearest = Infinity;
+  let atMm = null;
+  let zMm = null;
+  const samples = [];
+  for (const [i, b] of points.entries()) {
+    if (![b.x,b.y,b.z].every(Number.isFinite)) return null;
+    if (i) {
+      const a = points[i-1];
+      const dx = b.x-a.x, dy = b.y-a.y, dz = b.z-a.z;
+      const length = Math.hypot(dx,dy,dz);
+      if (!length) continue;
+      if (target) {
+        const t = Math.max(0, Math.min(1, ((target.x-a.x)*dx + (target.y-a.y)*dy + (target.z-a.z)*dz)/(length*length)));
+        const distance = Math.hypot(a.x+dx*t-target.x, a.y+dy*t-target.y, a.z+dz*t-target.z);
+        if (distance < nearest) {
+          nearest = distance;
+          atMm = lengthMm + length*t;
+          zMm = a.z + dz*t;
+        }
+      }
+      lengthMm += length;
+    }
+    samples.push({lengthMm,zMm:b.z});
+  }
+  return lengthMm ? {lengthMm, samples, atMm, zMm} : null;
+}
+
+function routingProfileChart(profile, label) {
+  const chart = uiEl("canvas", {class:"routing-height-chart", attrs:{width:"420",height:"120",role:"img","aria-label":label}});
+  const ctx = chart.getContext("2d");
+  const heights = profile.samples.map(p => p.zMm);
+  const low = Math.min(...heights), high = Math.max(...heights);
+  const x = mm => 12 + 396*mm/profile.lengthMm;
+  const y = mm => high === low ? 60 : 106 - 92*(mm-low)/(high-low);
+  ctx.strokeStyle = "#83c6ff"; ctx.lineWidth = 4;
+  ctx.beginPath();
+  for (const p of profile.samples) ctx.lineTo(x(p.lengthMm), y(p.zMm));
+  ctx.stroke();
+  if (profile.atMm != null) {
+    ctx.fillStyle = "#ffb36c"; ctx.beginPath();
+    ctx.arc(x(profile.atMm),y(profile.zMm),8,0,Math.PI*2); ctx.fill();
+  }
+  return chart;
 }
 
 export function routingLabelHit(labels, point) {
@@ -338,6 +387,9 @@ function mountRouting(host, api) {
   let routeEditCableId = null;
   let routingLayoutShown = false;
   let placementMode = "preview";
+  let corridorPreview = null;
+  let activeReview = null;
+  let profileIssue = null;
   let highlightedCircuit = null;
   const highlightIds = state => state.routingSelection?.kind === "cable" && state.routingSelection.id !== highlightedCircuit
     ? [state.routingSelection.id] : routingSelectionCableIds(state.project, state.routingSelection);
@@ -651,13 +703,29 @@ function mountRouting(host, api) {
     legend.hidden=!legendItems.length;
     const area = planArea();
     drawRoutingPlan(ctx, planItems, view, { editSelection, editing: appAllows("editRouting", state) && !proposed, bounds:area, occupied:markerBoxes });
+    if (corridorPreview?.panel.isConnected && corridorPreview.project === state.project && !gesture) {
+      ctx.save();
+      ctx.strokeStyle = "#006b59";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 5]);
+      for (const piece of corridorPreview.pieces) {
+        ctx.beginPath();
+        for (const [i, point] of piece.entries()) {
+          const screen = bridge.toScreen(point);
+          if (!i) ctx.moveTo(screen.x, screen.y);
+          else ctx.lineTo(screen.x, screen.y);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     // На общем плане оставляем подписи выходов выбранного пути. Точки
     // остальных устройств и попадания по ним остаются на месте.
     const selected = data.selection?.kind === "cable" && data.selected;
     const compactLabels = selected && routingLayoutShown && view.zoom < .12 && labelEntries.length > 50;
-    const labels = compactLabels ? labelEntries.filter(entry => entry.kind === "node" ||
-      entry.markIds?.some(id => id === selected.fromMarkId || id === selected.toMarkId)) : labelEntries;
-    labelItems = showMarkLabels ? labelCache.place(labels, view, {
+    labelItems = showMarkLabels ? labelCache.place(labelEntries, view, {
+      showText: entry => !compactLabels || entry.kind === "node" ||
+        entry.markIds?.some(id => id === selected.fromMarkId || id === selected.toMarkId),
       bounds: area, occupied: markerBoxes, measure: value => ctx.measureText(value).width,
     }) : [];
     drawRoutingLabels(ctx, labelItems);
@@ -801,9 +869,50 @@ function mountRouting(host, api) {
         }}}),panel);
       }
     } else box.append(uiEl("div", {text:words.layoutMatched}));
+    if (proposal.pieces.some(piece => piece.alignRisers) && !saved.pieces.some(piece => piece.alignRisers))
+      box.append(uiEl("div",{class:"routing-shift",text:words.alignRisersHint}));
+    if (appAllows("editRouting",state) && routingCorridorChanges(project, data.geometry, cable.id).length) {
+      const panel = uiEl("div",{attrs:{"aria-live":"polite"}});
+      box.append(planButton(words.alignBundle,{attrs:{"data-routing-align":""},on:{click:()=>{
+        const result = routingAlignCorridor(project, data.geometry, cable.id);
+        if (!result.candidate) {panel.textContent = result.problems.map(issueText).join(" ");return;}
+        const variant = result.variants[placementMode];
+        const origin = schemeAnchorOriginMm(project,state.schemeId);
+        const pieces = result.changes.flatMap(c => (variant.paths.get(c.id)?.pieces || [])
+          .filter(piece=>piece.schemeId === state.schemeId && piece.toSchemeId === state.schemeId)
+          .map(piece=>piece.points.map(point=>({ x:point.x-origin.x,y:point.y-origin.y }))));
+        const ids = new Set(result.patch.put.routingSegments.map(s=>s.id));
+        const points = data.geometry.segments.filter(s=>ids.has(s.id) && s.schemeId===state.schemeId)
+          .flatMap(s=>s.points.map(p=>({x:p.x-origin.x,y:p.y-origin.y})));
+        if (points.length) view = routingFitView(null,points,planArea());
+        corridorPreview = { panel, project, pieces };
+        const hint = text("routing.alignPreview",{before:variant.before,after:variant.after});
+        showPathChanges(panel, project, result, errorNode(), hint, () => {
+          canvasCommit(project, result.candidate.project, words.alignApplied);
+        });
+        paint();
+      }}}),panel);
+    }
     const problems = previewBendIssues.filter(issue => issue.refs.some(r => r.collection === "routingCables" && r.id === cable.id));
+    const focused = profileIssue?.project === project && profileIssue.mode === placementMode &&
+      problems.find(issue => issue.key === profileIssue.key);
+    const path = placementMode === "saved" ? saved : proposal;
+    const profile = routingHeightProfile(path.points, focused?.evidence?.pointMm);
+    if (profile) {
+      const caption = profile.atMm == null ? words.heightProfile : text("routing.heightPosition", {
+        distance: mm(profile.atMm), height:mm(profile.zMm),
+      });
+      const section = detailBox(words.heightProfile, !!focused);
+      section.append(routingProfileChart(profile, caption));
+      const heights = profile.samples.map(p => p.zMm);
+      section.append(uiEl("div",{text:text("routing.heightRange", {
+        min:mm(Math.min(...heights)), max:mm(Math.max(...heights)),
+      })}));
+      if (profile.atMm != null) section.append(uiEl("div",{class:"routing-shift",text:caption}));
+      box.append(section);
+    }
     if (problems.length) {
-      const list = detailBox(text("routing.placementIssues", {count:problems.length}));
+      const list = detailBox(text("routing.placementIssues", {count:problems.length}), !!focused);
       for (const issue of problems) {
         const e = issue.evidence || {};
         const other = issue.refs.find(r => r.collection === "routingCables" && r.id !== cable.id);
@@ -823,6 +932,8 @@ function mountRouting(host, api) {
 
   function showProperties() {
     if (form) return;
+    corridorPreview = null;
+    activeReview = null;
     propertyFormKey=null;
     right.replaceChildren(); syncPaneClose();
     if(data?.selection?.kind==="node" && data.selected){showLineCard({kind:"node",id:data.selected.id});return;}
@@ -1147,17 +1258,34 @@ function mountRouting(host, api) {
   }
 
   function showPathChanges(target, project, result, error, title, apply) {
+    if (activeReview && activeReview !== target) activeReview.replaceChildren();
+    activeReview = target;
+    if (corridorPreview && corridorPreview.panel !== target) { corridorPreview = null; paint(); }
     const changes = result.changes;
     const distance = item => !item ? "0" : item.lengthMm == null ? "—" : (item.lengthMm > 0 ? "+" : "") + Number(item.lengthMm.toFixed(1));
     target.replaceChildren(uiEl("strong", { text: text("routing.pathChanges", {count: changes.length}) }),
       uiEl("p", {text: title}));
-    for (const row of changes) target.append(uiEl("p", {text: text("routing.changeDistance", {
+    if (result.newCrossings?.length) {
+      const names = new Map(project.routingCables.map(c=>[c.id,c.label]));
+      const pairs = detailBox(text("routing.extraCrossings",{count:result.newCrossings.length}),true);
+      pairs.className = "routing-shift";
+      for (const issue of result.newCrossings)
+        pairs.append(uiEl("p",{text:issue.refs.map(r=>names.get(r.id) || r.id).join(" × ")}));
+      target.append(pairs);
+    }
+    const rows = changes.length > 4 ? detailBox(words.changedCables) : target;
+    if (rows !== target) target.append(rows);
+    for (const row of changes) rows.append(uiEl("p", {text: text("routing.changeDistance", {
       cable: row.label, saved: distance(row.saved), preview: distance(row.preview),
     })}));
     target.append(planButton(words.applyRoute, { on: { click: () => {
-      if (project !== getState().project || !appAllows("editRouting", getState())) { error.textContent = words.problems.stale; return; }
+      if (activeReview !== target || project !== getState().project || !appAllows("editRouting", getState())) { error.textContent = words.problems.stale; return; }
       apply();
-    } } }), uiButton(words.cancel, { on: { click: () => target.replaceChildren() } }), error);
+    } } }), uiButton(words.cancel, { on: { click: () => {
+      target.replaceChildren();
+      activeReview = null;
+      if (corridorPreview?.panel === target) { corridorPreview = null; paint(); }
+    } } }), error);
   }
 
   function showRouteEditor(cable) {
@@ -1172,7 +1300,10 @@ function mountRouting(host, api) {
     const commands = uiEl("div", {class:"routing-commands"});
     right.append(commands);
     const affected = routingAffectedCables(project, node ? { nodeIds: [node.id] } : { segmentIds: segment ? [segment.id] : segments.map(s => s.id) });
-    right.append(uiEl("p", { text: text("routing.affected", { labels: project.routingCables.filter(c => affected.includes(c.id)).map(c => c.label).join(", ") }), attrs: { "data-routing-affected": "" } }));
+    const affectedList = detailBox(text("routing.affectedCount", {count:affected.length}), affected.length <= 2);
+    affectedList.setAttribute("data-routing-affected", "");
+    for (const item of project.routingCables.filter(c => affected.includes(c.id))) affectedList.append(uiEl("p", {text:item.label}));
+    right.append(affectedList);
     const error = errorNode();
     if (affected.length > 1) {
       const preview = uiEl("div", { attrs: { "aria-live": "polite" } });
@@ -1215,8 +1346,12 @@ function mountRouting(host, api) {
       const bendSource = uiEl("input", { class: "ui-input", value: cableLayout.bendSource || "", attrs: { name: "cableBendSource" } });
       const start = routingSelectControl([["auto", words.placementStartAuto],["node",words.placementStartNode],["row",words.placementStartRow]],
         cableLayout.startOnRow == null ? "auto" : cableLayout.startOnRow ? "row" : "node");
+      const risers = routingSelectControl([["auto", words.alignRisersAuto],["axis",words.alignRisersNo],["row",words.alignRisersYes]],
+        cableLayout.alignRisers == null ? "auto" : cableLayout.alignRisers ? "row" : "axis");
+      start.disabled = !!segments[0]?.locked;
+      risers.disabled = segments.some(s => s.locked || s.passageId && s.passageId !== "0");
       const cableError = errorNode();
-      cableForm.append(uiField(words.placementStart, start));
+      cableForm.append(uiField(words.placementStart, start),uiField(words.alignRisers, risers));
       cableForm.append(uiEl("p", { text: words.cableDiameterHint }), uiField(words.cableDiameter, diameter), uiField(words.cableDiameterSource, diameterSource),
         uiField(words.bendRadius, bend), uiField(words.bendBasis, bendBasis), uiField(words.bendSource, bendSource), cableError, submitButton());
       cableForm.addEventListener("submit", event => {
@@ -1232,6 +1367,8 @@ function mountRouting(host, api) {
           if (value) next[key] = value; else delete next[key];
         }
         next.bendBasis = bendBasis.value;
+        if (risers.value === "auto") delete next.alignRisers;
+        else next.alignRisers = risers.value === "row";
         if (start.value === "auto") delete next.startOnRow;
         else next.startOnRow = start.value === "row";
         commitPatch({ put: { routingCables: [{ ...cable, layout: next }] } }, words.layoutSave, cableError);
@@ -1394,7 +1531,7 @@ function mountRouting(host, api) {
   function midpointPosition(project, segment) {
     const a = project.routingNodes.find(n => n.id === segment.fromNodeId); const b = project.routingNodes.find(n => n.id === segment.toNodeId);
     const same = a.schemeId === b.schemeId && a.position.zRef === b.position.zRef;
-    const geom = same ? null : buildRoutingGeometry(project);
+    const geom = same ? null : buildRoutingGeometry(project, { constraints: false });
     const world = id => geom.nodes.find(n => n.id === id)?.xyzMm?.z;
     const origin = schemeAnchorOriginMm(project, getState().schemeId);
     const first = geom?.nodes.find(n => n.id === a.id)?.xyzMm;
@@ -1619,6 +1756,7 @@ function mountRouting(host, api) {
 
   function focusIssueTarget(issue) {
     const project = getState().project;
+    profileIssue = { project, mode: placementMode, key: issue.key };
     const target=issue.target || routingIssueTarget(project,issue);
     // Конкретное место конфликта: для расстояния показываем точку ближайших
     // участков, а не только выбираем кабель.

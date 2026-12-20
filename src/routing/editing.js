@@ -1,6 +1,6 @@
 import { nextIds, applyRoutingPatch } from "../model.js";
 import { routingIssue, routingInputStamp } from "./model.js";
-import { routingAutoLayoutMap, routingLayoutSettings, routingGesturePaths, routingLaidCablePaths, routingSegmentLayout } from "./layout.js";
+import { routingAutoLayoutMap, routingLayoutSettings, routingPlacementView, routingPreviewBendProblems, routingPathCrossings, routingCorridorChanges, routingGesturePaths, routingLaidCablePaths, routingSegmentLayout } from "./layout.js";
 import { buildRoutingGeometry, routingEditProblems } from "./geometry.js";
 
 export function routingAffectedCables(project, { nodeIds = [], segmentIds = [] } = {}) {
@@ -35,12 +35,32 @@ function splitRoutingLayout(project, segment, id, branch) {
   return { ...segment, layout: { ...segment.layout, rows, extraBeforeMm } };
 }
 
-// Прямое изменение и перераспределение мест проверяем в обоих режимах.
-// Сравниваем координаты даже при совпадающих длинах.
-export function routingChangedPaths(before, after) {
+function crossingPair(issue) {
+  return issue.refs.map(r => r.id).sort().join("/");
+}
+
+// Общий счётчик скрывает ситуацию, когда одна пара разошлась, а другая
+// пересеклась. Сравниваем кратность пересечений отдельно по каждой паре.
+export function routingNewCrossings(before, after) {
+  const prior = new Map();
+  for (const issue of before) {
+    const key = crossingPair(issue);
+    prior.set(key, (prior.get(key) || 0) + 1);
+  }
+  return after.filter(issue => {
+    const key = crossingPair(issue);
+    const remaining = prior.get(key) || 0;
+    if (!remaining) return true;
+    prior.set(key, remaining - 1);
+    return false;
+  });
+}
+
+// Сравниваем именно видимые пути, включая возврат к оси без раскладки.
+function routingPathReview(before, after) {
   const paths = project => {
     const geometry = buildRoutingGeometry(project, { constraints: false });
-    return [routingLaidCablePaths(project, geometry), routingLaidCablePaths(project, geometry, { auto: true })];
+    return ["saved","preview"].map(mode => routingPlacementView(project, geometry, mode).paths);
   };
   const old = paths(before), next = paths(after);
   const changes = [];
@@ -56,7 +76,12 @@ export function routingChangedPaths(before, after) {
     });
     if (delta.some(Boolean)) changes.push({id, label, saved: delta[0], preview: delta[1]});
   }
-  return changes;
+  const newCrossings = routingNewCrossings(routingPathCrossings(before,old[0]),routingPathCrossings(after,next[0]));
+  return { changes, newCrossings };
+}
+
+export function routingChangedPaths(before, after) {
+  return routingPathReview(before, after).changes;
 }
 
 // Чистая подготовка: промежуточные указатели не пишут объект и не занимают ID.
@@ -221,9 +246,9 @@ export function routingEditPatch(project, command) {
   const changedNodes = new Set([...(patch.put?.routingNodes || []).map(n => n.id), ...nodeIds]);
   const changedSegments = new Set([...(patch.put?.routingSegments || []).map(s => s.id), ...segmentIds, ...(candidate.project.routingSegments || []).filter(s => changedNodes.has(s.fromNodeId) || changedNodes.has(s.toNodeId)).map(s => s.id)]);
   const problems = ["lock", "detach"].includes(command.kind) ? [] : routingEditProblems(candidate.project, changedNodes, changedSegments);
-  const changes = command.kind === "detach" ? routingChangedPaths(project, candidate.project) : [];
+  const { changes, newCrossings } = command.kind === "detach" ? routingPathReview(project, candidate.project) : { changes: [], newCrossings: [] };
   const affected = [...new Set([...affectedCableIds, ...changes.map(c => c.id)])];
-  return { patch: problems.length ? null : patch, problems, affectedCableIds: affected, changes,
+  return { patch: problems.length ? null : patch, problems, affectedCableIds: affected, changes, newCrossings,
     selection, sourceStamp: routingInputStamp(project), candidate: problems.length ? null : candidate };
 }
 
@@ -247,9 +272,14 @@ export function routingAcceptLayout(project, geometry, cableId) {
     if (!layout) return fail("layoutManual");
     patch.put.routingSegments.push({ ...s, layout });
   }
-  if (target.startOnRow && !cable.layout?.startOnRow) {
+  const starts = target.startOnRow && !cable.layout?.startOnRow;
+  const rises = target.pieces.some(piece => piece.alignRisers) && !cable.layout?.alignRisers;
+  if (starts || rises) {
     if (segments.get(cable.walk[0]?.segmentId)?.locked) return fail("locked");
-    patch.put.routingCables = [{ ...cable, layout: { ...cable.layout, startOnRow: true } }];
+    const layout = { ...cable.layout };
+    if (starts) layout.startOnRow = true;
+    if (rises) layout.alignRisers = true;
+    patch.put.routingCables = [{ ...cable, layout }];
   }
   const candidate = applyRoutingPatch(project, patch);
   if (candidate.problems.length) return candidate;
@@ -260,5 +290,44 @@ export function routingAcceptLayout(project, geometry, cableId) {
     const p = target.points[i];
     return Math.hypot(v.x-p.x,v.y-p.y,v.z-p.z) > .001;
   })) return fail("layoutManual");
-  return { candidate, patch, changes: routingChangedPaths(project, next), problems: [] };
+  return { candidate, patch, ...routingPathReview(project, next), problems: [] };
+}
+
+// Не предлагаем уплотнять ряд за счёт соседнего кабеля. Сравнение по
+// каждому кабелю и каждой паре нужно и для журнала, и для предпросмотра.
+function routingAlignmentChecks(project, geometry, mode) {
+  const paths = routingPlacementView(project, geometry, mode).paths;
+  const counts = new Map();
+  const bends = new Map();
+  for (const issue of routingPreviewBendProblems(project, geometry, mode === "preview")) {
+    const id = issue.refs[0].id;
+    bends.set(id, (bends.get(id) || 0) + 1);
+    const key = issue.code + "/" + id;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  for (const issue of routingPathCrossings(project, paths)) {
+    const pair = crossingPair(issue);
+    counts.set(pair, (counts.get(pair) || 0) + 1);
+  }
+  return { counts, bends, paths };
+}
+
+export function routingAlignCorridor(project, geometry, cableId) {
+  const fail = code => ({ problems: [routingIssue(code, "layout")] });
+  const segments = routingCorridorChanges(project, geometry, cableId);
+  if (!segments.length) return fail("corridorUnchanged");
+  const patch = { put: {routingSegments: segments} };
+  const candidate = applyRoutingPatch(project, patch);
+  if (candidate.problems.length) return candidate;
+  const next = buildRoutingGeometry(candidate.project,{constraints:false});
+  const changes = routingChangedPaths(project,candidate.project);
+  if (!changes.some(change => change.id === cableId)) return fail("corridorUnchanged");
+  const variants = {};
+  for (const mode of ["saved","preview"]) {
+    const before = routingAlignmentChecks(project, geometry, mode);
+    const after = routingAlignmentChecks(candidate.project, next, mode);
+    for (const [key, count] of after.counts) if (count > (before.counts.get(key) || 0)) return fail("corridorConflict");
+    variants[mode] = { paths: after.paths, before: before.bends.get(cableId) || 0, after: after.bends.get(cableId) || 0 };
+  }
+  return { patch, candidate, changes, variants, problems: [] };
 }
