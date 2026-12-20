@@ -493,7 +493,11 @@ test("сборка кладёт библиотеку рядом со стран�
 test("собранное из Sprut.Hub_Tools совпадает с закоммиченным", { skip: !existsSync(TOOLS) }, async () => {
   const collected = await scenarioLibCollect(TOOLS);
   assert.ok(collected.length >= 10, "в соседнем репозитории нашлось меньше десяти скриптов");
-  const text = scenarioLibIndexText(collected.map((item) => item.entry));
+  // Соседняя библиотека задаёт действующие версии. Архивные тексты нужны старым объектам.
+  const entries = collected.map(item => item.entry);
+  const current = new Set(entries.map(entry => entry.hash));
+  const saved = JSON.parse(read(join(LIB_DIR, SCENARIO_LIB_INDEX)));
+  const text = scenarioLibIndexText(entries, saved.scripts.filter(entry => !current.has(entry.hash)));
   assert.equal(text, read(join(LIB_DIR, SCENARIO_LIB_INDEX)), "реестр в git разошёлся с Sprut.Hub_Tools — перезапусти tools/scenario-lib.mjs");
   for (const item of collected) {
     assert.equal(read(join(LIB_DIR, item.entry.file)), item.source, "файл в git разошёлся: " + item.entry.file);

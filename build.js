@@ -1130,10 +1130,21 @@ export async function buildPage() {
   return { html, view, extras, assets, vendor, library, worker, modules: sources.size };
 }
 
+// Публикация копирует всю папку. Чужие файлы на диске не удаляем.
+export async function assertPublishFiles(dir, allowed, prefix = "") {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const name = prefix + entry.name;
+    if (entry.isDirectory()) await assertPublishFiles(path.join(dir,entry.name),allowed,name + "/");
+    else if (!entry.isFile() || !allowed.has(name)) throw new Error("Посторонний файл в dist/. Перенесите его из папки публикации перед сборкой.");
+  }
+}
+
 export async function build() {
   const { html, view, extras, assets, vendor, library, worker, modules } = await buildPage();
 
   await mkdir(distDir, { recursive: true });
+  const allowed = new Set([PAGE_FILE, ...extras.map(([name]) => name), ...[...assets,...vendor,...library].map(file => file.name)]);
+  await assertPublishFiles(distDir, allowed);
   const out = path.join(distDir, PAGE_FILE);
   await writeFile(out, html, "utf8");
   for (const [name, content] of extras) await writeFile(path.join(distDir, name), content, "utf8");

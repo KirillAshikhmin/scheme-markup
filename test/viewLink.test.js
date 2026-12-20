@@ -23,7 +23,7 @@ import {
   viewLinkVersionSaid,
 } from "../src/viewLink.js";
 import { strings } from "../src/strings.js";
-import { addLogicBinding, addScenario, findGroup, idNumberOf, markControlLinks, planFractionToMm, updateMark } from "../src/model.js";
+import { addReviewNote, addReviewReply, deleteReviewNote, addLogicBinding, addScenario, findGroup, idNumberOf, markControlLinks, planFractionToMm, updateMark } from "../src/model.js";
 import { buildHomeSpec } from "../src/sim/home.js";
 import { simHouse } from "./fixtures/simHome.js";
 
@@ -166,7 +166,7 @@ test("значение, похожее на идентификатор, оста
   const packed = await viewLinkPack(project, codec);
   const read = await viewLinkRead(packed.text, codec);
   assert.equal(read.project.marks[0].location, "~1");
-  assert.equal(read.project.marks[0].original, String(project.marks[1].id));
+  assert.equal(read.project.marks[0].original, undefined, "внутренний комментарий скрыт и в данных");
   assert.equal(read.project.marks[0].id, first);
 });
 
@@ -664,4 +664,21 @@ test("обычная ссылка физически исключает монт
   assert.equal(Object.keys(payload.counters || {}).some(key => key.startsWith("#routing")), false);
   assert.notEqual(payload.formatVersion, 11);
   assert.equal(Object.hasOwn(routed, "routingVersion"), true);
+});
+
+test("ссылка не содержит удалённые обсуждения, ответы и закрытые поля меток", async () => {
+  const p = legacyProject("legacy-openings-project.json");
+  p.marks[0].original = "служебное поле";
+  const point = {schemeId:p.schemes[0].id, x:0.2, y:0.3, author:"внутренний автор"};
+  const a = addReviewNote(p, {...point, text:"убранный текст"});
+  const b = addReviewReply(a.project,a.note.id,{author:"инженер",text:"убранный ответ"});
+  const deleted = deleteReviewNote(b.project,a.note.id).project;
+  const shared = addReviewNote(deleted,{...point,author:"автор",text:"открытый вопрос"}).project;
+  const before = JSON.stringify(shared);
+  const packed = await viewLinkPack(shared,codec);
+  const raw = JSON.stringify(payloadOf(packed.text).payload);
+  assert.doesNotMatch(raw,/убранный|служебное поле|внутренний автор/);
+  assert.match(raw,/открытый вопрос/);
+  assert.equal(JSON.stringify(shared),before);
+  assert.equal(viewLinkStrip({...p,marks:[{...p.marks[0],typeId:"comment",original:"подпись"}]}).marks[0].original,"подпись");
 });

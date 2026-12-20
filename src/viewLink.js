@@ -1,7 +1,7 @@
 import {mountingPublicProjection} from "./mountingData.js";
 import {equipmentPublicSummary} from "./equipmentReports.js";
 import { EQUIPMENT_PERSISTED_COLLECTIONS } from "./equipmentStorage.js";
-import { projectFormatVersion, idCounterKey } from "./model.js";
+import { COMMENT_TYPE_ID, projectFormatVersion, idCounterKey } from "./model.js";
 // Объект в ссылке: упаковка и чтение нагрузки (G10, G11, G11.1, G14, G15, G18).
 //
 // Интегратор отдаёт объект заказчику одной ссылкой: весь объект лежит в части
@@ -605,8 +605,14 @@ function viewLinkStripped(project, opts = {}) {
     if (VIEW_LINK_DROPPED.includes(key) || key.startsWith("routing")) continue;
     next[key] = value;
   }
+  // Удалённые ветки нужны обмену редакций, в ссылке для чтения их быть не должно.
+  if (Array.isArray(next.reviewNotes)) next.reviewNotes = next.reviewNotes.filter(note => !note.deleted);
   Object.assign(next,mountingPublicProjection(next));
   if(Array.isArray(next.marks))next.marks=next.marks.map(mark=>{
+    if (mark.typeId !== COMMENT_TYPE_ID && Object.hasOwn(mark,"original")) {
+      const {original, ...visible} = mark;
+      mark = visible;
+    }
     if(!mark.electrical)return mark;
     const {electrical,...rest}=mark;
     return opts.includeRouting?{...rest,electrical:routingPublicFields(electrical,["voltageV","powerW","currentA","network","inputKind","connection","ip","protocols","status","nature","role","purpose","currentKind","powerBasis","designPowerW","modelName","modelStatus","controlledPowerW","controlledLoadState"])}:["physical","virtual"].includes(electrical.nature)?{...rest,electrical:{nature:electrical.nature}}:rest;
