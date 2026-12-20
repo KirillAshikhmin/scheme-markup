@@ -4,7 +4,7 @@
 // Почему отдельно от панели: здесь нет ни одной строки DOM — значит, приёмку
 // загрузки (самое опасное место: чужие идентификаторы) можно проверить тестом,
 // а панель остаётся тонкой. Zip читает и пишет только `projectFile.js`.
-import { getImage, putImage, getSetting, setSetting, storeMemberId } from "./store.js";
+import { getImage, putImage, getSetting, setSetting, storeMemberId, projectRevisionCurrent } from "./store.js";
 import {
   assertProjectImages, packProject,
   projectFileBase,
@@ -475,6 +475,7 @@ export async function autosaveWrite(project, options = {}) {
     const writable = await fileHandle.createWritable();
     try {
       await writable.write(packedFile.blob);
+      if (!await projectRevisionCurrent(project)) throw new Error(strings.storage.conflictRefused);
       if (!current()) { await writable.abort?.(); return stale(); }
       await writable.close();
     } catch (error) {

@@ -241,7 +241,7 @@ async function runTransaction(name, mode, action) {
  * нельзя. Отказ, выданный за пустоту, доходит до человека словами «Объектов
  * пока нет» и окном первого запуска поверх целой работы.
  *
- * Тем же правилом живёт `allProjectDocs` ниже: по неполному списку нельзя ни
+ * Тем же правилом живёт `sweepOrphanImages` ниже: по неполному списку нельзя ни
  * показывать, ни удалять. В памяти (`storeMode() === "memory"`) базы нет
  * вовсе, и пустота там — честный ответ, а не отказ.
  */
@@ -284,6 +284,16 @@ function rememberProject(project, revision) {
 
 export function projectStored(project) {
   return !!project && savedVersions.has(project) && savedVersions.get(project) === projectVersions.get(project.id);
+}
+
+// Между локальной записью и закрытием ZIP другая вкладка могла обновить
+// объект. Устаревший снимок не должен занять общее имя файла в папке.
+export async function projectRevisionCurrent(project) {
+  if (!projectVersions.has(project.id) && !savedVersions.has(project)) return true;
+  const read = await runTransaction(STORE_NAMES.projects, "readonly", store => idbRequest(store.get(project.id)));
+  if (!read.ok) return Boolean(read.memory);
+  const expected = savedVersions.get(project) ?? projectVersions.get(project.id);
+  return projectVersion(read.result) === expected;
 }
 
 export function cancelProjectSave(id) {
@@ -452,15 +462,6 @@ export function orphanImageIds(projects, images, options = {}) {
   return orphans;
 }
 
-// Не смогли прочитать — возвращаем null: удалять по неполному списку нельзя,
-// так теряются чужие планы.
-async function allProjectDocs() {
-  const read = await runTransaction(STORE_NAMES.projects, "readonly", (store) => idbRequest(store.getAll()));
-  if (!read.ok && storeModeValue === "idb") return null;
-  // При отказе записи обе версии могут ссылаться на разные подложки.
-  return [...(read.result || []),...storeMemory.projects.values()];
-}
-
 // Записи, а не одни ключи: возраст картинки решает, можно ли её трогать.
 export async function listImageRecords() {
   const read = await runTransaction(STORE_NAMES.images, "readonly", (store) => idbRequest(store.getAll()));
@@ -470,16 +471,27 @@ export async function listImageRecords() {
   return records;
 }
 
-// Убирает подложки, которые не нужны ни одному объекту. `extraProjects` —
-// то, что ещё не доехало до хранилища (только что открытый объект): его
-// картинки тоже не ничьи.
+// Список ссылок и удаление читают одну редакцию базы. Запись соседней
+// вкладки идёт целиком до или после уборки. При отказе ничего не удаляем.
 export async function sweepOrphanImages(extraProjects = []) {
-  const docs = await allProjectDocs();
-  const stored = await listImageRecords();
-  if (!docs || !stored) return { removed: 0, skipped: true };
-  const orphans = orphanImageIds([...docs, ...extraProjects], stored);
-  for (const id of orphans) await deleteImage(id);
-  return { removed: orphans.length, skipped: false };
+  function candidates(docs, records) {
+    if (projectWrites.size) return [];
+    const queued = [...projectPending.values()].map(item => item.project);
+    const projects = [...docs, ...storeMemory.projects.values(), ...extraProjects, ...queued];
+    const local = [...storeMemory.images].map(([id,item]) => ({id,createdAt:item.createdAt}));
+    return orphanImageIds(projects, [...records, ...local]);
+  }
+  const swept = await runTransaction([STORE_NAMES.projects, STORE_NAMES.images], "readwrite", async (projects,tx) => {
+    const images = tx.objectStore(STORE_NAMES.images);
+    const docs = await idbRequest(projects.getAll());
+    const orphans = candidates(docs, await idbRequest(images.getAll()));
+    for (const id of orphans) await idbRequest(images.delete(id));
+    return orphans;
+  });
+  if (!swept.ok && !swept.memory) return { removed: 0, skipped: true };
+  const removed = swept.ok ? swept.result : candidates([], []);
+  for (const id of removed) storeMemory.images.delete(id);
+  return { removed: removed.length, skipped: false };
 }
 
 // ——— настройки ————————————————————————————————————————————————————————

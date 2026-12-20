@@ -471,8 +471,9 @@ function mountFilePanel(host, api) {
       fileFailReported = true;
       // Не прошедшая сверка — не то же, что «не смогли записать»: файл в папке
       // есть, но верить ему нельзя, и сказать надо именно это.
-      const failed =
-        result.error.code === "fileCheckFailed" ? strings.autosave.checkFailed : strings.autosave.failed;
+      const failed = result.error.code === "fileCheckFailed" ? strings.autosave.checkFailed
+        : result.error.code === "missingPlanFile" || result.error.message === strings.storage.conflictRefused
+          ? result.error.message : strings.autosave.failed;
       notify(failed, "error");
     }
     renderStatus();
@@ -825,7 +826,6 @@ function mountFilePanel(host, api) {
     const waiting = autosavePendingWrite();
     if (waiting) autosaveFlush({ onDone: onFolderWritten, beforeWrite: flushProjectSave });
     if (!getState().dirty) return;
-    if (autosaveReady() && !waiting) return;
     event.preventDefault();
     event.returnValue = "";
   });
