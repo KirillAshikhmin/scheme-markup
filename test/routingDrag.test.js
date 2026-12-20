@@ -52,3 +52,62 @@ test("перенос обновляет цветную трассу и ось, �
   assert.equal(failed.problems[0].code,"locked");
   assert.ok(!failed.project);
 });
+
+test("отделение одного пролёта сохраняет у соседей отступы, остальные участки и порты",async()=>{
+  const {routingSegmentLayout,routingLayoutProblems}=await import("../src/routing/layout.js");
+  let p=fixture();
+  const cable=p.routingCables[0];
+  const layout={rows:[["1","2","3"]],gapMm:5,extraBeforeMm:{"1":10,"2":12,"3":8}};
+  p=model.applyRoutingPatch(p,{put:{
+    routingCables:["2","3"].map(id=>({...cable,id,label:"Кабель "+id})),
+    routingSegments:p.routingSegments.map(s=>({...s,layout})),
+  }}).project;
+  assert.equal(p.routingCables.length,3);
+  const old=structuredClone(p);
+  const edit=editing.routingEditPatch(p,{kind:"detach",cableId:"2",segmentId:"2"});
+  assert.deepEqual(edit.problems,[]);
+  const q=model.applyRoutingPatch(p,edit.patch).project;
+  const branch=q.routingCables[1];
+  assert.equal(branch.walk.length,5);
+  assert.deepEqual(branch.walk[0],cable.walk[0]);
+  assert.deepEqual(branch.walk.at(-1),cable.walk.at(-1));
+  assert.deepEqual(branch.from,cable.from);
+  const shared=routingSegmentLayout(q,"2");
+  assert.deepEqual(shared.rows,[["1","3"]]);
+  assert.equal(shared.offsets.get("3").offsetMm,65);
+  const copied=routingSegmentLayout(q,branch.walk[2].segmentId);
+  assert.deepEqual(copied.rows,[["2"]]);
+  assert.equal(copied.offsets.get("2").offsetMm,42);
+  assert.deepEqual(routingLayoutProblems(q),[]);
+  assert.deepEqual(p,old);
+  assert.ok(edit.affectedCableIds.includes("2"));
+  assert.equal(editing.routingEditPatch(p,{kind:"detach",cableId:"2",segmentId:"999"}).patch,null);
+});
+
+test("конфликт удалённых пролётов не блокирует правку конца, новая петля запрещена",()=>{
+  const p=fixture(),n=p.routingNodes[0],s=p.routingSegments[0];
+  const points=[[0,0],[900,0],[900,600],[450,600],[450,-200],[1500,-200],[1800,-200]];
+  const nodes=points.map(([xMm,yMm],i)=>({...(i===0?n:i===6?p.routingNodes[1]:p.routingNodes[2]),id:String(i===0?1:i===6?2:i+2),position:{...n.position,xMm,yMm}}));
+  const segments=nodes.slice(1).map((b,i)=>({...s,id:String(i+1),fromNodeId:nodes[i].id,toNodeId:b.id}));
+  const cable={...p.routingCables[0],walk:segments.map(s=>({segmentId:s.id,reverse:false}))};
+  const project={...p,routingNodes:nodes,routingSegments:segments,routingCables:[cable]};
+  assert.ok(buildRoutingGeometry(project).problems.some(x=>x.code==="selfIntersection"));
+  const move=(xMm,yMm)=>editing.routingEditPatch(project,{kind:"movePoint",nodeId:"2",xMm,yMm});
+  assert.deepEqual(move(2000,-200).problems,[]);
+  assert.equal(move(0,200).problems[0].code,"selfIntersection");
+});
+
+test("отступы свободных участков остаются доступны отдельно от замечаний действующих трасс",async()=>{
+  const {routingLayoutProblems,routingUnusedSegments}=await import("../src/routing/layout.js");
+  const p=fixture();
+  p.routingSegments.push({...p.routingSegments[0],id:"4",layout:{rows:[["1"]],extraBeforeMm:{"1":10}}});
+  assert.deepEqual(routingLayoutProblems(p),[]);
+  assert.deepEqual(routingUnusedSegments(p).map(s=>s.id),["4"]);
+});
+
+test("у сильно смещённого угла выбирается видимый вертикальный отрезок, даже когда ближе поперечная ось",async()=>{
+  const {routingPathSource}=await import("../src/routing/layout.js");
+  const a={x:200,y:0,z:1000},b={x:200,y:200,z:1000},c={x:80,y:200,z:1000};
+  const piece={segmentIds:["1","2"],edgeSegmentIds:["1","2"],edges:[[a,b,128,88],[b,c,-143,88]]};
+  assert.equal(routingPathSource(piece,{x:72,y:195,z:1000}),"1");
+});

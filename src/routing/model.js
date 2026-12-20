@@ -307,7 +307,17 @@ export function routingPreparePatch(project, input, options, mint) {
   if (options?.expectedStamp !== undefined && options.expectedStamp !== routingInputStamp(project)) return fail("stale");
   if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some(key => !["put", "remove", "settings", "presets"].includes(key))) return fail("input");
   const patch = {};
-  const findIds = (kind, source) => new Set(kind === "routingPorts" ? (source.routingNodes || []).flatMap(node => (node.ports || []).map(port => port.id)) : (source[kind] || []).map(item => item.id));
+  // Два неизменяемых снимка в пределах одной команды. Раньше каждый
+  // конец каждого участка заново перечислял все ID проекта.
+  const indexes = new Map();
+  function findIds(kind, source) {
+    if (!indexes.has(source)) indexes.set(source, new Map());
+    const index = indexes.get(source);
+    if (!index.has(kind)) index.set(kind, new Set(kind === "routingPorts"
+      ? (source.routingNodes || []).flatMap(node => (node.ports || []).map(port => port.id))
+      : (source[kind] || []).map(item => item.id)));
+    return index.get(kind);
+  }
   const allocate = (kind, value) => {
     if (value == null) return mint.next(kind);
     if (findIds(kind, project).has(value)) return value;

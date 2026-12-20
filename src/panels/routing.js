@@ -32,7 +32,7 @@ import { ROUTING_SYSTEM_ORDER, routingSystemPaint, routingSystemList, routingSys
 import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry, routingLedGeometry, routingLedHostGeometry, routingLedHostStamp, routingLedPoint } from "../routing/geometry.js";
 import { routingCheckRequest, routingCheckCancel, routingCheckCached } from "../routingCheckClient.js";
 import { routingRunChecks } from "./routingJobs.js";
-import { routingSegmentLayout, routingLayoutOrderProposal, routingAutoLayout, routingAutoLayoutMap, routingLaidCablePaths, routingPreviewCabinetExits, routingPreviewBendProblems, routingPreviewRiserProblems } from "../routing/layout.js";
+import { routingUnusedSegments, routingSegmentLayout, routingLayoutOrderProposal, routingAutoLayout, routingAutoLayoutMap, routingLaidCablePaths, routingPreviewCabinetExits, routingPreviewBendProblems, routingPreviewRiserProblems } from "../routing/layout.js";
 import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingPlannerIssueGroups, routingIssueSummary, routingIssuePlanMarkers, routingClusterIssueMarkers, routingIssuePairLabel, routingFilterIssues, routingRoomIndex, routingCableInRoom, routingIssueRooms, routingSelectionCableIds, routingLineMarks } from "../routing/presentation.js";
 import { canvasCommit } from "../canvas.js";
 import { drawDrawing, drawMeasure, drawingUnitBridge, drawFont, draftSnap } from "../render.js";
@@ -832,6 +832,33 @@ function mountRouting(host, api) {
     }
   }
 
+  function showUnusedSegment(project, segment, extra) {
+    if (project !== getState().project || !segment?.points.length) return;
+    if (display !== "plan") switchDisplay("plan");
+    const schemeId = segment.schemeId, origin = schemeAnchorOriginMm(project, schemeId);
+    if (getState().schemeId !== schemeId) setState({ schemeId });
+    const first = segment.points[0], last = segment.points.at(-1);
+    issuePoint = { x: (first.x + last.x) / 2 - origin.x, y: (first.y + last.y) / 2 - origin.y };
+    issueScheme = schemeId;
+    view = { ...view, offsetX: canvas.clientWidth / 2 - view.zoom * issuePoint.x, offsetY: canvas.clientHeight / 2 - view.zoom * issuePoint.y };
+    revealProperties();
+    right.replaceChildren();
+    syncPaneClose();
+    right.append(uiEl("h3", { text: text("routing.unusedRow", { id: segment.id, length: Math.round(segment.lengthMm) }) }),
+      uiEl("p", { text: words.unusedHint }));
+    if (extra && !segment.locked) {
+      const error = errorNode();
+      right.append(planButton(words.unusedClear, { on: { click: () => {
+        if (project !== getState().project) { error.textContent = words.problems.stale; return; }
+        const original = project.routingSegments.find(s => s.id === segment.id);
+        const layout = { ...original.layout };
+        delete layout.extraBeforeMm;
+        commitPatch({ put: { routingSegments: [{ ...original, layout }] } }, words.unusedSaved, error);
+      } } }), error);
+    }
+    paint();
+  }
+
   function showConnectionCable(row) {
     const cable = data.cables.find(item => item.id === row.cableId);
     if (!cable) return;
@@ -942,6 +969,25 @@ function mountRouting(host, api) {
       for (const cable of visible) rows.append(uiButton(cable.label + " · " + words[cable.status]+" · "+words.checkStatuses[cable.checkStatus], { class: "ui-btn routing-cable" + (cable.selected ? " is-on" : ""), attrs: { "data-routing-cable": cable.id, "aria-pressed": String(cable.selected) }, on: { click: event => showSelection({kind:"cable", id:cable.id}, cable.schemeId, event) } }));
     }
     showRows();left.append(checkBox);
+    const unused = routingUnusedSegments(state.project);
+    if (unused.length && appAllows("editRouting", state)) {
+      const list = detailBox(text("routing.unusedSegments", { count: unused.length }));
+      list.addEventListener("toggle", () => {
+        if (!list.open || list.childElementCount > 1) return;
+        const segments = new Map(data.geometry.segments.map(item => [item.id, item]));
+        list.append(uiEl("p", {text: words.unusedHint}));
+        for (const item of unused) {
+          const s = segments.get(item.id);
+          const extra = Object.values(item.layout?.extraBeforeMm || {}).some(value => value > 0);
+          const label = text("routing.unusedRow", { id: item.id, length: s?.lengthMm == null ? "—" : Math.round(s.lengthMm) });
+          list.append(uiButton(label + (extra ? " · " + words.unusedExtra : ""), {
+            class: "ui-btn routing-cable", disabled: !s?.points.length,
+            on: { click: () => showUnusedSegment(state.project, s, extra) },
+          }));
+        }
+      });
+      left.append(list);
+    }
     const led=detailBox(words.ledTitle,true);
     if(appAllows("editRouting",state)) {
       const createActions=uiEl("div",{class:"routing-panel-actions",attrs:{role:"group","aria-label":words.ledTitle}});
@@ -992,7 +1038,11 @@ function mountRouting(host, api) {
     if (!appAllows("editRouting", state) || display!=="plan") { if (error) error.textContent = words.readonly; return false; }
     const result = routingEditPatch(state.project, command);
     if (!result.patch) { if (error) error.textContent = result.problems.map(issueText).join(" "); return false; }
-    return commitPatch(result.patch, words.moved, error, result.selection);
+    if (result.candidate.changed) {
+      editSelection = result.selection || editSelection;
+      canvasCommit(state.project, result.candidate.project, words.moved);
+    }
+    return true;
   }
 
   function heightFields(target, initial, title, command) {
@@ -1012,6 +1062,20 @@ function mountRouting(host, api) {
     box.append(editor); target.append(box);
   }
 
+  function showPathChanges(target, project, result, error, title, apply) {
+    const changes = result.changes;
+    const distance = item => !item ? "0" : item.lengthMm == null ? "—" : (item.lengthMm > 0 ? "+" : "") + Number(item.lengthMm.toFixed(1));
+    target.replaceChildren(uiEl("strong", { text: text("routing.pathChanges", {count: changes.length}) }),
+      uiEl("p", {text: title}));
+    for (const row of changes) target.append(uiEl("p", {text: text("routing.changeDistance", {
+      cable: row.label, saved: distance(row.saved), preview: distance(row.preview),
+    })}));
+    target.append(planButton(words.applyRoute, { on: { click: () => {
+      if (project !== getState().project || !appAllows("editRouting", getState())) { error.textContent = words.problems.stale; return; }
+      apply();
+    } } }), uiButton(words.cancel, { on: { click: () => target.replaceChildren() } }), error);
+  }
+
   function showRouteEditor(cable) {
     const project = getState().project;
     const ownedSegments = new Set(cable.walk.map(step => step.segmentId));
@@ -1023,7 +1087,24 @@ function mountRouting(host, api) {
     const affected = routingAffectedCables(project, node ? { nodeIds: [node.id] } : { segmentIds: segment ? [segment.id] : segments.map(s => s.id) });
     right.append(uiEl("p", { text: text("routing.affected", { labels: project.routingCables.filter(c => affected.includes(c.id)).map(c => c.label).join(", ") }), attrs: { "data-routing-affected": "" } }));
     const error = errorNode();
-    if (affected.length > 1) right.append(uiButton(words.detach, { attrs: { "data-routing-detach": "" }, on: { click: () => applyEdit({ kind: "detach", cableId: cable.id }, error) } }));
+    if (affected.length > 1) {
+      const preview = uiEl("div", { attrs: { "aria-live": "polite" } });
+      const detach = segmentId => {
+        const result = routingEditPatch(project, { kind: "detach", cableId: cable.id, segmentId });
+        const failure = errorNode();
+        if (!result.patch) {
+          failure.textContent = result.problems.map(issueText).join(" ");
+          preview.replaceChildren(failure);
+          return;
+        }
+        showPathChanges(preview, project, result, failure, words.detachHint, () => {
+          editSelection = result.selection;
+          canvasCommit(project, result.candidate.project, words.detached);
+        });
+      };
+      if (segment) right.append(uiButton(words.detachSegment, { attrs: { "data-routing-detach-segment": segment.id }, on: { click: () => detach(segment.id) } }));
+      right.append(uiButton(segment ? words.detachWhole : words.detach, { attrs: { "data-routing-detach": "" }, on: { click: () => detach() } }), preview);
+    }
     const line = project.routingLines?.find(line => line.id === cable.roles[0]?.lineId);
     if (line) {
       const groupForm=uiEl("form",{class:"routing-form"}); const groupInput=uiEl("input",{class:"ui-input",value:line.settings.group || "",attrs:{name:"group"}});

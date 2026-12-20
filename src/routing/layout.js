@@ -1272,13 +1272,19 @@ export function routingAutoLayoutMap(project, geometry = null) {
   return byProject.get(key);
 }
 
+export function routingUnusedSegments(project) {
+  const used = new Set((project.routingCables || []).flatMap(c => (c.walk || []).map(step => step.segmentId)));
+  return (project.routingSegments || []).filter(s => !used.has(s.id));
+}
+
 /** Проверки раскладки для валидатора: только настроенные участки. Старый
  * объект без раскладки не получает сотни «не задано» — его состояние
  * показывается отдельной строкой статуса. */
 export function routingLayoutProblems(project) {
   const out = [];
+  const unused = new Set(routingUnusedSegments(project));
   for (const segment of project.routingSegments || []) {
-    if (!segment.layout) continue;
+    if (!segment.layout || unused.has(segment)) continue;
     const layout = routingSegmentLayout(project, segment.id);
     for (const problem of layout?.problems || []) {
       if (problem.code === "layoutMissing") continue;

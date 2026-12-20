@@ -585,9 +585,20 @@ export function routingPassageFits(points, passage, endpoints) {
   }));
 }
 
-function routingConstraintProblems(project, geometry) {
+// Перед записью проверяем только блокирующие нарушения на изменённых
+// участках. Полный обход пар трасс остаётся у фоновой проверки.
+export function routingEditProblems(project, changedNodes, changedSegments) {
+  const geometry = buildRoutingGeometry(project, { constraints: false });
+  const errors = geometry.problems.filter(issue => ["position", "surface"].includes(issue.code) &&
+    issue.refs.some(ref => ref.collection === "routingNodes" && changedNodes.has(ref.id) ||
+      ref.collection === "routingSegments" && changedSegments.has(ref.id)));
+  return errors.concat(routingConstraintProblems(project, geometry, changedSegments)
+    .filter(issue => issue.code === "forbidden" || issue.code === "selfIntersection"));
+}
+
+function routingConstraintProblems(project, geometry, changed = null) {
   const issues = []; const state = routingState(project);
-  const decisions = routingActiveDecisions(project);
+  const decisions = changed ? null : routingActiveDecisions(project);
   const constraints = state.routingConstraints.filter(c => {
     if (routingConstraintValid(c)) return true;
     issues.push(routingGeomIssue("input", "routingConstraints", c.id, "geometry")); return false;
@@ -633,7 +644,7 @@ function routingConstraintProblems(project, geometry) {
   };
   const base = id => geometry.nodes.find(n => n.schemeId === id && Number.isFinite(n.source?.baseMm))?.source.baseMm ?? project.routingSettings?.floorDatums?.find(d => d.schemeId === id)?.baseMm ?? (project.schemes.length === 1 ? 0 : null);
   const passageProblems = new Map();
-  for (const c of constraints.filter(c => c.kind === "passage")) {
+  if (!changed) for (const c of constraints.filter(c => c.kind === "passage")) {
     let code = null;
     const ends = routingPassageWorld(project, c, geometry.surfaces);
     const wall = wallBodyGeometry((project.walls || []).find(w => w.id === c.geometry.wallId));
@@ -665,7 +676,7 @@ function routingConstraintProblems(project, geometry) {
     passageProblems.set(c.id, code);
   }
   for (const segment of geometry.segments) {
-    if (!segment.points.length) continue;
+    if (!segment.points.length || changed && !changed.has(segment.id)) continue;
     const passage = constraintById.get(segment.passageId);
     const floors = routingFloorCrossings(project,segment.schemeId,segment.toSchemeId,segment.points);
     issues.push(...floors.problems.map(issue=>routingGeomIssue(issue.code,"routingSegments",segment.id,issue.field,issue.refs)));
@@ -687,6 +698,7 @@ function routingConstraintProblems(project, geometry) {
       if (low === null || high === null) { issues.push(routingGeomIssue("datum", "routingConstraints", c.id)); continue; }
       if (zonePoints.slice(1).some((end, i) => routingInsideSpan(zonePoints[i], end, c.geometry.pointsMm, low, high))) issues.push(routingGeomIssue("forbidden", "routingSegments", segment.id, "constraint:" + c.id, [{ collection: "routingConstraints", id: c.id }]));
     }
+    if (changed) continue;
     for (const crossing of floors.crossings) {
       const endpoints = [passage?.schemeId,passage?.geometry.toSchemeId];
       const fitsFloors = endpoints.includes(crossing.lower.schemeId) && endpoints.includes(crossing.upper.schemeId);
@@ -713,7 +725,7 @@ function routingConstraintProblems(project, geometry) {
         evidence: { wallId: wall.id, segments: [segment.id], pointMm: closed[0], openings: openingsInWall(project, wall.id).length }});
     }
   }
-  for (const c of constraints.filter(c => c.kind === "requiredPoint")) {
+  if (!changed) for (const c of constraints.filter(c => c.kind === "requiredPoint")) {
     const node = c.geometry.nodeId ? state.routingNodes.find(n => n.id === c.geometry.nodeId) : { id: c.id, schemeId: c.schemeId, position: c.geometry.position };
     const point = routingPointWorld(project, node, { surfaces: geometry.surfaces }).xyzMm;
     if (!point) { issues.push(routingGeomIssue("position", "routingConstraints", c.id)); continue; }
@@ -738,7 +750,8 @@ function routingConstraintProblems(project, geometry) {
     : Infinity;
   for (let i = 0; i < state.routingCables.length; i++) {
     const cable = state.routingCables[i]; const spans = cableSegments(cable);
-    for (let j = i + 1; j < state.routingCables.length; j++) {
+    if (changed && !spans.some(span => changed.has(span.id))) continue;
+    if (!changed) for (let j = i + 1; j < state.routingCables.length; j++) {
       const other = state.routingCables[j];
       const otherSpans = cableSegments(other);
       const distance = Math.min(...spans.flatMap(a => otherSpans.map(b => routingPolylineDistance(a.points, b.points, spatialCap))));
@@ -846,8 +859,13 @@ function routingConstraintProblems(project, geometry) {
     }
     for (let a = 0; a < spans.length; a++) for (let b = a + 2; b < spans.length; b++) {
       const first = spans[a]; const last = spans[b];
+      if (changed && !changed.has(first.id) && !changed.has(last.id)) continue;
       if (first.id === last.id || [first.fromNodeId, first.toNodeId].some(id => [last.fromNodeId, last.toNodeId].includes(id))) continue;
-      if (routingPolylineDistance(first.points, last.points) < ROUTING_EPS_MM) issues.push(routingGeomIssue("selfIntersection", "routingCables", cable.id));
+      if (routingPolylineDistance(first.points, last.points) < ROUTING_EPS_MM) issues.push({
+        ...routingGeomIssue("selfIntersection", "routingCables", cable.id, "",
+          [first, last].map(segment => ({ collection: "routingSegments", id: segment.id }))),
+        evidence: { segments: [first.id, last.id] },
+      });
     }
   }
   return issues;

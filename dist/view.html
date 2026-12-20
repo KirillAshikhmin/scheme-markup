@@ -8235,7 +8235,7 @@ max-height:min(44dvh,max(110px,calc(100dvh - var(--workspace-header-inset,160px)
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5263224;
+    var PAGE_BYTES = 5271470;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -10744,6 +10744,18 @@ routing:{
 "zoneButton":"Зона прокладки · {line}",
 "routeEdit":"Редактировать трассу",
 "routeEditClose":"Свернуть редактор",
+"detachSegment":"Отделить участок",
+"detachWhole":"Отделить всю ветвь",
+"detachHint":"Меняются связи участков. Проверьте пути до применения.",
+"changeDistance":"{cable} · по расчёту {saved} мм · на плане {preview} мм",
+"pathChanges":"Изменение путей · {count}",
+"applyRoute":"Применить изменения",
+"unusedSegments":"Свободные участки · {count}",
+"unusedHint":"По ним не проходят кабели. Ручные настройки сохранены. Выберите участок для просмотра на плане.",
+"unusedRow":"Участок {id} · {length} мм",
+"unusedExtra":"Есть прежние отступы",
+"unusedClear":"Убрать прежние отступы",
+"unusedSaved":"Убраны отступы свободного участка",
 "layoutMode":"Раскладка",
 "layoutHint":"Показать каждый физический кабель на своём месте. Сохранённая раскладка главнее; остальные участки раскладываются автоматически по типовым диаметрам и порядку от щита.",
 "layoutTitle":"Раскладка полосы",
@@ -17622,10 +17634,15 @@ const key = geometry || "no-geometry";
 if(!byProject.has(key))byProject.set(key,new Map((project.routingSegments ||[]).map(segment =>[segment.id,routingAutoLayout(project,segment.id,geometry)])));
 return byProject.get(key);
 }
+function routingUnusedSegments(project){
+const used = new Set((project.routingCables ||[]).flatMap(c =>(c.walk ||[]).map(step => step.segmentId)));
+return(project.routingSegments ||[]).filter(s => !used.has(s.id));
+}
 function routingLayoutProblems(project){
 const out =[];
+const unused = new Set(routingUnusedSegments(project));
 for(const segment of project.routingSegments ||[]){
-if(!segment.layout)continue;
+if(!segment.layout || unused.has(segment))continue;
 const layout = routingSegmentLayout(project,segment.id);
 for(const problem of layout?.problems ||[]){
 if(problem.code === "layoutMissing")continue;
@@ -17946,7 +17963,15 @@ const fail =(code,field)=>({ problems:[routingIssue(code,field)]});
 if(options?.expectedStamp !== undefined && options.expectedStamp !== routingInputStamp(project))return fail("stale");
 if(!input || typeof input !== "object" || Array.isArray(input)|| Object.keys(input).some(key => !["put","remove","settings","presets"].includes(key)))return fail("input");
 const patch = {};
-const findIds =(kind,source)=> new Set(kind === "routingPorts" ?(source.routingNodes ||[]).flatMap(node =>(node.ports ||[]).map(port => port.id)):(source[kind]||[]).map(item => item.id));
+const indexes = new Map();
+function findIds(kind,source){
+if(!indexes.has(source))indexes.set(source,new Map());
+const index = indexes.get(source);
+if(!index.has(kind))index.set(kind,new Set(kind === "routingPorts"
+?(source.routingNodes ||[]).flatMap(node =>(node.ports ||[]).map(port => port.id))
+:(source[kind]||[]).map(item => item.id)));
+return index.get(kind);
+}
 const allocate =(kind,value)=> {
 if(value == null)return mint.next(kind);
 if(findIds(kind,project).has(value))return value;
@@ -38996,9 +39021,17 @@ const closest = routingClosestPoint(point,points[i],end);
 return Math.hypot(point.x - closest.x,point.y - closest.y)<= passage.geometry.widthMm / 2 + ROUTING_EPS_MM && Math.abs(point.z - closest.z)<= passage.geometry.heightMm / 2 + ROUTING_EPS_MM;
 }));
 }
-function routingConstraintProblems(project,geometry){
+function routingEditProblems(project,changedNodes,changedSegments){
+const geometry = buildRoutingGeometry(project,{ constraints:false });
+const errors = geometry.problems.filter(issue =>["position","surface"].includes(issue.code)&&
+issue.refs.some(ref => ref.collection === "routingNodes" && changedNodes.has(ref.id)||
+ref.collection === "routingSegments" && changedSegments.has(ref.id)));
+return errors.concat(routingConstraintProblems(project,geometry,changedSegments)
+.filter(issue => issue.code === "forbidden" || issue.code === "selfIntersection"));
+}
+function routingConstraintProblems(project,geometry,changed = null){
 const issues =[];const state = routingState(project);
-const decisions = routingActiveDecisions(project);
+const decisions = changed ? null:routingActiveDecisions(project);
 const constraints = state.routingConstraints.filter(c => {
 if(routingConstraintValid(c))return true;
 issues.push(routingGeomIssue("input","routingConstraints",c.id,"geometry"));return false;
@@ -39039,7 +39072,7 @@ return { internal,external };
 };
 const base = id => geometry.nodes.find(n => n.schemeId === id && Number.isFinite(n.source?.baseMm))?.source.baseMm ?? project.routingSettings?.floorDatums?.find(d => d.schemeId === id)?.baseMm ??(project.schemes.length === 1 ? 0:null);
 const passageProblems = new Map();
-for(const c of constraints.filter(c => c.kind === "passage")){
+if(!changed)for(const c of constraints.filter(c => c.kind === "passage")){
 let code = null;
 const ends = routingPassageWorld(project,c,geometry.surfaces);
 const wall = wallBodyGeometry((project.walls ||[]).find(w => w.id === c.geometry.wallId));
@@ -39069,7 +39102,7 @@ passageState:c.confirmation?.status || "projected" } });
 passageProblems.set(c.id,code);
 }
 for(const segment of geometry.segments){
-if(!segment.points.length)continue;
+if(!segment.points.length || changed && !changed.has(segment.id))continue;
 const passage = constraintById.get(segment.passageId);
 const floors = routingFloorCrossings(project,segment.schemeId,segment.toSchemeId,segment.points);
 issues.push(...floors.problems.map(issue=>routingGeomIssue(issue.code,"routingSegments",segment.id,issue.field,issue.refs)));
@@ -39088,6 +39121,7 @@ const high = c.settings.fullHeight === true ? Infinity:Number.isFinite(zBase)? z
 if(low === null || high === null){ issues.push(routingGeomIssue("datum","routingConstraints",c.id));continue;}
 if(zonePoints.slice(1).some((end,i)=> routingInsideSpan(zonePoints[i],end,c.geometry.pointsMm,low,high)))issues.push(routingGeomIssue("forbidden","routingSegments",segment.id,"constraint:" + c.id,[{ collection:"routingConstraints",id:c.id }]));
 }
+if(changed)continue;
 for(const crossing of floors.crossings){
 const endpoints =[passage?.schemeId,passage?.geometry.toSchemeId];
 const fitsFloors = endpoints.includes(crossing.lower.schemeId)&& endpoints.includes(crossing.upper.schemeId);
@@ -39109,7 +39143,7 @@ issues.push({...routingGeomIssue("passage","routingSegments",segment.id,"wall:" 
 evidence:{ wallId:wall.id,segments:[segment.id],pointMm:closed[0],openings:openingsInWall(project,wall.id).length }});
 }
 }
-for(const c of constraints.filter(c => c.kind === "requiredPoint")){
+if(!changed)for(const c of constraints.filter(c => c.kind === "requiredPoint")){
 const node = c.geometry.nodeId ? state.routingNodes.find(n => n.id === c.geometry.nodeId):{ id:c.id,schemeId:c.schemeId,position:c.geometry.position };
 const point = routingPointWorld(project,node,{ surfaces:geometry.surfaces }).xyzMm;
 if(!point){ issues.push(routingGeomIssue("position","routingConstraints",c.id));continue;}
@@ -39130,7 +39164,8 @@ separationRules.every(rule => Number.isFinite(rule.distanceMm))&&
 :Infinity;
 for(let i = 0;i < state.routingCables.length;i++){
 const cable = state.routingCables[i];const spans = cableSegments(cable);
-for(let j = i + 1;j < state.routingCables.length;j++){
+if(changed && !spans.some(span => changed.has(span.id)))continue;
+if(!changed)for(let j = i + 1;j < state.routingCables.length;j++){
 const other = state.routingCables[j];
 const otherSpans = cableSegments(other);
 const distance = Math.min(...spans.flatMap(a => otherSpans.map(b => routingPolylineDistance(a.points,b.points,spatialCap))));
@@ -39224,8 +39259,13 @@ severity:"incomplete",evidence });
 }
 for(let a = 0;a < spans.length;a++)for(let b = a + 2;b < spans.length;b++){
 const first = spans[a];const last = spans[b];
+if(changed && !changed.has(first.id)&& !changed.has(last.id))continue;
 if(first.id === last.id ||[first.fromNodeId,first.toNodeId].some(id =>[last.fromNodeId,last.toNodeId].includes(id)))continue;
-if(routingPolylineDistance(first.points,last.points)< ROUTING_EPS_MM)issues.push(routingGeomIssue("selfIntersection","routingCables",cable.id));
+if(routingPolylineDistance(first.points,last.points)< ROUTING_EPS_MM)issues.push({
+...routingGeomIssue("selfIntersection","routingCables",cable.id,"",
+[first,last].map(segment =>({ collection:"routingSegments",id:segment.id }))),
+evidence:{ segments:[first.id,last.id]},
+});
 }
 }
 return issues;
@@ -105037,6 +105077,50 @@ const ids = new Set(segmentIds);
 for(const segment of project.routingSegments ||[])if(nodeIds.includes(segment.fromNodeId)|| nodeIds.includes(segment.toNodeId))ids.add(segment.id);
 return(project.routingCables ||[]).filter(cable => cable.walk.some(step => ids.has(step.segmentId))).map(cable => cable.id);
 }
+function splitRoutingLayout(project,segment,id,branch){
+if(!segment.layout)return segment;
+const resolved = routingSegmentLayout(project,segment.id);
+if(!resolved.offsets.has(id))return branch ? { ...segment,layout:undefined }:segment;
+const rows =[];
+const extraBeforeMm = branch ? {}:{ ...segment.layout.extraBeforeMm };
+delete extraBeforeMm[id];
+for(const row of resolved.rows){
+const kept = row.filter(key =>(key === id)=== branch);
+if(!kept.length)continue;
+rows.push(kept);
+let at = 0;
+for(const key of kept){
+const place = resolved.offsets.get(key);
+const gap = place.offsetMm - place.diameterMm / 2 - at;
+if(gap > 1e-6){
+if(Math.abs(gap -(extraBeforeMm[key]|| 0))> 1e-6)extraBeforeMm[key]= gap;
+} else delete extraBeforeMm[key];
+at = place.offsetMm + place.diameterMm / 2 + resolved.gapMm;
+}
+}
+return { ...segment,layout:{ ...segment.layout,rows,extraBeforeMm } };
+}
+function routingChangedPaths(before,after){
+const paths = project => {
+const geometry = buildRoutingGeometry(project,{ constraints:false });
+return[routingLaidCablePaths(project,geometry),routingLaidCablePaths(project,geometry,{ auto:true })];
+};
+const old = paths(before),next = paths(after);
+const changes =[];
+for(const { id,label } of before.routingCables ||[]){
+const delta = old.map((map,i)=> {
+const a = map.get(id),b = next[i].get(id);
+if(!a || !b)return a === b ? null:{ lengthMm:null };
+if(a.points.length === b.points.length && a.points.every((p,j)=> {
+const q = b.points[j];
+return Math.abs(p.x - q.x)< 1e-6 && Math.abs(p.y - q.y)< 1e-6 && Math.abs(p.z - q.z)< 1e-6;
+}))return null;
+return { lengthMm:b.lengthMm - a.lengthMm };
+});
+if(delta.some(Boolean))changes.push({id,label,saved:delta[0],preview:delta[1]});
+}
+return changes;
+}
 function routingEditCandidate(project,command){
 const fail =(code,field = "")=>({ patch:null,problems:[routingIssue(code,field)],affectedCableIds:[]});
 if(!command || typeof command !== "object")return fail("input");
@@ -105124,7 +105208,12 @@ nodeIds =[node.id];segmentIds = adjacent.map(s => s.id);selection = { kind:"segm
 } else if(command.kind === "detach"){
 const cable = cables.find(item => item.id === command.cableId);
 if(!cable || cable.walk.some(step => !bySegment.has(step.segmentId)))return fail("reference");
-const usedSegments =[...new Set(cable.walk.map(step => step.segmentId))].map(id => bySegment.get(id));
+const start = command.segmentId ? cable.walk.findIndex(step => step.segmentId === command.segmentId):0;
+if(start < 0)return fail("reference");
+const end = command.segmentId ? start + 1:cable.walk.length;
+const steps = cable.walk.slice(start,end);
+const usedSegments =[...new Set(steps.map(step => step.segmentId))].map(id => bySegment.get(id));
+if(usedSegments.some(s => s.locked))return fail("locked");
 const usedNodes =[...new Set(usedSegments.flatMap(s =>[s.fromNodeId,s.toNodeId]))];
 if(!usedSegments.length || usedNodes.some(id => !byNode.has(id)))return fail("reference");
 const incomplete = unresolvedPosition(usedNodes);
@@ -105135,10 +105224,21 @@ const segmentNumbers = nextIds(project,"routingSegments",usedSegments.length + 2
 const segmentMap = new Map(usedSegments.map((segment,i)=>[segment.id,segmentNumbers[i]]));
 const fromId = segmentNumbers.at(-2);const toId = segmentNumbers.at(-1);
 const privateNodes = usedNodes.map(id => { const node = byNode.get(id);return { id:nodeMap.get(id),label:node.label,kind:"waypoint",schemeId:node.schemeId,position:{ ...node.position } };});
-const privateSegments = usedSegments.map(s =>({ ...s,id:segmentMap.get(s.id),fromNodeId:nodeMap.get(s.fromNodeId),toNodeId:nodeMap.get(s.toNodeId)}));
-privateSegments.push({ id:fromId,fromNodeId:cable.from.nodeId,toNodeId:nodeMap.get(cable.from.nodeId),locked:false },{ id:toId,fromNodeId:nodeMap.get(cable.to.nodeId),toNodeId:cable.to.nodeId,locked:false });
-if(!nodeMap.has(cable.from.nodeId)|| !nodeMap.has(cable.to.nodeId))return fail("disconnected");
-patch = { put:{ routingNodes:privateNodes,routingSegments:privateSegments,routingCables:[{ ...cable,walk:[{ segmentId:fromId,reverse:false },...cable.walk.map(step =>({ ...step,segmentId:segmentMap.get(step.segmentId)})),{ segmentId:toId,reverse:false }]}]} };
+const first = bySegment.get(steps[0].segmentId),last = bySegment.get(steps.at(-1).segmentId);
+const from = steps[0].reverse ? first.toNodeId:first.fromNodeId;
+const to = steps.at(-1).reverse ? last.fromNodeId:last.toNodeId;
+if((!start && from !== cable.from.nodeId)||(end === cable.walk.length && to !== cable.to.nodeId))return fail("disconnected");
+const privateSegments = usedSegments.map(s =>({ ...splitRoutingLayout(project,s,cable.id,true),
+id:segmentMap.get(s.id),fromNodeId:nodeMap.get(s.fromNodeId),toNodeId:nodeMap.get(s.toNodeId)}));
+privateSegments.push({ id:fromId,fromNodeId:from,toNodeId:nodeMap.get(from),locked:false },
+{ id:toId,fromNodeId:nodeMap.get(to),toNodeId:to,locked:false });
+const retained =[...cable.walk.slice(0,start),...cable.walk.slice(end)];
+const original = usedSegments.filter(s => s.layout && !retained.some(step => step.segmentId === s.id))
+.map(s => splitRoutingLayout(project,s,cable.id,false));
+const walk =[...cable.walk.slice(0,start),{ segmentId:fromId,reverse:false },
+...steps.map(step =>({ ...step,segmentId:segmentMap.get(step.segmentId)})),
+{ segmentId:toId,reverse:false },...cable.walk.slice(end)];
+patch = { put:{ routingNodes:privateNodes,routingSegments:[...privateSegments,...original],routingCables:[{ ...cable,walk }]} };
 affectedCableIds =[cable.id];selection = { kind:"segment",id:privateSegments[0].id };
 } else return fail("input");
 if(command.kind !== "lock" && command.kind !== "detach" && segments.some(segment => segment.locked &&(segmentIds.includes(segment.id)|| nodeIds.some(id =>[segment.fromNodeId,segment.toNodeId].includes(id)))))return fail("locked");
@@ -105176,8 +105276,11 @@ const candidate = applyRoutingPatch(project,patch);
 if(candidate.problems.length)return { patch:null,problems:candidate.problems,affectedCableIds };
 const changedNodes = new Set([...(patch.put?.routingNodes ||[]).map(n => n.id),...nodeIds]);
 const changedSegments = new Set([...(patch.put?.routingSegments ||[]).map(s => s.id),...segmentIds,...(candidate.project.routingSegments ||[]).filter(s => changedNodes.has(s.fromNodeId)|| changedNodes.has(s.toNodeId)).map(s => s.id)]);
-const problems =["lock","detach"].includes(command.kind)?[]:buildRoutingGeometry(candidate.project).problems.filter(issue =>["position","surface","forbidden","selfIntersection"].includes(issue.code)&& issue.refs.some(ref => ref.collection === "routingNodes" && changedNodes.has(ref.id)|| ref.collection === "routingSegments" && changedSegments.has(ref.id)|| ref.collection === "routingCables" && affectedCableIds.includes(ref.id)));
-return { patch:problems.length ? null:patch,problems,affectedCableIds,selection,sourceStamp:routingInputStamp(project),candidate:problems.length ? null:candidate };
+const problems =["lock","detach"].includes(command.kind)?[]:routingEditProblems(candidate.project,changedNodes,changedSegments);
+const changes = command.kind === "detach" ? routingChangedPaths(project,candidate.project):[];
+const affected =[...new Set([...affectedCableIds,...changes.map(c => c.id)])];
+return { patch:problems.length ? null:patch,problems,affectedCableIds:affected,changes,
+selection,sourceStamp:routingInputStamp(project),candidate:problems.length ? null:candidate };
 }
 
 function routingSelectControl(options,value,change){
@@ -105921,6 +106024,32 @@ if(result.changed)canvasCommit(state.project,result.project,words.delete,{ patch
 } } }));
 }
 }
+function showUnusedSegment(project,segment,extra){
+if(project !== getState().project || !segment?.points.length)return;
+if(display !== "plan")switchDisplay("plan");
+const schemeId = segment.schemeId,origin = schemeAnchorOriginMm(project,schemeId);
+if(getState().schemeId !== schemeId)setState({ schemeId });
+const first = segment.points[0],last = segment.points.at(-1);
+issuePoint = { x:(first.x + last.x)/ 2 - origin.x,y:(first.y + last.y)/ 2 - origin.y };
+issueScheme = schemeId;
+view = { ...view,offsetX:canvas.clientWidth / 2 - view.zoom * issuePoint.x,offsetY:canvas.clientHeight / 2 - view.zoom * issuePoint.y };
+revealProperties();
+right.replaceChildren();
+syncPaneClose();
+right.append(uiEl("h3",{ text:text("routing.unusedRow",{ id:segment.id,length:Math.round(segment.lengthMm)})}),
+uiEl("p",{ text:words.unusedHint }));
+if(extra && !segment.locked){
+const error = errorNode();
+right.append(planButton(words.unusedClear,{ on:{ click:()=> {
+if(project !== getState().project){ error.textContent = words.problems.stale;return;}
+const original = project.routingSegments.find(s => s.id === segment.id);
+const layout = { ...original.layout };
+delete layout.extraBeforeMm;
+commitPatch({ put:{ routingSegments:[{ ...original,layout }]} },words.unusedSaved,error);
+} } }),error);
+}
+paint();
+}
 function showConnectionCable(row){
 const cable = data.cables.find(item => item.id === row.cableId);
 if(!cable)return;
@@ -106027,6 +106156,25 @@ if(!data.empty && !visible.length)rows.append(uiEl("p",{text:words.noResults}));
 for(const cable of visible)rows.append(uiButton(cable.label + " · " + words[cable.status]+" · "+words.checkStatuses[cable.checkStatus],{ class:"ui-btn routing-cable" +(cable.selected ? " is-on":""),attrs:{ "data-routing-cable":cable.id,"aria-pressed":String(cable.selected)},on:{ click:event => showSelection({kind:"cable",id:cable.id},cable.schemeId,event)} }));
 }
 showRows();left.append(checkBox);
+const unused = routingUnusedSegments(state.project);
+if(unused.length && appAllows("editRouting",state)){
+const list = detailBox(text("routing.unusedSegments",{ count:unused.length }));
+list.addEventListener("toggle",()=> {
+if(!list.open || list.childElementCount > 1)return;
+const segments = new Map(data.geometry.segments.map(item =>[item.id,item]));
+list.append(uiEl("p",{text:words.unusedHint}));
+for(const item of unused){
+const s = segments.get(item.id);
+const extra = Object.values(item.layout?.extraBeforeMm || {}).some(value => value > 0);
+const label = text("routing.unusedRow",{ id:item.id,length:s?.lengthMm == null ? "—":Math.round(s.lengthMm)});
+list.append(uiButton(label +(extra ? " · " + words.unusedExtra:""),{
+class:"ui-btn routing-cable",disabled:!s?.points.length,
+on:{ click:()=> showUnusedSegment(state.project,s,extra)},
+}));
+}
+});
+left.append(list);
+}
 const led=detailBox(words.ledTitle,true);
 if(appAllows("editRouting",state)){
 const createActions=uiEl("div",{class:"routing-panel-actions",attrs:{role:"group","aria-label":words.ledTitle}});
@@ -106072,7 +106220,11 @@ const state = getState();
 if(!appAllows("editRouting",state)|| display!=="plan"){ if(error)error.textContent = words.readonly;return false;}
 const result = routingEditPatch(state.project,command);
 if(!result.patch){ if(error)error.textContent = result.problems.map(issueText).join(" ");return false;}
-return commitPatch(result.patch,words.moved,error,result.selection);
+if(result.candidate.changed){
+editSelection = result.selection || editSelection;
+canvasCommit(state.project,result.candidate.project,words.moved);
+}
+return true;
 }
 function heightFields(target,initial,title,command){
 const box = detailBox(title);
@@ -106090,6 +106242,19 @@ if(editor.reportValidity()&& !applyEdit({ kind:"height",...command,zRef:ref.valu
 });
 box.append(editor);target.append(box);
 }
+function showPathChanges(target,project,result,error,title,apply){
+const changes = result.changes;
+const distance = item => !item ? "0":item.lengthMm == null ? "—":(item.lengthMm > 0 ? "+":"")+ Number(item.lengthMm.toFixed(1));
+target.replaceChildren(uiEl("strong",{ text:text("routing.pathChanges",{count:changes.length})}),
+uiEl("p",{text:title}));
+for(const row of changes)target.append(uiEl("p",{text:text("routing.changeDistance",{
+cable:row.label,saved:distance(row.saved),preview:distance(row.preview),
+})}));
+target.append(planButton(words.applyRoute,{ on:{ click:()=> {
+if(project !== getState().project || !appAllows("editRouting",getState())){ error.textContent = words.problems.stale;return;}
+apply();
+} } }),uiButton(words.cancel,{ on:{ click:()=> target.replaceChildren()} }),error);
+}
 function showRouteEditor(cable){
 const project = getState().project;
 const ownedSegments = new Set(cable.walk.map(step => step.segmentId));
@@ -106101,7 +106266,24 @@ const segments = project.routingSegments.filter(s => cable.walk.some(step => ste
 const affected = routingAffectedCables(project,node ? { nodeIds:[node.id]}:{ segmentIds:segment ?[segment.id]:segments.map(s => s.id)});
 right.append(uiEl("p",{ text:text("routing.affected",{ labels:project.routingCables.filter(c => affected.includes(c.id)).map(c => c.label).join(", ")}),attrs:{ "data-routing-affected":"" } }));
 const error = errorNode();
-if(affected.length > 1)right.append(uiButton(words.detach,{ attrs:{ "data-routing-detach":"" },on:{ click:()=> applyEdit({ kind:"detach",cableId:cable.id },error)} }));
+if(affected.length > 1){
+const preview = uiEl("div",{ attrs:{ "aria-live":"polite" } });
+const detach = segmentId => {
+const result = routingEditPatch(project,{ kind:"detach",cableId:cable.id,segmentId });
+const failure = errorNode();
+if(!result.patch){
+failure.textContent = result.problems.map(issueText).join(" ");
+preview.replaceChildren(failure);
+return;
+}
+showPathChanges(preview,project,result,failure,words.detachHint,()=> {
+editSelection = result.selection;
+canvasCommit(project,result.candidate.project,words.detached);
+});
+};
+if(segment)right.append(uiButton(words.detachSegment,{ attrs:{ "data-routing-detach-segment":segment.id },on:{ click:()=> detach(segment.id)} }));
+right.append(uiButton(segment ? words.detachWhole:words.detach,{ attrs:{ "data-routing-detach":"" },on:{ click:()=> detach()} }),preview);
+}
 const line = project.routingLines?.find(line => line.id === cable.roles[0]?.lineId);
 if(line){
 const groupForm=uiEl("form",{class:"routing-form"});const groupInput=uiEl("input",{class:"ui-input",value:line.settings.group || "",attrs:{name:"group"}});

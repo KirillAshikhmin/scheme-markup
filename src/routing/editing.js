@@ -1,12 +1,62 @@
 import { nextIds, applyRoutingPatch } from "../model.js";
 import { routingIssue, routingInputStamp } from "./model.js";
-import { routingGesturePaths } from "./layout.js";
-import { buildRoutingGeometry } from "./geometry.js";
+import { routingGesturePaths, routingLaidCablePaths, routingSegmentLayout } from "./layout.js";
+import { buildRoutingGeometry, routingEditProblems } from "./geometry.js";
 
 export function routingAffectedCables(project, { nodeIds = [], segmentIds = [] } = {}) {
   const ids = new Set(segmentIds);
   for (const segment of project.routingSegments || []) if (nodeIds.includes(segment.fromNodeId) || nodeIds.includes(segment.toNodeId)) ids.add(segment.id);
   return (project.routingCables || []).filter(cable => cable.walk.some(step => ids.has(step.segmentId))).map(cable => cable.id);
+}
+
+// При отделении пустота, оставленная кабелем, становится отступом
+// перед следующим. Сохраняем координаты и ручные настройки обеих ветвей.
+function splitRoutingLayout(project, segment, id, branch) {
+  if (!segment.layout) return segment;
+  const resolved = routingSegmentLayout(project, segment.id);
+  if (!resolved.offsets.has(id)) return branch ? { ...segment, layout: undefined } : segment;
+  const rows = [];
+  const extraBeforeMm = branch ? {} : { ...segment.layout.extraBeforeMm };
+  delete extraBeforeMm[id];
+  for (const row of resolved.rows) {
+    const kept = row.filter(key => (key === id) === branch);
+    if (!kept.length) continue;
+    rows.push(kept);
+    let at = 0;
+    for (const key of kept) {
+      const place = resolved.offsets.get(key);
+      const gap = place.offsetMm - place.diameterMm / 2 - at;
+      if (gap > 1e-6) {
+        if (Math.abs(gap - (extraBeforeMm[key] || 0)) > 1e-6) extraBeforeMm[key] = gap;
+      } else delete extraBeforeMm[key];
+      at = place.offsetMm + place.diameterMm / 2 + resolved.gapMm;
+    }
+  }
+  return { ...segment, layout: { ...segment.layout, rows, extraBeforeMm } };
+}
+
+// Прямое изменение и перераспределение мест проверяем в обоих режимах.
+// Сравниваем координаты даже при совпадающих длинах.
+export function routingChangedPaths(before, after) {
+  const paths = project => {
+    const geometry = buildRoutingGeometry(project, { constraints: false });
+    return [routingLaidCablePaths(project, geometry), routingLaidCablePaths(project, geometry, { auto: true })];
+  };
+  const old = paths(before), next = paths(after);
+  const changes = [];
+  for (const { id, label } of before.routingCables || []) {
+    const delta = old.map((map, i) => {
+      const a = map.get(id), b = next[i].get(id);
+      if (!a || !b) return a === b ? null : { lengthMm: null };
+      if (a.points.length === b.points.length && a.points.every((p, j) => {
+        const q = b.points[j];
+        return Math.abs(p.x - q.x) < 1e-6 && Math.abs(p.y - q.y) < 1e-6 && Math.abs(p.z - q.z) < 1e-6;
+      })) return null;
+      return { lengthMm: b.lengthMm - a.lengthMm };
+    });
+    if (delta.some(Boolean)) changes.push({id, label, saved: delta[0], preview: delta[1]});
+  }
+  return changes;
 }
 
 // Чистая подготовка: промежуточные указатели не пишут объект и не занимают ID.
@@ -98,7 +148,12 @@ function routingEditCandidate(project, command) {
   } else if (command.kind === "detach") {
     const cable = cables.find(item => item.id === command.cableId);
     if (!cable || cable.walk.some(step => !bySegment.has(step.segmentId))) return fail("reference");
-    const usedSegments = [...new Set(cable.walk.map(step => step.segmentId))].map(id => bySegment.get(id));
+    const start = command.segmentId ? cable.walk.findIndex(step => step.segmentId === command.segmentId) : 0;
+    if (start < 0) return fail("reference");
+    const end = command.segmentId ? start + 1 : cable.walk.length;
+    const steps = cable.walk.slice(start, end);
+    const usedSegments = [...new Set(steps.map(step => step.segmentId))].map(id => bySegment.get(id));
+    if (usedSegments.some(s => s.locked)) return fail("locked");
     const usedNodes = [...new Set(usedSegments.flatMap(s => [s.fromNodeId, s.toNodeId]))];
     if (!usedSegments.length || usedNodes.some(id => !byNode.has(id))) return fail("reference");
     const incomplete = unresolvedPosition(usedNodes);
@@ -109,10 +164,21 @@ function routingEditCandidate(project, command) {
     const segmentMap = new Map(usedSegments.map((segment, i) => [segment.id, segmentNumbers[i]]));
     const fromId = segmentNumbers.at(-2); const toId = segmentNumbers.at(-1);
     const privateNodes = usedNodes.map(id => { const node = byNode.get(id); return { id: nodeMap.get(id), label: node.label, kind: "waypoint", schemeId: node.schemeId, position: { ...node.position } }; });
-    const privateSegments = usedSegments.map(s => ({ ...s, id: segmentMap.get(s.id), fromNodeId: nodeMap.get(s.fromNodeId), toNodeId: nodeMap.get(s.toNodeId) }));
-    privateSegments.push({ id: fromId, fromNodeId: cable.from.nodeId, toNodeId: nodeMap.get(cable.from.nodeId), locked: false }, { id: toId, fromNodeId: nodeMap.get(cable.to.nodeId), toNodeId: cable.to.nodeId, locked: false });
-    if (!nodeMap.has(cable.from.nodeId) || !nodeMap.has(cable.to.nodeId)) return fail("disconnected");
-    patch = { put: { routingNodes: privateNodes, routingSegments: privateSegments, routingCables: [{ ...cable, walk: [{ segmentId: fromId, reverse: false }, ...cable.walk.map(step => ({ ...step, segmentId: segmentMap.get(step.segmentId) })), { segmentId: toId, reverse: false }] }] } };
+    const first = bySegment.get(steps[0].segmentId), last = bySegment.get(steps.at(-1).segmentId);
+    const from = steps[0].reverse ? first.toNodeId : first.fromNodeId;
+    const to = steps.at(-1).reverse ? last.fromNodeId : last.toNodeId;
+    if ((!start && from !== cable.from.nodeId) || (end === cable.walk.length && to !== cable.to.nodeId)) return fail("disconnected");
+    const privateSegments = usedSegments.map(s => ({ ...splitRoutingLayout(project, s, cable.id, true),
+      id: segmentMap.get(s.id), fromNodeId: nodeMap.get(s.fromNodeId), toNodeId: nodeMap.get(s.toNodeId) }));
+    privateSegments.push({ id: fromId, fromNodeId: from, toNodeId: nodeMap.get(from), locked: false },
+      { id: toId, fromNodeId: nodeMap.get(to), toNodeId: to, locked: false });
+    const retained = [...cable.walk.slice(0, start), ...cable.walk.slice(end)];
+    const original = usedSegments.filter(s => s.layout && !retained.some(step => step.segmentId === s.id))
+      .map(s => splitRoutingLayout(project, s, cable.id, false));
+    const walk = [...cable.walk.slice(0, start), { segmentId: fromId, reverse: false },
+      ...steps.map(step => ({ ...step, segmentId: segmentMap.get(step.segmentId) })),
+      { segmentId: toId, reverse: false }, ...cable.walk.slice(end)];
+    patch = { put: { routingNodes: privateNodes, routingSegments: [...privateSegments, ...original], routingCables: [{ ...cable, walk }] } };
     affectedCableIds = [cable.id]; selection = { kind: "segment", id: privateSegments[0].id };
   } else return fail("input");
   if (command.kind !== "lock" && command.kind !== "detach" && segments.some(segment => segment.locked && (segmentIds.includes(segment.id) || nodeIds.some(id => [segment.fromNodeId, segment.toNodeId].includes(id))))) return fail("locked");
@@ -154,6 +220,9 @@ export function routingEditPatch(project, command) {
   if (candidate.problems.length) return { patch: null, problems: candidate.problems, affectedCableIds };
   const changedNodes = new Set([...(patch.put?.routingNodes || []).map(n => n.id), ...nodeIds]);
   const changedSegments = new Set([...(patch.put?.routingSegments || []).map(s => s.id), ...segmentIds, ...(candidate.project.routingSegments || []).filter(s => changedNodes.has(s.fromNodeId) || changedNodes.has(s.toNodeId)).map(s => s.id)]);
-  const problems = ["lock", "detach"].includes(command.kind) ? [] : buildRoutingGeometry(candidate.project).problems.filter(issue => ["position", "surface", "forbidden", "selfIntersection"].includes(issue.code) && issue.refs.some(ref => ref.collection === "routingNodes" && changedNodes.has(ref.id) || ref.collection === "routingSegments" && changedSegments.has(ref.id) || ref.collection === "routingCables" && affectedCableIds.includes(ref.id)));
-  return { patch: problems.length ? null : patch, problems, affectedCableIds, selection, sourceStamp: routingInputStamp(project), candidate: problems.length ? null : candidate };
+  const problems = ["lock", "detach"].includes(command.kind) ? [] : routingEditProblems(candidate.project, changedNodes, changedSegments);
+  const changes = command.kind === "detach" ? routingChangedPaths(project, candidate.project) : [];
+  const affected = [...new Set([...affectedCableIds, ...changes.map(c => c.id)])];
+  return { patch: problems.length ? null : patch, problems, affectedCableIds: affected, changes,
+    selection, sourceStamp: routingInputStamp(project), candidate: problems.length ? null : candidate };
 }
