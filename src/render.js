@@ -38,7 +38,6 @@ import {
   markControlLinks,
   markIsComment,
   markLabelLeader,
-  markObjectId,
   markPlaceHolder,
   markPointer,
   marksInDrawOrder,
@@ -66,6 +65,7 @@ import {
   schemeObjectKeyOf,
   schemeObjectsOnScheme,
   schemeWidthPx,
+  segmentDistance2D,
   segmentDistanceMm,
   styleOf,
   labelOf,
@@ -2774,12 +2774,11 @@ export function visibleMarks(project, scheme, filter) {
 }
 
 /**
- * **Метка, какой её видно**: связанный прибор (таск 02) лежит на месте вещи, а
- * не на записанной точке. Считается **здесь, в одной двери**, поэтому кадр,
+ * **Метка, какой её видно**: место знака задаёт связанная вещь или явная
+ * установка самой метки. Считается **здесь, в одной двери**, поэтому кадр,
  * `hitTest`, стопки, подписи, связи и выгрузки видят одно и то же место.
  * Объект метки при этом не меняется ни байтом: вместо неё возвращается копия с
- * точками вещи, а метка без связи (и связь без моста мм ↔ доли) отдаётся самой
- * собой.
+ * вычисленными точками. Если место не изменилось, возвращается сама метка.
  *
  * Дверь публична потому, что места, которым нужна **одна** метка, а не список
  * схемы, тоже обязаны спросить её здесь: ручки «+» и их попадание, кольцо
@@ -2789,12 +2788,12 @@ export function visibleMarks(project, scheme, filter) {
  * ручка висела бы в стороне от прибора, а поиск подводил холст мимо.
  */
 export function visibleMark(project, mark) {
-  if (markObjectId(mark) === null) return mark;
+  if (!mark) return mark;
   // Кто держит место знака — одна дверь модели (таск 252): её же спрашивают
   // перенос знака рукой и автопривязки к стене и помещению. Второго ответа на
   // «где знак нарисован» в сборке быть не должно.
   const held = markPlaceHolder(project, mark);
-  if (!held.object || held.points === mark.points) return mark;
+  if (held.points === mark.points) return mark;
   return { ...mark, points: held.points };
 }
 
@@ -3057,10 +3056,7 @@ export function markStackPoints(mark, stacks) {
 // знака. Стопки нет — точка та же, что была всегда.
 function labelOrigin(project, target, stacks) {
   if (target.markIds) {
-    const points = labelMemberIds(target)
-      .map((id) => project.marks.find((mark) => mark.id === id))
-      .filter(Boolean)
-      .map((mark) => markStackPoints(mark, stacks)[0]);
+    const points = labelMemberMarks(project, target).map((mark) => markStackPoints(mark, stacks)[0]);
     if (points.length === 0) return { x: 0, y: 0 };
     const sum = points.reduce((acc, point) => ({ x: acc.x + point.x, y: acc.y + point.y }), { x: 0, y: 0 });
     return { x: sum.x / points.length, y: sum.y / points.length };
@@ -3073,6 +3069,14 @@ function labelOrigin(project, target, stacks) {
 // трогает: его держит первая метка блока, видимая она или нет.
 function labelMemberIds(target) {
   return target.shownIds || target.markIds;
+}
+
+// В кадре используем уже вычисленное место каждой метки. Отдельный запрос
+// из карточки или от ручки подписи может прийти с исходной группой.
+function labelMemberMarks(project, target) {
+  return target.shownMarks || labelMemberIds(target)
+    .map((id) => visibleMark(project, findMark(project, id)))
+    .filter(Boolean);
 }
 
 // Ведущая метка подписи: у блока — та, с которой подпись начинается,
@@ -3400,7 +3404,7 @@ export function labelBox(project, scheme, target, view, filter) {
   return labelBoxIn(
     project,
     scheme,
-    target,
+    target.markIds ? target : visibleMark(project, target),
     state,
     labelLayout(project, scheme, filter, state),
     markStacks(project, scheme, filter, state),
@@ -3487,11 +3491,12 @@ function labelTargets(project, scheme, filter) {
         targets.push(mark);
         continue;
       }
-      target = { ...group, shownIds: [] };
+      target = { ...group, shownIds: [], shownMarks: [] };
       byGroup.set(mark.groupId, target);
       targets.push(target);
     }
     target.shownIds.push(mark.id);
+    target.shownMarks.push(mark);
   }
   return targets;
 }
@@ -3615,10 +3620,7 @@ function labelSlots(gap, span, angle, reach = { left: 0, right: 0 }, lead = null
 // через полплана незачем.
 function labelReach(project, target, stacks) {
   const origin = labelOrigin(project, target, stacks);
-  const ids = target.markIds ? labelMemberIds(target) : null;
-  const marks = ids
-    ? ids.map((id) => project.marks.find((mark) => mark.id === id)).filter(Boolean)
-    : [target];
+  const marks = target.markIds ? labelMemberMarks(project, target) : [target];
   let left = 0;
   let right = 0;
   for (const mark of marks) {
@@ -4231,7 +4233,7 @@ export function hitOutline(project, scheme, point, view, filter, selectedOutline
     for (let i = 0; i < screen.length; i += 1) {
       const a = screen[i];
       const b = screen[(i + 1) % screen.length];
-      if (distanceToSegment(point, a, b) <= OUTLINE_HIT_PX + extra) {
+      if (segmentDistance2D(point, a, b) <= OUTLINE_HIT_PX + extra) {
         return { outlineId: outline.id, part: "edge", index: i };
       }
     }
@@ -4641,27 +4643,6 @@ export function drawPathHandles(ctx, handles, color, hovered) {
 
 // ——— попадание ———————————————————————————————————————————————————————
 
-function pointInPolygon(point, points) {
-  let inside = false;
-  for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {
-    const a = points[i];
-    const b = points[j];
-    const crosses = a.y > point.y !== b.y > point.y;
-    if (crosses && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
-}
-
-function distanceToSegment(point, a, b) {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const lengthSq = dx * dx + dy * dy;
-  if (lengthSq === 0) return Math.hypot(point.x - a.x, point.y - a.y);
-  let t = ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSq;
-  t = Math.max(0, Math.min(1, t));
-  return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
-}
-
 function insideBox(point, box) {
   const rect = labelBounds(box);
   return (
@@ -4739,7 +4720,7 @@ export function hitTest(project, scheme, point, view, filter, extra = 0) {
       const near =
         geometry.kind === "circle"
           ? Math.hypot(point.x - geometry.cx, point.y - geometry.cy) <= slack
-          : pointInPolygon(point, geometry.points) ||
+          : pointInOutline(point, geometry.points) ||
             Math.hypot(point.x - geometry.cx, point.y - geometry.cy) <= slack;
       if (near) return { markId: mark.id, part: "mark", groupId: mark.groupId, index: vertex };
     }
@@ -4748,7 +4729,7 @@ export function hitTest(project, scheme, point, view, filter, extra = 0) {
       for (let segment = 0; segment < last; segment += 1) {
         const a = screen[segment];
         const b = screen[(segment + 1) % screen.length];
-        if (distanceToSegment(point, a, b) <= Math.max(4, radius * 0.6) + extra) {
+        if (segmentDistance2D(point, a, b) <= Math.max(4, radius * 0.6) + extra) {
           return { markId: mark.id, part: "line", groupId: mark.groupId, index: segment };
         }
       }
@@ -5705,19 +5686,6 @@ export function drawingDoorLeaf(wall, opening) {
   return leaves.length > 0 ? leaves[0] : null;
 }
 
-
-
-function drawingInsidePolygon(point, corners) {
-  let inside = false;
-  for (let i = 0, j = corners.length - 1; i < corners.length; j = i, i += 1) {
-    const a = corners[i];
-    const b = corners[j];
-    const crosses = a.y > point.y !== b.y > point.y;
-    if (crosses && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
-}
-
 /** Попал ли курсор в объект: внутрь прямоугольника или в полосу ломаной. */
 export function drawingHitObject(object, pointMm, slackMm) {
   const corners = schemeObjectCorners(object);
@@ -5729,7 +5697,7 @@ export function drawingHitObject(object, pointMm, slackMm) {
     }
     return false;
   }
-  if (drawingInsidePolygon(pointMm, corners)) return true;
+  if (pointInOutline(pointMm, corners)) return true;
   const limit = Number(slackMm) || 0;
   for (let index = 0; index < corners.length; index += 1) {
     if (segmentDistanceMm(pointMm, corners[index], corners[(index + 1) % corners.length]) <= limit) return true;

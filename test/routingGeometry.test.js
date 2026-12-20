@@ -17,6 +17,28 @@ function route(project, schemeId, positions) {
 const at = (xMm, yMm, zRef = 'floor', offsetMm = 0) => ({ xMm, yMm, zRef, offsetMm });
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} != ${b}`);
 
+test("общий минимум по XYZ учитывает пересечение, высоту, параллельность и вырожденные участки", () => {
+  const p = (x, y, z = 0) => ({ x, y, z });
+  const axis = [p(0, 0), p(10, 0)];
+  const cases = [
+    [axis, [p(4, -2), p(4, 3)], 0],
+    [axis, [p(4, -2, 12), p(4, 3, 12)], 12],
+    [axis, [p(8, 3, 4), p(2, 3, 4)], 5],
+    [axis, [p(13, 4), p(17, 4)], 5],
+    [axis, [p(5, 3, 4), p(5, 3, 4)], 5],
+    [[p(0, 0), p(0, 0)], [p(3, 4, 12), p(3, 4, 12)], 13],
+    [axis, [p(0, 5000), p(20, 5000), p(20, 1), p(9, 1)], 1],
+    [[p(0, 0), p(1e6, 0)], [p(0, -.001), p(1e6, .001)], 0],
+  ];
+  for (const [a, b, distance] of cases) {
+    close(geometry.routingPolylineDistance(a, b), distance);
+    close(geometry.routingPolylineDistance(b, a, distance), distance);
+  }
+  const far = [p(0, 10000), p(10, 10000)];
+  assert.equal(geometry.routingPolylineDistance(axis, far, 200), Infinity);
+  assert.equal(geometry.routingPolylineDistance(axis, far), 10000);
+});
+
 test('XYZ: потолочный путь дробится на коньке, длины ломаной и повторов считаются по вхождениям', () => {
   let { project, schemeId } = fixture();
   const room = model.addRoom(project, { name: 'Комната' });

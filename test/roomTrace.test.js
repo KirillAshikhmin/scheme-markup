@@ -27,6 +27,9 @@ import {
   addOpening,
   createProject,
   outlineArea,
+  pointInOutline,
+  segmentDistance2D,
+  segmentDistanceMm,
   planFractionToMm,
   setPlanOrigin,
   setPlanScale,
@@ -60,6 +63,29 @@ const corners = (x0, y0, x1, y1) => [
   { x: x1, y: y1 },
   { x: x0, y: y1 },
 ];
+
+test("контур сохраняет правило луча на ребре и вершине, при обводке шов тоже занят", () => {
+  const ring = corners(500, 500, 1500, 1500);
+  const walls = wallRing(corners(0, 0, 3000, 3000), 100);
+  // При луче вправо общая граница принадлежит только одному из соседей.
+  for (const x of [500, 1500]) for (const y of [500, 1000]) {
+    const seedMm = { x, y };
+    assert.equal(pointInOutline(seedMm, ring), x === 500);
+    assert.equal(pointInOutline(seedMm, [...ring].reverse()), x === 500);
+    assert.deepEqual(roomTraceRegion({ walls, rings: [ring], seedMm }), { ok: false, reason: "taken", ringIndex: 0 });
+  }
+});
+
+test("расстояние до отрезка сохраняет единицы и ограничивает проекцию концами", () => {
+  const a = { x: 0, y: 0 }, b = { x: 8, y: 0 };
+  for (const distance of [segmentDistance2D, segmentDistanceMm]) {
+    assert.equal(distance({ x: 4, y: 0 }, a, b), 0);
+    assert.equal(distance(b, a, b), 0);
+    assert.equal(distance({ x: 3, y: .25 }, a, b), .25);
+    assert.equal(distance({ x: 11, y: 4 }, a, b), 5);
+    assert.equal(distance({ x: -3, y: 4 }, a, a), 5);
+  }
+});
 
 // Вершины по кругу сравниваются без оглядки на то, с какой начался обход и в
 // какую сторону он пошёл: ни то ни другое ответом не является.

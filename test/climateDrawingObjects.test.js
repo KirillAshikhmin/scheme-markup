@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { objectCatalogEntry, objectCatalogKeyByName, objectCatalogDefaults } from "../src/objectCatalog.js";
 import { objectModelByKey, objectModelFaceCount, objectModelLimits } from "../src/objectModels/registry.js";
 import { objectViewByName } from "../src/objectViews/registry.js";
-import { createProject, addScheme, addWall, addSchemeObject, objectDeviceMake, setPlanScale, setPlanOrigin, markPlace } from "../src/model.js";
+import { createProject, addScheme, addWall, addSchemeObject, effectiveObjectGeometry, objectDeviceMake, setPlanScale, setPlanOrigin, markPlace } from "../src/model.js";
 import { volumeScene } from "../src/volume/scene.js";
 import { packProject, unpackProject } from "../src/projectFile.js";
 
@@ -27,6 +27,16 @@ test("климат и сантехника доступны в трёх реес
     assert.ok(objectModelFaceCount(model) <= objectModelLimits(key).faces, key);
   }
   for (const [name, key] of [["Раковина", "sink"], ["Радиатор", "radiator"], ["Шкаф", "cabinet"], ["Двойная кухонная мойка со смесителем", "kitchenSinkDouble"]]) assert.equal(objectCatalogKeyByName(name), key);
+});
+
+test("мойка и привод коллектора стоят на заданной отметке относительно пола", () => {
+  const { project, schemeId } = fixture();
+  for (const [key, bottom, top] of [["kitchenSinkDouble", 650, 1050], ["manifoldActuator", 500, 570]]) {
+    const placed = addSchemeObject(project, { schemeId, catalogKey: key, atMm: { x: 2000, y: 2000 }, ...objectCatalogDefaults(key) });
+    const body = effectiveObjectGeometry(placed.project, placed.schemeObject);
+    assert.equal(body.bottomMm, bottom, key);
+    assert.equal(body.topMm, top, key);
+  }
 });
 
 test("климатическая вещь становится устройством: габарит от вещи и одно тело вместо двух", () => {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as model from '../src/model.js';
-import { routingCablePath } from '../src/routing/geometry.js';
+import { routingCablePath, routingEndpointFromMark, routingPointWorld } from '../src/routing/geometry.js';
 const planner = await import('../src/routing/planner.js').catch(error => { if (error.code === 'ERR_MODULE_NOT_FOUND') return {}; throw error; });
 
 export function fixture() {
@@ -106,6 +106,25 @@ test('автопрокладка сохраняет заданный ввод щ
   assert.equal(unresolved.status, 'blocked');
   assert.equal(unresolved.patch, null);
   assert.ok(unresolved.diagnostics.some(issue => issue.code === 'connectionPosition'), 'удалённый ввод нельзя заменить центром метки');
+});
+
+test('перепрокладка старого конца предлагает актуальное место установки и не подтверждает его до принятия', async () => {
+  const project = fixture();
+  const made = model.addMark(project, { schemeId: '1', typeId: project.markTypes[0].id, points: [{ x: .1, y: .1 }] });
+  const endpoint = routingEndpointFromMark(made.project, made.mark.id, 0);
+  const linked = model.applyRoutingPatch(made.project, { put: { routingNodes: [{ ...project.routingNodes[0], ...endpoint }] } }).project;
+  const placed = model.setEntityMounting(linked, { kind: 'mark', id: made.mark.id }, { mounting: {
+    host: { kind: 'free' }, position: { xMm: 1500, yMm: 2500 }, orientation: 'upright',
+    elevation: { reference: 'floor', anchor: 'center', offsetMm: 500 }, source: 'manual',
+  } }).project;
+  const proposal = await planner.planRouting(planner.buildRoutingInput(placed, { cableIds: ['1'] }).input);
+  assert.ok(routingPointWorld(placed, placed.routingNodes[0]).problems.some(p => p.code === 'hostStale'));
+  assert.equal(proposal.status, 'ready');
+  const accepted = model.applyRoutingProposal(placed, proposal);
+  assert.deepEqual(accepted.problems, []);
+  const updated = accepted.project.routingNodes.find(n => n.id === '1');
+  assert.deepEqual(updated.position, { xMm: 1500, yMm: 2500, zRef: 'floor', offsetMm: 0 });
+  assert.deepEqual(routingPointWorld(accepted.project, updated).problems, []);
 });
 
 test('узел монтажной посадки без отдельного ввода сохраняет выбранную систему отсчёта высоты', async () => {

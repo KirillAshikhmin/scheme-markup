@@ -1,6 +1,6 @@
 import { strings, text } from "../strings.js";
 import { drawFont } from "../render.js";
-import { blockLabelOf, labelOf, markPlace } from "../model.js";
+import { blockLabelOf, labelOf, effectiveMarkPlace, segmentDistance2D } from "../model.js";
 import { routingSystemList, routingSystemPaint } from "./systemStyle.js";
 
 const ROUTING_PASSAGE_KINDS = new Set(["passage"]);
@@ -87,9 +87,7 @@ export function hitRoutingPlan(items, point, view, { handles = true } = {}) {
     for (const piece of cable.pieces) {
       for (let i = 1; i < piece.points.length; i++) {
         const a = screen(piece.points[i - 1]); const b = screen(piece.points[i]);
-        const dx = b.x - a.x; const dy = b.y - a.y; const den = dx * dx + dy * dy;
-        const t = den ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / den)) : 0;
-        const distance = Math.hypot(point.x - a.x - dx * t, point.y - a.y - dy * t);
+        const distance = segmentDistance2D(point, a, b);
         if (distance <= 9 && (!best || distance < best.distance)) {
           best = { kind: "segment", id: piece.segmentIds?.[0] || null, cableIds: [cable.cableId], selected: false, systems: cable.systems || [], distance, laid: true };
         }
@@ -99,9 +97,7 @@ export function hitRoutingPlan(items, point, view, { handles = true } = {}) {
   if (best) return best;
   for (const segment of items.segments) for (let i = 1; i < segment.points.length; i++) {
     const a = screen(segment.points[i - 1]); const b = screen(segment.points[i]);
-    const dx = b.x - a.x; const dy = b.y - a.y; const den = dx * dx + dy * dy;
-    const t = den ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / den)) : 0;
-    const distance = Math.hypot(point.x - a.x - dx * t, point.y - a.y - dy * t);
+    const distance = segmentDistance2D(point, a, b);
     if (distance <= 9 && (!best || distance < best.distance)) best = { kind: "segment", id: segment.id, cableIds: segment.cableIds, selected: segment.selected, systems: segment.systems || [], distance };
   }
   return best;
@@ -128,7 +124,7 @@ export function routingPlanLabels(project, schemeId, nodes = []) {
   const blocks = new Map();
   for (const mark of project.marks || []) {
     if (mark.schemeId !== schemeId) continue;
-    const mm = markPlace(project, mark)?.atMm;
+    const mm = effectiveMarkPlace(project, mark).atMm;
     if (!mm) continue;
     if (mark.groupId && project.groups?.some(group => group.id === mark.groupId)) {
       let entry = blocks.get(mark.groupId);

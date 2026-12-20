@@ -58,7 +58,9 @@ import { wallBodyGeometry } from "./wallBodyGeometry.js";
 // требования), и значит проём обязан держать.
 import {
   OUTLINE_MIN_POINTS,
+  outlineArea,
   outlinesInOrder,
+  pointInOutline,
   planFractionToMm,
   planMmToFraction,
   segmentDistanceMm,
@@ -123,27 +125,7 @@ function ringBounds(points) {
 }
 
 /** Площадь многоугольника в мм² (формула шнурков). Знак обхода не важен. */
-export function ringAreaMm2(points) {
-  const list = Array.isArray(points) ? points : [];
-  if (list.length < 3) return 0;
-  let sum = 0;
-  for (let i = 0, j = list.length - 1; i < list.length; j = i, i += 1) {
-    sum += (list[j].x + list[i].x) * (list[j].y - list[i].y);
-  }
-  return Math.abs(sum) / 2;
-}
-
-/** Точка внутри кольца — чётно-нечётное правило, как у `pointInOutline`. */
-function pointInRing(point, ring) {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-    const a = ring[i];
-    const b = ring[j];
-    const crosses = a.y > point.y !== b.y > point.y;
-    if (crosses && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
-}
+export const ringAreaMm2 = outlineArea;
 
 function cellSizeFor(widthMm, heightMm) {
   let cell = ROOM_TRACE_CELL_MM;
@@ -593,7 +575,7 @@ export function roomTraceRegion(scene) {
   // Показали в уже размеченное — ответ до всякой заливки, и он называет
   // контур: «просто пусть показывает ошибку» (слова заказчика).
   for (let index = 0; index < rings.length; index += 1) {
-    if (pointInRing(seed, rings[index])) return { ok: false, reason: "taken", ringIndex: index };
+    if (pointInOutline(seed, rings[index])) return { ok: false, reason: "taken", ringIndex: index };
   }
   const grid = gridFor(walls);
   const seedI = columnOf(grid, seed.x);

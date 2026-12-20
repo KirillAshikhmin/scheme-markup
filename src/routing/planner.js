@@ -4,7 +4,7 @@ import { routingPlannerCandidatePairs } from './plannerCandidates.js';
 import { markPlace, planFractionToMm, schemeAnchorOriginMm, pointInOutline, wallHeightOf, schemeAnchorOf, applyRoutingPatch } from '../model.js';
 import { routingInputStamp, routingIssue, routingConstraintValid, routingApplyProposal } from './model.js';
 import { calculatePowerSupplyPlacement } from './calculations.js';
-import { buildRoutingGeometry, routingFloorCrossings, routingPointWorld, routingEndpointFromMark, routingPassageStamp, routingPassageFits, routingCablePath, routingFloorStamp } from './geometry.js';
+import { buildRoutingGeometry, routingFloorCrossings, routingPointWorld, routingEndpointFromMark, routingPassageStamp, routingPassageFits, routingCablePath, routingFloorStamp, routingPolylineDistance } from './geometry.js';
 
 const routeEpsilon = .001;
 const routeIdOrder = (a, b) => Number(a.id) - Number(b.id);
@@ -48,19 +48,6 @@ function routeOnSurface(a, b, surfaces, property) {
     const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
     return surfaces.some(s => s[property] && routeInside(p, s.points));
   });
-}
-function routeSegmentDistance(a,b,c,d) {
-  const sub=(p,q)=>({x:p.x-q.x,y:p.y-q.y,z:p.z-q.z}),dot=(p,q)=>p.x*q.x+p.y*q.y+p.z*q.z;
-  const u=sub(b,a),v=sub(d,c),w=sub(a,c),aa=dot(u,u),bb=dot(u,v),cc=dot(v,v),dd=dot(u,w),ee=dot(v,w),den=aa*cc-bb*bb;
-  const closest=(p,a,b)=>{const delta=sub(b,a),len=dot(delta,delta),t=len?Math.max(0,Math.min(1,dot(sub(p,a),delta)/len)):0;return {x:a.x+t*delta.x,y:a.y+t*delta.y,z:a.z+t*delta.z};};
-  let result=Math.min(routeDistance(a,closest(a,c,d)),routeDistance(b,closest(b,c,d)),routeDistance(c,closest(c,a,b)),routeDistance(d,closest(d,a,b)));
-  if(den>1e-9) {const s=(bb*ee-cc*dd)/den,t=(aa*ee-bb*dd)/den;if(s>=0&&s<=1&&t>=0&&t<=1) result=Math.min(result,Math.hypot(w.x+s*u.x-t*v.x,w.y+s*u.y-t*v.y,w.z+s*u.z-t*v.z));}
-  return result;
-}
-function routePolylineDistance(first,second) {
-  let best=Infinity;
-  for(let i=1;i<first.length;i++) for(let j=1;j<second.length;j++) best=Math.min(best,routeSegmentDistance(first[i-1],first[i],second[j-1],second[j]));
-  return best;
 }
 // Broad phase only: a query returns every intersecting box, never a truncated
 // neighbour list. Exact surface, passage and separation predicates still decide.
@@ -159,7 +146,9 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
           proposal.diagnostics.push(routeIssue('connectionPosition','routingNodes',id,'data.connection'));
           continue;
         }
-        if (node.host.geometryContract === 'mounting') {
+        // Установка могла появиться уже после подключения. Перепрокладка
+        // предлагает действующую точку и сохраняет выбранную высоту узла.
+        if (node.host.geometryContract === 'mounting' || mark.mounting || place.object?.mounting) {
           const endpoint = routingEndpointFromMark(project, mark.id, node.position?.offsetMm, { connectionPointId: node.host.connectionPointId });
           if (!endpoint || endpoint.host.geometryContract !== 'mounting' || (endpoint.host.connectionPointId ?? null) !== (node.host.connectionPointId ?? null)) {
             proposal.diagnostics.push(routeIssue('connectionPosition','routingNodes',id,'host.connectionPointId'));
@@ -439,7 +428,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
     }
     const distanceAllowed=(geometry,systems,cableId)=>{
       const radius=Math.max(routeEpsilon,routingSeparationBetween(project,systems,allSystems).distanceMm||0);
-      return !occupiedSpatial.query(geometry.points,radius).some(span=>{const rule=routingSeparationBetween(project,systems,span.systems),shared=routingSharedSpan(geometry.points,span.geometry.points);return !Number.isFinite(rule.distanceMm)||routePolylineDistance(geometry.points,span.geometry.points)+routeEpsilon<rule.distanceMm||shared&&(rule.sharedPath!=="allowed"||!segmentAcceptsCable(span.segment,cableId));});
+      return !occupiedSpatial.query(geometry.points,radius).some(span=>{const rule=routingSeparationBetween(project,systems,span.systems),shared=routingSharedSpan(geometry.points,span.geometry.points);return !Number.isFinite(rule.distanceMm)||routingPolylineDistance(geometry.points,span.geometry.points)+routeEpsilon<rule.distanceMm||shared&&(rule.sharedPath!=="allowed"||!segmentAcceptsCable(span.segment,cableId));});
     };
     const passageIds=new Map();
     const passageId=crossing=>{

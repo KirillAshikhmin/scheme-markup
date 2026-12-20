@@ -6012,7 +6012,7 @@ function outlinesOf(project) {
   return project && Array.isArray(project.outlines) ? project.outlines : [];
 }
 
-// Площадь многоугольника (формула шнурков) в долях плана. Знак обхода не важен:
+// Площадь многоугольника (формула шнурков) в квадрате входных единиц. Знак обхода не важен:
 // сравнивать площади надо и у контура, нарисованного по часовой, и против.
 export function outlineArea(points) {
   const list = Array.isArray(points) ? points : [];
@@ -6024,7 +6024,9 @@ export function outlineArea(points) {
   return Math.abs(sum) / 2;
 }
 
-// Точка внутри многоугольника — луч вправо и счёт пересечений. Форма любая:
+// Точка внутри многоугольника — луч вправо и счёт пересечений. При общей
+// границе луч относит точку только к одному соседу. Допуск для захвата
+// ребра или вершины учитывается отдельно, в координатах поля. Форма любая:
 // для невыпуклой комнаты вырез считается наружной частью, ради чего всё и
 // затевалось (рамка Г-образной комнаты накрывает вырез, контур — нет).
 export function pointInOutline(point, points) {
@@ -6850,8 +6852,8 @@ export function wallVectors(wall) {
   };
 }
 
-/** Расстояние от точки до отрезка — в тех же миллиметрах. */
-export function segmentDistanceMm(point, from, to) {
+/** Расстояние в единицах входных координат. Допуск в мм или пикселях задаёт вызывающий. */
+export function segmentDistance2D(point, from, to) {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const length = dx * dx + dy * dy;
@@ -6860,6 +6862,8 @@ export function segmentDistanceMm(point, from, to) {
   t = Math.min(1, Math.max(0, t));
   return Math.hypot(point.x - (from.x + t * dx), point.y - (from.y + t * dy));
 }
+
+export const segmentDistanceMm = segmentDistance2D;
 
 export function wallLengthMm(wall) {
   if (!wall || !wall.aMm || !wall.bMm) return 0;
@@ -9142,11 +9146,10 @@ function schemeObjectSpansMm(object, corners) {
  * Что держит место знака метки на плане: `{object, points}`.
  *
  * `object` — вещь, если место знака даёт она; `null` — место держит сама
- * метка. `points` — доли плана, где знак нарисован: при `object` это точка
- * вещи, иначе **тот же массив** `mark.points` по ссылке, поэтому читатель
- * узнаёт «ничего не изменилось» равенством и копии не делает.
+ * метка. `points` — доли плана с учётом явной установки метки или вещи.
+ * Без установки и вещи сохраняется исходная ссылка на `mark.points`.
  *
- * Своей арифметики не заводит и заводить нельзя: ответ целиком из `markPlace`.
+ * Координаты даёт `effectiveMarkPlace`.
  */
 export function markPlaceHolder(project, mark) {
   const own = mark && Array.isArray(mark.points) ? mark.points : [];
@@ -10379,6 +10382,11 @@ export function wallSplitStops(project, wallId) {
   return [...new Set([...kept, ...joins])].sort((a, b) => a - b);
 }
 
+// Та же ось, по которой mountingHostPoint читает монтаж и старое поле xMm.
+function wallMountAlong(mounting) {
+  return mounting.position?.alongMm ?? mounting.position?.xMm ?? 0;
+}
+
 /** Разделить стену в `atMm` от конца `a`: `{project, first, second}`. */
 export function splitWall(project, wallId, atMm) {
   const wall = requireWall(project, wallId);
@@ -10416,7 +10424,23 @@ export function splitWall(project, wallId, atMm) {
         : { ...opening, atMm: fit(from, width, firstLength) },
     );
   }
-  const marks = project.marks.map((mark) => {
+  // Точка на шве начинает второй участок, как у проёмов. Явная установка
+  // и старая привязка могут сосуществовать, переносим их независимо.
+  const onSecond = (entity) => {
+    const mounting = entity?.mounting;
+    return mounting?.host?.kind === "wall" && mounting.host.id === wallId && wallMountAlong(mounting) >= at;
+  };
+  const moveMount = (entity) => {
+    if (!onSecond(entity)) return entity;
+    const { mounting } = entity;
+    const along = wallMountAlong(mounting);
+    const local = along <= length ? Math.min(along - at, secondLength) : along - at;
+    const field = mounting.position.alongMm == null ? "xMm" : "alongMm";
+    return { ...entity, mounting: { ...mounting, host: { ...mounting.host, id: second.id },
+      position: { ...mounting.position, [field]: local } } };
+  };
+  const marks = project.marks.map((original) => {
+    const mark = moveMount(original);
     const binding = markWall(mark);
     if (!binding || binding.wallId !== wallId) return mark;
     const middle = binding.toMm === null ? binding.atMm : (binding.atMm + binding.toMm) / 2;
@@ -10437,8 +10461,21 @@ export function splitWall(project, wallId, atMm) {
     walls.push(first, second);
   }
   const allOpenings = openingsOf(project).map((opening) => moved.get(opening.id) || opening);
+  const patch = { walls, openings: allOpenings, marks, counters: mint.counters };
+  if (schemeObjectsOf(project).some(onSecond)) patch.schemeObjects = project.schemeObjects.map(moveMount);
+  // Ввод «от поверхности» отсчитывается от начала той же стены, в том числе
+  // у метки, тело которой задаёт вещь. Вводы от корпуса и пола не меняются.
+  if (project.mountingConnections?.length) {
+    patch.mountingConnections = project.mountingConnections.map((entry) => {
+      if (entry.reference !== "host" || !Number.isFinite(entry.position?.xMm)) return entry;
+      const mark = entry.markId && findMark(project, entry.markId);
+      const owner = mark ? markPlace(project, mark).object || mark : findSchemeObject(project, entry.objectId);
+      if (!onSecond(owner)) return entry;
+      return { ...entry, position: { ...entry.position, xMm: entry.position.xMm - at } };
+    });
+  }
   return {
-    project: withProject(project, { walls, openings: allOpenings, marks, counters: mint.counters }),
+    project: withProject(project, patch),
     first,
     second,
   };
@@ -16238,6 +16275,18 @@ function mountingPlanPoint(entity,legacy,host) {
  const at=mountingHostPoint(host.hostFrame,p,host.hostHorizontal);
  return at?{x:at.x,y:at.y}:legacy;
 }
+function mountingSurfaceIssues(project, mounting, surface) {
+  if (!mounting) return [];
+  // Стену могли укоротить уже после установки. Показываем проблему, но
+  // сохраняем заданную инженером точку и высоту для исправления на плане.
+  if (mounting.host?.kind === "wall") {
+    const wall = findWall(project, mounting.host.id);
+    const along = wallMountAlong(mounting);
+    if (wall && (along < 0 || along > wallLengthMm(wall))) return [{ code: "mountingHost" }];
+  }
+  return mounting.host?.kind === "ceiling" || ["finishedCeiling", "structuralCeiling"].includes(mounting.elevation?.reference)
+    ? surface.issues : [];
+}
 export function effectiveObjectGeometry(project,object,seen=new Set()) {
  if(!object)return resolveMountingGeometry({});
  if(seen.has(object.id))return {...resolveMountingGeometry({owner:{kind:"object",id:object.id}}),issues:[{code:"mountingCycle"}]};
@@ -16250,7 +16299,7 @@ export function effectiveObjectGeometry(project,object,seen=new Set()) {
  return resolveMountingGeometry({owner,pointMm:at,turnDeg:object.turnDeg||0,
   bodySizeMm:{x:spans.widthMm,y:spans.depthMm,z:typeof object.heightMm==="number"?object.heightMm:null},
   sizes:{},legacySeat:"upright",legacyBottomMm:object.heightAboveFloorMm??0,mounting:object.mounting,
-  ...host,...surface,surfaceIssues:object.mounting&&(object.mounting.host?.kind==="ceiling"||["finishedCeiling","structuralCeiling"].includes(object.mounting.elevation?.reference))?surface.issues:[],surfaceNormal:host.surfaceNormal||surface.normal,surfaceProvenance:surface.provenance,connections:mountingConnectionsOf(project,owner)});
+  ...host,...surface,surfaceIssues:mountingSurfaceIssues(project,object.mounting,surface),surfaceNormal:host.surfaceNormal||surface.normal,surfaceProvenance:surface.provenance,connections:mountingConnectionsOf(project,owner)});
 }
 export function effectiveMarkGeometry(project,mark,options={}) {
  if(!mark)return resolveMountingGeometry({});
@@ -16268,7 +16317,7 @@ export function effectiveMarkGeometry(project,mark,options={}) {
  const surface=effectiveCeilingSurfaces(project,mark.schemeId,at);
  return resolveMountingGeometry({owner,pointMm:at,resolvedPointMm:options.pointMm&&!options.retainPosition?options.pointMm:null,turnDeg:place.turnDeg??mark.turnDeg??0,sizes:place.sizes,
   legacySeat:mark.mounting?undefined:markAxisSeat(project,mark),mounting:mark.mounting,...host,
-  ...surface,surfaceIssues:mark.mounting&&(mark.mounting.host?.kind==="ceiling"||["finishedCeiling","structuralCeiling"].includes(mark.mounting.elevation?.reference))?surface.issues:[],surfaceNormal:host.surfaceNormal||surface.normal,surfaceProvenance:surface.provenance,connections:mountingConnectionsOf(project,owner)});
+  ...surface,surfaceIssues:mountingSurfaceIssues(project,mark.mounting,surface),surfaceNormal:host.surfaceNormal||surface.normal,surfaceProvenance:surface.provenance,connections:mountingConnectionsOf(project,owner)});
 }
 export function effectiveMarkPath(project,mark) {
  const raw=(mark?.points||[]).map(p=>planFractionToMm(project,mark.schemeId,p));

@@ -370,8 +370,7 @@ test("справочник показывает то же: своё имя, вы
 test("сетка изображений: разделы реестра, затем каталог вещей чертежа", () => {
   const groups = typeViewGroups("");
   const tiles = groups.flatMap((group) => group.entries);
-  // Сто четыре плитки при ста пяти изображениях реестра: общий вид
-  // «Сантехника» (`plumbing`) помечен в каталоге `legacy` и из плиток спрятан —
+  // Общий вид «Сантехника» (`plumbing`) помечен в каталоге `legacy` и из плиток спрятан —
   // ею больше не размечают. Прячет её окно, а не каталог, и показывает обратно,
   // пока такое изображение стоит у самого типа.
   //
@@ -395,6 +394,11 @@ test("сетка изображений: разделы реестра, зате
   const lamp = tiles.find((entry) => entry.key === "lamp");
   assert.equal(lamp.name, "Светильник");
   assert.equal(tiles.find((entry) => entry.key === "bed").name, "Кровать");
+  assert.deepEqual(tiles.filter(entry => !/[а-яё]/i.test(entry.name)).map(entry => entry.key), [],
+    "пользователь видит технический ключ вместо русского имени");
+  for (const [query, key] of [["осушитель", "dehumidifierWall"], ["вентилятор", "ceilingFan"]]) {
+    assert.ok(typeViewGroups(query).some(group => group.entries.some(entry => entry.key === key)), key);
+  }
   // Поиск сужает — и по имени, и по разделу.
   assert.deepEqual(
     typeViewGroups("люстр").flatMap((group) => group.entries.map((entry) => entry.key)),

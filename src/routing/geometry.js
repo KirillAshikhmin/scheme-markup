@@ -297,20 +297,6 @@ function routingClosestPoint(point, a, b) {
   return { x: a.x + d.x * t, y: a.y + d.y * t, z: a.z + d.z * t };
 }
 
-function routingSegmentDistance(a, b, c, d) {
-  const sub = (p, q) => ({ x: p.x - q.x, y: p.y - q.y, z: p.z - q.z });
-  const dot = (p, q) => p.x * q.x + p.y * q.y + p.z * q.z;
-  const u = sub(b, a); const v = sub(d, c); const w = sub(a, c);
-  const aa = dot(u, u); const bb = dot(u, v); const cc = dot(v, v); const dd = dot(u, w); const ee = dot(v, w);
-  let best = Math.min(routingXYZDistance(a, routingClosestPoint(a, c, d)), routingXYZDistance(b, routingClosestPoint(b, c, d)), routingXYZDistance(c, routingClosestPoint(c, a, b)), routingXYZDistance(d, routingClosestPoint(d, a, b)));
-  const den = aa * cc - bb * bb;
-  if (den > 1e-9) {
-    const s = (bb * ee - cc * dd) / den; const t = (aa * ee - bb * dd) / den;
-    if (s >= 0 && s <= 1 && t >= 0 && t <= 1) best = Math.min(best, Math.hypot(w.x + s * u.x - t * v.x, w.y + s * u.y - t * v.y, w.z + s * u.z - t * v.z));
-  }
-  return best;
-}
-
 function routingSegmentBounds(a, b) {
   return { minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x), minY: Math.min(a.y, b.y), maxY: Math.max(a.y, b.y), minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z) };
 }
@@ -325,40 +311,56 @@ function routingBoundsGap(a, b) {
   return Math.hypot(dx, dy, dz);
 }
 
-function routingPolylineDistance(first, second, cap = Infinity) {
+/** Точный минимум XYZ без предела. Для проверки порога можно пропустить пары
+ * за пределом cap. Если пропущены все пары, ответ Infinity. */
+export function routingPolylineDistance(first, second, cap = Infinity) {
   let value = Infinity;
-  const left = [];
-  for (let i = 1; i < first.length; i++) left.push({ a: first[i - 1], b: first[i], box: routingSegmentBounds(first[i - 1], first[i]) });
-  const right = [];
-  for (let j = 1; j < second.length; j++) right.push({ a: second[j - 1], b: second[j], box: routingSegmentBounds(second[j - 1], second[j]) });
-  for (const one of left) for (const two of right) {
-    if (Number.isFinite(cap) && routingBoundsGap(one.box, two.box) > cap) continue;
-    value = Math.min(value, routingSegmentDistance(one.a, one.b, two.a, two.b));
-    if (value === 0) return 0;
+  const limited = Number.isFinite(cap);
+  const boxes = limited ? second.slice(1).map((b, j) => routingSegmentBounds(second[j], b)) : null;
+  for (let i = 1; i < first.length; i++) {
+    const a = first[i - 1], b = first[i];
+    const box = limited ? routingSegmentBounds(a, b) : null;
+    for (let j = 1; j < second.length; j++) {
+      if (limited && routingBoundsGap(box, boxes[j - 1]) > cap) continue;
+      const nearest = routingSegmentNearest(a, b, second[j - 1], second[j], false);
+      value = Math.min(value, nearest.distance);
+      if (value === 0) return 0;
+    }
   }
   return value;
 }
 
-/** Ближайшая пара отрезков с углом между ними: параллельное соседство и
- * локальное пересечение — разные монтажные случаи одного числа. */
-function routingSegmentNearest(a, b, c, d) {
+/** Для разбора монтажного случая вместе с расстоянием нужны угол и длины.
+ * Планировщику достаточно расстояния, угол для каждой пары не вычисляем. */
+function routingSegmentNearest(a, b, c, d, withAngle = true) {
   const sub = (p, q) => ({ x: p.x - q.x, y: p.y - q.y, z: p.z - q.z });
   const dot = (p, q) => p.x * q.x + p.y * q.y + p.z * q.z;
-  const u = sub(b, a); const v = sub(d, c); const w = sub(a, c);
-  const aa = dot(u, u); const bb = dot(u, v); const cc = dot(v, v); const dd = dot(u, w); const ee = dot(v, w);
+  const cross = (p, q) => ({ x: p.y * q.z - p.z * q.y, y: p.z * q.x - p.x * q.z, z: p.x * q.y - p.y * q.x });
+  const u = sub(b, a), v = sub(d, c), normal = cross(u, v);
+  // Квадрат векторного произведения сохраняет малый угол, который теряется
+  // при вычитании почти равных квадратов скалярных произведений.
+  const den = dot(normal, normal);
   let best = null;
   const consider = (p, q) => {
     const distance = routingXYZDistance(p, q);
     if (!best || distance < best.distance) best = { distance, p, q };
   };
-  consider(a, routingClosestPoint(a, c, d)); consider(b, routingClosestPoint(b, c, d));
-  consider(c, routingClosestPoint(c, a, b)); consider(d, routingClosestPoint(d, a, b));
-  const den = aa * cc - bb * bb;
-  if (den > 1e-9) {
-    const s = Math.max(0, Math.min(1, (bb * ee - cc * dd) / den));
-    const t = Math.max(0, Math.min(1, (aa * ee - bb * dd) / den));
-    consider({ x: a.x + s * u.x, y: a.y + s * u.y, z: a.z + s * u.z }, { x: c.x + t * v.x, y: c.y + t * v.y, z: c.z + t * v.z });
+  if (den > 0) {
+    const w = sub(c, a);
+    const s = dot(cross(w, v), normal) / den;
+    const t = dot(cross(w, u), normal) / den;
+    if (s >= 0 && s <= 1 && t >= 0 && t <= 1) {
+      consider({ x: a.x + s * u.x, y: a.y + s * u.y, z: a.z + s * u.z },
+        { x: c.x + t * v.x, y: c.y + t * v.y, z: c.z + t * v.z });
+    }
   }
+  // Иначе минимум лежит на одном из концов. Сюда же попадают параллельные
+  // и нулевые отрезки, у которых нет единственного общего перпендикуляра.
+  if (!best) {
+    consider(a, routingClosestPoint(a, c, d)); consider(b, routingClosestPoint(b, c, d));
+    consider(routingClosestPoint(c, a, b), c); consider(routingClosestPoint(d, a, b), d);
+  }
+  if (!withAngle) return best;
   const ulen = Math.hypot(u.x, u.y, u.z);
   const vlen = Math.hypot(v.x, v.y, v.z);
   const cos = ulen && vlen ? Math.abs(dot(u, v) / (ulen * vlen)) : 0;
