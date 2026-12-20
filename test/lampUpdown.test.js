@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 // Бра «вверх и вниз» (правка без автопилота, 2026-11-21).
 //
 // Слова заказчика: «Бра сделай которые светят вверх и вниз» — на рендере
@@ -207,7 +208,7 @@ test("отметка переживает упаковку и открытие �
   const box = stand();
   const id = box.marks.sconce;
   const project = setMarkUpdown(box.project, id, true).project;
-  const opened = await unpackProject(await packProject(project, new Map()));
+  const opened = await unpackProject(await packProject(project, planFiles(project)));
   const mark = opened.project.marks.find((item) => item.typeId === findMark(project, id).typeId);
   assert.equal(mark.updown, true);
   assert.equal(markUpdown(opened.project, mark), true);

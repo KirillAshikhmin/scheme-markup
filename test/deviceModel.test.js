@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 // Устройство метки: профиль у типа, своя настройка у метки (таск 01 сценариев,
 // истории 1.3–1.14; «Решения по реализации» — профиль выводится, поля внутри
 // типа и метки).
@@ -523,7 +524,7 @@ for (const [name, print] of LEGACY) {
     const storedBefore = read("fixtures/" + print + ".stored.json");
 
     // Конвейер файла: упаковка → project.json → распаковка.
-    const blob = await packProject(legacy, new Map(), { date: new Date("2026-10-22T10:00:00Z") });
+    const blob = await packProject(legacy, planFiles(legacy), { date: new Date("2026-10-22T10:00:00Z") });
     const packed = new TextDecoder().decode((await readZip(blob)).get(PROJECT_ENTRY));
     assert.equal(packed, packedBefore, "project.json прежнего объекта стал другим текстом");
     const restored = (await unpackProject(blob)).project;
@@ -571,7 +572,7 @@ test("G68: объект с профилем выключателя до G11 (о�
   // на каждую клавишу» — вид «без реле» переводится миграцией при открытии
   // (`deviceMigrate.js`), и из файла, и из базы одинаково.
   const legacy = simLegacySwitchProject();
-  const blob = await packProject(legacy.project, new Map(), { date: new Date("2026-10-22T10:00:00Z") });
+  const blob = await packProject(legacy.project, planFiles(legacy.project), { date: new Date("2026-10-22T10:00:00Z") });
   const restored = (await unpackProject(blob)).project;
   const stored = projectsMigrateStored(legacy.project);
   // Объект прежней сборки несёт uuid вместо номеров, а открытие нумерует его

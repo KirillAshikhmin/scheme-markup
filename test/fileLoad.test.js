@@ -91,16 +91,11 @@ test("загрузка поверх текущего сохраняет id об�
   }
 });
 
-test("схема без картинки в архиве остаётся без плана, а не со ссылкой в никуда", async () => {
+test("ссылка без обязательного файла блокирует принятие архива", async () => {
   const source = await packed();
   const loaded = await unpackProject(source.blob);
   loaded.images.delete([...loaded.images.keys()][0]);
-
-  const adopted = adoptLoadedProject(loaded, { mode: "new" });
-
-  const lost = adopted.project.schemes.filter((scheme) => scheme.imageId === null);
-  assert.equal(lost.length, 1, "ссылка на пропавшую картинку должна обнулиться");
-  assert.equal(adopted.images.size, 1);
+  assert.throws(() => adoptLoadedProject(loaded, { mode: "new" }), {code:"missingPlanFile"});
 });
 
 // Строка «в файл выгружено: N назад» из истории 71. Считается от отметки

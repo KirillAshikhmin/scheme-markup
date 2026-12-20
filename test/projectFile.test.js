@@ -375,7 +375,7 @@ test("порча картинки ловится сверкой CRC, а не р�
 
 test("кириллица в имени объекта и в id картинки переживает круг", async () => {
   let project = sampleProject();
-  project = { ...project, name: "Квартира на Ленина" };
+  project = { ...project, name: "Квартира на Ленина", schemes: project.schemes.map(s => ({...s,imageId:"план-1"})) };
   const png = fakePng(5, 260);
   const images = new Map([["план-1", png]]);
 
@@ -468,6 +468,7 @@ test("картинки не Map — отказ, а не молча пустой 
   }
 
   // Планов может не быть вовсе — это не ошибка, а пустой раздел schemes/.
+  for (const scheme of project.schemes) scheme.imageId = null;
   const empty = await unpackProject(await packProject(project));
   assert.equal(empty.images.size, 0);
   assert.deepEqual(empty.project, project);

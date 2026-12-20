@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 // Знак «РП» у готового объекта: трапеция шаблона → круг со срезом (таск 280,
 // требование G414).
 //
@@ -158,7 +159,8 @@ test("новый объект миграции не замечает: в шаб�
 // ——— обе трубы открытия ——————————————————————————————————————————————————
 
 test("обе трубы открытия меняют знак «РП» одинаково", async () => {
-  const file = await packProject(legacy(), new Map());
+  const before = legacy();
+  const file = await packProject(before, planFiles(before));
   const loaded = (await unpackProject(file)).project;
   const stored = projectsMigrateStored(legacy());
   assert.equal(byCode(loaded, "РП").shape, NOW, "труба файла знак не сменила");
@@ -176,7 +178,8 @@ test("рука назвала изображение — обе трубы ос�
     type.view = "vacuum";
     return project;
   };
-  const loaded = (await unpackProject(await packProject(chosen(), new Map()))).project;
+  const before = chosen();
+  const loaded = (await unpackProject(await packProject(before, planFiles(before)))).project;
   const stored = projectsMigrateStored(chosen());
   assert.equal(byCode(loaded, "РП").shape, WAS, "труба файла переписала выбор человека");
   assert.equal(byCode(stored, "РП").shape, WAS, "труба базы переписала выбор человека");

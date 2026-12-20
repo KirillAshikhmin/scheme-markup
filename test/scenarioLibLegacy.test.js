@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 // G68 для ссылки на библиотечный скрипт: готовый объект не ломается (таск 06
 // просмотра; требования G24, G24.1, G27).
 //
@@ -160,7 +161,7 @@ for (const name of LEGACY) {
     assert.equal(JSON.stringify(withDoor), JSON.stringify(without), "реестр изменил открытие объекта без сценариев");
 
     // Файл: тот же текст и та же версия, что без реестра.
-    const blob = await packProject(legacy, new Map(), { date: new Date("2026-10-22T10:00:00Z") });
+    const blob = await packProject(legacy, planFiles(legacy), { date: new Date("2026-10-22T10:00:00Z") });
     const plain = (await unpackProject(blob)).project;
     const pinned = (await unpackProject(blob, { library: lib.door })).project;
     assert.equal(JSON.stringify(pinned), JSON.stringify(plain));
@@ -180,7 +181,7 @@ test("объект со сценариями: файл и база браузе�
   const box = houseWithScripts();
 
   const stored = projectsMigrateStored(box.project, box.lib.door);
-  const blob = await packProject(box.project, new Map(), { date: new Date("2026-11-07T10:00:00Z") });
+  const blob = await packProject(box.project, planFiles(box.project), { date: new Date("2026-11-07T10:00:00Z") });
   const fromFile = (await unpackProject(blob, { library: box.lib.door })).project;
 
   for (const project of [stored, fromFile]) {
@@ -200,7 +201,7 @@ test("объект со сценариями: файл и база браузе�
   // на сценарий. У настоящих скриптов библиотеки (15–38 КБ) это и есть «втрое
   // и больше», у коротких фикстур — доля ниже.
   const long = new TextDecoder().decode((await readZip(blob)).get(PROJECT_ENTRY));
-  const short = new TextDecoder().decode((await readZip(await packProject(fromFile, new Map()))).get(PROJECT_ENTRY));
+  const short = new TextDecoder().decode((await readZip(await packProject(fromFile, planFiles(fromFile)))).get(PROJECT_ENTRY));
   const dropped = box.sources.global.length + box.sources.logic.length;
   assert.ok(long.length - short.length > dropped * 0.8, "файл похудел на " + (long.length - short.length) + " из " + dropped);
 });
@@ -216,7 +217,7 @@ test("дом после перевода на ссылку тот же: журн
 
   // Перевод, запись в файл, повторное открытие — и скрипты из библиотеки.
   const pinned = projectsMigrateStored(box.project, box.lib.door);
-  const reopened = (await unpackProject(await packProject(pinned, new Map()))).project;
+  const reopened = (await unpackProject(await packProject(pinned, planFiles(pinned)))).project;
   assert.equal(scenarioLibOf(findScenario(reopened, box.ids.logic)).hash, scenarioLibOf(findScenario(pinned, box.ids.logic)).hash);
 
   const resolved = await scenarioLibResolve(reopened, box.lib.opts);

@@ -1,4 +1,4 @@
-import { migrateWallThicknessOffsets } from "./model.js";
+import { usedImageIds, migrateWallThicknessOffsets } from "./model.js";
 import { routingReconcile } from "./routing/model.js";
 // Формат файла проекта: один zip с project.json, планами в schemes/ и README.txt.
 // Zip пишется и читается здесь же, без библиотек: CompressionStream("deflate-raw")
@@ -349,6 +349,17 @@ function decodeImageId(name) {
 
 // Поставщик один — store отдаёт Map. Всё остальное отвергается: тихо вернуть
 // пустой список значило бы упаковать объект без единого плана и промолчать.
+export function assertProjectImages(project, images) {
+  const available = new Map(imageEntries(images));
+  for (const id of usedImageIds(project)) {
+    const file = available.get(id);
+    if (!file || (file.size ?? file.byteLength) === 0) {
+      const scheme = project.schemes.find(row => row.imageId === id);
+      throw fileError("missingPlanFile", {name: scheme.name || id});
+    }
+  }
+}
+
 function imageEntries(images) {
   if (images == null) return [];
   if (!(images instanceof Map)) throw fileError("imagesNotMap");
@@ -537,6 +548,7 @@ function writerJsonText(member, projectKey, date) {
 export async function packProject(project, images, options = {}) {
   if (!looksLikeProject(project)) throw fileError("foreignProject");
   const date = options.date instanceof Date ? options.date : new Date();
+  assertProjectImages(project, images);
   const forFile = migrateProject({ ...project, formatVersion: projectFormatVersion(project) });
   const onProgress = typeof options.onProgress === "function" ? options.onProgress : null;
 
@@ -582,6 +594,7 @@ export async function packProject(project, images, options = {}) {
  */
 export async function verifyProjectFile(blob, project, images, options = {}) {
   const onProgress = typeof options.onProgress === "function" ? options.onProgress : null;
+  assertProjectImages(project, images);
   const expected = imageEntries(images).filter(([id, image]) => id && image);
   const expectedJson = projectJsonText(project);
 

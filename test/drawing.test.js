@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 // Модель чертежа: стены, проёмы, объекты схемы, высоты и привязка метки к
 // стене (таск 123, требование G174).
 //
@@ -795,7 +796,7 @@ function legacyProject() {
 
 test("G68: объект прежней сборки доезжает через файл без правки разметки", async () => {
   const project = legacyProject();
-  const file = await packProject(project, new Map());
+  const file = await packProject(project, planFiles(project));
   const { project: loaded } = await unpackProject(file);
   // Побайтного совпадения больше нет, и это решение заказчика, а не оплошность:
   // по дефекту D28 типу без размеров они проставляются по шаблону при открытии.

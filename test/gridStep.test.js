@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 // Шаг сетки чертежа лежит в объекте (таск 175, требование G258).
 //
 // Слова заказчика: «Раздел Сетка в левом меню перенеси под Высота и сделай по
@@ -74,7 +75,7 @@ test("выбранный шаг живёт в объекте и доезжает
   // Размеры меток и подписей шаг не задел: он лёг рядом с ними, а не вместо них.
   assert.equal(set.project.view.markSize, project.view.markSize);
   assert.equal(set.project.view.labelSize, project.view.labelSize);
-  const restored = await unpackProject(await packProject(set.project, new Map()));
+  const restored = await unpackProject(await packProject(set.project, planFiles(set.project)));
   assert.equal(gridStepOf(restored.project), 500, "шаг не доехал до файла");
   // Повторная установка того же числа — не правка: шага истории на неё не нужно.
   assert.equal(setGridStep(set.project, 500).changed, false);
@@ -90,7 +91,7 @@ test("пустое значение удаляет ключ: ни gridStepMm, н
   assert.equal(gridStepOf(cleared.project), GRID_STEP_DEFAULT_MM);
   assert.equal(gridStepSet(cleared.project), false);
   // Снятый шаг не возвращается кругом «упаковали — распаковали».
-  const restored = await unpackProject(await packProject(cleared.project, new Map()));
+  const restored = await unpackProject(await packProject(cleared.project, planFiles(cleared.project)));
   assert.equal(
     Object.prototype.hasOwnProperty.call(restored.project.view, "gridStepMm"),
     false,
@@ -113,7 +114,7 @@ test("G68: объект прежней сборки шага не получае
   assert.equal(gridStepOf(legacy), GRID_STEP_DEFAULT_MM, "объект без шага читается умолчанием");
   assert.equal(gridStepSet(legacy), false);
   const labels = legacy.marks.map((mark) => labelOf(legacy, mark.id));
-  const restored = await unpackProject(await packProject(legacy, new Map()));
+  const restored = await unpackProject(await packProject(legacy, planFiles(legacy)));
   assert.equal(
     Object.prototype.hasOwnProperty.call(restored.project.view, "gridStepMm"),
     false,

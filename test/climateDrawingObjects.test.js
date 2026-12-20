@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { objectCatalogEntry, objectCatalogKeyByName, objectCatalogDefaults } from "../src/objectCatalog.js";
@@ -51,7 +52,7 @@ test("ZIP сохраняет новые вещи и не меняет уже с�
   let p = f.project;
   for (const [i, key] of added.entries()) p = addSchemeObject(p, { schemeId: f.schemeId, catalogKey: key, atMm: { x: 500 + i * 600, y: 1000 }, turnDeg: 0, ...objectCatalogDefaults(key) }).project;
   const before = JSON.stringify(p);
-  const loaded = await unpackProject(await packProject(p, new Map()));
+  const loaded = await unpackProject(await packProject(p, planFiles(p)));
   assert.deepEqual(loaded.project.schemeObjects, p.schemeObjects);
   assert.equal(JSON.stringify(p), before);
   assert.equal(JSON.stringify(p.marks), original);

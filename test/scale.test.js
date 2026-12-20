@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 // Настоящий масштаб: калибровка по отрезку (T111, требование G158 — снимает
 // отложенное в первый день G13 «масштаба и длин пока не надо»).
 //
@@ -424,7 +425,7 @@ test("размеченный объект прежнего формата отк
   assert.equal(markLengthMeters(legacy, base.tapeId), null);
   assert.equal(marksTable(legacy, null, "category").columns.includes(strings.tables.length), false);
   // И через файл проекта: метки, номера и подписи те же до последней доли.
-  const restored = await unpackProject(await packProject(legacy, new Map()));
+  const restored = await unpackProject(await packProject(legacy, planFiles(legacy)));
   assert.deepEqual(restored.project.marks, legacy.marks);
   assert.deepEqual(restored.project.schemes, legacy.schemes);
 });
@@ -432,7 +433,7 @@ test("размеченный объект прежнего формата отк
 test("калибровка уезжает в файл проекта и возвращается оттуда", async () => {
   const base = scene();
   const project = calibrated(base);
-  const restored = await unpackProject(await packProject(project, new Map()));
+  const restored = await unpackProject(await packProject(project, planFiles(project)));
   assert.deepEqual(planScaleOf(restored.project, base.schemeId), planScaleOf(project, base.schemeId));
   close(markLengthMeters(restored.project, base.tapeId), 4, "длина ленты после файла");
 });

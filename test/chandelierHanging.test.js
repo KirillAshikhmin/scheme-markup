@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 // Висячая люстра вторым вариантом (таск 256, требование G397).
 //
 // Слова заказчика: «Люстре добавь другой вариант - висячая, [фото] вот типо
@@ -286,7 +287,7 @@ test("G68: обе трубы открытия не трогают отметку
   const id = box.marks.chandelier;
   const date = new Date("2026-11-09T10:00:00Z");
   const through = async (project) => {
-    const blob = await packProject(project, new Map(), { date });
+    const blob = await packProject(project, planFiles(project), { date });
     const packed = new TextDecoder().decode((await readZip(blob)).get(PROJECT_ENTRY));
     const file = (await unpackProject(blob)).project;
     const stored = projectsMigrateStored(project);

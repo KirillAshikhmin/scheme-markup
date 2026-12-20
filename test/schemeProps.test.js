@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 // Этаж схемы в её свойствах (таск 170, требование G254).
 //
 // Слова заказчика: «Этаж этой схемы — вынеси из отдельного параметра вообще в
@@ -83,7 +84,7 @@ test("пустое значение удаляет ключ: в схеме не 
   assert.equal(schemeFloorOf(cleared.project, base.schemeId), null);
   assert.equal(schemesRowMeta(cleared.project, base.schemeId), "2400 × 1600");
   // Снятый этаж не возвращается кругом «упаковали — распаковали».
-  const restored = await unpackProject(await packProject(cleared.project, new Map()));
+  const restored = await unpackProject(await packProject(cleared.project, planFiles(cleared.project)));
   const back = restored.project.schemes.find((item) => item.id === base.schemeId);
   assert.equal(Object.prototype.hasOwnProperty.call(back, "floor"), false, "ключ вернулся из файла");
 });
@@ -211,11 +212,11 @@ test("пустое значение удаляет ключ: в схеме не 
   }
   // Снятая привязка не возвращается кругом «упаковали — распаковали».
   const cleared = setSchemeAnchor(set.project, base.schemeId, null);
-  const restored = await unpackProject(await packProject(cleared.project, new Map()));
+  const restored = await unpackProject(await packProject(cleared.project, planFiles(cleared.project)));
   const back = restored.project.schemes.find((item) => item.id === base.schemeId);
   assert.equal(Object.prototype.hasOwnProperty.call(back, "anchor"), false, "ключ вернулся из файла");
   // А заданная — переживает круг целиком.
-  const kept = await unpackProject(await packProject(set.project, new Map()));
+  const kept = await unpackProject(await packProject(set.project, planFiles(set.project)));
   assert.deepEqual(schemeAnchorOf(kept.project, base.schemeId), { x: 500, y: 900 });
   // Снимать нечего — шага истории нет.
   assert.equal(setSchemeAnchor(base.project, base.schemeId, null).changed, false);
@@ -388,7 +389,7 @@ test("G68: у объекта прежней сборки привязки нет
   // Объект не изменился ни на байт: читать — не писать.
   assert.equal(JSON.stringify(legacy), JSON.stringify(JSON.parse(raw)));
   // И упаковывается тем же файлом: нового ключа в схемах не появилось.
-  const circled = await unpackProject(await packProject(legacy, new Map()));
+  const circled = await unpackProject(await packProject(legacy, planFiles(legacy)));
   for (const scheme of circled.project.schemes) {
     assert.equal(Object.prototype.hasOwnProperty.call(scheme, "anchor"), false, "привязка приписалась старой схеме");
   }

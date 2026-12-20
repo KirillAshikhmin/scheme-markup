@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 // Ручная привязка метки к стене — по именам стен (таск 143, требование G202).
 //
 // Слова заказчика: «Сделай ручную привязку меток к стене, при чем уже именно по
@@ -198,13 +199,13 @@ test("G68: метка прежней разметки признака не зн
 
   // Круг «упаковать — распаковать» поля не дописывает.
   const packedAt = new Date(2026, 0, 1, 12, 0, 0);
-  const opened = (await unpackProject(await packProject(put.project, new Map(), { date: packedAt }))).project;
+  const opened = (await unpackProject(await packProject(put.project, planFiles(put.project), { date: packedAt }))).project;
   assert.equal(Object.prototype.hasOwnProperty.call(findMark(opened, put.markId), "wallManual"), false);
 
   // А привязанная рукой и снятая рукой метка после того же круга остаётся
   // такой, какой была: признак — обычное поле объекта.
   const hand = bindByHand(put.project, put.markId, box.wallIds[1]);
-  const back = (await unpackProject(await packProject(hand, new Map(), { date: packedAt }))).project;
+  const back = (await unpackProject(await packProject(hand, planFiles(hand), { date: packedAt }))).project;
   assert.equal(markWallManual(findMark(back, put.markId)), true);
   assert.equal(markWall(findMark(back, put.markId)).wallId, box.wallIds[1]);
 });

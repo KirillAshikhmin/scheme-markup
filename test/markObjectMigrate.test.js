@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 // Метка прибора получает вещь: миграция готовых объектов (требования G01,
 // G01.1, G05).
 //
@@ -265,7 +266,7 @@ test("G01: обе трубы открытия достраивают вещь о
   // Версия прежней сборки стоит и полем: таким объект и лежит в базе браузера.
   const legacy = { ...legacyIdsBefore(box.project), formatVersion: FORMAT_VERSION };
   const typeCode = box.project.markTypes.find((type) => type.id === findMark(box.project, box.markId).typeId).code;
-  const fromFile = (await unpackProject(await packProject(legacy, new Map()))).project;
+  const fromFile = (await unpackProject(await packProject(legacy, planFiles(legacy)))).project;
   const stored = projectsMigrateStored(legacy);
   for (const project of [fromFile, stored]) {
     const code = (mark) => project.markTypes.find((type) => type.id === mark.typeId).code;
@@ -296,7 +297,7 @@ test("G01 (история 2): снятая рукой связь и удалён
   const box = scene("ТВ");
   const legacy = { ...legacyIdsBefore(box.project), formatVersion: FORMAT_VERSION };
   for (const open of [
-    async (project) => (await unpackProject(await packProject(project, new Map()))).project,
+    async (project) => (await unpackProject(await packProject(project, planFiles(project)))).project,
     async (project) => projectsMigrateStored(project),
   ]) {
     // Первое открытие: вещь достроена и связана.

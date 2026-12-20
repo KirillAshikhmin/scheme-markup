@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 // Перенумерация на открытии объекта: номера вместо uuid, **свой счётчик у
 // каждого вида**, в **обеих** трубах (требования G11, G11.1, G391; ADR 030, 038).
 //
@@ -150,7 +151,7 @@ function legacyAids(project) {
 for (const name of LEGACY) {
   test("G11: " + name + " нумеруется при открытии, и обе трубы дают один объект", async () => {
     const legacy = JSON.parse(read(name));
-    const fromFile = (await unpackProject(await packProject(legacy, new Map()))).project;
+    const fromFile = (await unpackProject(await packProject(legacy, planFiles(legacy)))).project;
     const stored = projectsMigrateStored(legacy);
 
     // Версию файла ставит упаковка, базе браузера она ни к чему; пустые
@@ -238,7 +239,7 @@ for (const name of LEGACY) {
     // Второе открытие не переписывает ничего: объект приходит **тем же** по
     // ссылке, а значит ни `updatedAt`, ни шага истории на это не тратится.
     assert.equal(projectsMigrateStored(stored), stored, "второе открытие из базы переписало объект");
-    const twice = (await unpackProject(await packProject(stored, new Map()))).project;
+    const twice = (await unpackProject(await packProject(stored, planFiles(stored)))).project;
     assert.equal(stable(twice), stable(stored), "второе открытие файла переписало объект");
   });
 }
@@ -289,7 +290,7 @@ function legacyWithAddress() {
 
 test("G11: адрес аксессуара в опциях привязки переезжает вместе с меткой, прочие опции целы", async () => {
   const legacy = legacyWithAddress();
-  const fromFile = (await unpackProject(await packProject(legacy.project, new Map()))).project;
+  const fromFile = (await unpackProject(await packProject(legacy.project, planFiles(legacy.project)))).project;
   const stored = projectsMigrateStored(legacy.project);
 
   for (const project of [fromFile, stored]) {
@@ -340,7 +341,7 @@ test("G11: дом объекта прежней сборки после откр
   assert.match(strings.sim.journal.empty, /нет устройств/);
 
   const stored = projectsMigrateStored(legacy);
-  const fromFile = (await unpackProject(await packProject(legacy, new Map()))).project;
+  const fromFile = (await unpackProject(await packProject(legacy, planFiles(legacy)))).project;
   for (const [name, project] of [["база браузера", stored], ["файл", fromFile]]) {
     const after = homeStart(project);
     assert.ok(after.accessories > 0, name + ": дом открытого объекта пуст");
@@ -365,7 +366,7 @@ test("G11: принятые жёлтые строки после открыти�
 
   const was = open(legacy).length;
   const stored = projectsMigrateStored(legacy);
-  const fromFile = (await unpackProject(await packProject(legacy, new Map()))).project;
+  const fromFile = (await unpackProject(await packProject(legacy, planFiles(legacy)))).project;
   for (const [name, project] of [["база браузера", stored], ["файл", fromFile]]) {
     // Ни одной закрытой строки заново: ключ принятия собран из
     // **отсортированных** номеров, и миграция складывает его тем же порядком.
@@ -492,7 +493,7 @@ test("G391: объект формата 8 перенумеровывается �
   );
   assert.equal(shared.project.logicBindings[0].options.motion1, shared.sharedAid + ".13.15");
 
-  const fromFile = (await unpackProject(await packProject(shared.project, new Map()))).project;
+  const fromFile = (await unpackProject(await packProject(shared.project, planFiles(shared.project)))).project;
   const stored = projectsMigrateStored(shared.project);
   assert.equal(stable(fromFile), stable(stored), "файл и база открыли объект формата 8 по-разному");
 
@@ -531,7 +532,7 @@ test("G391: объект формата 8 перенумеровывается �
   // Третий вход: уже перенумерованный по видам объект не меняется ни на байт —
   // и это проверяется у **обеих** труб.
   assert.equal(projectsMigrateStored(stored), stored, "второе открытие из базы переписало объект");
-  const twice = (await unpackProject(await packProject(stored, new Map()))).project;
+  const twice = (await unpackProject(await packProject(stored, planFiles(stored)))).project;
   assert.equal(stable(twice), stable(stored), "второе открытие файла переписало объект");
 });
 
@@ -645,7 +646,7 @@ test("G391: битая ссылка объекта формата 8 не ожи�
   const before = validate(box.project).filter((item) => item.code === "scenarioDeviceMissing");
   assert.equal(before.length, 1, "пример не тот: до открытия жёлтой строки нет");
 
-  const fromFile = (await unpackProject(await packProject(box.project, new Map()))).project;
+  const fromFile = (await unpackProject(await packProject(box.project, planFiles(box.project)))).project;
   const stored = projectsMigrateStored(box.project);
   assert.equal(stable(fromFile), stable(stored), "файл и база открыли объект по-разному");
 

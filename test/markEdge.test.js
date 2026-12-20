@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 // Край плана: точка метки — доля 0…1 и ничего кроме (таск 222, дефект D73).
 //
 // Нашлось в живом прогоне таска 220: метка, поставленная за краем плана,
@@ -147,7 +148,7 @@ test("G68: чужая метка, уже лежащая за планом, ос�
     marks: placed.project.marks.map((mark) => ({ ...mark, points: [{ x: 2.010171137835338, y: 1.463365518038853 }] })),
   };
   const before = JSON.stringify(legacy.marks);
-  const restored = (await unpackProject(await packProject(legacy, new Map()))).project;
+  const restored = (await unpackProject(await packProject(legacy, planFiles(legacy)))).project;
   assert.equal(JSON.stringify(restored.marks), before, "файл прежней разметки открылся другим");
   assert.deepEqual(findMark(restored, placed.mark.id).points[0], {
     x: 2.010171137835338,

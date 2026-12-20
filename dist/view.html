@@ -8101,7 +8101,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5208982;
+    var PAGE_BYTES = 5209714;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -15881,6 +15881,7 @@ archiveTooBig:"Проект слишком большой для одного ф
 zip64Unsupported:"Архив в формате zip64 — такие файлы здесь не читаются, пересоберите обычным zip",
 fileCheckFailed:
 "Проверка архива не прошла: {part}. Такому файлу доверять нельзя — объект в браузере цел, сохраните его в файл ещё раз.",
+missingPlanFile:"Нет файла подложки схемы «{name}». Предыдущая копия сохранена. Проверьте подложку или откройте исправный архив.",
 imagesNotMap:"Картинки для упаковки передаются Map «идентификатор → файл»",
 foreignProject:"Данные в файле не похожи на объект разметки схем",
 futureVersion:"Файл сделан более новой версией программы (формат {version}, здесь {current}) — обновите страницу",
@@ -36387,6 +36388,16 @@ return decodeURIComponent(name);
 return name;
 }
 }
+function assertProjectImages(project,images){
+const available = new Map(imageEntries(images));
+for(const id of usedImageIds(project)){
+const file = available.get(id);
+if(!file ||(file.size ?? file.byteLength)=== 0){
+const scheme = project.schemes.find(row => row.imageId === id);
+throw fileError("missingPlanFile",{name:scheme.name || id});
+}
+}
+}
 function imageEntries(images){
 if(images == null)return[];
 if(!(images instanceof Map))throw fileError("imagesNotMap");
@@ -36490,6 +36501,7 @@ return JSON.stringify(writer,null,2)+ "\n";
 async function packProject(project,images,options = {}){
 if(!looksLikeProject(project))throw fileError("foreignProject");
 const date = options.date instanceof Date ? options.date:new Date();
+assertProjectImages(project,images);
 const forFile = migrateProject({ ...project,formatVersion:projectFormatVersion(project)});
 const onProgress = typeof options.onProgress === "function" ? options.onProgress:null;
 const files =[{ name:PROJECT_ENTRY,data:projectJsonText(forFile)}];
@@ -36513,6 +36525,7 @@ return blob;
 }
 async function verifyProjectFile(blob,project,images,options = {}){
 const onProgress = typeof options.onProgress === "function" ? options.onProgress:null;
+assertProjectImages(project,images);
 const expected = imageEntries(images).filter(([id,image])=> id && image);
 const expectedJson = projectJsonText(project);
 let entries;
@@ -37352,6 +37365,7 @@ const source = loaded && loaded.project ? loaded.project:null;
 if(!source)throw new Error(strings.errors.foreignProject);
 const mode = options.mode === "replace" ? "replace":"new";
 const newId = typeof options.newId === "function" ? options.newId:()=> crypto.randomUUID();
+assertProjectImages(source,loaded.images);
 const sourceImages = loaded.images instanceof Map ? loaded.images:new Map(loaded.images ||[]);
 const given = options.imageIds instanceof Map ? options.imageIds:null;
 const remap = new Map();
@@ -37570,13 +37584,19 @@ autosaveAnnounce();
 try {
 const date = options.date instanceof Date ? options.date:new Date();
 const member = await autosaveMemberId();
-const packedFile = await autosavePack(project,{ ...options,date,member,verify:false });
+const packedFile = await autosavePack(project,{ ...options,date,member,verify:true });
 const name = autosaveSnapshotName(project,member);
 if(!current())return stale();
 const fileHandle = await folderHandle.getFileHandle(name,{ create:true });
 const writable = await fileHandle.createWritable();
+try {
 await writable.write(packedFile.blob);
+if(!current()){ await writable.abort?.();return stale();}
 await writable.close();
+} catch(error){
+try { await writable.abort?.();} catch { }
+throw error;
+}
 if(!current())return stale();
 const due =
 options.verify === true ||

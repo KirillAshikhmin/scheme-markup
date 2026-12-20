@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 // Квадратное зеркало подсветки (правка без автопилота, 2026-11-21).
 //
 // Слова заказчика: «если какие-то есть на дизайн проекте объекты, но таких у
@@ -185,7 +186,7 @@ test("отметка переживает упаковку и открытие �
   const box = stand();
   const id = box.marks.mirror;
   const project = setMarkSquare(box.project, id, true).project;
-  const blob = await packProject(project, new Map());
+  const blob = await packProject(project, planFiles(project));
   const opened = await unpackProject(blob);
   const mark = opened.project.marks.find((item) => item.typeId === findMark(project, id).typeId);
   assert.equal(mark.square, true);

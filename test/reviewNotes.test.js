@@ -369,7 +369,7 @@ test("старые замечания не получают новых поле�
   }
 });
 
-test("факт удаления переживает сохранение проекта и выдачу ссылки", async () => {
+test("факт удаления сохраняется в проекте, в ссылку обсуждение не уходит", async () => {
   const {adoptLoadedProject} = await import("../src/autosave.js");
   const {viewLinkStrip} = await import("../src/viewLink.js");
   const made = model.addReviewNote(base(), input(base()));
@@ -377,5 +377,5 @@ test("факт удаления переживает сохранение про
   const removed = model.deleteReviewNote(made.project, made.note.id).project;
   const loaded = adoptLoadedProject({project: JSON.parse(JSON.stringify(removed)), images:new Map()}).project;
   assert.equal(loaded.reviewNotes[0].deleted, true);
-  assert.equal(viewLinkStrip(loaded).reviewNotes[0].deleted, true);
+  assert.equal(viewLinkStrip(loaded).reviewNotes?.length ?? 0, 0);
 });

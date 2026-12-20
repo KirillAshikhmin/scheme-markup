@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 // Общая папка: замечаем чужой файл и сливаем его с нашим объектом, не затирая
 // ни свою работу, ни чужую. Папка здесь поддельная — File System Access в Node
 // нет, — но всё остальное настоящее: упаковка, чтение, слияние, хранилище.
@@ -105,7 +106,7 @@ async function peerCopy(project, schemeId, tag = "peer") {
     height: 700,
   });
   const peer = { ...second.project, updatedAt: new Date(Date.now() + 60000).toISOString() };
-  const blob = await packProject(peer, new Map([[tag + "-plan", plan(9)]]));
+  const blob = await packProject(peer, planFiles(peer).set(tag + "-plan",plan(9)));
   return { peer, bytes: new Uint8Array(await blob.arrayBuffer()) };
 }
 
@@ -151,13 +152,13 @@ test("свой и устаревший файлы не сливаются, чу�
 
   // Протухший файл: записан раньше нашего снимка, и в нём нет нашей правки.
   // Слить его — значит откатить свою работу, поэтому он пропускается.
-  const stale = await packProject({ ...project, marks: [], updatedAt: "2026-01-01T00:00:00.000Z" }, new Map());
+  const stale = await packProject({ ...project, marks: [], updatedAt: "2026-01-01T00:00:00.000Z" }, planFiles(project));
   folder.put("старое.zip", new Uint8Array(await stale.arrayBuffer()), 1000);
   assert.equal(await autosaveScanExternal(project), null, "протухший файл пошёл в слияние");
 
   // Чужой объект в той же папке — не наш проект, трогать его нельзя.
   const stranger = createProject({ name: "Чужой объект" });
-  const strangerFile = await packProject(stranger, new Map());
+  const strangerFile = await packProject(stranger, planFiles(stranger));
   folder.put("чужой.zip", new Uint8Array(await strangerFile.arrayBuffer()), Date.now() + 9000);
   assert.equal(await autosaveScanExternal(project), null, "чужой объект пошёл в слияние");
 
@@ -230,7 +231,7 @@ test("вчерашний снимок того же объекта не прие
   // Файл, оставшийся от прежней сборки: то же имя объекта, дата в имени и наш
   // хвост. Время записи новее нашего снимка — так и бывает, когда облачный
   // диск доставляет файл заново.
-  const yesterday = await packProject(project, new Map());
+  const yesterday = await packProject(project, planFiles(project));
   folder.put(
     "Дом на Садовой-2026-09-18-" + snapshotTag(project) + ".zip",
     new Uint8Array(await yesterday.arrayBuffer()),
@@ -254,7 +255,7 @@ test("снимок, переименованный руками, узнаётс�
   await autosaveWrite(project);
 
   // Хвоста в имени нет — зато внутри лежит наш же объект с нашим id.
-  const copy = await packProject(project, new Map());
+  const copy = await packProject(project, planFiles(project));
   folder.put("копия работы.zip", new Uint8Array(await copy.arrayBuffer()), Date.now() + 60000);
 
   const doomed = project.marks[0].id;
@@ -282,7 +283,7 @@ test("общий предок поднимается из своего сним�
     ...deleteMark(copy, gone).project,
     updatedAt: new Date(Date.now() + 60000).toISOString(),
   };
-  const peerFile = await packProject(peer, new Map());
+  const peerFile = await packProject(peer, planFiles(peer));
   const peerBytes = new Uint8Array(await peerFile.arrayBuffer());
 
   // Новая вкладка: своей записи в этом сеансе ещё не было, предка нет.
@@ -316,9 +317,9 @@ test("прежние файлы объекта видны списком и уд
   const written = await autosaveWrite(project);
   const tag = snapshotTag(project);
 
-  const ours = new Uint8Array(await (await packProject(project, new Map())).arrayBuffer());
+  const ours = new Uint8Array(await (await packProject(project, planFiles(project))).arrayBuffer());
   const stranger = createProject({ name: "Чужой объект" });
-  const strangerBytes = new Uint8Array(await (await packProject(stranger, new Map())).arrayBuffer());
+  const strangerBytes = new Uint8Array(await (await packProject(stranger, planFiles(stranger))).arrayBuffer());
   folder.put("Дача Петровых-2026-09-18-" + tag + ".zip", ours, Date.now() - 86400000);
   folder.put("Прежнее имя-" + tag + ".zip", ours, Date.now() - 172800000);
   // Имя с нашим хвостом, а внутри чужой объект: удалять такое нельзя.
@@ -378,7 +379,7 @@ async function peerSnapshot(project, schemeId, member) {
     points: [{ x: 0.7, y: 0.7 }],
   }).project;
   const peer = { ...withMark, updatedAt: new Date(Date.now() + 60000).toISOString() };
-  const blob = await packProject(peer, new Map(), { member });
+  const blob = await packProject(peer, planFiles(peer), { member });
   return { peer, bytes: new Uint8Array(await blob.arrayBuffer()) };
 }
 
@@ -418,7 +419,7 @@ test("свой снимок не приезжает как чужая правк
   await autosaveWrite(project);
 
   // Тот же снимок под именем, которого наши правила не знают.
-  const copy = await packProject(project, new Map(), { member });
+  const copy = await packProject(project, planFiles(project), { member });
   folder.put("снимок от вторника.zip", new Uint8Array(await copy.arrayBuffer()), Date.now() + 60000);
 
   const today = deleteMark(project, project.marks[0].id).project;
@@ -437,7 +438,7 @@ test("снимок прежней сборки опознан своим, при
   // участника внутри нет.
   const legacyName = autosaveSnapshotName(project, null);
   assert.doesNotMatch(legacyName, /-0191/, "имя прежней сборки собрано неверно");
-  const legacy = await packProject(project, new Map());
+  const legacy = await packProject(project, planFiles(project));
   folder.put(legacyName, new Uint8Array(await legacy.arrayBuffer()), Date.now() - 60000);
 
   // Открываем папку: прежний снимок узнан своим и стал общим предком.
@@ -477,7 +478,7 @@ test("снимок прежней сборки опознан своим, при
 // только в памяти вкладки, и для спора с напарником берётся его прежний файл.
 
 async function bytesOfProject(project) {
-  const blob = await packProject(project, new Map());
+  const blob = await packProject(project, planFiles(project));
   return new Uint8Array(await blob.arrayBuffer());
 }
 

@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 // Изображение у типа: предложение общей базы и правка руками (таск 218,
 // требование G327).
 //
@@ -251,7 +252,7 @@ test("применить все — один шаг, и после него пр
 
 test("G68: старый объект доезжает через файл без единого имени изображения", async () => {
   const project = legacy();
-  const file = await packProject(project, new Map());
+  const file = await packProject(project, planFiles(project));
   const { project: loaded } = await unpackProject(file);
   // Сверка та же, что у таска 123: версия формата не в счёте (файл всегда
   // сохраняется нынешней), всё остальное — байт в байт. Имена сущностей

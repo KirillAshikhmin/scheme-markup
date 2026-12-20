@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 // Ссылка на библиотечный скрипт в объекте: формат записи, версия файла и
 // команды (таск 06 просмотра; требования G24, G24.1, G27).
 //
@@ -79,7 +80,7 @@ function logicProject(sources) {
 }
 
 async function jsonOf(project) {
-  const blob = await packProject(project, new Map());
+  const blob = await packProject(project, planFiles(project));
   return JSON.parse(new TextDecoder().decode((await readZip(blob)).get(PROJECT_ENTRY)));
 }
 
@@ -267,7 +268,7 @@ test("упаковано = распаковано: ссылка, привязк�
   let project = migrateScenarioLib(made.project, lib.door).project;
   project = addLogicBinding(project, { scenarioId: made.ids[0], markId: project.marks[0].id, service: 0 }).project;
 
-  const blob = await packProject(project, new Map());
+  const blob = await packProject(project, planFiles(project));
   const restored = (await unpackProject(blob)).project;
   assert.deepEqual(restored.scenarios, project.scenarios, "сценарии вернулись поле в поле");
   assert.deepEqual(restored.logicBindings, project.logicBindings);
@@ -277,12 +278,12 @@ test("упаковано = распаковано: ссылка, привязк�
 test("unpackProject отдаёт writtenAt из writer.json, а битую отметку не выдумывает", async () => {
   const made = logicProject([]);
   const date = new Date("2026-11-07T10:20:30.000Z");
-  const withWriter = await packProject(made.project, new Map(), { member: "m-1", date });
+  const withWriter = await packProject(made.project, planFiles(made.project), { member: "m-1", date });
   const read = await unpackProject(withWriter);
   assert.equal(read.writtenAt, date.toISOString(), "дата выгрузки — из файла, не из project.updatedAt");
   assert.equal(read.member, "m-1");
 
-  const bare = await unpackProject(await packProject(made.project, new Map()));
+  const bare = await unpackProject(await packProject(made.project, planFiles(made.project)));
   assert.equal(bare.writtenAt, null, "писателя в архиве нет — даты нет");
 
   const entries = await readZip(withWriter);

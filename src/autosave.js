@@ -6,7 +6,7 @@
 // а панель остаётся тонкой. Zip читает и пишет только `projectFile.js`.
 import { getImage, putImage, getSetting, setSetting, storeMemberId } from "./store.js";
 import {
-  packProject,
+  assertProjectImages, packProject,
   projectFileBase,
   projectFileName,
   unpackProject,
@@ -104,14 +104,14 @@ const autosaveListeners = new Set();
 // Архив приходит с чужими идентификаторами: и объекта, и картинок. Оставить их
 // как есть нельзя — вторая загрузка того же файла перезаписала бы объект в базе
 // и перемешала картинки с чужими. Поэтому всё переприсваивается здесь, разом,
-// вместе со ссылками `scheme.imageId`; ссылка на картинку, которой в архиве не
-// оказалось, обнуляется — схема без плана честнее схемы со ссылкой в никуда.
+// вместе со ссылками `scheme.imageId`. Перед заменой проверяем комплектность.
 export function adoptLoadedProject(loaded, options = {}) {
   const source = loaded && loaded.project ? loaded.project : null;
   if (!source) throw new Error(strings.errors.foreignProject);
   const mode = options.mode === "replace" ? "replace" : "new";
   const newId = typeof options.newId === "function" ? options.newId : () => crypto.randomUUID();
 
+  assertProjectImages(source, loaded.images);
   const sourceImages = loaded.images instanceof Map ? loaded.images : new Map(loaded.images || []);
   // Идентификаторы картинок приходят снаружи, когда их уже выдало хранилище
   // браузера (`store.putImage`): переприсваивание остаётся одной операцией,
@@ -457,17 +457,22 @@ export async function autosaveWrite(project, options = {}) {
   autosaveAnnounce();
   try {
     const date = options.date instanceof Date ? options.date : new Date();
-    // Сверку здесь делает не упаковка, а чтение уже записанного файла: так
-    // проверка захватывает и запись на диск, а не только сборку в памяти.
+    // Полный архив проверяем до открытия файла на запись. Периодически читаем и диск.
     // Участник читается до имени файла: сперва «кто пишет», потом «куда».
     const member = await autosaveMemberId();
-    const packedFile = await autosavePack(project, { ...options, date, member, verify: false });
+    const packedFile = await autosavePack(project, { ...options, date, member, verify: true });
     const name = autosaveSnapshotName(project, member);
     if (!current()) return stale();
     const fileHandle = await folderHandle.getFileHandle(name, { create: true });
     const writable = await fileHandle.createWritable();
-    await writable.write(packedFile.blob);
-    await writable.close();
+    try {
+      await writable.write(packedFile.blob);
+      if (!current()) { await writable.abort?.(); return stale(); }
+      await writable.close();
+    } catch (error) {
+      try { await writable.abort?.(); } catch { /* поток уже закрыт */ }
+      throw error;
+    }
     if (!current()) return stale();
     const due =
       options.verify === true ||

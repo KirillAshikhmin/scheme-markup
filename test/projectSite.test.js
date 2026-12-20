@@ -1,3 +1,4 @@
+import { planFiles } from "./fixtures/planFiles.js";
 // Свойства объекта: адрес, координаты и направление верха чертежа (таск 188,
 // требования G283 и G284).
 //
@@ -193,7 +194,7 @@ test("заполненное живёт в объекте и доезжает ч
   assert.equal(set.site.address, "Москва, ул. Ленина, 14, кв. 56", "пробелы и переносы не схлопнулись");
   assert.deepEqual(set.project.site, { address: "Москва, ул. Ленина, 14, кв. 56", lat: 55.7558, lon: 37.6173, topAzimuthDeg: 90 });
   assert.equal(projectHasSite(set.project), true);
-  const restored = await unpackProject(await packProject(set.project, new Map()));
+  const restored = await unpackProject(await packProject(set.project, planFiles(set.project)));
   assert.deepEqual(projectSite(restored.project), projectSite(set.project), "свойства не доехали до файла");
   // Повторное сохранение того же — не правка: шага истории на неё не нужно.
   assert.equal(setProjectSite(set.project, { address: "Москва, ул. Ленина, 14, кв. 56" }).changed, false);
@@ -224,7 +225,7 @@ test("пустое значение удаляет ключ, а опустевш
   assert.equal(projectHasSite(empty.project), false);
   // Снимать нечего — и шага истории на это не нужно.
   assert.equal(setProjectSite(empty.project, { address: "", coords: "", topAzimuthDeg: "" }).changed, false);
-  const restored = await unpackProject(await packProject(empty.project, new Map()));
+  const restored = await unpackProject(await packProject(empty.project, planFiles(empty.project)));
   assert.equal(Object.prototype.hasOwnProperty.call(restored.project, "site"), false, "раздел вернулся из файла");
 });
 
@@ -258,7 +259,7 @@ test("G68: объект прежней сборки раздела не полу
   assert.deepEqual(projectSite(legacy), { address: "", lat: null, lon: null, topAzimuthDeg: 0 });
   assert.equal(projectHasSite(legacy), false);
   const labels = legacy.marks.map((mark) => labelOf(legacy, mark.id));
-  const restored = await unpackProject(await packProject(legacy, new Map()));
+  const restored = await unpackProject(await packProject(legacy, planFiles(legacy)));
   assert.equal(
     Object.prototype.hasOwnProperty.call(restored.project, "site"),
     false,
