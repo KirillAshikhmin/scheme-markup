@@ -245,3 +245,23 @@ test("перед записью сообщаем о новых пересече�
   assert.deepEqual(editing.routingNewCrossings(old,next),[next[1]]);
   assert.deepEqual(editing.routingNewCrossings(old,[old[0],...old]),[old[0]]);
 });
+
+test("на плане участок сдвигается поперёк, угол сохраняет соседние прямые, свободный перенос доступен",()=>{
+  const p=fixture();
+  for (const n of p.routingNodes) {
+    if(n.id==="4" || n.id==="2") n.position.yMm=900;
+    if(n.id==="4") n.position.xMm=2000;
+  }
+  const move={kind:"moveSegment",segmentId:"2",dxMm:130,dyMm:45,orthogonal:true};
+  const moved=editing.routingEditPatch(p,move).candidate.project;
+  const xy=z=>z.routingNodes.map(n=>[n.position.xMm,n.position.yMm]);
+  assert.deepEqual(xy(moved),[[0,0],[6000,900],[2130,0],[2130,900]]);
+  const free=editing.routingEditPatch(p,{...move,orthogonal:false}).candidate.project;
+  assert.deepEqual(xy(free).slice(2),[[2130,45],[2130,945]]);
+  const drag={kind:"movePoint",nodeId:"3",xMm:2345,yMm:90,orthogonal:true};
+  const frame=editing.routingGestureFrame(p,drag,buildRoutingGeometry(p,{constraints:false}));
+  assert.deepEqual(xy(frame.project),[[0,0],[6000,900],[2345,0],[2345,900]]);
+  assert.deepEqual(xy(editing.routingEditPatch(p,drag).candidate.project),xy(frame.project));
+  p.routingSegments[2].locked=true;
+  assert.equal(editing.routingEditPatch(p,drag).problems[0].code,"locked");
+});

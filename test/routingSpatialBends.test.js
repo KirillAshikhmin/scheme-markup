@@ -61,7 +61,7 @@ test('пространственный и плоский изгиб не рас�
 
 test('неподдержанный наклонный пространственный стык не выдаётся за соблюдённый радиус', () => {
   const edges = [[point(-1000, 0, 0), point(0, 0, 0), 0, 80],
-    [point(0, 0, 0), point(1000, 0, 1000), 0, 80]];
+    [point(0, 0, 0), point(1000, 500, 1000), 0, 80]];
   const problems = [];
   routingOffsetPolyline(edges, { onBendProblem: p => problems.push(p) });
   assert.ok(problems.some(p => p.reason === 'spatialBend' && p.drawnMm === 0));
@@ -83,4 +83,22 @@ test('неуказанный минимальный радиус не порож
   const problems = [];
   routingOffsetPolyline(edges, { onBendProblem: p => problems.push(p) });
   assert.deepEqual(problems, []);
+});
+
+test('обход по высоте скругляется в продольной плоскости с расчётной касательной', () => {
+  for (const sign of [-1,1]) {
+    const pts=[point(-300,0,0),point(0,0,0),point(120,0,sign*40),point(400,0,sign*40)];
+    const edges=pts.slice(1).map((b,i)=>[pts[i],b,0,80]);
+    const issues=[];
+    const curve=routingOffsetPolyline(edges,{onBendProblem:p=>issues.push(p)});
+    assert.deepEqual(issues,[]);
+    const tangent=80*Math.tan(Math.atan2(40,120)/2);
+    close(curve[1].x,-tangent);
+    assert.ok(curve.length>=8);
+    for(const p of curve.slice(1,4)) close(Math.hypot(p.x+tangent,p.z-sign*80),80);
+    close(curve.at(-2).x,120+tangent);
+    assert.ok(curve.every((p,i)=>!i||p.x>curve[i-1].x));
+    const short=edges.map(([a,b])=>[a,b,0,600]);
+    assert.equal(routingOffsetBendGeometry(short).problems.length,2);
+  }
 });

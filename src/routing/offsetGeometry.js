@@ -344,8 +344,8 @@ export function routingOffsetBendGeometry(edges, { stepDeg = 10, alignRisers = f
     if (index === 0 || index === straight.length - 1 || vertex.noRound) return null;
     const previous = straight[index - 1], next = straight[index + 1];
     const changingHeight = Math.abs((previous.z ?? 0) - (vertex.z ?? 0)) > 1e-6 || Math.abs((next.z ?? 0) - (vertex.z ?? 0)) > 1e-6;
-    // Пространственный прямой угол скругляется в собственной плоскости,
-    // а не дугой в XY. Наклонные неподдержанные стыки остаются диагностикой.
+    // Подъём или спуск на прямой трассе лежит в продольной плоскости.
+    // Для одновременного изменения направления в плане оставляем диагностику.
     if (changingHeight) {
       const axes = ['x', 'y', 'z'];
       const incoming = axes.map(axis => (vertex[axis] ?? 0) - (previous[axis] ?? 0));
@@ -355,11 +355,14 @@ export function routingOffsetBendGeometry(edges, { stepDeg = 10, alignRisers = f
         ? incoming.reduce((sum, value, axis) => sum + value * outgoing[axis], 0) / (before * after) : 1;
       if (dot > 1 - 1e-9) return null;
       const axial = (direction, length) => Math.max(...direction.map(Math.abs)) >= length * (1 - 1e-9);
-      if (Math.abs(dot) < 1e-9 && axial(incoming, before) && axial(outgoing, after)) {
+      const runIn = xy(previous, vertex); const runOut = xy(vertex, next);
+      const ramp = runIn > 1e-6 && runOut > 1e-6 && dot > -0.99 &&
+        incoming[0] * outgoing[0] + incoming[1] * outgoing[1] >= runIn * runOut * (1 - 1e-9);
+      if (ramp || (Math.abs(dot) < 1e-9 && axial(incoming, before) && axial(outgoing, after))) {
         if (!(vertex.bend > 0)) return null;
         const unit = (direction, length) => ({ x: direction[0] / length, y: direction[1] / length, z: direction[2] / length });
         return { index, point: { x: vertex.x, y: vertex.y, z: vertex.z }, spatial: true,
-          inDir: unit(incoming, before), outDir: unit(outgoing, after), halfTurn: 1, minimumMm: vertex.bend, beforeMm: before, afterMm: after };
+          inDir: unit(incoming, before), outDir: unit(outgoing, after), halfTurn: ramp ? Math.tan(Math.acos(dot) / 2) : 1, minimumMm: vertex.bend, beforeMm: before, afterMm: after };
       }
       if (vertex.bend > 0 && !problems.some(problem => problem.reason === 'spatialBend' &&
           xy(problem.point, vertex) < 1e-6 && Math.abs((problem.point.z ?? 0) - (vertex.z ?? 0)) < 1e-6 &&
@@ -388,8 +391,8 @@ export function routingOffsetBendGeometry(edges, { stepDeg = 10, alignRisers = f
   // радиуса и без вытеснения соседнего изгиба. При дефиците оставляем
   // исходный стык с явной диагностикой, а не короткую дугу с новым пересечением.
   const rejected = turns.filter(bend => bend?.spatial && (
-    bend.beforeMm + 1e-6 < bend.minimumMm + (turns[bend.index - 1]?.minimumMm || 0) * (turns[bend.index - 1]?.halfTurn || 0) ||
-    bend.afterMm + 1e-6 < bend.minimumMm + (turns[bend.index + 1]?.minimumMm || 0) * (turns[bend.index + 1]?.halfTurn || 0)
+    bend.beforeMm + 1e-6 < bend.minimumMm * bend.halfTurn + (turns[bend.index - 1]?.minimumMm || 0) * (turns[bend.index - 1]?.halfTurn || 0) ||
+    bend.afterMm + 1e-6 < bend.minimumMm * bend.halfTurn + (turns[bend.index + 1]?.minimumMm || 0) * (turns[bend.index + 1]?.halfTurn || 0)
   ));
   // Вычисляем дефицит до исключения соседей, иначе у второй дуги
   // исчезает уже занятое первой место.
@@ -398,8 +401,8 @@ export function routingOffsetBendGeometry(edges, { stepDeg = 10, alignRisers = f
         xy(problem.point, bend.point) < 1e-6 && Math.abs((problem.point.z ?? 0) - bend.point.z) < 1e-6 &&
         problem.requiredMm >= bend.minimumMm)) {
       const reserve = other => other ? other.minimumMm * other.halfTurn : 0;
-      const deficitMm = Math.max(0, bend.minimumMm + reserve(turns[bend.index - 1]) - bend.beforeMm,
-        bend.minimumMm + reserve(turns[bend.index + 1]) - bend.afterMm);
+      const deficitMm = Math.max(0, reserve(bend) + reserve(turns[bend.index - 1]) - bend.beforeMm,
+        reserve(bend) + reserve(turns[bend.index + 1]) - bend.afterMm);
       problems.push({ point: { ...bend.point }, requiredMm: bend.minimumMm, drawnMm: 0, reason: 'spatialBend', deficitMm });
     }
   }

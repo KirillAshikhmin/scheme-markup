@@ -1391,6 +1391,7 @@ body {
 .routing-plan-note { position: absolute; top: 8px; left: 12px; right: 12px; margin: 0; padding: 6px; font-size: 12px; pointer-events: none; background: #ffffffdc; }
 .routing-dock { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; padding: 8px; border: 1px solid #dbe3ed; border-radius: 12px; background: #ffffffed; }
 .routing-dock .ui-btn { min-height: 36px; }
+.routing-zone-hint { position:absolute; bottom:calc(var(--routing-dock-height, 50px) + 22px); left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100% - 24px); pointer-events:none; padding:6px 10px; background:#fff; color:#991b1b; border:1px solid #fecaca; border-radius:6px; font-size:13px; }
 .routing-error { color: #a41e23; }
 .routing-form fieldset { margin: 12px 0; padding: 10px; border: 1px solid #dbe3ed; border-radius: 8px; }
 .routing-form > .ui-btn { margin: 4px 4px 4px 0; }

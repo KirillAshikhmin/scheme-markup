@@ -84,6 +84,41 @@ export function routingChangedPaths(before, after) {
   return routingPathReview(before, after).changes;
 }
 
+// Вдоль прямой двигаем только свободные вершины. Точка прибора на её
+// продолжении фиксирует координату. Ctrl/Cmd оставляет свободный перенос.
+function routingOrthogonalDrag(byNode, segments, ids, dx, dy) {
+  const adjacency = new Map();
+  for (const {fromNodeId:a, toNodeId:b} of segments) {
+    if (!adjacency.has(a)) adjacency.set(a, []);
+    if (!adjacency.has(b)) adjacency.set(b, []);
+    adjacency.get(a).push(b);
+    adjacency.get(b).push(a);
+  }
+  const moved = new Map();
+  for (const [axis, delta] of [["xMm",dx], ["yMm",dy]]) {
+    if (!delta) continue;
+    const run = new Set(ids);
+    let pinned = false;
+    for (const id of run) {
+      const current = byNode.get(id);
+      for (const other of adjacency.get(id) || []) {
+        const next = byNode.get(other);
+        if (run.has(other) || !next?.position || next.schemeId !== current.schemeId ||
+            next.position[axis] !== current.position[axis]) continue;
+        if (next.kind !== "waypoint") { pinned = true; break; }
+        run.add(other);
+      }
+      if (pinned) break;
+    }
+    if (pinned) continue;
+    for (const id of run) {
+      const node = moved.get(id) || byNode.get(id);
+      moved.set(id, { ...node, position: { ...node.position, [axis]: node.position[axis] + delta } });
+    }
+  }
+  return [...moved.values()];
+}
+
 // Чистая подготовка: промежуточные указатели не пишут объект и не занимают ID.
 // applyRoutingPatch и canvasCommit вызываются только при завершении жеста.
 function routingEditCandidate(project, command) {
@@ -155,6 +190,10 @@ function routingEditCandidate(project, command) {
     const [first, last] = adjacent; const outer = segment => segment.fromNodeId === node.id ? segment.toNodeId : segment.fromNodeId;
     if (outer(first) === outer(last)) return fail("bendEndpoint");
     if (JSON.stringify(first.layout ?? null) !== JSON.stringify(last.layout ?? null)) return fail("bendLayout");
+    const passages = new Set(adjacent.map(s=>s.passageId).filter(id=>id && id!=="0"));
+    if (passages.size > 1) return fail("bendPassages");
+    const joined = { ...first, fromNodeId: outer(first), toNodeId: outer(last) };
+    if (passages.size) joined.passageId = [...passages][0];
     const newCables = [];
     for (const cable of cables) {
       if (!cable.walk.some(step => adjacent.some(s => s.id === step.segmentId))) continue;
@@ -168,7 +207,7 @@ function routingEditCandidate(project, command) {
       }
       newCables.push({ ...cable, walk });
     }
-    patch = { put: { routingSegments: [{ ...first, fromNodeId: outer(first), toNodeId: outer(last) }], routingCables: newCables }, remove: { routingSegments: [last.id], routingNodes: [node.id] } };
+    patch = { put: { routingSegments: [joined], routingCables: newCables }, remove: { routingSegments: [last.id], routingNodes: [node.id] } };
     nodeIds = [node.id]; segmentIds = adjacent.map(s => s.id); selection = { kind: "segment", id: first.id };
   } else if (command.kind === "detach") {
     const cable = cables.find(item => item.id === command.cableId);
@@ -206,6 +245,20 @@ function routingEditCandidate(project, command) {
     patch = { put: { routingNodes: privateNodes, routingSegments: [...privateSegments, ...original], routingCables: [{ ...cable, walk }] } };
     affectedCableIds = [cable.id]; selection = { kind: "segment", id: privateSegments[0].id };
   } else return fail("input");
+  if (command.orthogonal && (command.kind === "moveSegment" || command.kind === "movePoint")) {
+    const origin = byNode.get(nodeIds[0]).position;
+    const target = patch.put.routingNodes[0].position;
+    let dx = target.xMm - origin.xMm, dy = target.yMm - origin.yMm;
+    if (command.kind === "moveSegment") {
+      const end = byNode.get(nodeIds.at(-1)).position;
+      if (end.xMm === origin.xMm && end.yMm !== origin.yMm) dy = 0;
+      if (end.yMm === origin.yMm && end.xMm !== origin.xMm) dx = 0;
+    }
+    const moved = routingOrthogonalDrag(byNode, segments, nodeIds, dx, dy);
+    if (!moved.length) return fail("axisPinned");
+    nodeIds = moved.map(node => node.id);
+    patch.put.routingNodes = moved;
+  }
   if (command.kind !== "lock" && command.kind !== "detach" && segments.some(segment => segment.locked && (segmentIds.includes(segment.id) || nodeIds.some(id => [segment.fromNodeId, segment.toNodeId].includes(id))))) return fail("locked");
   if (!affectedCableIds.length) affectedCableIds = routingAffectedCables(project, { nodeIds, segmentIds });
   return { patch, affectedCableIds, selection, nodeIds, segmentIds, problems: [] };

@@ -627,11 +627,14 @@ const dot = before > 1e-6 && after > 1e-6
 ? incoming.reduce((sum,value,axis)=> sum + value * outgoing[axis],0)/(before * after):1;
 if(dot > 1 - 1e-9)return null;
 const axial =(direction,length)=> Math.max(...direction.map(Math.abs))>= length *(1 - 1e-9);
-if(Math.abs(dot)< 1e-9 && axial(incoming,before)&& axial(outgoing,after)){
+const runIn = xy(previous,vertex);const runOut = xy(vertex,next);
+const ramp = runIn > 1e-6 && runOut > 1e-6 && dot > -0.99 &&
+incoming[0]* outgoing[0]+ incoming[1]* outgoing[1]>= runIn * runOut *(1 - 1e-9);
+if(ramp ||(Math.abs(dot)< 1e-9 && axial(incoming,before)&& axial(outgoing,after))){
 if(!(vertex.bend > 0))return null;
 const unit =(direction,length)=>({ x:direction[0]/ length,y:direction[1]/ length,z:direction[2]/ length });
 return { index,point:{ x:vertex.x,y:vertex.y,z:vertex.z },spatial:true,
-inDir:unit(incoming,before),outDir:unit(outgoing,after),halfTurn:1,minimumMm:vertex.bend,beforeMm:before,afterMm:after };
+inDir:unit(incoming,before),outDir:unit(outgoing,after),halfTurn:ramp ? Math.tan(Math.acos(dot)/ 2):1,minimumMm:vertex.bend,beforeMm:before,afterMm:after };
 }
 if(vertex.bend > 0 && !problems.some(problem => problem.reason === 'spatialBend' &&
 xy(problem.point,vertex)< 1e-6 && Math.abs((problem.point.z ?? 0)-(vertex.z ?? 0))< 1e-6 &&
@@ -657,16 +660,16 @@ turn:cross > 0 ? 'left':'right',inDir,outDir,cross,halfTurn,
 minimumMm:vertex.bend || 0,beforeMm:lengthIn,afterMm:lengthOut };
 });
 const rejected = turns.filter(bend => bend?.spatial &&(
-bend.beforeMm + 1e-6 < bend.minimumMm +(turns[bend.index - 1]?.minimumMm || 0)*(turns[bend.index - 1]?.halfTurn || 0)||
-bend.afterMm + 1e-6 < bend.minimumMm +(turns[bend.index + 1]?.minimumMm || 0)*(turns[bend.index + 1]?.halfTurn || 0)
+bend.beforeMm + 1e-6 < bend.minimumMm * bend.halfTurn +(turns[bend.index - 1]?.minimumMm || 0)*(turns[bend.index - 1]?.halfTurn || 0)||
+bend.afterMm + 1e-6 < bend.minimumMm * bend.halfTurn +(turns[bend.index + 1]?.minimumMm || 0)*(turns[bend.index + 1]?.halfTurn || 0)
 ));
 for(const bend of rejected){
 if(!problems.some(problem => problem.reason === 'spatialBend' &&
 xy(problem.point,bend.point)< 1e-6 && Math.abs((problem.point.z ?? 0)- bend.point.z)< 1e-6 &&
 problem.requiredMm >= bend.minimumMm)){
 const reserve = other => other ? other.minimumMm * other.halfTurn:0;
-const deficitMm = Math.max(0,bend.minimumMm + reserve(turns[bend.index - 1])- bend.beforeMm,
-bend.minimumMm + reserve(turns[bend.index + 1])- bend.afterMm);
+const deficitMm = Math.max(0,reserve(bend)+ reserve(turns[bend.index - 1])- bend.beforeMm,
+reserve(bend)+ reserve(turns[bend.index + 1])- bend.afterMm);
 problems.push({ point:{ ...bend.point },requiredMm:bend.minimumMm,drawnMm:0,reason:'spatialBend',deficitMm });
 }
 }
@@ -959,18 +962,21 @@ if(vertex.bend > radius + 1e-6)onBendProblem?.({ point:{ x:vertex.x,y:vertex.y,z
 requiredMm:vertex.bend,drawnMm:radius,...(turn.deficitMm ? { deficitMm:turn.deficitMm }:{}),...(turn.spatial ? { reason:'spatialBend' }:{})});
 if(!(tangent > 0.5)|| !(radius > 0.5)){ rounded.push(vertex);continue;}
 if(turn.spatial){
-const at =(along,across)=>({
-x:vertex.x + inDir.x * along + outDir.x * across,
-y:vertex.y + inDir.y * along + outDir.y * across,
-z:vertex.z + inDir.z * along + outDir.z * across,
-});
-const steps = Math.max(1,Math.ceil(90 / stepDeg));
-rounded.push(at(-tangent,0));
-for(let step = 1;step < steps;step++){
-const angle = Math.PI / 2 * step / steps;
+const sweep = 2 * Math.atan(turn.halfTurn);
+const cos = Math.cos(sweep),sin = Math.sin(sweep);
+const at =(along,across)=> {
+const point = {};
+for(const axis of["x","y","z"]){
+const normal =(outDir[axis]- cos * inDir[axis])/ sin;
+point[axis]= vertex[axis]+ inDir[axis]* along + normal * across;
+}
+return point;
+};
+const steps = Math.max(2,Math.ceil(sweep * 180 / Math.PI / stepDeg));
+for(let step = 0;step <= steps;step++){
+const angle = sweep * step / steps;
 rounded.push(at(-tangent + radius * Math.sin(angle),radius *(1 - Math.cos(angle))));
 }
-rounded.push(at(0,tangent));
 continue;
 }
 const from = { x:vertex.x - inDir.x * tangent,y:vertex.y - inDir.y * tangent,z:vertex.z };
@@ -7362,7 +7368,7 @@ plannerGeometryOnly:"Подтверждение относится к маршр
 panelActions:"Действия с кабелями",title:"Кабели",zoomOut:"Отдалить",zoomIn:"Приблизить",create:"Создать линию",newLine:"Новая линия",empty:"Физических кабелей пока нет. Укажите источник и получателей на измеренном плане.",
 source:"Источник",recipient:"Получатель",addRecipient:"+ Получатель",label:"Обозначение",system:"Система",status:"Состояние",connected:"Подключено",reserve:"Резерв",manual:"Точка по координатам",mark:"Метка на плане",pick:"Указать на плане",picking:"Выберите точку на плане",x:"X, мм",y:"Y, мм",height:"Высота от пола, мм",localBase:"Пол 0 — локальная база этой схемы. Координаты — от начала чертежа.",
 save:"Создать кабели",cancel:"Отмена",delete:"Удалить кабель",search:"Поиск линий и кабелей",all:"Все системы",allStatuses:"Все состояния",missing:"Потеряна связь — требуется переназначение",select:"Выберите кабель на плане или в списке",length:"Длина пути: {value} м",draft:"Монтажный черновик. Электрическая проверка не выполнялась.",floor:"Схема",fit:"Вписать план",planOnly:"Только план",panels:"Показать панели",readonly:"Кабели доступны только для просмотра в этой раскладке.",
-edit:"Изменить трассу",apply:"Применить",unknown:"не задано",worldHeight:"Z от базы проекта: {value} мм",node:"Точка трассы",segment:"Участок трассы",editHint:"Тяните квадратную точку или участок; + добавляет излом. Shift/Space — ход, Ctrl/Cmd — без притяжки; Esc — отмена жеста.",
+edit:"Изменить трассу",apply:"Применить",unknown:"не задано",worldHeight:"Z от базы проекта: {value} мм",node:"Точка трассы",segment:"Участок трассы",editHint:"Тяните вершину или участок. + добавляет излом. Alt или Ctrl/Cmd отключает привязки. Shift/Space перемещает план. Esc отменяет жест.",
 offset:"Отступ / отметка, мм",zRef:"База высоты",zRefs:{ floor:"От пола вверх",ceiling:"От потолка вниз",absolute:"Абсолютная отметка проекта" },groupHeight:"Привязка всей линии",groupHeightHint:"Локальные переопределения высоты сохраняются.",nodeHeight:"Высота выбранного",insertBend:"Добавить излом",removeBend:"Удалить излом",lock:"Закрепить участок",unlock:"Снять фиксацию",locked:"закреплён",detach:"Отделить этот кабель",affected:"Изменятся кабели: {labels}",detached:"Отделить ветвь",deltaX:"Сдвиг X, мм",deltaY:"Сдвиг Y, мм",moved:"Правка трассы",geometricLength:"Измеренная часть: {value} м",noSelection:"Выберите точку или участок на плане.",
 floorSettings:"Высоты и совмещение этажей",floorBase:"Отметка пола от базы проекта, мм",slab:"Толщина перекрытия над этажом, мм",measuredHeight:"Измеренная высота потолка, мм",anchorX:"Общая точка привязки X, мм",anchorY:"Общая точка привязки Y, мм",alignment:"Совмещение XY проверено",floorSaved:"Отметки и привязка этажа",
 issues:"Замечания",issueSeverities:{ error:"Ошибка",warning:"Предупреждение",incomplete:"Проверить" },issueAll:"Все замечания",
@@ -7400,6 +7406,9 @@ issuePointValue:"x {x} · y {y} мм",issueAngleValue:"угол {value}°",issue
 distanceKinds:{ parallel:"параллельно",crossing:"пересечение",oblique:"косое сближение" },
 issueMissingCodes:{ inputSnapshot:"паспорт входа",targetLoadMissing:"нагрузка приёмника",consumerLoadMissing:"входная мощность",consumerUnverified:"источник данных нагрузки",sourceContactsMissing:"контакты источника",consumerContactsMissing:"контакты потребителя",switchingUnknown:"тип контакта реле",switchingLinksMissing:"вход и выход реле",switchingReferenceMissing:"ссылка контакта",switchingKindMismatch:"вид входа или выхода",groupProtectionMissing:"паспорт защиты",consumerPortMissing:"ввод потребителя" },
 localHeight:"Высоты у помещений и скатов берутся из чертежа. Пустое поле не заменяется визуальной высотой.",scaleAction:"Открыть масштаб в «Схеме»",
+orthogonalDrag:"Сохранять прямые углы при переносе",
+rectangle:"Прямоугольник по двум углам",rectangleStart:"Укажите первый угол запретной зоны на плане.",
+rectangleEnd:"Укажите противоположный угол запретной зоны.",rectangleSize:"У прямоугольника нужны ширина и высота. Укажите другой угол.",
 constraints:"Ограничения и проходы",newConstraint:"Добавить ограничение",constraintKinds:{ forbiddenZone:"Запретная зона",requiredPoint:"Обязательная точка",passage:"Проход",equipmentZone:"Зона оборудования" },constraintKind:"Вид ограничения",constraintSaved:"Изменить ограничение",deleteConstraint:"Удалить ограничение",points:"Вершины зоны",addVertex:"Добавить вершину на плане",removeVertex:"Убрать вершину",fullHeight:"Запрет на всю высоту",minZ:"Низ от пола, мм",maxZ:"Верх от пола, мм",tolerance:"Допуск точки, мм",passageEntry:"Вход прохода",passageExit:"Выход прохода",wall:"Стена",slabPassage:"Между этажами",nextFloor:"Этаж выхода",passageWidth:"Ширина прохода, мм",passageHeight:"Высота прохода, мм",confirmPassage:"Подтверждаю место и размеры прохода в этой редакции хозяина",passageNote:"Дверь не разрешает проход. Изменение хозяина или размеров требует повторного подтверждения.",confirmed:"подтверждён",unconfirmed:"нужна проверка",passageStateLabel:"Состояние прохода",passageStates:{ projected:"Проектный проход",surveyed:"Существующий обследованный проход",permit:"Разрешение на отверстие" },passageSource:"Основание подтверждения",assignPassage:"Проход участка",noPassage:"Проход не назначен",wallAt:"Стена ({x1}; {y1}) — ({x2}; {y2})",
 systemDistance:"Расстояние разных систем, мм",distanceHint:"Значение задаёт инженер. Пусто — требование не задано; 0 — явно без разнесения.",distanceSaved:"Расстояние между системами",distanceConflict:"Фактически {value} мм, задано {limit} мм",pickZone:"Указывайте вершины зоны по порядку. Завершите ввод кнопкой «Применить».",pickCancel:"Прекратить указание",errorAddress:"{label}: {message}",
 systems:{ power:"Силовая",signal:"Слаботочная",dali:"DALI",modbusRtu:"Modbus RTU",ledDc:"LED DC",ethernet:"Ethernet" },
@@ -7441,6 +7450,8 @@ noRuns:"Совпадающих участков не найдено — реше
 none:"Локальных решений нет.",
 },
 problems:{
+bendPassages:"Участки идут через разные проходы. Сохраните вершину между ними.",
+axisPinned:"Соседние точки закреплены. Зажмите Alt для свободного переноса.",
 "corridorUnchanged":"Для этого пути нет непрерывного ряда, который можно выровнять с сохранением зазоров.",
 "corridorConflict":"При выравнивании появятся дополнительные пересечения или замечания по изгибам. Проверьте соседние участки вручную.",
 "layoutManual":"Путь нельзя точно закрепить текущими настройками. Проверьте привязку выхода, диаметры и места в рядах.",
@@ -27268,6 +27279,37 @@ if(Math.max(z0,z1)>= low && Math.min(z0,z1)<= high)return true;
 }
 return false;
 }
+function routingZoneContact(points,polygon,low,high,radius){
+const edges = polygon.map(({x,y})=>({x,y,z:0}));
+const xs = edges.map(p => p.x),ys = edges.map(p => p.y);
+const x0 = Math.min(...xs)- radius,x1 = Math.max(...xs)+ radius;
+const y0 = Math.min(...ys)- radius,y1 = Math.max(...ys)+ radius;
+for(let i = 1;i < points.length;i++){
+const a = points[i-1],b = points[i];
+if(Math.max(a.x,b.x)< x0 || Math.min(a.x,b.x)> x1 ||
+Math.max(a.y,b.y)< y0 || Math.min(a.y,b.y)> y1 ||
+Math.max(a.z,b.z)< low-radius || Math.min(a.z,b.z)> high+radius)continue;
+if(routingInsideSpan(a,b,polygon,low,high))return[a,b];
+if(!(radius > 0))continue;
+const cuts =[0,1];
+if(a.z !== b.z)for(const z of[low,high]){
+const t =(z-a.z)/(b.z-a.z);
+if(t>0 && t<1)cuts.push(t);
+}
+cuts.sort((u,v)=>u-v);
+const relative = t => {
+const p = routingLerp(a,b,t);
+const z = a.z + t *(b.z - a.z);
+return {...p,z:z - Math.max(low,Math.min(high,z))};
+};
+for(let j=1;j<cuts.length;j++){
+const u=relative(cuts[j-1]),v=relative(cuts[j]);
+if([u,v].some(p=>Math.abs(p.z)<=radius && routingOnPolygon(p,polygon))||
+edges.some((p,k)=>routingSegmentNearest(u,v,p,edges[(k+1)%edges.length],false).distance<=radius))return[a,b];
+}
+}
+return null;
+}
 function routingPassageWorld(project,passage,surfaces){
 const g = passage.geometry;
 const entry = routingPointWorld(project,{ id:passage.id,schemeId:passage.schemeId,position:g.entry },{ surfaces }).xyzMm;
@@ -27393,6 +27435,41 @@ if(!closed.length)continue;
 if(allowPassage(wall.id)|| passageBroken && passageFits(wall.id))continue;
 issues.push({...routingGeomIssue("passage","routingSegments",segment.id,"wall:" + wall.id,[{ collection:"walls",id:wall.id }]),
 evidence:{ wallId:wall.id,segments:[segment.id],pointMm:closed[0],openings:openingsInWall(project,wall.id).length }});
+}
+}
+for(const c of constraints.filter(c=>c.kind==="forbiddenZone")){
+const z = base(c.schemeId);
+if(!c.settings.fullHeight && !Number.isFinite(z))continue;
+const low = c.settings.fullHeight ? -Infinity:z+c.geometry.minZMm;
+const high = c.settings.fullHeight ? Infinity:z+c.geometry.maxZMm;
+const origin = schemeAnchorOriginMm(project,c.schemeId);
+const polygon = c.geometry.pointsMm.map(p=>({x:p.x+origin.x,y:p.y+origin.y}));
+const field = "constraint:"+c.id;
+const blocked = new Set(issues.filter(i=>i.code==="forbidden" && i.field===field).map(i=>i.refs[0].id));
+for(const cable of state.routingCables){
+if(changed && !cable.walk.some(w=>changed.has(w.segmentId)))continue;
+if(c.settings.system && !cableSystems(cable).includes(c.settings.system))continue;
+const spans = cableSegments(cable).filter(s=>s.schemeId===c.schemeId || s.toSchemeId===c.schemeId);
+if(!spans.length || spans.some(s=>blocked.has(s.id)))continue;
+const radius =(routingCableLayoutInfo(cable).diameterMm || 0)/2;
+savedPaths ||= routingLaidCablePaths(project,geometry);
+const path = savedPaths.get(cable.id);
+const pieces = path?.laid ? path.pieces.filter(piece =>
+piece.schemeId===c.schemeId || piece.toSchemeId===c.schemeId):spans;
+let contact = null;
+for(const piece of pieces){
+contact = routingZoneContact(piece.points,polygon,low,high,radius);
+if(contact)break;
+}
+if(!contact)continue;
+let nearest = null,distance = Infinity;
+for(const span of spans)for(let i=1;i<span.points.length;i++){
+const d = routingSegmentNearest(...contact,span.points[i-1],span.points[i],false).distance;
+if(d<distance){ nearest=span;distance=d;}
+}
+if(!nearest || changed && !changed.has(nearest.id))continue;
+issues.push(routingGeomIssue("forbidden","routingCables",cable.id,field,
+[{collection:"routingConstraints",id:c.id},{collection:"routingSegments",id:nearest.id}]));
 }
 }
 if(!changed)for(const c of constraints.filter(c => c.kind === "requiredPoint")){

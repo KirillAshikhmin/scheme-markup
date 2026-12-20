@@ -106,3 +106,21 @@ test("профиль различает точки подъёма на одно�
   assert.equal(panel.routingHeightProfile(points,{x:150,y:200,z:500}).atMm,650);
   assert.equal(panel.routingHeightProfile([points[0],points[0]],null),null);
 });
+
+test("у кабеля те же углы, направляющие и приоритет угла стены, что в Чертеже",async()=>{
+  const {workshopSnapMm}=await import("../src/panels/workshop.js");
+  const anchor={x:100,y:100};
+  const project={walls:[{id:"w",schemeId:"s",aMm:{x:1235,y:553},bMm:{x:1300,y:1000}}],
+    routingNodes:[anchor,{x:1800,y:200}].map(({x,y},i)=>({id:String(i),schemeId:"s",position:{xMm:x,yMm:y}})),
+    routingSegments:[{id:"a",fromNodeId:"0",toNodeId:"1"}]};
+  for(const cursor of [{x:1600,y:106},{x:1600,y:1592},{x:1238,y:550}])for(const free of [false,true]){
+    const target=workshopSnapMm([anchor],cursor,view,{corners:[project.walls[0].aMm],lineSnap:true,free});
+    for(const hit of [{kind:"node",id:"1"},{kind:"insert",id:"a"}]){
+      const snap=panel.routingEditSnap(project,"s",hit,cursor,view,free);
+      assert.deepEqual(snap.point,target.point);
+      assert.equal(snap.angle,target.angle);
+      assert.deepEqual(snap.guides.map(g=>g.axis),target.guides.map(g=>g.axis));
+      assert.equal(Boolean(snap.corner),Boolean(target.corner));
+    }
+  }
+});

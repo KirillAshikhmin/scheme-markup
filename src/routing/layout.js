@@ -223,19 +223,22 @@ export function routingOffsetPolyline(edges, { stepDeg = 10, alignRisers = false
       requiredMm: vertex.bend, drawnMm: radius, ...(turn.deficitMm ? { deficitMm: turn.deficitMm } : {}), ...(turn.spatial ? { reason: 'spatialBend' } : {}) });
     if (!(tangent > 0.5) || !(radius > 0.5)) { rounded.push(vertex); continue; }
     if (turn.spatial) {
-      // Четверть окружности в базисе входа и выхода, включая высоту.
-      const at = (along, across) => ({
-        x: vertex.x + inDir.x * along + outDir.x * across,
-        y: vertex.y + inDir.y * along + outDir.y * across,
-        z: vertex.z + inDir.z * along + outDir.z * across,
-      });
-      const steps = Math.max(1, Math.ceil(90 / stepDeg));
-      rounded.push(at(-tangent, 0));
-      for (let step = 1; step < steps; step++) {
-        const angle = Math.PI / 2 * step / steps;
+      // Базис плоскости дуги ортонормированный и при наклонном выходе.
+      const sweep = 2 * Math.atan(turn.halfTurn);
+      const cos = Math.cos(sweep), sin = Math.sin(sweep);
+      const at = (along, across) => {
+        const point = {};
+        for (const axis of ["x", "y", "z"]) {
+          const normal = (outDir[axis] - cos * inDir[axis]) / sin;
+          point[axis] = vertex[axis] + inDir[axis] * along + normal * across;
+        }
+        return point;
+      };
+      const steps = Math.max(2, Math.ceil(sweep * 180 / Math.PI / stepDeg));
+      for (let step = 0; step <= steps; step++) {
+        const angle = sweep * step / steps;
         rounded.push(at(-tangent + radius * Math.sin(angle), radius * (1 - Math.cos(angle))));
       }
-      rounded.push(at(0, tangent));
       continue;
     }
     const from = { x: vertex.x - inDir.x * tangent, y: vertex.y - inDir.y * tangent, z: vertex.z };

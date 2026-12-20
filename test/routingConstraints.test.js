@@ -117,3 +117,49 @@ test('проём снимает пересечение только в свои�
   assert.equal(problems.some(issue => issue.refs.some(ref => ref.collection === 'routingSegments' && ref.id === segmentOf(low).id)), false, 'кабель в пределах дверного проёма не получает ложное пересечение');
   assert.ok(problems.some(issue => issue.refs.some(ref => ref.collection === 'routingSegments' && ref.id === segmentOf(high).id)), 'кабель над проёмом требует собственного прохода');
 });
+
+test('запретная зона учитывает смещение и толщину кабеля даже при свободной оси', () => {
+  const { project, schemeId } = fixture();
+  const zone = { id: '1', kind: 'forbiddenZone', schemeId, geometry: {pointsMm: [
+    {x: 1500,y: 1108}, {x: 3500,y: 1108}, {x: 3500,y: 1300}, {x: 1500,y: 1300}
+  ]}, settings: {fullHeight:true}, confirmation:{} };
+  const draft = { ...project, routingConstraints:[zone],
+    routingCables: project.routingCables.map(c=>({...c,layout:{diameterMm:10,bendRadiusMm:60}})),
+    routingSegments: project.routingSegments.map(s=>({...s,layout:{rows:[['1']],side:'left',gapMm:0,extraBeforeMm:{1:100}}})) };
+  const issues=p=>geometry.buildRoutingGeometry(p).problems.filter(v=>v.code==='forbidden');
+  assert.equal(issues(draft).length,1);
+  assert.ok(issues(draft)[0].refs.some(ref=>ref.collection==='routingCables'&&ref.id==='1'));
+  const aside=routingEditPatch(draft,{kind:'moveSegment',segmentId:'1',dxMm:0,dyMm:-50}).candidate.project;
+  assert.equal(issues(aside).length,0);
+  assert.equal(routingEditPatch(aside,{kind:'moveSegment',segmentId:'1',dxMm:0,dyMm:50}).patch,null);
+  assert.equal(issues({...draft,routingConstraints:[{...zone,settings:{fullHeight:true,system:'signal'}}]}).length,0);
+  assert.equal(issues({...draft,routingConstraints:[{...zone,settings:{fullHeight:false},geometry:{...zone.geometry,minZMm:1100,maxZMm:1500}}]}).length,0);
+});
+
+test('удаление излома сохраняет проход с любой стороны, два разных объединять нельзя', () => {
+  const { project, schemeId } = fixture();
+  const split = routingEditPatch(project,{kind:'insertBend',segmentId:'1',position:pos(1500,1000)}).candidate.project;
+  const passages = ['1','2'].map(id=>({id,kind:'passage',schemeId,geometry:{
+    wallId:'1',entry:pos(2900,1000),exit:pos(3100,1000),widthMm:80,heightMm:80
+  },settings:{},confirmation:{confirmed:false}}));
+  const walled=model.addWall(split,{schemeId,aMm:{x:3000,y:0},bMm:{x:3000,y:3000},thicknessMm:100}).project;
+  const merge = (a,b) => routingEditPatch({...walled,routingConstraints:passages,
+    routingSegments:walled.routingSegments.map((s,i)=>(i?b:a)?{...s,passageId:i?b:a}:s)},{kind:'removeBend',nodeId:'3'});
+  assert.equal(merge(undefined,'1').patch.put.routingSegments[0].passageId,'1');
+  assert.equal(merge('1',undefined).patch.put.routingSegments[0].passageId,'1');
+  assert.equal(merge('1','2').patch,null);
+});
+
+test('запрет на нижнем этаже не блокирует горизонтальную ветку наверху', () => {
+  let {project}=fixture();
+  project=model.addScheme(project,{name:'Верх',width:1000,height:500}).project;
+  for (const id of ['1','2']) project=model.setSchemeAnchor(project,id,{x:0,y:0}).project;
+  project=routingEditPatch(project,{kind:'insertBend',segmentId:'1',position:pos(800,1000)}).candidate.project;
+  project=model.applyRoutingPatch(project,{put:{
+    routingNodes:project.routingNodes.filter(n=>n.id!=='1').map(n=>({...n,schemeId:'2'})),
+    routingConstraints:[{id:'1',kind:'forbiddenZone',schemeId:'1',geometry:{pointsMm:[
+      {x:4000,y:500},{x:5000,y:500},{x:5000,y:1500},{x:4000,y:1500}
+    ]},settings:{fullHeight:true},confirmation:{}}]
+  },settings:{floorDatums:['1','2'].map((id,i)=>({schemeId:id,baseMm:i*4000,slabMm:200,alignmentConfirmed:true,geometryStamp:geometry.routingFloorStamp(project,id)}))}}).project;
+  assert.equal(geometry.buildRoutingGeometry(project).problems.some(t=>t.code==='forbidden'),false);
+});

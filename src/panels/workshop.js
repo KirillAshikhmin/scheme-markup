@@ -6182,16 +6182,9 @@ function createWorkshop({ api, hosts }) {
     for (const wall of walls()) {
       const preview = wallEnds(wall);
       if (preview === wall || (preview.aMm === wall.aMm && preview.bMm === wall.bMm)) continue;
-      paintLength(preview.aMm, preview.bMm);
       const movingA = drag.kind === "vertex" && wall.aMm.x === drag.fromMm.x && wall.aMm.y === drag.fromMm.y;
-      const from = screenOf(movingA ? preview.bMm : preview.aMm);
-      const to = screenOf(movingA ? preview.aMm : preview.bMm);
-      if (Math.hypot(to.x - from.x, to.y - from.y) < DRAFT_ANGLE_MIN_PX) continue;
-      const angle = snapSegment(movingA ? preview.bMm : preview.aMm, movingA ? preview.aMm : preview.bMm, WORKSHOP_UNIT, { free: true }).angle;
-      // У общей вершины несколько стен: градусы располагаются у середины
-      // каждой, а не накладываются друг на друга у одного курсора.
-      const at = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 + 30 };
-      drawDraftAngle(ctx, at, angle, Boolean(drag.snap && drag.wallId === wall.id && drag.snap.snapped), WORKSHOP_ACCENT);
+      drawWorkshopDimension(ctx, screenOf, movingA ? preview.bMm : preview.aMm, movingA ? preview.aMm : preview.bMm,
+        Boolean(drag.snap && drag.wallId === wall.id && drag.snap.snapped));
     }
   }
 
@@ -6326,19 +6319,7 @@ function createWorkshop({ api, hosts }) {
   // Длина отрезка над ним самим: место считает `workshopLengthAt`, здесь только
   // рисуется. Нулевой отрезок подписи не получает — её некуда повернуть.
   function paintLength(fromMm, toMm) {
-    const length = Math.round(Math.hypot(toMm.x - fromMm.x, toMm.y - fromMm.y));
-    const at = length > 0 ? workshopLengthAt(screenOf(fromMm), screenOf(toMm), WORKSHOP_LENGTH_GAP_PX) : null;
-    if (!at) return;
-    ctx.save();
-    ctx.font = drawFont(13, 600);
-    ctx.textBaseline = "middle";
-    ctx.textAlign = "center";
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = WORKSHOP_PAPER;
-    ctx.strokeText(String(length), at.x, at.y);
-    ctx.fillStyle = DRAWING_EDGE;
-    ctx.fillText(String(length), at.x, at.y);
-    ctx.restore();
+    drawWorkshopLength(ctx, screenOf, fromMm, toMm);
   }
 
   /**
@@ -7407,3 +7388,29 @@ export function workshopPickAnchor() {
 // Кирпичи полей (`uiField`, `uiNumber`, `uiApply`) уехали в `panels/ui.js`
 // (таск 187): теми же полями стоят строка элемента в колонке, окно «Что
 // добавить» и окно высот, и выглядеть они обязаны одинаково.
+
+function drawWorkshopLength(ctx, screenOf, fromMm, toMm) {
+  const length = Math.round(Math.hypot(toMm.x - fromMm.x, toMm.y - fromMm.y));
+  const at = length > 0 ? workshopLengthAt(screenOf(fromMm), screenOf(toMm), WORKSHOP_LENGTH_GAP_PX) : null;
+  if (!at) return;
+  ctx.save();
+  ctx.font = drawFont(13, 600);
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "center";
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = WORKSHOP_PAPER;
+  ctx.strokeText(String(length), at.x, at.y);
+  ctx.fillStyle = DRAWING_EDGE;
+  ctx.fillText(String(length), at.x, at.y);
+  ctx.restore();
+}
+
+// У общей вершины подписи разносим по серединам соседних отрезков.
+export function drawWorkshopDimension(ctx, screenOf, a, b, snapped) {
+  drawWorkshopLength(ctx, screenOf, a, b);
+  const from = screenOf(a), to = screenOf(b);
+  if (Math.hypot(to.x-from.x, to.y-from.y) < DRAFT_ANGLE_MIN_PX) return;
+  const angle = snapSegment(a, b, WORKSHOP_UNIT, {free:true}).angle;
+  const at = { x: (from.x+to.x)/2, y: (from.y+to.y)/2+30 };
+  drawDraftAngle(ctx, at, angle, snapped, WORKSHOP_ACCENT);
+}

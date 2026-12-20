@@ -570,6 +570,42 @@ function routingInsideSpan(a, b, polygon, low, high) {
   return false;
 }
 
+// Проверяем и внешний край кабеля. В повороте он может зайти в зону,
+// даже если ось трассы и обе вершины лежат за её границей.
+function routingZoneContact(points, polygon, low, high, radius) {
+  const edges = polygon.map(({x,y}) => ({x,y,z:0}));
+  const xs = edges.map(p => p.x), ys = edges.map(p => p.y);
+  const x0 = Math.min(...xs) - radius, x1 = Math.max(...xs) + radius;
+  const y0 = Math.min(...ys) - radius, y1 = Math.max(...ys) + radius;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i-1], b = points[i];
+    if (Math.max(a.x,b.x) < x0 || Math.min(a.x,b.x) > x1 ||
+        Math.max(a.y,b.y) < y0 || Math.min(a.y,b.y) > y1 ||
+        Math.max(a.z,b.z) < low-radius || Math.min(a.z,b.z) > high+radius) continue;
+    if (routingInsideSpan(a,b,polygon,low,high)) return [a,b];
+    if (!(radius > 0)) continue;
+    // Расстояние до вертикальной призмы. Внутри высотного диапазона
+    // сравниваем проекции, выше и ниже — расстояние до края крышки.
+    const cuts = [0,1];
+    if (a.z !== b.z) for (const z of [low,high]) {
+      const t = (z-a.z)/(b.z-a.z);
+      if (t>0 && t<1) cuts.push(t);
+    }
+    cuts.sort((u,v)=>u-v);
+    const relative = t => {
+      const p = routingLerp(a,b,t);
+      const z = a.z + t * (b.z - a.z);
+      return {...p, z: z - Math.max(low, Math.min(high, z))};
+    };
+    for (let j=1; j<cuts.length; j++) {
+      const u=relative(cuts[j-1]), v=relative(cuts[j]);
+      if ([u,v].some(p=>Math.abs(p.z)<=radius && routingOnPolygon(p,polygon)) ||
+          edges.some((p,k)=>routingSegmentNearest(u,v,p,edges[(k+1)%edges.length],false).distance<=radius)) return [a,b];
+    }
+  }
+  return null;
+}
+
 function routingPassageWorld(project, passage, surfaces) {
   const g = passage.geometry;
   const entry = routingPointWorld(project, { id: passage.id, schemeId: passage.schemeId, position: g.entry }, { surfaces }).xyzMm;
@@ -717,6 +753,43 @@ function routingConstraintProblems(project, geometry, changed = null) {
       if (allowPassage(wall.id) || passageBroken && passageFits(wall.id)) continue;
       issues.push({...routingGeomIssue("passage", "routingSegments", segment.id, "wall:" + wall.id, [{ collection: "walls", id: wall.id }]),
         evidence: { wallId: wall.id, segments: [segment.id], pointMm: closed[0], openings: openingsInWall(project, wall.id).length }});
+    }
+  }
+  // Одна адресная запись на кабель и зону, без повтора ошибки общей оси.
+  for (const c of constraints.filter(c=>c.kind==="forbiddenZone")) {
+    const z = base(c.schemeId);
+    if (!c.settings.fullHeight && !Number.isFinite(z)) continue;
+    const low = c.settings.fullHeight ? -Infinity : z+c.geometry.minZMm;
+    const high = c.settings.fullHeight ? Infinity : z+c.geometry.maxZMm;
+    const origin = schemeAnchorOriginMm(project,c.schemeId);
+    const polygon = c.geometry.pointsMm.map(p=>({x:p.x+origin.x,y:p.y+origin.y}));
+    const field = "constraint:"+c.id;
+    const blocked = new Set(issues.filter(i=>i.code==="forbidden" && i.field===field).map(i=>i.refs[0].id));
+    for (const cable of state.routingCables) {
+      if (changed && !cable.walk.some(w=>changed.has(w.segmentId))) continue;
+      if (c.settings.system && !cableSystems(cable).includes(c.settings.system)) continue;
+      const spans = cableSegments(cable).filter(s=>s.schemeId===c.schemeId || s.toSchemeId===c.schemeId);
+      if (!spans.length || spans.some(s=>blocked.has(s.id))) continue;
+      const radius = (routingCableLayoutInfo(cable).diameterMm || 0)/2;
+      // Не протягиваем призму через горизонтальные участки других этажей.
+      savedPaths ||= routingLaidCablePaths(project, geometry);
+      const path = savedPaths.get(cable.id);
+      const pieces = path?.laid ? path.pieces.filter(piece =>
+        piece.schemeId===c.schemeId || piece.toSchemeId===c.schemeId) : spans;
+      let contact = null;
+      for (const piece of pieces) {
+        contact = routingZoneContact(piece.points, polygon, low, high, radius);
+        if (contact) break;
+      }
+      if (!contact) continue;
+      let nearest = null, distance = Infinity;
+      for (const span of spans) for (let i=1; i<span.points.length; i++) {
+        const d = routingSegmentNearest(...contact,span.points[i-1],span.points[i],false).distance;
+        if (d<distance) { nearest=span; distance=d; }
+      }
+      if (!nearest || changed && !changed.has(nearest.id)) continue;
+      issues.push(routingGeomIssue("forbidden","routingCables",cable.id,field,
+        [{collection:"routingConstraints",id:c.id},{collection:"routingSegments",id:nearest.id}]));
     }
   }
   if (!changed) for (const c of constraints.filter(c => c.kind === "requiredPoint")) {
