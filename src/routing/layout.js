@@ -906,6 +906,42 @@ export function routingPreviewRiserProblems(project, geometry) {
   return issues;
 }
 
+// Один физический ряд: в новом ряду смещения вновь считались бы от нуля.
+// Внутри ряда идут соседние группы систем, а внутри них — пучки источников.
+// У нескольких ролей один физический кабель. Без роли систему не угадываем.
+function routingBandCompare(cables, lineSystems, saved = null) {
+  const groups = new Map();
+  const systemCounts = new Map();
+  const sourceCounts = new Map();
+  const savedSystems = new Set();
+  const savedSources = new Set();
+  for (const cable of cables) {
+    const systems = [...new Set((cable.roles || []).map(role => lineSystems.get(role.lineId)).filter(Boolean))].sort();
+    const system = systems.join("/"), source = cable.from?.nodeId || "";
+    const rank = system === "power" ? 0 : systems.includes("power") ? 1 : system ? 2 : 3;
+    groups.set(cable.id, { system, source, rank });
+    systemCounts.set(system, (systemCounts.get(system) || 0) + 1);
+    sourceCounts.set(source, (sourceCounts.get(source) || 0) + 1);
+    if (saved?.has(cable.id)) {
+      if (system) savedSystems.add(system);
+      if (source) savedSources.add(source);
+    }
+  }
+  return (a, b) => {
+    const left = groups.get(a), right = groups.get(b);
+    if (left.system !== right.system) {
+      return Number(savedSystems.has(right.system)) - Number(savedSystems.has(left.system)) ||
+        left.rank - right.rank || systemCounts.get(right.system) - systemCounts.get(left.system) ||
+        left.system.localeCompare(right.system, "ru");
+    }
+    if (left.source === right.source) return 0;
+    if (!left.source || !right.source) return left.source ? -1 : 1;
+    return Number(savedSources.has(right.source)) - Number(savedSources.has(left.source)) ||
+      sourceCounts.get(right.source) - sourceCounts.get(left.source) ||
+      left.source.localeCompare(right.source, "ru", { numeric: true });
+  };
+}
+
 /** Предложение порядка кабелей в полосе от щита. Кабели группируются по
  * стороне ухода с участка: уходящие направо — справа, налево — слева,
  * продолжающие прямо и заканчивающиеся на оси — по центру. Так отвод не
@@ -939,15 +975,25 @@ export function routingLayoutOrderProposal(project, segmentId, geometry = null) 
       const endPoint = end?.position;
       if (endPoint && b) dirOut = { x: endPoint.xMm - b.x, y: endPoint.yMm - b.y };
     } else {
-      const next = segmentById.get(walk[index + 1].segmentId);
-      const nextPoints = next?.points?.length ? (walk[index + 1].reverse ? [...next.points].reverse() : next.points) : [];
-      const c = nextPoints[1] || nextPoints[0];
-      if (b && c) dirOut = { x: c.x - b.x, y: c.y - b.y };
+      // Общая прямая может состоять из нескольких участков. Место у края
+      // нужно занять до ответвления. Через смену высоты порядок не переносим.
+      for (let i = index + 1; dirIn && i < walk.length; i++) {
+        const points = segmentById.get(walk[i].segmentId)?.points;
+        if (!points || points.length < 2) break;
+        const start = walk[i].reverse ? points.at(-1) : points[0];
+        const end = walk[i].reverse ? points.at(-2) : points[1];
+        dirOut = { x: end.x - start.x, y: end.y - start.y };
+        const dot = dirIn.x * dirOut.x + dirIn.y * dirOut.y;
+        const cross = dirIn.x * dirOut.y - dirIn.y * dirOut.x;
+        if (dot <= 0 || Math.abs(cross) > 1e-6 * dot || start.z !== end.z) break;
+      }
     }
     if (!dirIn || !dirOut) return { turn: "straight", remainingMm };
     const lenIn = Math.hypot(dirIn.x, dirIn.y);
     const lenOut = Math.hypot(dirOut.x, dirOut.y);
-    const sine = lenIn && lenOut ? (dirIn.x * dirOut.y - dirIn.y * dirOut.x) / (lenIn * lenOut) : 0;
+    // Сторона полосы определяется направлением записанной оси участка.
+    const sign = walk[index].reverse ? -1 : 1;
+    const sine = lenIn && lenOut ? sign * (dirIn.x * dirOut.y - dirIn.y * dirOut.x) / (lenIn * lenOut) : 0;
     // Порог 10°: меньшие изломы — та же сторона, пучок от них не пересекается.
     const turn = sine > 0.17 ? "left" : sine < -0.17 ? "right" : "straight";
     return { turn, remainingMm };
@@ -960,9 +1006,12 @@ export function routingLayoutOrderProposal(project, segmentId, geometry = null) 
   }));
   // Прямые — по центру, направо и налево — по своим сторонам пучка.
   const rank = turn => turn === "straight" ? 1 : turn === "right" ? 0 : 2;
-  exits.sort((left, right) => rank(left.turn) - rank(right.turn)
+  const compare = routingBandCompare(cables, new Map((project.routingLines || []).map(line => [line.id, line.system])));
+  exits.sort((left, right) => compare(left.cableId, right.cableId)
+    || rank(left.turn) - rank(right.turn)
     || right.remainingMm - left.remainingMm
-    || left.label.localeCompare(right.label, "ru"));
+    || left.label.localeCompare(right.label, "ru")
+    || left.cableId.localeCompare(right.cableId, "ru", { numeric: true }));
   const neighbors = [...new Set([segment.fromNodeId, segment.toNodeId].flatMap(nodeId =>
     (project.routingSegments || []).filter(row => row.id !== segmentId && (row.fromNodeId === nodeId || row.toNodeId === nodeId)).map(row => row.id)))];
   return { segmentId, order: exits.map(row => row.cableId), rows: [exits.map(row => row.cableId)], exits, neighbors };
@@ -1070,7 +1119,10 @@ export function routingChainPlacements(project, geometry) {
     if (saved) {
       side = saved.side === "right" ? "right" : "left";
       normalDirection = directionOf(byId.get(saved.segmentId)) || direction;
-      for (const [id, place] of saved.offsets) if (union.includes(id)) offsets.set(id, { ...place });
+      for (const [id, place] of saved.offsets) if (union.includes(id)) {
+        offsets.set(id, { ...place });
+        if (place.guessed) unknown.push(id);
+      }
       at = Math.max(0, ...[...offsets.values()].map(place => place.offsetMm + place.diameterMm / 2)) + 5;
     }
     const order = saved
@@ -1082,37 +1134,9 @@ export function routingChainPlacements(project, geometry) {
           const base = (proposal?.order || []).filter(id => union.includes(id));
           return [...base, ...union.filter(id => !base.includes(id)).sort((a, b) => String(a).localeCompare(String(b), "ru", { numeric: true }))];
         })();
-    // Кабели, вошедшие в общий коридор одним пучком, оставляем рядом:
-    // сортировка только по номерам перемешивала независимые источники и
-    // вынуждала их пересекаться сразу после щита. Порядок внутри источника
-    // остаётся порядком предложенных ответвлений; сохранённые места главнее.
-    const sourceOf = id => cableById.get(id)?.from?.nodeId || null;
-    const systemOf = id => [...new Set((cableById.get(id)?.roles || []).map(role => lineSystems.get(role.lineId)).filter(Boolean))].sort().join("/");
-    const sourceCounts = new Map(), systemCounts = new Map();
-    for (const id of union) {
-      const source = sourceOf(id);
-      if (source) sourceCounts.set(source, (sourceCounts.get(source) || 0) + 1);
-      const system = systemOf(id);
-      if (system) systemCounts.set(system, (systemCounts.get(system) || 0) + 1);
-    }
-    if (sourceCounts.size > 1 || systemCounts.size > 1) {
-      const originalOrder = new Map(order.map((id, index) => [id, index]));
-      const savedSources = new Set([...offsets.keys()].map(sourceOf).filter(Boolean));
-      const savedSystems = new Set([...offsets.keys()].map(systemOf).filter(Boolean));
-      order.sort((a, b) => {
-        const leftSystem = systemOf(a), rightSystem = systemOf(b);
-        if (leftSystem !== rightSystem) {
-          if (!leftSystem || !rightSystem) return leftSystem ? -1 : 1;
-          return Number(savedSystems.has(rightSystem)) - Number(savedSystems.has(leftSystem)) ||
-            systemCounts.get(rightSystem) - systemCounts.get(leftSystem) || leftSystem.localeCompare(rightSystem, "ru");
-        }
-        const left = sourceOf(a), right = sourceOf(b);
-        if (!left || !right) return left ? -1 : right ? 1 : originalOrder.get(a) - originalOrder.get(b);
-        if (left === right) return originalOrder.get(a) - originalOrder.get(b);
-        return Number(savedSources.has(right)) - Number(savedSources.has(left)) ||
-          sourceCounts.get(right) - sourceCounts.get(left) || left.localeCompare(right, "ru", { numeric: true });
-      });
-    }
+    // В коридор могут входить и кабели вне выбранного участка. Объединяем
+    // их с группами предложения, сохраняя порядок отводов и ручные места.
+    order.sort(routingBandCompare(union.map(id => cableById.get(id)), lineSystems, offsets));
     for (const id of order) {
       const info = routingCableLayoutInfo(cableById.get(id));
       const diameter = Number.isFinite(info.diameterMm) ? info.diameterMm : ROUTING_GUESS_DIAMETER_MM;
@@ -1146,13 +1170,30 @@ export function routingAutoLayout(project, segmentId, geometry = null) {
   // Прямой коридор раскладывается целиком: место кабеля не меняется на стыках.
   const chain = geometry ? routingChainPlacements(project, geometry).get(segmentId) : null;
   if (chain) {
-    const placed = cables.filter(cable => chain.offsets.has(cable.id))
-      .map(cable => ({ id: cable.id, ...chain.offsets.get(cable.id) }))
-      .sort((a, b) => a.offsetMm - b.offsetMm);
-    const offsets = new Map(placed.map(place => [place.id, { row: 0, offsetMm: place.offsetMm, diameterMm: place.diameterMm, guessed: place.guessed }]));
-    const usedWidth = placed.length ? Math.max(...placed.map(place => place.offsetMm + place.diameterMm / 2)) : 0;
-    const unknown = chain.unknown.filter(id => cables.some(cable => cable.id === id));
-    return { segmentId, layout: null, auto: true, rows: [placed.map(place => place.id)], rowWidths: [{ width: usedWidth, unknown }], usedWidth, availableWidth: null,
+    // У сохранённого участка может быть несколько рядов. Продолжаем каждый
+    // отдельно, ширину считаем по дальнему краю с учётом ручных отступов.
+    const placed = cables.map(cable => cable.id).filter(id => chain.offsets.has(id)).sort((a, b) => {
+      const left = chain.offsets.get(a), right = chain.offsets.get(b);
+      return left.row - right.row || left.offsetMm - right.offsetMm;
+    });
+    const offsets = new Map(), rows = [], rowWidths = [];
+    let previousRow = null;
+    for (const id of placed) {
+      const place = chain.offsets.get(id);
+      if (previousRow !== place.row) {
+        rows.push([]);
+        rowWidths.push({ width: 0, unknown: [] });
+        previousRow = place.row;
+      }
+      rows.at(-1).push(id);
+      const row = rowWidths.at(-1);
+      row.width = Math.max(row.width, place.offsetMm + place.diameterMm / 2);
+      if (place.guessed) row.unknown.push(id);
+      offsets.set(id, { ...place, row: rows.length - 1 });
+    }
+    const usedWidth = Math.max(0, ...rowWidths.map(row => row.width));
+    const unknown = rowWidths.flatMap(row => row.unknown);
+    return { segmentId, layout: null, auto: true, rows, rowWidths, usedWidth, availableWidth: null,
       deficitMm: null, offsets, unplaced: [], unknown, configured: false,
       problems: [], side: chain.side || "left", gapMm: 5, heightMm: null };
   }

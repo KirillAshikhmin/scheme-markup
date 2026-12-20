@@ -1,0 +1,135 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { routingAutoLayout, routingLaidCablePath, routingLayoutOrderProposal } from '../src/routing/layout.js';
+import { drawRoutingPlan } from '../src/routing/render.js';
+
+const segment = { id: '1', fromNodeId: 'n1', toNodeId: 'n2' };
+const geometry = { segments: [{ id: '1', lengthMm: 1000, points: [{ x: 0, y: 0, z: 0 }, { x: 1000, y: 0, z: 0 }] }] };
+
+const project = {
+  routingSegments: [segment],
+  routingLines: [
+    { id: 'l1', system: 'power' },
+    { id: 'l2', system: 'signal' },
+  ],
+  routingCables: [
+    { id: 'a', label: 'Сила', walk: [{ segmentId: '1' }], roles: [{ lineId: 'l1' }], profileSnapshot: { data: { diameterMm: 10, cores: [{ sectionMm2: 1.5 }] } } },
+    { id: 'b', label: 'Сигнал', walk: [{ segmentId: '1' }], roles: [{ lineId: 'l2' }], profileSnapshot: { data: { diameterMm: 6, cores: [{ sectionMm2: 0.5 }] } } },
+    { id: 'c', label: 'Без роли', walk: [{ segmentId: '1' }], profileSnapshot: { data: { diameterMm: 8, cores: [{ sectionMm2: 0.5 }] } } },
+  ],
+};
+
+test('полоса: силовой кабель, сигнал и кабель без роли разнесены в одном физическом ряду', () => {
+  // При сохранении новый ряд начинает отсчёт ширины заново. Группы
+  // разных систем располагаем рядом, сохраняя один ряд и просвет.
+  const proposal = routingLayoutOrderProposal(project, '1', geometry);
+  assert.deepEqual(proposal.rows, [['a', 'b', 'c']]);
+  const auto = routingAutoLayout(project, '1', geometry);
+  assert.deepEqual(auto.rows, proposal.rows);
+  assert.deepEqual([...auto.offsets.values()].map(item => item.offsetMm), [5, 18, 30]);
+  assert.deepEqual(auto.rowWidths, [{ width: 34, unknown: [] }], 'паспортные 8 мм известны');
+  const saved = { ...project, routingSegments: [{ ...segment, layout: { rows: auto.rows, gapMm: 5 } }] };
+  assert.deepEqual(routingAutoLayout(saved, '1', geometry).offsets, auto.offsets);
+});
+
+test('системы определяются ролями, несколько ролей не удваивают кабель, неизвестные идут отдельно', () => {
+  const [power, signal, unknown] = project.routingCables;
+  const mixed = { ...signal, id: 'm', roles: [...signal.roles, ...power.roles] };
+  const p = { ...project, routingCables: [unknown, signal, mixed, { ...signal, id: 'd', label: 'А' }, power] };
+  for (const g of [null, geometry]) {
+    const auto = routingAutoLayout(p, '1', g);
+    assert.deepEqual(auto.rows, [['a', 'm', 'd', 'b', 'c']]);
+    assert.equal(auto.offsets.size, 5);
+  }
+});
+
+test('ручной порядок, зазоры и сторона сохраняются, автоматический показ не меняет расчёт', () => {
+  const layout = { side: 'right', rows: [['c', 'b', 'a']], gapMm: 2, extraBeforeMm: { b: 10 } };
+  const saved = { ...project, routingSegments: [{ ...segment, layout }] };
+  const auto = routingAutoLayout(saved, '1', geometry);
+  assert.deepEqual(auto.rows, layout.rows);
+  assert.equal(auto.side, 'right');
+  assert.deepEqual([...auto.offsets.values()].map(item => item.offsetMm), [4, 23, 33]);
+  assert.equal(routingLaidCablePath(project, 'b', geometry).laid, false);
+  assert.equal(routingLaidCablePath(project, 'b', geometry).lengthMm, 1000);
+});
+
+test('продолжение ручной полосы сохраняет ряды и различает паспортный и условный диаметр 8 мм', () => {
+  const layout = { side: 'right', rows: [['c', 'b'], ['a']], gapMm: 5, extraBeforeMm: { a: 10 } };
+  const segments = [{ ...segment, ...geometry.segments[0] },
+    { id: '2', fromNodeId: 'n2', toNodeId: 'n3', points: [{ x: 1000, y: 0, z: 0 }, { x: 2000, y: 0, z: 0 }] }];
+  const p = { ...project, routingSegments: [{ ...segment, layout }, segments[1]],
+    routingCables: project.routingCables.map(cable => ({ ...cable, walk: [...cable.walk, { segmentId: '2' }],
+      profileSnapshot: cable.id === 'a' ? null : cable.profileSnapshot })) };
+  const before = structuredClone(p);
+  const continued = routingAutoLayout(p, '2', { segments });
+  assert.deepEqual(continued.rows, layout.rows);
+  assert.equal(continued.offsets.get('a').row, 1);
+  assert.equal(continued.offsets.get('a').offsetMm, 14);
+  assert.deepEqual(continued.rowWidths, [{ width: 19, unknown: [] }, { width: 18, unknown: ['a'] }]);
+  assert.deepEqual(continued.unknown, ['a']);
+  assert.equal(continued.usedWidth, 19);
+  assert.equal(continued.side, 'right');
+  assert.deepEqual(p, before);
+});
+
+test('отводы в конце прямой цепочки оказываются по своим краям каждой группы уже в начале пучка', () => {
+  const segments = [
+    { ...segment, points: geometry.segments[0].points },
+    { id: '2', fromNodeId: 'n2', toNodeId: 'n3', points: [{ x: 1000, y: 0, z: 0 }, { x: 2000, y: 0, z: 0 }] },
+    ...[-1, 1].map((sign, i) => ({ id: String(3 + i), fromNodeId: 'n3', toNodeId: 'out' + i,
+      points: [{ x: 2000, y: 0, z: 0 }, { x: 2000, y: sign * 300, z: 0 }] })),
+  ];
+  const cables = ['l2', 'l1'].flatMap(lineId => ['4', '', '3'].map((exit, i) => ({
+    id: lineId + i, label: String(i), roles: [{ lineId }],
+    walk: ['1', '2', exit].filter(Boolean).map(segmentId => ({ segmentId })),
+  })));
+  const p = { routingLines: project.routingLines, routingSegments: segments, routingCables: cables };
+  for (const id of ['1', '2']) {
+    const expected = [['l12', 'l11', 'l10', 'l22', 'l21', 'l20']];
+    assert.deepEqual(routingLayoutOrderProposal(p, id, { segments }).rows, expected);
+    assert.deepEqual(routingAutoLayout(p, id, { segments }).rows, expected);
+  }
+  const reversed = { segments: segments.map(s => s.id === '1' ? { ...s, points: [...s.points].reverse() } : s) };
+  const reverseWalk = { ...p, routingCables: cables.map(c => ({ ...c, walk: [{ segmentId: '1', reverse: true }, ...c.walk.slice(1)] })) };
+  assert.deepEqual(routingLayoutOrderProposal(reverseWalk, '1', reversed).rows, [['l10', 'l11', 'l12', 'l20', 'l21', 'l22']]);
+});
+
+test('полоса: оси двух кабелей разнесены в мировых мм, а не в экранных', () => {
+  const laidA = routingLaidCablePath(project, 'a', geometry, { auto: true });
+  const laidB = routingLaidCablePath(project, 'b', geometry, { auto: true });
+  assert.ok(laidA.laid && laidB.laid, 'автоматическая раскладка действует для показа');
+  const midA = laidA.points[Math.floor(laidA.points.length / 2)];
+  const midB = laidB.points[Math.floor(laidB.points.length / 2)];
+  const separationMm = Math.abs(midA.y - midB.y);
+  assert.ok(separationMm >= 5, `разнос осей ${separationMm.toFixed(2)} мм — в мировых мм, не зависит от зума`);
+});
+
+function pathsDrawn(segment, cablePaths) {
+  const strokes = [];
+  let dash, points;
+  const ctx = { save() {}, restore() {}, setLineDash(value) { dash = value; }, beginPath() { points = []; },
+    moveTo(x, y) { points.push([x, y]); }, lineTo(x, y) { points.push([x, y]); },
+    stroke() { strokes.push({ dash, points, color: this.strokeStyle }); } };
+  drawRoutingPlan(ctx, { segments: [segment], cablePaths, handles: [], obstacles: [] }, { zoom: 1, offsetX: 0, offsetY: 0 });
+  return strokes;
+}
+
+test('план не дублирует готовую линию осью, но сохраняет ориентир при выборе, ошибке и неполной раскладке', () => {
+  const section = { ...geometry.segments[0], cableIds: ['a'], systems: ['power'], issues: [] };
+  const paths = [{ cableId: 'a', systems: ['power'], pieces: [{ segmentIds: ['1'], points: section.points.map(p => ({ ...p, y: 5 })) }] }];
+  const strokes = pathsDrawn(section, paths);
+  assert.deepEqual(strokes.map(s => s.points), [[[0, 5], [1000, 5]]]);
+  for (const overrides of [{ selected: true }, { cableIds: ['a', 'b'] }, { layout: { problems: [{ code: 'layoutWidthExceeded' }] } }]) {
+    const drawn = pathsDrawn({ ...section, ...overrides }, paths);
+    assert.equal(drawn.length, 2);
+    assert.deepEqual(drawn[0].dash, [3, 3]);
+    if (overrides.layout) assert.equal(drawn[0].color, '#b42330');
+  }
+});
+
+test('места из расчёта без включённого показа и сохранённой раскладки не создают вторую линию', () => {
+  const layout = { configured: false, offsets: new Map([['a', { offsetMm: 50 }]]) };
+  const section = { ...geometry.segments[0], cableIds: ['a'], systems: ['power'], issues: [], layout };
+  assert.deepEqual(pathsDrawn(section, []).map(s => s.points), [[[0, 0], [1000, 0]]]);
+});

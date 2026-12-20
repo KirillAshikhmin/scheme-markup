@@ -270,14 +270,24 @@ export function drawRoutingPlan(ctx, items, view, { editSelection = null, editin
       if (g.exit) { ctx.beginPath(); ctx.moveTo(at.x, at.y); const exit = screen({ x: g.exit.xMm, y: g.exit.yMm }); ctx.lineTo(exit.x, exit.y); ctx.stroke(); }
     }
   }
-  // Монтажная раскладка: каждый физический кабель — своей непрерывной линией
-  // с дугами на углах. Оси участков остаются тонким пунктиром для привязки.
+  // Готовые линии заменяют общую ось. При неполном покрытии, выборе или
+  // превышении ширины оставляем пунктир как ориентир для правки.
   if (items.cablePaths?.length) {
+    const laid = new Map();
+    for (const cable of items.cablePaths) for (const piece of cable.pieces) {
+      if (piece.points.length < 2) continue;
+      for (const id of piece.segmentIds || []) {
+        if (!laid.has(id)) laid.set(id, new Set());
+        laid.get(id).add(cable.cableId);
+      }
+    }
     for (const segment of items.segments) {
       if (segment.points.length < 2) continue;
-      const points = segment.points.map(screen);
-      const exceeded = segment.layout?.problems?.some(problem => problem.code === "layoutWidthExceeded");
-      routingStrokePath(ctx, points, { color: exceeded ? "#b42330" : "#94a3b8", width: 1, dash: [3, 3], alpha: .45 });
+      const covered = laid.get(segment.id);
+      const focused = editSelection?.kind === "segment" && editSelection.id === segment.id;
+      const exceeded = segment.layout?.problems?.some(problem => problem.code === "layoutWidthExceeded" || problem.code === "fasteningWidthExceeded");
+      if (!segment.selected && !focused && !exceeded && covered && segment.cableIds.every(id => covered.has(id))) continue;
+      routingStrokePath(ctx, segment.points.map(screen), { color: exceeded ? "#b42330" : "#94a3b8", width: 1, dash: [3, 3], alpha: .45 });
     }
     for (const cable of items.cablePaths) {
       const picked = items.selectedCableIds?.includes(cable.cableId);
@@ -296,7 +306,7 @@ export function drawRoutingPlan(ctx, items, view, { editSelection = null, editin
     const points = segment.points.map(screen);
     // Монтажная раскладка: каждый физический кабель — своей линией на своём
     // месте. Базовая ось остаётся тонким пунктиром для привязки.
-    if (segment.layout?.offsets?.size) {
+    if ((segment.layout?.configured || segment.layout?.auto) && segment.layout.offsets?.size) {
       const layout = segment.layout;
       const exceeded = layout.problems?.some(problem => problem.code === "layoutWidthExceeded");
       routingStrokePath(ctx, points, { color: exceeded ? "#b42330" : "#94a3b8", width: 1, dash: [3, 3], alpha: .55 });
