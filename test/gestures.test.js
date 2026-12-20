@@ -219,18 +219,22 @@ test("своего разбора жеста у поверхностей не о
     "src/panels/schemes.js": read("src/panels/schemes.js"),
     // Объём — четвёртая поверхность с таска 195: колесо и трекпад в обзоре
     // разбирает та же дверь, своего `deltaY` у него не осталось (G299).
-    "src/panels/volume.js": readFileSync(new URL("../src/panels/volume.js", import.meta.url), "utf8"),
+    "src/panels/volume.js": read("src/panels/volume.js"),
+    "src/panels/routing.js": read("src/panels/routing.js"),
   };
   for (const [name, source] of Object.entries(sources)) {
     const code = source
       .split("\n")
       .filter((line) => !line.trim().startsWith("//") && !line.trim().startsWith("*"))
       .join("\n");
-    assert.ok(!/deltaY/.test(code), name + ": поверхность снова читает deltaY сама");
+    assert.ok(!/deltaY/.test(code.replaceAll("words.deltaY", "")), name + ": поверхность снова читает deltaY сама");
     assert.ok(!/deltaMode/.test(code), name + ": поверхность снова читает deltaMode сама");
     assert.ok(!/Math\.exp/.test(code), name + ": в поверхности своя мера масштаба");
     assert.ok(/gestureWheel\(/.test(code), name + ": поверхность не зовёт общую дверь колеса");
-    assert.ok(/gesturePinchStep\(/.test(code), name + ": у поверхности свой щипок по касаниям");
+    if (name === "src/panels/volume.js" || name === "src/panels/routing.js") {
+      assert.ok(/volumeNavigationTouches\(/.test(code), name + ": у камеры свой разбор касаний");
+      assert.ok(/gesturePinchStep\(/.test(bare(read("src/volume/navigation.js"))));
+    } else assert.ok(/gesturePinchStep\(/.test(code), name + ": у поверхности свой щипок по касаниям");
   }
   // Объём ходил сюда за щипком с таска 174, а с таска 195 — и за колесом
   // (G299): двухпальцевый свайп трекпада в обзоре возит карту, щипок и колесо
@@ -313,4 +317,39 @@ test("жест черновика разбирают общей дверью и 
     assert.ok(/gestureDraftClick\(/.test(code), name + ": вершину черновика ставит свой разбор");
     assert.ok(/gestureDraftEnd\(/.test(code), name + ": черновик заканчивается своим разбором");
   }
+});
+
+const gestures = await import("../src/gestures.js");
+test("Enter сохраняет открытую линию или замыкает помещение только с нужным числом вершин", () => {
+  const step = gestures.gestureDraftStep;
+  const first = { points: draft3.slice(0,1), cursor: draft3[0], typeId: "a" };
+  assert.equal(step(first, "Enter").result, "short");
+  const pair = step(first, "add", { snap: { point: draft3[1] } }).draft;
+  assert.equal(pair.typeId, "a");
+  assert.equal(step(pair, "Enter").result, "finish");
+  assert.equal(step(pair, "Enter", { closed:true }).result, "short");
+  const ring = step(pair, "add", { snap: { point: draft3[2] } }).draft;
+  assert.equal(step(ring, "Enter", { closed:true }).result, "close");
+  assert.equal(step(ring, "Escape").draft, null);
+  assert.equal(step(first, "settle").draft, null);
+  assert.equal(step(pair, "settle").result, "finish");
+  assert.equal(step(ring, "settle", { closed:true, autoFinish:false }).draft, null);
+});
+
+test("Backspace пересчитывает подсказки от оставшихся вершин и убирает пустой черновик", () => {
+  const step = gestures.gestureDraftStep;
+  const start = {points:draft3.slice(0,2), cursor:draft3[2], guides:[1], snapped:true};
+  const next = step(start, "Backspace", { resnap: (points, cursor) =>
+    ({point:{x:points.at(-1).x, y:cursor.y}, guides:[points.at(-1).x], snapped:false}) }).draft;
+  assert.deepEqual(next.points, [draft3[0]]);
+  assert.deepEqual(next.cursor, {x:100,y:260});
+  assert.deepEqual(next.guides, [100]);
+  assert.equal(next.snapped, false);
+  assert.equal(step(next, "Backspace").draft, null);
+  assert.equal(start.points.length, 2);
+});
+
+test("свободная линейка во всех плоских полях принимает Alt, Ctrl и Cmd", () => {
+  for (const key of ["altKey", "ctrlKey", "metaKey"]) assert.equal(gestures.gestureMeasureFree({[key]:true}), true);
+  assert.equal(gestures.gestureMeasureFree({shiftKey:true}), false);
 });

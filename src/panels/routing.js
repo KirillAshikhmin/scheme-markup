@@ -10,9 +10,9 @@ import { openRoutingCalculation } from "./routingCalculation.js";
 import { volumeParamsRead, volumeParamsClock, volumeParamsWatch, volumeParamsFlag } from "./volumeParams.js";
 import { volumeSimLive, volumeKeyMove, volumeStanceKey, volumeTouchZone, volumeStickFollow, volumePadVector, volumeTouchLook, volumeClampPitch, VOLUME_STICK_RADIUS, VOLUME_STICK_RUN, VOLUME_TAP_SLOP_PX } from "./volume.js";
 import { volumeRoomKeyAt, volumeScreenAt } from "../volume.js";
-import { volumeNavigationLook, volumeNavigationZoom, volumeNavigationFly } from "../volume/navigation.js";
-import { volumeAroundEye, volumeAroundReach, volumeAroundSpeed, volumeAroundPan, volumeAroundFit, VOLUME_AROUND_PITCH_DEG } from "../volume.js";
-import { gestureWheel, gesturePinchOf, gesturePinchStep } from "../gestures.js";
+import { volumeNavigationLook, volumeNavigationZoom, volumeNavigationFly, volumeNavigationInput, volumeNavigationTouches } from "../volume/navigation.js";
+import { volumeAroundEye, volumeAroundReach, volumeAroundPan, volumeAroundFit, VOLUME_AROUND_PITCH_DEG } from "../volume.js";
+import { gestureWheel, gestureMeasureFree } from "../gestures.js";
 import { simLive, simWatch } from "../simulation.js";
 import { volumeLiveLight, volumeMeshLamps, volumeMood, volumeSiteOf } from "../volume.js";
 import { volumeClockStamp, volumeDayDateOf, volumeDayTimes } from "../clockMath.js";
@@ -155,6 +155,129 @@ export function routingLedEquipmentSave(project,input,assignment={}) {
   return {...final,changed:routingInputStamp(final.project)!==routingInputStamp(project)};
 }
 
+/** Верхние подсказки, нижняя панель и открытые поверх поля списки.
+ * На широком экране колонки стоят за краями холста и в расчёт не входят. */
+export function routingPlanArea(canvas, above, below) {
+  const covers = box => box.right > canvas.left && box.left < canvas.right &&
+    box.bottom > canvas.top && box.top < canvas.bottom && box.right > box.left && box.bottom > box.top;
+  const top = Math.max(canvas.top, ...above.filter(covers).map(box => box.bottom));
+  const bottom = Math.min(canvas.bottom, ...below.filter(covers).map(box => box.top));
+  return { x: 8, y: top - canvas.top + 8, width: Math.max(0,canvas.width - 16), height: Math.max(0,bottom - top - 16) };
+}
+
+export function routingFitView(bounds, points, area) {
+  let minX = bounds?.minX ?? Infinity, minY = bounds?.minY ?? Infinity;
+  let maxX = bounds?.maxX ?? -Infinity, maxY = bounds?.maxY ?? -Infinity;
+  for (const point of points) {
+    if (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)) continue;
+    minX = Math.min(minX, point.x); maxX = Math.max(maxX, point.x);
+    minY = Math.min(minY, point.y); maxY = Math.max(maxY, point.y);
+  }
+  if (!Number.isFinite(minX)) { minX = minY = 0; maxX = 6000; maxY = 5000; }
+  const pad = Math.min(20, area.width / 5, area.height / 5);
+  const zoom = Math.max(Number.EPSILON, Math.min(
+    (area.width - 2 * pad) / Math.max(1000,maxX - minX),
+    (area.height - 2 * pad) / Math.max(1000,maxY - minY),
+  ));
+  return { zoom, offsetX: area.x + (area.width - (minX + maxX) * zoom) / 2,
+    offsetY: area.y + (area.height - (minY + maxY) * zoom) / 2 };
+}
+
+export function routingCanvasSize(canvas, width, height, dpr) {
+  const w = Math.round(width * dpr), h = Math.round(height * dpr);
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+}
+
+/** Координаты и подписи принадлежат неизменяемой редакции объекта.
+ * При сдвиге все точки и прежние удачные прямоугольники смещаются одинаково.
+ * Заново ищем место для свободных точек и тех, чья плашка упёрлась в край. */
+export function routingLabelCache() {
+  let source = null, scheme = null, labels = null;
+  let last = null, zoom = null, offsets = new Map();
+  const widths = new Map();
+  return {
+    world(project, schemeId, nodes) {
+      if (project !== source || scheme !== schemeId) {
+        source = project;
+        scheme = schemeId;
+        labels = routingPlanLabels(project, schemeId, nodes);
+      }
+      return labels;
+    },
+    reset() { last = null; widths.clear(); offsets.clear(); },
+    place(entries, view, {bounds, occupied = [], measure}) {
+      if (last !== entries || zoom !== view.zoom) {
+        offsets.clear();
+        if (last !== entries) widths.clear();
+        last = entries;
+        zoom = view.zoom;
+      }
+      const {toScreen} = drawingUnitBridge(view);
+      const inside = (p, width = 0, height = 0) => p.x >= bounds.x && p.y >= bounds.y &&
+        p.x + width <= bounds.x + bounds.width && p.y + height <= bounds.y + bounds.height;
+      const boxes = occupied.slice(), waiting = [], next = new Map();
+      const projected = entries.map(entry => {
+        const point = toScreen(entry.point);
+        const row = {...entry, point, box: null};
+        if (!inside(point)) return row;
+        const old = offsets.get(entry.key);
+        if (old) {
+          const box = {x:point.x + old.dx, y:point.y + old.dy, width:old.width, height:old.height};
+          if (inside(box,box.width,box.height)) {
+            row.box = box;
+            boxes.push(box);
+            next.set(entry.key,old);
+            return row;
+          }
+        }
+        waiting.push(row);
+        return row;
+      });
+      const placed = layoutRoutingLabels(waiting, { bounds, occupied: boxes, lineHeight:16, reach:56,
+        measure: value => {
+          if (!widths.has(value)) widths.set(value, measure(value));
+          return widths.get(value);
+        },
+      });
+      placed.forEach(({key, point, box}, index) => {
+        if (!box) return;
+        waiting[index].box = box;
+        next.set(key, {dx:box.x-point.x, dy:box.y-point.y, width:box.width, height:box.height});
+      });
+      offsets = next;
+      return projected;
+    },
+  };
+}
+
+export function routingLabelHit(labels, point) {
+  return labels.find(entry => {
+    const box = entry.drawnBox || entry.box;
+    return (box && point.x >= box.x && point.x <= box.x + box.width && point.y >= box.y && point.y <= box.y + box.height)
+      || (entry.point && Math.hypot(point.x - entry.point.x, point.y - entry.point.y) <= 10);
+  }) || null;
+}
+
+function routingSnapPoint(project, schemeId, point, view, free, skip = [], points = []) {
+  const corners = free ? [] : [...wallCornerTargets(project, schemeId),
+    ...(project.routingNodes || []).filter(n => n.schemeId === schemeId && !skip.includes(n.id) && n.position)
+      .map(n => ({ x: n.position.xMm, y: n.position.yMm }))];
+  const out = draftSnap(points, point, {width:1, height:1}, view, {corners, free}).point;
+  return {x:Math.round(out.x), y:Math.round(out.y)};
+}
+
+/** И для показа, и для фиксации мерки, в том числе над препятствием. */
+export function routingMeasurePoint(project, schemeId, screen, view, event, ends) {
+  return routingSnapPoint(project, schemeId, drawingUnitBridge(view).toMm(screen), view,
+    gestureMeasureFree(event), [], ends?.live && ends.from ? [ends.from] : []);
+}
+
+export function routingCableLines(lines, cable) {
+  const ids = new Set(cable.roles.map(role => role.lineId));
+  return lines.filter(line => ids.has(line.id));
+}
+
 function mountRouting(host, api) {
   const { getState, setState, subscribe } = api;
   const words = strings.routing;
@@ -204,12 +327,12 @@ function mountRouting(host, api) {
   let volumeClick=null;
   let freeCamera={eye:{x:3000,y:2500,z:7000},yaw:-2.2,pitch:VOLUME_AROUND_PITCH_DEG*Math.PI/180};
   let volumeWheelStreak=null;
-  let volumePinch=null;
   let volumeStick=null;
   let volumePad=null;
   let volumeFrame=0;
   let volumeTime=0;
-  const volumeKeys=new Set(),volumeTouches=new Map();
+  const volumeKeys = new Set();
+  const volumeTouches = volumeNavigationTouches(VOLUME_TAP_SLOP_PX);
   root.dataset.display=display; root.dataset.pane="";
   let editSelection = null;
   let routeEditCableId = null;
@@ -220,7 +343,7 @@ function mountRouting(host, api) {
   let labelItems = [];
   let issuePlanMarkers = [];
   let issueMarkersShown = true;
-  let labelLayout = { key: "", offsets: new Map() };
+  const labelCache = routingLabelCache();
   let panHeld = false;
   let pointPicker = null;
   let notice = "";
@@ -424,21 +547,21 @@ function mountRouting(host, api) {
     if (automatic) editor.requestSubmit();
   }
 
+  function planArea() {
+    return routingPlanArea(canvas.getBoundingClientRect(), [hint, legend].map(el => el.getBoundingClientRect()),
+      [dock, left, right].map(el => el.getBoundingClientRect()));
+  }
+
   function fit() {
-    if(display==="volume"){fitVolume();return;}
+    if (display === "volume") { fitVolume(); return; }
     const state = getState();
-    if (!state.project || !state.schemeId) return;
-    const bounds = drawingBoundsMm(state.project, state.schemeId) || {};
-    const points = (data?.nodes || []).filter(node => node.schemeId === state.schemeId).map(node => ({ x: node.position.xMm, y: node.position.yMm }));
-    points.push({ x: bounds.minX || 0, y: bounds.minY || 0 }, { x: bounds.maxX || 6000, y: bounds.maxY || 5000 });
-    const xs = points.map(point => point.x);
-    const ys = points.map(point => point.y);
-    const minX = Math.min(...xs);
-    const minY = Math.min(...ys);
-    const width = Math.max(1000, Math.max(...xs) - minX);
-    const height = Math.max(1000, Math.max(...ys) - minY);
-    const zoom = Math.min((canvas.clientWidth - 90) / width, (canvas.clientHeight - 100) / height);
-    view = { zoom: Math.max(.002, zoom), offsetX: 45 - minX * zoom, offsetY: 45 - minY * zoom };
+    if (!state.project || !state.schemeId || state.screen !== "routing") return;
+    const area = planArea();
+    if (!area.width || !area.height) return;
+    const points = (data?.nodes || []).filter(node => node.schemeId === state.schemeId && node.position)
+      .map(node => ({ x: node.position.xMm, y: node.position.yMm }));
+    for (const entry of labelCache.world(state.project, state.schemeId, data.nodes)) points.push(...(entry.points || [entry.point]));
+    view = routingFitView(drawingBoundsMm(state.project, state.schemeId), points, area);
     views.set(viewKey, view);
     paint();
   }
@@ -450,8 +573,7 @@ function mountRouting(host, api) {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     if (!width || !height) return;
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
+    routingCanvasSize(canvas, width, height, dpr);
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = "#f8fafc";
@@ -476,9 +598,9 @@ function mountRouting(host, api) {
     // узлы трасс. Подписи раскладываются общим алгоритмом — тем же, что на
     // PNG и PDF; не влезла рядом — строка остаётся в перечне, без паутины.
     const markerBoxes = [];
-    const labelEntries = [];
+    const labelEntries = labelCache.world(state.project, state.schemeId, data.nodes);
     const showMarkLabels = state.markLabelsShown !== false;
-    for (const entry of routingPlanLabels(state.project, state.schemeId, data.nodes)) {
+    for (const entry of labelEntries) {
       for (const worldPoint of entry.points || [entry.point]) {
         const point = bridge.toScreen(worldPoint);
         if (entry.kind === "node") {
@@ -492,7 +614,6 @@ function mountRouting(host, api) {
           markerBoxes.push({ x: point.x - 4, y: point.y - 4, width: 8, height: 8 });
         }
       }
-      if (showMarkLabels) labelEntries.push({ ...entry, point: bridge.toScreen(entry.point) });
     }
     for(const section of data.ledSections) if(state.project.marks.find(m=>m.id===section.markId)?.schemeId===state.schemeId && section.geometry.points.length){
       const origin=schemeAnchorOriginMm(state.project,state.schemeId);ctx.strokeStyle="#9333ea";ctx.lineWidth=4;ctx.beginPath();
@@ -518,26 +639,12 @@ function mountRouting(host, api) {
       return [term,uiEl("dd",{text:row.description})];
     }));}
     legend.hidden=!legendItems.length;
-    const area={x:8,y:48,width:Math.max(0,width-16),height:Math.max(0,height-dock.getBoundingClientRect().height-74)};
+    const area = planArea();
     drawRoutingPlan(ctx, planItems, view, { editSelection, editing: appAllows("editRouting", state) && !proposed, bounds:area, occupied:markerBoxes });
-    // Раскладка плашек пересчитывается только при смене масштаба, размера
-    // окна или набора подписей. При сдвиге плана плашки едут вместе с точками:
-    // иначе у края экрана они переезжали и «прыгали» на каждом кадре.
-    let laidLabels = [];
-    if (showMarkLabels) {
-      const layoutKey = [state.schemeId, view.zoom.toFixed(6), width, height, ...labelEntries.map(entry => entry.key + ":" + String(entry.text || "").length)].join("|");
-      if (labelLayout.key === layoutKey) {
-        laidLabels = labelEntries.map(entry => {
-          const saved = labelLayout.offsets.get(entry.key);
-          return saved ? { ...entry, box: { x: entry.point.x + saved.dx, y: entry.point.y + saved.dy, width: saved.width, height: saved.height } } : { ...entry, box: null };
-        });
-      } else {
-        laidLabels = layoutRoutingLabels(labelEntries, { bounds: area, occupied: markerBoxes, measure: label => ctx.measureText(label.text || "").width, lineHeight: 16, reach: 56 });
-        labelLayout = { key: layoutKey, offsets: new Map(laidLabels.filter(entry => entry.box).map(entry => [entry.key, { dx: entry.box.x - entry.point.x, dy: entry.box.y - entry.point.y, width: entry.box.width, height: entry.box.height }])) };
-      }
-    }
-    labelItems = laidLabels;
-    drawRoutingLabels(ctx, laidLabels);
+    labelItems = showMarkLabels ? labelCache.place(labelEntries, view, {
+      bounds: area, occupied: markerBoxes, measure: value => ctx.measureText(value).width,
+    }) : [];
+    drawRoutingLabels(ctx, labelItems);
     // Маркеры не перехватывают мышь: выбор и перенос кабелей остаются на месте.
     for (const marker of issueMarkersShown ? routingClusterIssueMarkers(issuePlanMarkers, point => bridge.toScreen(point)) : []) {
       const at = marker.point;
@@ -567,6 +674,29 @@ function mountRouting(host, api) {
     }
   }
 
+  function showSelection(selection, schemeId, event) {
+    cancelForm(false);
+    editSelection = null;
+    revealProperties();
+    setState({routingSelection:selection, ...(schemeId && schemeId !== "0" ? {schemeId} : {})});
+    if (event?.detail === 0) {
+      // После Enter список может скрыться на узком экране. Следующий Tab
+      // должен вести к связанной линии или кабелю, а не в начало страницы.
+      const heading = right.querySelector("h3");
+      if (heading) { heading.tabIndex = -1; heading.focus(); }
+    }
+  }
+
+  function planButton(label, options) {
+    const button = uiButton(label, options);
+    if (display !== "plan") {
+      button.disabled = true;
+      button.title = words.needsPlan;
+      button.setAttribute("aria-description", words.needsPlan);
+    }
+    return button;
+  }
+
   function showLineCard(selection) {
     const state = getState(), project = state.project;
     const node = selection.kind === "node" ? project.routingNodes?.find(row => row.id === selection.id) : null;
@@ -592,7 +722,7 @@ function mountRouting(host, api) {
       box.append(uiEl("p", { text: text("routing.lineCardCableCount", { count: cables.length }) }));
       box.append(uiEl("p", { text: words.lineCardCables }));
       const list = uiEl("div", { class: "routing-line-card__cables" });
-      for (const cable of cables.slice(0, 60)) list.append(uiButton(cable.label + " · " + words[cable.status], { class: "ui-btn routing-cable", attrs: { "data-routing-line-cable": cable.id }, on: { click: () => { cancelForm(false); setState({ routingSelection: { kind: "cable", id: cable.id }, ...(cable.schemeId && cable.schemeId !== "0" ? { schemeId: cable.schemeId } : {}) }); revealProperties(); } } }));
+      for (const cable of cables.slice(0, 60)) list.append(uiButton(cable.label + " · " + words[cable.status], { class: "ui-btn routing-cable", attrs: { "data-routing-line-cable": cable.id }, on: { click: event => showSelection({kind:"cable", id:cable.id}, cable.schemeId, event) } }));
       if (cables.length > 60) list.append(uiEl("p", { class: "routing-note", text: text("routing.issuePairsHidden", { count: cables.length - 60 }) }));
       box.append(list);
       right.append(box);
@@ -600,7 +730,7 @@ function mountRouting(host, api) {
       right.append(uiEl("p", { text: words.lineCardNone }));
     }
     const actions = uiEl("div", { class: "routing-panel-actions" });
-    if (node && appAllows("editRouting", state)) actions.append(uiButton(words.lineCardEdit, { attrs: { "data-routing-node-edit": node.id }, on: { click: () => showNodeForm(node.kind, node) } }));
+    if (node && appAllows("editRouting", state)) actions.append(uiButton(display === "plan" ? words.lineCardEdit : words.properties, { attrs: { "data-routing-node-edit": node.id }, on: { click: () => showNodeForm(node.kind, node) } }));
     if (markId && routingTraceLinesForMark(project, markId).length) actions.append(uiButton(strings.routingTerminals.traceTitle, { attrs: { "data-routing-trace-mark": markId }, on: { click: () => routingTraceDialog(api, { markId }) } }));
     if (line) actions.append(uiButton(words.lineCardEdit, { on: { click: () => routingTraceDialog(api, { lineId: line.id }) } }));
     if (actions.children.length) right.append(actions);
@@ -620,6 +750,11 @@ function mountRouting(host, api) {
     const pathLengthMm = cable.laidLengthMm ?? cable.path.lengthMm;
     right.append(uiEl("h3", { text: cable.label }), uiEl("p", { text: (cable.fromLabel || words.missing) + " → " + (cable.toLabel || words.missing) }), uiEl("p", { text: pathLengthMm === null ? words.missing : text("routing.length", { value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(pathLengthMm / 1000) }) }), uiEl("p", { text: words[cable.status] }));
     if (systemsLabel) right.append(uiEl("p", { attrs: { "data-routing-cable-systems": cable.id }, text: text("routing.systemLine", { systems: systemsLabel }) }));
+    const linkedLines = routingCableLines(data.lines, cable);
+    for (const line of linkedLines) right.append(uiButton(text("routing.linkedLine", {line:line.label || line.id}), {
+      class: "ui-btn routing-cable", attrs: { "data-routing-cable-line":line.id },
+      on: {click:event => showSelection({kind:"line",id:line.id}, null, event)},
+    }));
     // Общий путь: перечень физических кабелей этого пути. Группировка картинки
     // кабели не объединяет — выбрать можно каждый.
     const ownSegments = new Set((cable.walk || []).map(step => step.segmentId));
@@ -627,7 +762,7 @@ function mountRouting(host, api) {
     if (owners.length) {
       const box = uiEl("div", { class: "routing-shared-path", attrs: { "data-routing-shared-path": cable.id } });
       box.append(uiEl("p", { text: text("routing.sharedPath", { count: owners.length + 1 }) }));
-      for (const item of owners) box.append(uiButton(item.label + " · " + words[item.status], { class: "ui-btn routing-cable", attrs: { "data-routing-shared-cable": item.id }, on: { click: () => { cancelForm(false); editSelection = null; revealProperties(); setState({ routingSelection: { kind: "cable", id: item.id }, ...(item.schemeId && item.schemeId !== "0" ? { schemeId: item.schemeId } : {}) }); } } }));
+      for (const item of owners) box.append(uiButton(item.label + " · " + words[item.status], { class: "ui-btn routing-cable", attrs: { "data-routing-shared-cable": item.id }, on: { click: event => showSelection({kind:"cable", id:item.id}, item.schemeId, event) } }));
       right.append(box);
     }
     // Решения по общему пути: действующее решение видно своей ступенью, а для
@@ -659,13 +794,13 @@ function mountRouting(host, api) {
     if (contacts) right.append(contacts);
     const actions=uiEl("div",{class:"routing-panel-actions",attrs:{role:"group","aria-label":words.panelActions}});right.append(actions);
     actions.append(uiButton(strings.routingTerminals.coresTitle,{attrs:{"data-routing-core-open":cable.id},on:{click:()=>routingCableCoreDialog(api,cable.id)}}));
-    const bus = data.lines.find(line => ["dali", "modbusRtu"].includes(line.system) && cable.roles.some(role => role.lineId === line.id));
+    const bus = linkedLines.find(line => ["dali", "modbusRtu"].includes(line.system));
     if (bus) actions.append(
       uiButton(text("routingBus.title", { system: words.systems[bus.system] }), { attrs: { "data-routing-bus": bus.id }, on: { click: () => routingBusDialog(api, bus.id) } }),
       uiButton(strings.routingBus.cable, { attrs: { "data-routing-bus-cable": cable.id }, on: { click: () => routingBusCableDialog(api, cable.id, bus) } }),
     );
-    for(const line of data.lines.filter(l=>["ethernet","signal"].includes(l.system)&&cable.roles.some(r=>r.lineId===l.id)))actions.append(uiButton(line.system==="ethernet"?strings.routingNetwork.ethernet:strings.routingNetwork.contact,{attrs:{"data-routing-network":line.id},on:{click:()=>routingNetworkDialog(api,line.id)}}));
-    for(const line of data.lines.filter(l=>cable.roles.some(r=>r.lineId===l.id)))actions.append(uiButton(text("routing.zoneButton",{line:line.label}),{attrs:{"data-routing-zone":line.id},on:{click:()=>routingZoneDialog(api,line.id)}}));
+    for(const line of linkedLines.filter(l=>["ethernet","signal"].includes(l.system)))actions.append(uiButton(line.system==="ethernet"?strings.routingNetwork.ethernet:strings.routingNetwork.contact,{attrs:{"data-routing-network":line.id},on:{click:()=>routingNetworkDialog(api,line.id)}}));
+    for(const line of linkedLines)actions.append(uiButton(text("routing.zoneButton",{line:line.label}),{attrs:{"data-routing-zone":line.id},on:{click:()=>routingZoneDialog(api,line.id)}}));
     for (const markId of new Set([cable.fromMarkId, cable.toMarkId].filter(Boolean))) {
       const button = routingConnectionsButton(getState(), api, markId, { showCable: showConnectionCable });
       if (button) {
@@ -677,14 +812,14 @@ function mountRouting(host, api) {
     for (const issue of cable.path.problems) right.append(uiEl("p", { class: "routing-error", text: text(issue.messageKey, issue.args) }));
     if (routeEditCableId && routeEditCableId !== cable.id) routeEditCableId = null;
     if (appAllows("editRouting", getState())) {
-      actions.append(uiButton(routeEditCableId === cable.id ? words.routeEditClose : words.routeEdit, { attrs: { "data-routing-route-edit": cable.id }, on: { click: () => { routeEditCableId = routeEditCableId === cable.id ? null : cable.id; revealProperties(); showProperties(); paint(); } } }));
-      actions.append(uiButton(words.plannerBuild, { attrs: { "data-routing-plan-selected": "" }, on: { click: () => showPlanner([cable.id]) } }));
-      actions.append(uiButton(strings.electricalProject.split,{attrs:{"data-routing-junction":cable.id},on:{click:()=>showJunctionForm(cable.id,editSelection?.kind==="segment"?editSelection.id:null)}}));
+      actions.append(planButton(routeEditCableId === cable.id ? words.routeEditClose : words.routeEdit, { attrs: { "data-routing-route-edit": cable.id }, on: { click: () => { routeEditCableId = routeEditCableId === cable.id ? null : cable.id; revealProperties(); showProperties(); paint(); } } }));
+      actions.append(planButton(words.plannerBuild, { attrs: { "data-routing-plan-selected": "" }, on: { click: () => showPlanner([cable.id]) } }));
+      actions.append(planButton(strings.electricalProject.split,{attrs:{"data-routing-junction":cable.id},on:{click:()=>showJunctionForm(cable.id,editSelection?.kind==="segment"?editSelection.id:null)}}));
       actions.append(uiButton(strings.routingCalculation.passports,{attrs:{"data-routing-cable-passports":cable.id},on:{click:()=>openRoutingCalculation(api,{cableId:cable.id})}}));
       // Редактор трассы — только по кнопке или двойному клику. Одиночный
       // клик по кабелю оставляет выделение и карточку.
-      if (routeEditCableId === cable.id) showRouteEditor(cable);
-      right.append(uiButton(words.delete, { class: "ui-btn ui-btn--danger", on: { click: () => {
+      if (display === "plan" && routeEditCableId === cable.id) showRouteEditor(cable);
+      right.append(planButton(words.delete, { class: "ui-btn ui-btn--danger", on: { click: () => {
         const state = getState();
         const result = applyRoutingPatch(state.project, { remove: { routingCables: [cable.id] } });
         if (result.changed) canvasCommit(state.project, result.project, words.delete, { patch: { routingSelection: null } });
@@ -701,7 +836,13 @@ function mountRouting(host, api) {
 
   function showList() {
     const state = getState();
-    left.replaceChildren(uiEl("h2", { text: words.title })); syncPaneClose();
+    const previousSearch = left.querySelector("input[type=search]");
+    const selection = previousSearch && previousSearch === document.activeElement
+      ? [previousSearch.selectionStart, previousSearch.selectionEnd] : null;
+    left.replaceChildren();
+    syncPaneClose();
+    const header = left.querySelector(".routing-pane-head");
+    header.prepend(uiEl("h2", {text:words.title}));
     if (routingLayoutShown) {
       const exits = routingPreviewCabinetExits(state.project, data.geometry);
       for (const issue of exits.problems) {
@@ -715,22 +856,60 @@ function mountRouting(host, api) {
             : text("routing.layoutExitCapacity", { name: issue.label || words.node, required: Math.ceil(issue.requiredMm), available: Math.floor(issue.availableMm) }) }));
       }
     }
-    const actions=uiEl("div",{class:"routing-panel-actions",attrs:{role:"group","aria-label":words.panelActions}});
-    if(appAllows("viewRouting",state))actions.append(uiButton(strings.routingCalculation.passports,{attrs:{"data-routing-passports":""},on:{click:()=>openRoutingCalculation(api)}}),uiButton(strings.routingCalculation.summary,{attrs:{"data-routing-summary":""},on:{click:()=>openRoutingCalculation(api,{page:"summary"})}}),uiButton(strings.routingCalculation.journal,{attrs:{"data-routing-journal":""},on:{click:()=>openRoutingCalculation(api,{page:"journal"})}}),uiButton(strings.routingCalculation.allowances,{attrs:{"data-routing-allowances":""},on:{click:()=>openRoutingCalculation(api,{page:"allowances"})}}));
     const schemes = routingSelectControl(schemesInOrder(state.project).map(scheme => [scheme.id, scheme.name]), state.schemeId, event => setState({ schemeId: event.target.value }));
-    const search = uiEl("input", { class: "ui-input", type:"search", value: query, placeholder: words.search, attrs: { "aria-label": words.search }, on: { input: event => { query = event.target.value; showRows(); paint(); } } });
+    const search = uiEl("input", { class:"ui-input", type:"search", value:query, placeholder:words.search, attrs:{"aria-label":words.search}, on:{
+      input: event => { query = event.target.value; showRows(); left.scrollTop = 0; paint(); },
+      keydown: event => {
+        if (event.isComposing || (event.key !== "Enter" && event.key !== "ArrowDown")) return;
+        const first = rows.querySelector("[data-routing-cable]");
+        if (!first) return;
+        event.preventDefault();
+        if (event.key === "Enter") first.click();
+        else first.focus();
+      },
+    }});
+    header.append(uiField(words.floor, schemes), search);
+    if (selection) { search.focus({preventScroll:true}); search.setSelectionRange(...selection); }
     const systems = routingSelectControl([["", words.all], ...ROUTING_SYSTEMS.map(key => [key, words.systems[key]])], system, event => { system = event.target.value; showRows(); paint(); });
     const statuses = routingSelectControl([["", words.allStatuses], ["connected", words.connected], ["reserve", words.reserve]], status, event => { status = event.target.value; showRows(); paint(); });
-    if (appAllows("editRouting", state) || state.project.routingNodes?.length) actions.append(uiButton(strings.routingConnections.title, { on: { click: () => routingConnectionsPicker(api, showConnectionCable) } }));
-    if(appAllows("viewRouting",state))actions.append(uiButton(strings.equipmentProject.title,{attrs:{"data-equipment-open":""},on:{click:()=>openEquipmentWindow(api)}}));
-    if(appAllows("editRouting",state))for(const page of ["groups","consumers","nodes"])actions.append(uiButton(strings.electricalProject[page],{attrs:{"data-electrical-open":page},on:{click:()=>openElectricalProject(api,{page,onRouteGroup:showGroupRoutes,onNode:id=>{const node=getState().project.routingNodes?.find(n=>n.id===id);if(node){cancelForm(false);revealProperties();setState({routingSelection:{kind:"node",id},schemeId:node.schemeId});}},onBranch:showJunctionBranch})}}));
-    left.append(actions);
+    function actionGroup(label) {
+      return uiEl("div",{ class:"routing-panel-actions routing-action-group", attrs:{role:"group","aria-label":label} },
+        [uiEl("h3",{text:label})]);
+    }
+    const calculation = actionGroup(words.actionGroups.calculation);
+    const equipment = actionGroup(words.actionGroups.equipment);
+    const electrical = actionGroup(words.actionGroups.electrical);
+    if (appAllows("viewRouting",state)) {
+      for (const page of ["passports", "summary", "journal", "allowances"]) {
+        calculation.append(uiButton(strings.routingCalculation[page], {
+          attrs:{["data-routing-" + page]:""},
+          on:{click:() => openRoutingCalculation(api, page === "passports" ? {} : {page})},
+        }));
+      }
+      equipment.append(uiButton(strings.equipmentProject.title,{attrs:{"data-equipment-open":""},on:{click:()=>openEquipmentWindow(api)}}));
+    }
+    if (appAllows("editRouting",state) || state.project.routingNodes?.length) {
+      electrical.append(uiButton(strings.routingConnections.title, { on:{click:() => routingConnectionsPicker(api, showConnectionCable)} }));
+    }
+    if (appAllows("editRouting",state)) for (const page of ["groups","consumers","nodes"]) {
+      const group = page === "nodes" ? equipment : electrical;
+      group.append(uiButton(strings.electricalProject[page], {
+        attrs:{"data-electrical-open":page},
+        on:{click:() => openElectricalProject(api, { page, onRouteGroup:showGroupRoutes, onBranch:showJunctionBranch,
+          onNode:id => {
+            const node = getState().project.routingNodes?.find(n => n.id === id);
+            if (node) showSelection({kind:"node",id},node.schemeId);
+          },
+        })},
+      }));
+    }
+    for (const group of [calculation,equipment,electrical]) if (group.children.length > 1) left.append(group);
     const floorChoice=routingSelectControl([["",words.allFloors],...schemesInOrder(state.project).map(s=>[s.id,s.name])],floorFilter,event=>{floorFilter=event.target.value;showRows();paint();});floorChoice.name="floorFilter";
     const roomChoice=routingSelectControl([["",words.allRooms],...(state.project.rooms||[]).map(room=>[room.id,room.name]).sort((a,b)=>String(a[1]).localeCompare(String(b[1]),"ru"))],roomFilter,event=>{roomFilter=event.target.value;showRows();paint();});roomChoice.name="roomFilter";
     const groups=routingSelectControl([["",words.allGroups],...data.groups.map(g=>[g,g])],group,event=>{group=event.target.value;showRows();paint();});groups.name="groupFilter";
     const checked=routingSelectControl([["",words.allChecks],...Object.entries(words.checkStatuses)],checkStatus,event=>{checkStatus=event.target.value;showRows();paint();});checked.name="checkFilter";
     systems.name="systemFilter";statuses.name="reserveFilter";
-    left.append(uiField(words.floor,schemes),search,uiEl("div",{class:"routing-filters"},[uiField(words.filterFloor,floorChoice),uiField(words.roomFilter,roomChoice),uiField(words.system,systems),uiField(words.group,groups),uiField(words.reserveFilter,statuses),uiField(words.checkStatus,checked)]));
+    left.append(uiEl("div",{class:"routing-filters"},[uiField(words.filterFloor,floorChoice),uiField(words.roomFilter,roomChoice),uiField(words.system,systems),uiField(words.group,groups),uiField(words.reserveFilter,statuses),uiField(words.checkStatus,checked)]));
     // Быстрые фильтры систем — тем же выбором, что и в списке: кнопка
     // ставит фильтр, повторный щелчок снимает. Селект остаётся для привычки.
     const systemChips=uiEl("div",{class:"routing-system-chips",attrs:{role:"group","aria-label":words.system}});
@@ -747,18 +926,23 @@ function mountRouting(host, api) {
     rowsEl = rows;
     left.append(rows);
     function showRows() {
+      const searchActive = Boolean(query.trim());
+      const before = searchActive ? header : systemChips;
+      if (rows.previousElementSibling !== before) before.after(rows);
+      rows.classList.toggle("is-search", searchActive);
       rows.replaceChildren();
+      const visible = filtered();
       if (data.empty) rows.append(uiEl("p", { text: words.empty }));
-      if(!data.empty && !filtered().length)rows.append(uiEl("p",{text:words.noResults}));
-      for (const cable of filtered()) rows.append(uiButton(cable.label + " · " + words[cable.status]+" · "+words.checkStatuses[cable.checkStatus], { class: "ui-btn routing-cable" + (cable.selected ? " is-on" : ""), attrs: { "data-routing-cable": cable.id, "aria-pressed": String(cable.selected) }, on: { click: () => {cancelForm(false);editSelection=null;revealProperties();setState({ routingSelection: { kind: "cable", id: cable.id }, ...(cable.schemeId && cable.schemeId !== "0" ? { schemeId: cable.schemeId } : {}) });} } }));
+      if(!data.empty && !visible.length)rows.append(uiEl("p",{text:words.noResults}));
+      for (const cable of visible) rows.append(uiButton(cable.label + " · " + words[cable.status]+" · "+words.checkStatuses[cable.checkStatus], { class: "ui-btn routing-cable" + (cable.selected ? " is-on" : ""), attrs: { "data-routing-cable": cable.id, "aria-pressed": String(cable.selected) }, on: { click: event => showSelection({kind:"cable", id:cable.id}, cable.schemeId, event) } }));
     }
     showRows();left.append(checkBox);
     const led=detailBox(words.ledTitle,true);
     if(appAllows("editRouting",state)) {
       const createActions=uiEl("div",{class:"routing-panel-actions",attrs:{role:"group","aria-label":words.ledTitle}});
-      for(const kind of ["junction","powerSupply","controller"])createActions.append(uiButton(words.addNode[kind],{attrs:{"data-routing-create-node":kind},on:{click:()=>showNodeForm(kind)}}));
-      createActions.append(uiButton(words.addLed,{attrs:{"data-routing-create-led":""},on:{click:()=>showLedForm()}}));
-      createActions.append(uiButton(words.equipmentZone,{attrs:{"data-routing-create-zone":""},on:{click:()=>showConstraintForm("equipmentZone")}}));led.append(createActions);
+      for(const kind of ["junction","powerSupply","controller"])createActions.append(planButton(words.addNode[kind],{attrs:{"data-routing-create-node":kind},on:{click:()=>showNodeForm(kind)}}));
+      createActions.append(planButton(words.addLed,{attrs:{"data-routing-create-led":""},on:{click:()=>showLedForm()}}));
+      createActions.append(planButton(words.equipmentZone,{attrs:{"data-routing-create-zone":""},on:{click:()=>showConstraintForm("equipmentZone")}}));led.append(createActions);
     }
     led.append(uiButton(strings.routingPlacement.title,{attrs:{"data-routing-placement":""},on:{click:()=>openRoutingCalculation(api,{page:"placement"})}}));
     for(const node of data.nodes.filter(n=>["junction","powerSupply","controller","ledFeed"].includes(n.kind)))led.append(uiButton(node.label || words.nodeKinds[node.kind],{class:"ui-btn routing-cable",attrs:{"data-routing-node-select":node.id},on:{click:()=>{cancelForm(false);setState({routingSelection:{kind:"node",id:node.id},schemeId:node.schemeId});revealProperties();}}}));
@@ -1205,8 +1389,8 @@ function mountRouting(host, api) {
     target.append(issuesBox);
     const editable = appAllows("editRouting", state);
     const constraints = detailBox(words.constraints);
-    for (const c of project.routingConstraints || []) if (!c.schemeId || c.schemeId === state.schemeId) constraints.append(uiButton(c.label || words.constraintKinds[c.kind], { class: "ui-btn routing-cable", attrs: !editable||display!=="plan"?{disabled:""}:{}, on: { click: () => { if (editable) showConstraintForm(c.kind, c); } } }));
-    if (editable) constraints.append(uiButton(words.newConstraint, { attrs: { "data-routing-constraint": "" }, on: { click: () => showConstraintForm("forbiddenZone") } }));
+    for (const c of project.routingConstraints || []) if (!c.schemeId || c.schemeId === state.schemeId) constraints.append(planButton(c.label || words.constraintKinds[c.kind], { class: "ui-btn routing-cable", attrs: !editable?{disabled:""}:{}, on: { click: () => { if (editable) showConstraintForm(c.kind, c); } } }));
+    if (editable) constraints.append(planButton(words.newConstraint, { attrs: { "data-routing-constraint": "" }, on: { click: () => showConstraintForm("forbiddenZone") } }));
     target.append(constraints);
     if (!editable) return;
     const floor = detailBox(words.floorSettings); const editor = uiEl("form", { class: "routing-form", attrs: { "data-routing-floor": "" } });
@@ -1247,6 +1431,7 @@ function mountRouting(host, api) {
   }
 
   function focusIssue(issue, mode = "plan") {
+    if (mode === "plan" && display !== "plan") switchDisplay("plan");
     focusIssueTarget(issue);
     // «Показать в объёме» — то же место и выбор, но в 3D. Частый путь
     // «Показать на плане» остаётся первым и не меняет режим.
@@ -1458,15 +1643,14 @@ function mountRouting(host, api) {
     });
   }
 
-  function volumeGround() { return volumeSceneData?.stackMm?.bottomMm ?? volumeSceneData?.groundMm ?? 0; }
-  function volumeZoomBy(factor) { freeCamera = volumeNavigationZoom(freeCamera, factor, volumeGround()); }
+  function volumeZoomBy(factor) { freeCamera = volumeNavigationZoom(freeCamera, factor, volumeSceneData); }
   function volumeSlideBy(x, y) {
     const moved = volumeAroundPan({...freeCamera, distance:volumeAroundReach(freeCamera.eye,freeCamera.pitch)},
       {width:canvas.clientWidth,height:canvas.clientHeight},x,y);
     freeCamera = {...freeCamera,eye:{...freeCamera.eye,x:freeCamera.eye.x+moved.dx,y:freeCamera.eye.y+moved.dy}};
   }
   function stopVolumeNavigation() {
-    volumeKeys.clear(); volumeTouches.clear(); volumeStick=null; volumePad=null; volumeDrag=null; volumePinch=null;
+    volumeKeys.clear(); volumeTouches.clear(); volumeStick=null; volumePad=null; volumeDrag=null; volumeClick=null;
     if(volumeFrame)cancelAnimationFrame(volumeFrame);volumeFrame=0;
   }
   function volumeSchedule() {
@@ -1477,17 +1661,9 @@ function mountRouting(host, api) {
     volumeFrame=0;
     if(display!=="volume" || getState().screen!=="routing" || uiDialogDepth()) { stopVolumeNavigation(); return; }
     const seconds=Math.min(.1,Math.max(0,(now-volumeTime)/1000));volumeTime=now;
-    let forward=volumePad?.forward||0,side=volumePad?.side||0,turn=0,run=volumePad?.run===true;
-    for(const code of volumeKeys) {
-      if(code==="ShiftLeft"||code==="ShiftRight"){run=true;continue;}
-      const move=volumeKeyMove(code);if(move){forward+=move.forward;side+=move.side;turn+=move.turn;}
-    }
-    const lift=Number(volumeKeys.has("Space"))-Number(volumeKeys.has("ControlLeft")||volumeKeys.has("ControlRight"));
-    const speed=volumeAroundSpeed(volumeAroundReach(freeCamera.eye,freeCamera.pitch),run)*seconds;
-    freeCamera={...freeCamera,yaw:freeCamera.yaw+Math.max(-1,Math.min(1,turn))*seconds*2.2};
-    const length=Math.hypot(forward,side),scale=length?Math.min(1,length)/length*speed:0;
-    freeCamera=volumeNavigationFly(freeCamera,{forward,side,scale,speed,lift},volumeGround());
-    if(forward||side||turn||lift)paint();
+    const move = volumeNavigationInput(volumeKeys, volumePad, seconds, freeCamera);
+    freeCamera = volumeNavigationFly({...freeCamera, yaw: freeCamera.yaw + move.spin}, move, volumeSceneData);
+    if (move.forward || move.side || move.spin || move.lift) paint();
     if(volumeKeys.size||volumePad)volumeFrame=requestAnimationFrame(volumeStepFrame);
   }
   function volumePointerDown(event,point) {
@@ -1497,9 +1673,7 @@ function mountRouting(host, api) {
       if(volumeTouchZone(point.x,canvas.clientWidth)==="move"&&!volumeStick){
         volumeStick={id:event.pointerId,base:point,start:point};return;
       }
-      if(volumeTouches.size>=2)return;
-      volumeTouches.set(event.pointerId,{...point,start:point,moved:false});
-      if(volumeTouches.size===2)volumePinch=gesturePinchOf(volumeTouches.values());
+      volumeTouches.down(event.pointerId, point);
     }else{volumeDrag={id:event.pointerId,point};volumeClick={id:event.pointerId,start:point,moved:false};}
   }
   // Клик в 3D — выбор кабеля: ближайший участок к щелчку по экранной проекции.
@@ -1553,14 +1727,14 @@ function mountRouting(host, api) {
   function volumePickCable(point){
     if(!appAllows("viewRouting",getState()))return;
     const mark=volumeMarkAt(point);
-    if(mark?.markId){setState({routingSelection:{kind:"mark",id:mark.markId}});return;}
+    if(mark?.markId){showSelection({kind:"mark",id:mark.markId});return;}
     const node=volumeNodeAt(point);
-    if(node?.node?.id){setState({routingSelection:{kind:"node",id:node.node.id}});return;}
+    if(node?.node?.id){showSelection({kind:"node",id:node.node.id});return;}
     const hit=volumeCableAt(point);
     if(!hit?.segment?.cableIds?.length)return;
     const current=getState().routingSelection?.id;
     const id=hit.segment.cableIds.includes(current)?current:hit.segment.cableIds[0];
-    if(id!==current)setState({routingSelection:{kind:"cable",id}});
+    showSelection({kind:"cable",id});
   }
   function volumePointerMove(event,point) {
     if(volumeStick?.id===event.pointerId){
@@ -1569,18 +1743,16 @@ function mountRouting(host, api) {
       const move=volumePadVector(next.dx,next.dy,VOLUME_STICK_RADIUS);
       volumePad={...move,run:Math.hypot(move.forward,move.side)>=VOLUME_STICK_RUN};volumeSchedule();return;
     }
-    const old=volumeTouches.get(event.pointerId);
-    if(old){
-      volumeTouches.set(event.pointerId,{...old,...point});
-      if(volumeTouches.size===2){
-        const step=gesturePinchStep(volumePinch,volumeTouches.values());volumePinch=step.pinch;
-        volumeZoomBy(step.factor);volumeSlideBy(step.panX,step.panY);
-      }else{
-        if(!old.moved&&Math.hypot(point.x-old.start.x,point.y-old.start.y)<=VOLUME_TAP_SLOP_PX)return;
-        const origin=old.moved?old:old.start;
-        const chosen=volumeParamsRead(),turn=volumeTouchLook(point.x-origin.x,point.y-origin.y,chosen.lookSpeed,chosen.lookInvert);
-        freeCamera={...freeCamera,yaw:freeCamera.yaw+turn.yaw,pitch:volumeClampPitch(freeCamera.pitch+turn.pitch)};
-        volumeTouches.get(event.pointerId).moved=true;
+    const step = volumeTouches.move(event.pointerId, point);
+    if (step) {
+      if (step.kind === "pending") return;
+      if (step.kind === "pinch") {
+        volumeZoomBy(step.factor);
+        volumeSlideBy(step.panX, step.panY);
+      } else {
+        const chosen = volumeParamsRead();
+        const turn = volumeTouchLook(step.dx, step.dy, chosen.lookSpeed, chosen.lookInvert);
+        freeCamera = {...freeCamera, yaw:freeCamera.yaw+turn.yaw, pitch:volumeClampPitch(freeCamera.pitch+turn.pitch)};
       }
       paint();return;
     }
@@ -1593,16 +1765,16 @@ function mountRouting(host, api) {
   function volumePointerUp(event) {
     if(volumeStick?.id===event.pointerId){volumeStick=null;volumePad=null;}
     if(volumeDrag?.id===event.pointerId)volumeDrag=null;
-    const touched=volumeTouches.get(event.pointerId);
-    if(touched&&!touched.moved)volumePickCable({x:touched.x,y:touched.y});
-    else if(volumeClick?.id===event.pointerId&&!volumeClick.moved)volumePickCable(volumeClick.start);
-    volumeClick=null;
-    volumeTouches.delete(event.pointerId);volumePinch=null;
-    for(const point of volumeTouches.values()){point.start={x:point.x,y:point.y};point.moved=true;}
+    const touched = volumeTouches.up(event.pointerId);
+    if (touched?.tap && event.type === "pointerup") volumePickCable(touched);
+    if (volumeClick?.id === event.pointerId) {
+      if (!volumeClick.moved && event.type === "pointerup") volumePickCable(volumeClick.start);
+      volumeClick = null;
+    }
   }
   function volumeKeyDown(event) {
     if(uiDialogDepth()||uiTypingTarget(event.target)||uiFieldTarget(event.target))return;
-    if(event.code==="Space"&&uiSpaceTarget(event.target))return;
+    if(event.code==="Space"&&(uiSpaceTarget(event.target)||event.target?.closest?.("button, summary")))return;
     const stance=volumeStanceKey(event);
     if(stance==="combo"){volumeKeys.delete("ControlLeft");volumeKeys.delete("ControlRight");return;}
     if(stance==="crouch"){volumeKeys.add(event.code);volumeSchedule();return;}
@@ -1616,6 +1788,13 @@ function mountRouting(host, api) {
 
   function switchDisplay(next) {
     cancelGesture(); stopVolumeNavigation(); fingers.clear(); nav.dragEnd(); nav.pinchEnd();
+    if (form && display !== next) {
+      // Уже начатый ввод на плане сохраняется до возврата в 2D. Карточка,
+      // открытая для чтения в 3D, при возврате строится с правами на правку.
+      if (display === "plan") form.inert = true;
+      else if (form.inert) form.inert = false;
+      else cancelForm(false);
+    }
     display=next; root.dataset.display=display;
     if (next === "volume") { measureDrop("drawing"); setState({measuring: false}); }
     document.dispatchEvent(new window.Event("routing-display-change"));
@@ -1835,14 +2014,14 @@ function mountRouting(host, api) {
     const cables=(project.routingCables||[]).filter(c=>c.status==="connected"&&c.roles.some(r=>r.lineId===lineId));
     const live=new Set(cables.flatMap(c=>[c.from.nodeId,c.to.nodeId]).map(id=>project.routingNodes.find(n=>n.id===id)?.host?.markId).filter(Boolean));
     const missing=group.consumerMarkIds.filter(id=>!live.has(id));
-    cancelForm(false);display="plan";
+    cancelForm(false);if(display!=="plan")switchDisplay("plan");
     if(!missing.length&&cables.length){showPlanner(cables.map(c=>c.id));return;}
     showForm({existingLineId:lineId,label:group.designation,system:"power",source:line.source.nodeId!=="0"?line.source:{markId:group.sourceMarkId},recipients:missing.map(markId=>({markId})),planAfterCreate:true});
   }
   function showJunctionBranch(nodeId) {
     const project=getState().project,node=project.routingNodes?.find(n=>n.id===nodeId);
     if(!node||!appAllows("editRouting",getState()))return;
-    cancelForm(false);display="plan";revealProperties();
+    cancelForm(false);if(display!=="plan")switchDisplay("plan");revealProperties();
     const choices=new Map();
     for(const cable of project.routingCables||[])for(const role of cable.roles) {
       const line=project.routingLines?.find(l=>l.id===role.lineId);if(!line||line.topology==="classic")continue;
@@ -1987,7 +2166,7 @@ function mountRouting(host, api) {
     const state = getState();
     if (!state.project || !state.schemeId) return;
     if(propertyFormKey && propertyFormKey!==state.routingSelection?.kind+":"+state.routingSelection?.id)cancelForm(false);
-    if (gesture && gesture.project !== state.project) cancelGesture();
+    if (gesture && (gesture.project !== state.project || measuring())) cancelGesture();
     const nextKey = state.project.id + ":" + state.schemeId;
     if (nextKey !== viewKey) { cancelGesture(); if (!pickEndpoint && !pointPicker) cancelForm(false); viewKey = nextKey; view = views.get(viewKey) || view; }
     if (state.screen !== "routing") { nav.panKeyUp(null); cancelGesture(); cancelForm(false); return; }
@@ -2000,10 +2179,13 @@ function mountRouting(host, api) {
     const selectionOnly = changed && Object.keys(changed).length === 1 && "routingSelection" in changed;
     if (!selectionOnly || !syncRowSelection(state.routingSelection)) showList();
     showProperties();
-    right.inert=display==="volume";
-    for(const button of left.querySelectorAll("[data-routing-create-node],[data-routing-create-led],[data-routing-create-zone],[data-routing-constraint]"))button.disabled=display!=="plan";
+    if (display === "volume" && appAllows("editRouting", state)) {
+      if (!right.querySelector(".routing-edit-notice")) {
+        right.querySelector(".routing-pane-head")?.after(uiEl("p", {class:"routing-edit-notice", text:words.needsPlan}));
+      }
+    } else right.querySelector(".routing-edit-notice")?.remove();
     dock.replaceChildren(uiButton(words.fit, { on: { click: fit } }), uiIconButton("minus", { title: strings.routing.zoomOut, on: { click: () => changeZoom(1 / 1.2) } }), uiIconButton("plus", { title: strings.routing.zoomIn, on: { click: () => changeZoom(1.2) } }), ...(state.layout !== "desktop" ? [uiButton(root.classList.contains("is-plan-only") ? words.panels : words.planOnly, { on: { click: () => { if (getState().layout === "desktop") document.querySelector("#workspace-focus button")?.click(); else root.classList.toggle("is-plan-only"); if(compact())root.dataset.pane=root.classList.contains("is-plan-only")?"":"lines"; render(); } } })] : []));
-    if (appAllows("editRouting", state)) dock.append(uiButton(words.create, { class: "ui-btn ui-btn--primary", on: { click: showForm } }), uiButton(words.plannerTitle, { attrs: { "data-routing-plan": "" }, on: { click: () => showPlanner() } }));
+    if (appAllows("editRouting", state)) dock.append(planButton(words.create, { class: "ui-btn ui-btn--primary", on: { click: showForm } }), planButton(words.plannerTitle, { attrs: { "data-routing-plan": "" }, on: { click: () => showPlanner() } }));
     dock.prepend(uiButton(words.plan,{attrs:{"data-routing-display":"plan","aria-pressed":String(display==="plan")},on:{click:()=>{if(compact())root.dataset.pane="";switchDisplay("plan");}}}),uiButton("3D",{attrs:{"data-routing-display":"volume","aria-pressed":String(display==="volume")},on:{click:()=>{switchDisplay("volume");fitVolume();}}}));
     dock.append(uiButton(words.layoutMode,{class:"ui-btn"+(routingLayoutShown?" is-on":""),title:words.layoutHint,attrs:{"data-routing-layout-mode":"","aria-pressed":String(routingLayoutShown)},on:{click:()=>{routingLayoutShown=!routingLayoutShown;render();paint();}}}));
     if (appAllows("checkRouting",state)) dock.append(uiButton(words.check,{attrs:{"data-routing-check":""},on:{click:runChecks}}));
@@ -2016,7 +2198,6 @@ function mountRouting(host, api) {
       }
     }
     if(compact())dock.append(uiButton(words.linesAndSearch,{attrs:{"data-routing-search-open":""},on:{click:()=>{root.classList.remove("is-plan-only");root.dataset.pane="lines";left.querySelector("input[type=search]")?.focus();}}}),uiButton(words.properties,{attrs:{"data-routing-properties-open":""},on:{click:()=>togglePane("properties")}}));
-    if(display==="volume")for(const button of dock.querySelectorAll("[data-routing-plan],.ui-btn--primary"))button.disabled=true;
     note.textContent = display==="volume" ? words.volumeHint : notice || (appAllows("editRouting", state) ? words.draft + " " + words.editHint : words.readonly);
     if (!views.has(viewKey) && display==="plan") requestAnimationFrame(fit);
     const scheme = findScheme(state.project, state.schemeId);
@@ -2030,7 +2211,7 @@ function mountRouting(host, api) {
     }
     paint();
     const selectedNodeIds = new Set(data.selection?.kind === "cable" && data.selected ? [data.selected.from.nodeId, data.selected.to.nodeId] : []);
-    if (!form && appAllows("editRouting", state) && automaticProject !== state.project && data.geometry.problems.some(p => p.code === "hostStale" && p.refs.some(r => r.collection === "routingNodes" && selectedNodeIds.has(r.id)))) {
+    if (display === "plan" && !form && appAllows("editRouting", state) && automaticProject !== state.project && data.geometry.problems.some(p => p.code === "hostStale" && p.refs.some(r => r.collection === "routingNodes" && selectedNodeIds.has(r.id)))) {
       automaticProject = state.project; showPlanner([data.selected.id], true);
     }
   }
@@ -2038,9 +2219,13 @@ function mountRouting(host, api) {
   function snappedPoint(project, hit, point, free) {
     const segment = project.routingSegments?.find(s => s.id === hit.id);
     const skip = hit.kind === "node" ? [hit.id] : segment ? [segment.fromNodeId, segment.toNodeId] : [];
-    const corners = [...wallCornerTargets(project, getState().schemeId), ...(project.routingNodes || []).filter(n => n.schemeId === getState().schemeId && !skip.includes(n.id) && n.position).map(n => ({ x: n.position.xMm, y: n.position.yMm }))];
-    const pointOut = draftSnap([], point, { width: 1, height: 1 }, view, { corners, free }).point;
-    return { x: Math.round(pointOut.x), y: Math.round(pointOut.y) };
+    return routingSnapPoint(project, getState().schemeId, point, view, free, skip);
+  }
+
+  function measurePoint(event, screen) {
+    const state = getState();
+    const ends = measureEnds("drawing", measureKeyOf(state));
+    return routingMeasurePoint(state.project, state.schemeId, screen, view, event, ends);
   }
 
   function previewGesture(point, free = false) {
@@ -2085,6 +2270,10 @@ function mountRouting(host, api) {
     if(display==="volume"){volumePointerDown(event,point);return;}
     fingers.set(event.pointerId, point);
     if (fingers.size === 2) { gesture = null; nav.dragEnd(); nav.pinchStart([...fingers.values()]); paint(); return; }
+    if (measuring()) {
+      nav.dragStart(point, {touch: event.pointerType === "touch"});
+      return;
+    }
     const state = getState();
     const hit = planItems && hitRoutingPlan(planItems, point, view, { handles: appAllows("editRouting", state) });
     if (hit?.kind === "constraint" && !form && !pointPicker && !event.shiftKey && event.button === 0) {
@@ -2092,7 +2281,7 @@ function mountRouting(host, api) {
       if (constraint && appAllows("editRouting", state)) showConstraintForm(constraint.kind, constraint);
       return;
     }
-    if (!measuring() && !form && !pointPicker && !pickEndpoint && !event.shiftKey && !panHeld && event.button === 0 && appAllows("editRouting", state) && hit && !routingLabelAt(point) && (hit.kind !== "segment" || hit.selected)) {
+    if (!measuring() && !form && !pointPicker && !pickEndpoint && !event.shiftKey && !panHeld && event.button === 0 && appAllows("editRouting", state) && hit && (hit.kind !== "segment" || (hit.selected && !routingLabelAt(point)))) {
       editSelection = hit.kind === "insert" ? { kind: "segment", id: hit.id } : { kind: hit.kind, id: hit.id };
       gesture = { project: state.project, hit, start: { x: (point.x - view.offsetX) / view.zoom, y: (point.y - view.offsetY) / view.zoom }, screenStart: point, moved: false, result: null };
       showProperties(); paint();
@@ -2103,9 +2292,9 @@ function mountRouting(host, api) {
   });
   canvas.addEventListener("pointermove", event => {
     if(display==="volume"){volumePointerMove(event,pointOf(event));hideHoverTip();return;}
-    if(measuring() && display==="plan"){const p=pointOf(event);measureAim("drawing",measureKeyOf(getState()),{x:(p.x-view.offsetX)/view.zoom,y:(p.y-view.offsetY)/view.zoom});paint();}
+    if (measuring() && fingers.size < 2 && measureAim("drawing", measureKeyOf(getState()), measurePoint(event, pointOf(event)))) paint();
     if (!fingers.has(event.pointerId)) {
-      if (display === "plan" && event.pointerType !== "touch" && !event.buttons && !gesture) showHoverTip(pointOf(event));
+      if (!measuring() && display === "plan" && event.pointerType !== "touch" && !event.buttons && !gesture) showHoverTip(pointOf(event));
       else hideHoverTip();
       return;
     }
@@ -2130,9 +2319,16 @@ function mountRouting(host, api) {
       }
       showProperties(); paint(); return;
     }
-    if (moved || pinched) return;
+    if (pinched) { fingers.clear(); return; }
+    if (moved) return;
+    if (measuring()) {
+      if (event.button === 0 && !panHeld && !event.shiftKey) {
+        measureAdd("drawing", measureKeyOf(getState()), measurePoint(event, point));
+        paint();
+      }
+      return;
+    }
     const mm = snappedPoint(getState().project, { kind: "pick" }, { x: (point.x - view.offsetX) / view.zoom, y: (point.y - view.offsetY) / view.zoom }, event.ctrlKey || event.metaKey);
-    if(measuring()){measureAdd("drawing",measureKeyOf(getState()),mm);paint();return;}
     if(!form && !pointPicker && !pickEndpoint){const node=data.nodes.find(n=>n.schemeId===getState().schemeId && ["junction","powerSupply","controller","ledFeed"].includes(n.kind) && Math.hypot((n.position.xMm-mm.x)*view.zoom,(n.position.yMm-mm.y)*view.zoom)<13);if(node){setState({routingSelection:{kind:"node",id:node.id}});return;}}
     if (pointPicker) { pointPicker(mm); paint(); return; }
     if (pickEndpoint) {
@@ -2147,14 +2343,10 @@ function mountRouting(host, api) {
     else if (!hit) { editSelection = null; issuePoint = null; issueScheme = null; setState({ routingSelection: null }); }
   });
   function routingLabelAt(point) {
-    return (labelItems || []).find(entry => {
-      const box = entry.drawnBox || entry.box;
-      if (box) return point.x >= box.x && point.x <= box.x + box.width && point.y >= box.y && point.y <= box.y + box.height;
-      return entry.point && Math.hypot(point.x - entry.point.x, point.y - entry.point.y) <= 10;
-    }) || null;
+    return routingLabelHit(labelItems, point);
   }
   canvas.addEventListener("dblclick", event => {
-    if (!appAllows("editRouting", getState()) || form || display!=="plan") return;
+    if (measuring() || !appAllows("editRouting", getState()) || form || display!=="plan") return;
     const point = pointOf(event);
     const hit = planItems && hitRoutingPlan(planItems, point, view);
     if (hit?.kind === "segment" && hit.cableIds?.length) {
@@ -2184,7 +2376,7 @@ function mountRouting(host, api) {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && gesture) { cancelGesture(); event.preventDefault(); event.stopPropagation(); return; }
     if (uiTypingTarget(event.target) || uiFieldTarget(event.target)) return;
     if (event.code === "Space" || event.key === "Shift") { panHeld = true; event.preventDefault(); }
-    if ((event.key === "Delete" || event.key === "Backspace") && editSelection?.kind === "node" && appAllows("editRouting", getState())) { const error = errorNode(); right.append(error); applyEdit({ kind: "removeBend", nodeId: editSelection.id }, error); event.preventDefault(); }
+    if (!measuring() && (event.key === "Delete" || event.key === "Backspace") && editSelection?.kind === "node" && appAllows("editRouting", getState())) { const error = errorNode(); right.append(error); applyEdit({ kind: "removeBend", nodeId: editSelection.id }, error); event.preventDefault(); }
     if (nav.panKeyDown(event.code) || nav.zoomKey(event)) event.preventDefault();
   });
   host.addEventListener("keyup", event => { if (event.code === "Space" || event.key === "Shift") panHeld = false; nav.panKeyUp(event.code); });
@@ -2192,6 +2384,9 @@ function mountRouting(host, api) {
   window.addEventListener("blur", () => { stopVolumeNavigation(); panHeld = false; nav.panKeyUp(null); cancelGesture(); });
   compactMedia.addEventListener("change",()=>render());
   new ResizeObserver(() => { cancelGesture(); paint(); }).observe(middle);
+  const panelSizes = new ResizeObserver(() => paint());
+  for (const panel of [hint, legend, dock, left, right]) panelSizes.observe(panel);
+  document.fonts?.addEventListener("loadingdone", () => { labelCache.reset(); paint(); });
   new ResizeObserver(() => { root.style.setProperty("--routing-dock-height",dock.getBoundingClientRect().height+"px"); }).observe(dock);
   new MutationObserver(() => { if (getState().screen === "routing") render(); }).observe(document.getElementById("app"), { attributes: true, attributeFilter: ["class"] });
   simWatch(()=>{if(getState().screen==="routing" && display==="volume")paint();});

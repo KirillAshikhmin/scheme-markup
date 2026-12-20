@@ -1,4 +1,4 @@
-import { volumeNavigationLook, volumeNavigationZoom, volumeNavigationFly } from "../volume/navigation.js";
+import { volumeNavigationLook, volumeNavigationZoom, volumeNavigationFly, volumeNavigationInput, volumeNavigationTouches, volumeNavigationDirection } from "../volume/navigation.js";
 // Окно объёмного режима: комната, по которой ходят.
 //
 // Требование G205, шаг первый (таск 146). Слова заказчика: «просто открывается
@@ -55,7 +55,7 @@ import {
 } from "./volumeParams.js";
 import { exportDownload, exportFileName, viewPng } from "../exporter.js";
 import { MARK_LIST_SHOWN, markNamedList, markSpareLine, markSpareTitle } from "../markSpare.js";
-import { gesturePinchOf, gesturePinchStep, gestureWheel } from "../gestures.js";
+import { gestureWheel } from "../gestures.js";
 import {
   SCHEME_LIFT_KEY,
   WALL_HEIGHT_FALLBACK_MM,
@@ -102,16 +102,13 @@ import {
   VOLUME_MARK_NO_SIZE,
   VOLUME_MARKER_RGB,
   VOLUME_PITCH_MAX_DEG,
-  VOLUME_RUN_MM_S,
   VOLUME_SHEER_SHARE,
   VOLUME_START_PITCH_DEG,
-  VOLUME_WALK_MM_S,
   VOLUME_TIGHT_MM,
   volumeAroundEye,
   volumeAroundFit,
   volumeAroundPan,
   volumeAroundReach,
-  volumeAroundSpeed,
   volumeAroundTarget,
   volumeFreeMm,
   volumeBasis,
@@ -160,7 +157,6 @@ import {
   volumeSiteOf,
   volumeDrawn,
   volumeFallTo,
-  volumeGroundMm,
   volumeSelectLines,
   volumeSetpointMemo,
   volumeSetpointShow,
@@ -223,22 +219,9 @@ const VOLUME_SAVED_SETTING = "volumeSavedViewsCollapsed";
 // браузера, не часть проекта; позднее чтение не отменяет уже сделанный выбор.
 const volumeSavedPlateState = { collapsed: false, touched: false, ready: null };
 
-/** Клавиша → куда шагаем: вперёд/назад и в сторону, в осях камеры. */
+/** Публичный разбор клавиш поля. */
 export function volumeKeyMove(code) {
-  if (code === "KeyW" || code === "ArrowUp") return { forward: 1, side: 0, turn: 0 };
-  if (code === "KeyS" || code === "ArrowDown") return { forward: -1, side: 0, turn: 0 };
-  if (code === "KeyA") return { forward: 0, side: -1, turn: 0 };
-  if (code === "KeyD") return { forward: 0, side: 1, turn: 0 };
-  // Стрелки влево-вправо вертят, а не ходят: без мыши повернуться иначе нечем,
-  // а боком ходят по A и D, как привыкли.
-  //
-  // **Q и E поворот больше не делают** (G207): E заказчик отдал двери, а Q
-  // оставлять в одиночестве нельзя — пара «Q влево, E вправо» тем и была
-  // хороша, что симметрична, а один Q читался бы как опечатка. Поворот остался
-  // у стрелок, которыми его и делают без мыши.
-  if (code === "ArrowLeft") return { forward: 0, side: 0, turn: -1 };
-  if (code === "ArrowRight") return { forward: 0, side: 0, turn: 1 };
-  return null;
+  return volumeNavigationDirection(code);
 }
 
 /**
@@ -1797,19 +1780,13 @@ function createVolume({ api, hosts }) {
   // Палец на поле (правка после сборки сценариев, «как стандарт в отрасли»):
   // `stick` — палец хода в левой половине, `{id, bx, by, sx, sy, moved}` —
   // середина плавающего джойстика и где палец лёг; `pad` — куда он ведёт,
-  // `{forward, side, run}`; `swipe` — палец взгляда в правой половине,
-  // `{id, x, y, sx, sy, moved}`; `pinchPair` — второй палец справа в обзоре:
-  // щипок вместе с `swipe`.
+  // `{forward, side, run}`. Правой половиной управляет общий контроллер.
   let stick = null;
   let pad = null;
-  let swipe = null;
-  let pinchPair = null;
+  const lookTouches = volumeNavigationTouches(VOLUME_TAP_SLOP_PX);
   // Где на поле есть место миникарте при сенсорной оснастке — `{top, bottom}`
   // или `null` (`volumeMinimapBox`). Меряется вместе с местом кнопок.
   let minimapRoom = null;
-  // Два пальца на поле: `{distance, center}` от общего `gesturePinchStep` —
-  // прошлый разведённый промежуток и прошлая середина между пальцами.
-  let pinch = null;
   // Серия колеса: `{kind, time}` от общего `gestureWheel` (таск 195). Нужна
   // затем же, зачем плану и чертежу: внутри одного маха трекпада решение
   // «листать или приближать» не меняется, иначе разогнавшийся мах переключался
@@ -2935,7 +2912,7 @@ function createVolume({ api, hosts }) {
    * `gesturePinchStep`): больше единицы — приблизились.
    */
   function aroundZoom(factor) {
-    const next = volumeNavigationZoom(around, factor);
+    const next = volumeNavigationZoom(around, factor, scene);
     aroundSet(next.eye, next.yaw, next.pitch);
   }
 
@@ -4723,10 +4700,10 @@ function createVolume({ api, hosts }) {
    *   - **пол держит** — `volumeGroundMm`, то же правило, которым приземляется
    *     прыжок: ниже нуля не уходит ни человек, ни камера.
    */
-  function aroundFly(forward, side, scale, basis, speed) {
+  function aroundFly(forward, side, scale, speed) {
     const next = volumeNavigationFly(around, { forward, side, scale, speed,
       lift: (riseHeld ? 1 : 0) - (crouchHeld ? 1 : 0) },
-      scene.stackMm ? scene.stackMm.bottomMm : scene.groundMm || 0);
+      scene);
     aroundSet(next.eye, next.yaw, next.pitch);
   }
 
@@ -5220,54 +5197,12 @@ function createVolume({ api, hosts }) {
     const time = now();
     const step = Math.min(0.1, Math.max(0, (time - clock) / 1000));
     clock = time;
-    let forward = 0;
-    let side = 0;
-    let turn = 0;
-    let run = false;
-    for (const code of keys.keys()) {
-      if (code === "ShiftLeft" || code === "ShiftRight") {
-        run = true;
-        continue;
-      }
-      const move = volumeKeyMove(code);
-      if (!move) continue;
-      forward += move.forward;
-      side += move.side;
-      turn += move.turn;
-    }
-    // Джойстик хода складывается с клавишами, а не спорит с ними: в одном окне
-    // бывают и мышь с клавиатурой, и палец. Увёл до края — бег
-    // (`VOLUME_STICK_RUN`), как у мобильных шутеров.
-    if (pad) {
-      forward += pad.forward;
-      side += pad.side;
-      if (pad.run) run = true;
-    }
-    if (forward || side || turn || riseHeld || crouchHeld) savedViewResume();
-    // ——— скорость (таск 207, G311) ———
-    //
-    // Пешком — шаг человека, и он не тронут. В обзоре — мера, пройденная за
-    // `VOLUME_AROUND_FLY_S` (`volumeAroundSpeed`): «вблизи точность, издали
-    // размах» одним отношением, а не двумя скоростями.
-    const speed =
-      (view === "person"
-        ? run
-          ? VOLUME_RUN_MM_S
-          : VOLUME_WALK_MM_S
-        : volumeAroundSpeed(around.distance, run)) * step;
-    if (turn !== 0) {
-      const spin = Math.max(-1, Math.min(1, turn)) * step * 2.2;
+    const { forward, side, spin, scale, speed } = volumeNavigationInput(keys, pad, step, view === "person" ? null : around);
+    if (forward || side || spin || riseHeld || crouchHeld) savedViewResume();
+    if (spin) {
       if (view === "person") person.yaw += spin;
-      // Стрелками обзор поворачивается на месте — тем же, чем вертит мышь:
-      // второго способа повернуться не заводится (таск 207).
       else aroundTurn(around.yaw + spin, around.pitch);
     }
-    const basis = volumeBasis(view === "person" ? person : { yaw: around.yaw, pitch: around.pitch });
-    // Длина делится на себя же, но не больше единицы: клавиши дают ровно
-    // единицу (или корень из двух на двух сразу, как и было), а палец на
-    // площадке — сколько увёл, и полшага должны остаться полушагом.
-    const length = Math.hypot(forward, side);
-    const scale = length === 0 ? 0 : (Math.min(1, length) / length) * speed;
     // Стойка — только у человека: в обзоре Control значит «ниже», а не
     // «присесть», и приседать там некому (таск 200, G304).
     stanceTick(step);
@@ -5276,6 +5211,7 @@ function createVolume({ api, hosts }) {
         // Пешком ход идёт **по плану**, а не по направлению взгляда: с
         // опущенным взглядом иначе уходишь в пол, и это чувствуется как
         // провал, а не как шаг.
+        const basis = volumeBasis(person);
         const flat = Math.hypot(basis.fwd.x, basis.fwd.y) || 1;
         const dx = ((basis.fwd.x / flat) * forward + basis.right.x * side) * scale;
         const dy = ((basis.fwd.y / flat) * forward + basis.right.y * side) * scale;
@@ -5289,7 +5225,7 @@ function createVolume({ api, hosts }) {
         stairCheck();
       }
     } else {
-      aroundFly(forward, side, scale, basis, speed);
+      aroundFly(forward, side, scale, speed);
     }
     paint();
     walkAgain();
@@ -5645,9 +5581,7 @@ function createVolume({ api, hosts }) {
   function touchCancel() {
     stick = null;
     pad = null;
-    swipe = null;
-    pinchPair = null;
-    pinch = null;
+    lookTouches.clear();
     hideStick();
     walkStop();
   }
@@ -5662,19 +5596,9 @@ function createVolume({ api, hosts }) {
       homeGestureStart(event);
       return;
     }
-    if (!swipe) {
-      swipe = { ...at, x: event.clientX, y: event.clientY };
-      homeGestureStart(event);
-      return;
-    }
-    // Второй палец справа в обзоре — щипок вместе с первым: приблизить и
-    // возить карту, как на плане (таск 174, G256).
-    if (view === "around" && !pinchPair) {
-      pinchPair = { id: event.pointerId, x: event.clientX, y: event.clientY };
-      swipe.moved = true;
-      homeGesture = null;
-      pinch = gesturePinchOf([{ x: swipe.x, y: swipe.y }, { x: pinchPair.x, y: pinchPair.y }]);
-    }
+    const kind = lookTouches.down(event.pointerId, { x: event.clientX, y: event.clientY }, view === "around");
+    if (kind === "start") homeGestureStart(event);
+    if (kind === "pinch") homeGesture = null;
   }
 
   /** Сдвиг пальца на поле. `true` — палец поля, событие разобрано. */
@@ -5692,48 +5616,21 @@ function createVolume({ api, hosts }) {
       walkSchedule();
       return true;
     }
-    if (pinchPair && (event.pointerId === pinchPair.id || (swipe && event.pointerId === swipe.id))) {
-      event.preventDefault();
-      if (event.pointerId === pinchPair.id) {
-        pinchPair.x = event.clientX;
-        pinchPair.y = event.clientY;
-      } else {
-        swipe.x = event.clientX;
-        swipe.y = event.clientY;
-      }
-      const step = pinch ? gesturePinchStep(pinch, [{ x: swipe.x, y: swipe.y }, { x: pinchPair.x, y: pinchPair.y }]) : null;
-      if (step) {
-        pinch = step.pinch;
-        // Развели пальцы — приблизились: расстояние делится на множитель.
-        // Взгляд щипок не трогает (таск 195).
-        aroundZoom(step.factor);
-        const moved = volumeAroundPan(around, viewport(), step.panX, step.panY);
-        aroundSlide(moved.dx, moved.dy);
-        redraw();
-      }
-      return true;
-    }
-    if (swipe && event.pointerId === swipe.id) {
-      event.preventDefault();
-      let dx = event.clientX - swipe.x;
-      let dy = event.clientY - swipe.y;
-      swipe.x = event.clientX;
-      swipe.y = event.clientY;
-      if (!swipe.moved) {
-        if (Math.hypot(event.clientX - swipe.sx, event.clientY - swipe.sy) <= VOLUME_TAP_SLOP_PX) return true;
-        // Порог нажатия пройден — поворачиваем на весь путь от касания, чтобы
-        // первые точки не пропали.
-        swipe.moved = true;
-        dx = event.clientX - swipe.sx;
-        dy = event.clientY - swipe.sy;
-      }
+    const step = lookTouches.move(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (!step) return false;
+    event.preventDefault();
+    if (step.kind === "pinch") {
+      aroundZoom(step.factor);
+      const moved = volumeAroundPan(around, viewport(), step.panX, step.panY);
+      aroundSlide(moved.dx, moved.dy);
+      redraw();
+    } else if (step.kind === "look") {
       const chosen = volumeParamsRead();
-      const turn = volumeTouchLook(dx, dy, chosen.lookSpeed, chosen.lookInvert === true);
+      const turn = volumeTouchLook(step.dx, step.dy, chosen.lookSpeed, chosen.lookInvert === true);
       lookTurn(turn.yaw, turn.pitch);
       redraw();
-      return true;
     }
-    return false;
+    return true;
   }
 
   /** Палец сняли. `true` — палец поля, событие разобрано. */
@@ -5749,26 +5646,12 @@ function createVolume({ api, hosts }) {
       else fieldTap(event);
       return true;
     }
-    if (pinchPair && event.pointerId === pinchPair.id) {
-      pinchPair = null;
-      pinch = null;
-      return true;
-    }
-    if (swipe && event.pointerId === swipe.id) {
-      const moved = swipe.moved;
-      swipe = null;
-      if (pinchPair) {
-        // Первый палец щипка сняли, второй остаётся — им дальше и смотрят.
-        swipe = { id: pinchPair.id, x: pinchPair.x, y: pinchPair.y, sx: pinchPair.x, sy: pinchPair.y, moved: true };
-        pinchPair = null;
-        pinch = null;
-      }
-      homeGestureEnd(moved);
-      if (moved) homeGesture = null;
-      else fieldTap(event);
-      return true;
-    }
-    return false;
+    const finger = lookTouches.up(event.pointerId);
+    if (!finger) return false;
+    homeGestureEnd(!finger.tap);
+    if (finger.tap) fieldTap(event);
+    else homeGesture = null;
+    return true;
   }
 
   // ——— лестница и этажи (таск 149) ———

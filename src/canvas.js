@@ -25,7 +25,7 @@ import {
 } from "./app.js";
 import { strings, text } from "./strings.js";
 import { markSelectionInRect, markSelectionToggle, markSelectionBox } from "./markSelection.js";
-import { gestureDraftClick, gestureDraftEnd } from "./gestures.js";
+import { gestureDraftClick, gestureDraftEnd, gestureDraftStep, gestureMeasureFree } from "./gestures.js";
 import {
   PLAN_NAV_PAN_FRAME_MS,
   PLAN_NAV_PAN_STEP_PX,
@@ -2805,10 +2805,10 @@ function canvasDraftEndPx(view, slack = 0) {
   return markRadius(view) + CANVAS_DRAFT_END_PAD_PX + slack;
 }
 
-function canvasDraftSnap(plan, free) {
+function canvasDraftSnap(plan, free, draft = canvasDraft) {
   const state = canvasState();
   const scheme = canvasScheme(state);
-  return canvasDraftPoint(canvasDraft, plan, scheme, canvasViewOf(state), {
+  return canvasDraftPoint(draft, plan, scheme, canvasViewOf(state), {
     free: Boolean(free),
     planGuides: canvasSchemeGuides(state, scheme),
     // Углы чертежа — тем же доводом и той же дверью, которой их получила
@@ -2877,7 +2877,8 @@ function canvasDraftHover(state, point, free) {
 
 function canvasCancelDraft() {
   if (!canvasDraft) return false;
-  canvasDraft = null;
+  canvasDraft = gestureDraftStep(canvasDraft, "Escape").draft;
+  canvasSnapCornerSet(null);
   canvasRedraw();
   return true;
 }
@@ -3275,12 +3276,7 @@ function canvasDraftClick(plan, screen, free) {
   // (`gestureDraftClick`, таск 167) — тем же живёт контур вещи в чертеже.
   const kind = gestureDraftClick(canvasDraftScreen(points, scheme, view), screen, canvasDraftEndPx(view));
   if (kind !== "add") return;
-  points.push(snap.point);
-  canvasDraft.cursor = snap.point;
-  canvasDraft.snapped = false;
-  // Вершина поставлена — подсказки гаснут до следующего движения руки: висеть
-  // им не над чем, курсор стоит ровно на только что поставленной точке.
-  canvasDraft.guides = [];
+  canvasDraft = gestureDraftStep(canvasDraft, "add", { snap }).draft;
   canvasRedraw();
 }
 
@@ -3675,7 +3671,7 @@ function canvasSettleDraft() {
     canvasApi.notify(strings.scale.cancelled);
     return true;
   }
-  if (draft.kind !== "line" || draft.points.length < 2) {
+  if (!gestureDraftStep(draft, "settle", { autoFinish: draft.kind === "line" }).draft) {
     canvasCancelDraft();
     canvasApi.notify(strings.canvas.draftDropped);
     return true;
@@ -5108,7 +5104,7 @@ function canvasPointerMove(event) {
   // Второй конец мерки идёт за рукой: число живое, пока тянут (таск 237).
   // Пальцем этого хода нет — палец на экране означает панораму, а мерку он
   // ставит тапом; потому и спрашивается тип указателя.
-  if (canvasMeasuring(state) && event.pointerType !== "touch") canvasMeasureHover(state, point, event.altKey);
+  if (canvasMeasuring(state) && event.pointerType !== "touch") canvasMeasureHover(state, point, gestureMeasureFree(event));
   // Черновик идёт за рукой — и кольцо магнита тоже, **ещё до первой вершины**
   // (таск 282): кольцо живёт у руки, а предпросмотра отрезка в эту минуту нет
   // вовсе. Без черновика это слушается только мыши, как и линейка выше: палец
@@ -5309,7 +5305,7 @@ function canvasPointerUp(event) {
   const scheme = canvasScheme(state);
   const plan = screenToPlan(point, scheme, canvasViewOf(state));
   if (drag.kind === "measure") {
-    canvasMeasureClick(plan, point, event.altKey);
+    canvasMeasureClick(plan, point, gestureMeasureFree(event));
     return;
   }
   if (drag.kind === "scale") {
@@ -5652,17 +5648,24 @@ function canvasKeyDown(event) {
     if (state.mode !== "select") canvasApi.setState({ mode: "select" });
     return;
   }
-  if (event.key === "Backspace" && canvasDraft) {
+  if (canvasDraft && (event.key === "Enter" || event.key === "Backspace")) {
+    if (event.key === "Enter" && (canvasDraft.kind === "scale" || event.target?.closest?.("button, a, summary, [role=button]"))) return;
+    if (canvasMeasuring(state) || !canvasEditAllowed(state)) return;
     event.preventDefault();
-    canvasDraft.points.pop();
-    if (canvasDraft.points.length === 0) canvasDraft = null;
-    // Убрали вершину — прежняя пометка магнита и прежние направляющие
-    // относились к прежнему отрезку.
+    const room = canvasDraft.kind === "room";
+    const step = gestureDraftStep(canvasDraft, event.key, {
+      closed: room,
+      minimum: room ? OUTLINE_MIN_POINTS : 2,
+      resnap: (points, cursor) => canvasDraftSnap(cursor, event.altKey, { points }),
+    });
+    if (step.result === "short") canvasApi.notify(room ? strings.canvas.outlineTooShort : strings.canvas.lineTooShort);
+    else if (step.result === "close") canvasOutlineFinish();
+    else if (step.result === "finish") canvasLineFinish(false, canvasDraft.typeId);
     else {
-      canvasDraft.snapped = false;
-      canvasDraft.guides = [];
+      canvasDraft = step.draft;
+      canvasSnapCornerSet(canvasDraft?.snap?.corner || null);
+      canvasRedraw();
     }
-    canvasRedraw();
     return;
   }
   if ((event.key === "Delete" || event.key === "Backspace") && state.selectedMarkIds.length > 0) {

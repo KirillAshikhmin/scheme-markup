@@ -34,3 +34,51 @@ test("zoom never gets stuck at a stored orbit distance",()=>{
   const next=call("volumeNavigationZoom",current,2);
   assert.ok(next.eye.x>current.eye.x);
 });
+
+test("Обзор и Кабели сохраняют высоту в подвале при зуме и ограничивают полёт полом дома", () => {
+  const scene = { stackMm: { bottomMm: -3000 }, groundMm: 0 };
+  const basement = { ...camera(), eye: { x: 0, y: 0, z: -1000 } };
+  const zoomed = call("volumeNavigationZoom", basement, 1.1, scene);
+  assert.equal(zoomed.eye.z, -1000);
+  assert.ok(zoomed.eye.x > 0);
+  const dive = { forward: 0, side: 0, scale: 0, speed: 5000, lift: -1 };
+  assert.equal(call("volumeNavigationFly", zoomed, dive, scene).eye.z, -3000);
+  assert.equal(call("volumeNavigationFly", zoomed, dive, {groundMm:-2000}).eye.z, -2000);
+});
+
+test("клавиши и джойстик складываются, диагональ нормируется, полшага остаётся полушагом", () => {
+  const step = (...args) => call("volumeNavigationInput", ...args);
+  const base = step(new Set(["KeyW"]), null, .1, camera());
+  const combined = step(new Map([["KeyW", 1], ["ArrowLeft", 2]]), {forward:0,side:1,run:true}, .1, camera());
+  assert.equal(combined.spin, -.1 * 2.2);
+  assert.equal(combined.speed, base.speed * 2);
+  assert.ok(Math.abs(combined.scale * Math.SQRT2 - combined.speed) < 1e-8);
+  assert.equal(step(new Set(), {forward:.5, side:0}, .1, camera()).scale, base.speed);
+  assert.equal(step(new Set(["ControlLeft"]), null, .1, camera()).lift, -1);
+  assert.equal(step(new Set(["Space"]), null, .1, camera()).lift, 1);
+});
+
+for (const first of [1,2]) test("после щипка нет выбора при отпускании первым пальца "+first, () => {
+  const touches = call("volumeNavigationTouches", 10);
+  touches.down(1, {x: 100, y: 100});
+  touches.down(2, {x: 200, y: 100});
+  const move = touches.move(2, {x: 220, y: 100});
+  assert.equal(move.factor, 1.2);
+  assert.equal(move.panX, 10);
+  assert.equal(touches.up(first).tap, false);
+  assert.equal(touches.up(3-first).tap, false);
+  assert.equal(touches.up(first), null);
+  touches.down(3, {x: 0, y: 0});
+  assert.equal(touches.up(3).tap, true);
+});
+
+test("одиночное движение после порога поворачивает на весь путь, отмена не выбирает", () => {
+  const touches = call("volumeNavigationTouches",10);
+  touches.down(1, {x:10,y:15});
+  assert.equal(touches.move(1,{x:11,y:16}).kind, "pending");
+  assert.deepEqual(touches.move(1,{x:30,y:0}), {kind:"look",dx:20,dy:-15});
+  assert.equal(touches.up(1).tap, false);
+  touches.down(2, {x:0,y:0});
+  touches.clear();
+  assert.equal(touches.up(2),null);
+});

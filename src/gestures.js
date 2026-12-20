@@ -255,3 +255,34 @@ export function gestureDraftEnd(screenPoints, at, radiusPx) {
   if (hit === "first" && points.length >= GESTURE_CLOSE_MIN) return "close";
   return "finish";
 }
+
+/** Обе привычные комбинации отключают привязку только у линейки. */
+export function gestureMeasureFree(event) {
+  return Boolean(event.altKey || event.ctrlKey || event.metaKey);
+}
+
+/** Шаг черновика без изменения объекта. Enter оставляет короткий черновик
+ * на поле, а при смене инструмента (settle) поверхность сообщает о сбросе.
+ * Вершины остаются в единицах поля. После удаления пересчитываем привязку
+ * относительно новой последней точки, не используя старые направляющие. */
+export function gestureDraftStep(draft, action, {
+  snap, resnap, closed = false, minimum = closed ? GESTURE_CLOSE_MIN : 2, autoFinish = true,
+} = {}) {
+  const cancel = { draft: null, result: "cancel" };
+  if (!draft || action === "Escape") return cancel;
+  if (action === "Enter" || action === "settle") {
+    const short = draft.points.length < minimum;
+    if (action === "settle" && (short || !autoFinish)) return cancel;
+    return { draft, result: short ? "short" : closed ? "close" : "finish" };
+  }
+  if (action !== "add" && action !== "Backspace") return { draft, result: "none" };
+  const points = action === "add" ? [...draft.points, snap.point] : draft.points.slice(0, -1);
+  if (!points.length) return cancel;
+  const aim = action === "add"
+    ? { point: snap.point, corner: snap.corner, snapped: false, guides: [] }
+    : resnap?.(points, draft.cursor) ?? { point: draft.cursor };
+  return {
+    result: "change",
+    draft: { ...draft, points, cursor: aim.point, snap: aim, snapped: Boolean(aim.snapped), guides: aim.guides || [] },
+  };
+}

@@ -228,7 +228,7 @@ import {
   measureEnds,
   measureKeyOf,
 } from "../measure.js";
-import { GESTURE_CLOSE_MIN, gestureDraftClick, gestureDraftEnd } from "../gestures.js";
+import { GESTURE_CLOSE_MIN, gestureDraftClick, gestureDraftEnd, gestureDraftStep, gestureMeasureFree } from "../gestures.js";
 import { createPlanNav } from "../planNav.js";
 import {
   DRAWING_ACTIVE,
@@ -1300,9 +1300,9 @@ export function workshopRectFromContour(pointsMm) {
  */
 export function workshopDraftFate(tool, way, pointsMm) {
   const points = workshopDistinct(pointsMm);
-  if (tool === "walls") return points.length >= 2 ? { finish: "chain" } : { drop: "short" };
-  if (tool === "objects" && way === "polyline") {
-    return points.length >= 2 ? { finish: "band" } : { drop: "short" };
+  if (tool === "walls" || (tool === "objects" && way === "polyline")) {
+    return gestureDraftStep({ points }, "settle").draft
+      ? { finish: tool === "walls" ? "chain" : "band" } : { drop: "short" };
   }
   if (tool === "objects" && way === "contour") {
     return workshopRectFromContour(points) ? { finish: "contour" } : { drop: "flat" };
@@ -3013,8 +3013,8 @@ function createWorkshop({ api, hosts }) {
     return planToScreen(pointMm, WORKSHOP_UNIT, view);
   }
 
-  function snapOf(pointMm, free) {
-    return workshopSnapMm(draft ? draft.points : [], pointMm, view, {
+  function snapOf(pointMm, free, points = draft?.points || []) {
+    return workshopSnapMm(points, pointMm, view, {
       free,
       lineSnap: (tool === "walls" || getState().mode === "room") && !anchorPick,
       gridMm: gridMm(),
@@ -3067,7 +3067,7 @@ function createWorkshop({ api, hosts }) {
   function measureClick(event) {
     const key = measureKey();
     if (!key) return;
-    const snap = measureSnapMm(mmOf(event), event.altKey);
+    const snap = measureSnapMm(mmOf(event), gestureMeasureFree(event));
     markCorner(snap.corner);
     measureAdd("drawing", key, snap.point);
     redraw();
@@ -3077,7 +3077,7 @@ function createWorkshop({ api, hosts }) {
   function measureHover(event) {
     const key = measureKey();
     if (!key) return;
-    const snap = onField(event) ? measureSnapMm(mmOf(event), event.altKey) : null;
+    const snap = onField(event) ? measureSnapMm(mmOf(event), gestureMeasureFree(event)) : null;
     // Кольцо магнита просит кадр само: угол под рукой меняется и до первого
     // клика, когда у мерки второго конца ещё нет и кадра она не просит.
     const moved = markCorner(snap ? snap.corner : null);
@@ -3697,7 +3697,7 @@ function createWorkshop({ api, hosts }) {
       }
       const last = draftNow.points[draftNow.points.length - 1];
       if (!last || last.x !== snap.point.x || last.y !== snap.point.y) {
-        slopeMode = { ...slopeMode, draft: { points: [...draftNow.points, snap.point], cursor: snap.point } };
+        slopeMode = { ...slopeMode, draft: gestureDraftStep(draftNow, "add", { snap }).draft };
       }
       redraw();
       return;
@@ -4902,14 +4902,13 @@ function createWorkshop({ api, hosts }) {
     // вершину, наоборот, нужен: кольцо он замыкает повтором точки, отметки
     // «замкнуто» у него нет.
     if (kind === "first" && (getState().mode === "room" || (workshopObjectWay === "contour" && tool === "objects"))) return;
-    draft.points.push(snap.point);
-    draft.cursor = snap.point;
-    draft.snap = snap;
+    draft = gestureDraftStep(draft, "add", { snap }).draft;
     paint();
   }
 
   stage.addEventListener("dblclick", (event) => {
     event.preventDefault();
+    if (measuring()) return;
     if (getState().mode === "room") {
       if (draft && gestureDraftEnd(draft.points.map(screenOf), pointOf(event), WORKSHOP_VERTEX_PX) === "close") finishRoomDraft();
       return;
@@ -5549,7 +5548,7 @@ function createWorkshop({ api, hosts }) {
       if (["room", CANVAS_MODE_ROOM_TRACE].includes(getState().mode) && !measuring()) {
         event.preventDefault();
         event.stopPropagation();
-        if (draft && draft.points.length) { draft = null; redraw(); }
+        if (draft && draft.points.length) { draft = gestureDraftStep(draft, "Escape").draft; markCorner(null); redraw(); }
         else setState({ mode: "select" });
         return;
       }
@@ -5597,7 +5596,8 @@ function createWorkshop({ api, hosts }) {
         anchorPick = null;
         sync();
       } else if (step === "draft") {
-        draft = null;
+        draft = gestureDraftStep(draft, "Escape").draft;
+        markCorner(null);
         sync();
       } else if (step === "selection") {
         select(null);
@@ -5607,36 +5607,29 @@ function createWorkshop({ api, hosts }) {
       }
       return;
     }
-    if (event.key === "Enter" && slopeMode && slopeMode.draft && !uiFieldTarget(event.target)) {
-      event.preventDefault();
-      finishSlopeDraft();
-      return;
-    }
-    if (event.key === "Enter" && draft) {
+    const current = slopeMode?.draft || draft;
+    if (current && !measuring() && (event.key === "Enter" || event.key === "Backspace")) {
+      if (event.key === "Enter" && event.target?.closest?.("button, a, summary, [role=button]")) return;
       event.preventDefault();
       event.stopPropagation();
-      // У контура «закончить» может значить только «замкнуть»: незамкнутый
-      // контур объектом не становится (G193), и Enter его замыкает, а не
-      // оставляет полосой.
-      if (getState().mode === "room") finishRoomDraft();
+      const closed = Boolean(slopeMode?.draft) || getState().mode === "room" || (workshopObjectWay === "contour" && tool === "objects");
+      const step = gestureDraftStep(current, event.key, {
+        closed,
+        resnap: (points, cursor) => slopeMode?.draft
+          ? { point: cursor } : snapOf(cursor, event.altKey, points),
+      });
+      if (event.key === "Backspace") {
+        if (slopeMode?.draft) slopeMode = { ...slopeMode, draft: step.draft };
+        else draft = step.draft;
+        markCorner(step.draft?.snap?.corner || null);
+        sync();
+      } else if (step.result === "short") {
+        notify(closed ? strings.workshop.draftMoreClosed : strings.workshop.draftMore);
+      } else if (slopeMode?.draft) finishSlopeDraft();
+      else if (getState().mode === "room") finishRoomDraft();
       else if (workshopObjectWay === "contour" && tool === "objects") finishContour();
       else if (tool === "objects") finishBand();
       else finishChain();
-      return;
-    }
-    if (event.key === "Backspace" && draft) {
-      event.preventDefault();
-      event.stopPropagation();
-      draft.points.pop();
-      if (draft.points.length === 0) draft = null;
-      // Убрали вершину — градус и направляющие относились к прежнему отрезку и
-      // врали бы про новый. Пересчитываются от новой последней вершины, ровно
-      // как чистит их холст.
-      else {
-        draft.snap = snapOf(draft.cursor, event.altKey);
-        draft.cursor = draft.snap.point;
-      }
-      paint();
       return;
     }
     // Четверть оборота с клавиатуры (таск 164): рука остаётся на мыши, а вещь

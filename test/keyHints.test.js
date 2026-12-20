@@ -78,26 +78,8 @@ test("Enter назван везде, где заканчивает начато�
   for (const hint of [strings.workshop.hint, strings.workshop.hintBand, strings.workshop.hintContour]) {
     assert.match(hint, /Enter/, "занятие кончается Enter, а в подсказке его нет");
   }
-  // Проверяем по исходнику, что ветка и правда одна и правда на троих.
-  const text = read(join("panels", "workshop.js"));
-  const at = text.indexOf('event.key === "Enter" && draft');
-  assert.ok(at > 0, "Enter в чертеже больше не кончает черновик — подсказки врут");
-  const branch = text.slice(at, at + 700);
-  for (const name of ["finishContour()", "finishBand()", "finishChain()"]) {
-    assert.ok(branch.includes(name), "Enter больше не кончает " + name);
-  }
-});
-
-test("на плане Enter не назван — потому что его там нет", () => {
-  // Это **не** недосмотр и не расхождение слов: ломаная плана кончается
-  // двойным кликом, ветки Enter у холста нет вовсе. Назови его в подсказке —
-  // и подсказка начнёт врать. Разница поверхностей здесь настоящая, и свести
-  // её словами нельзя; свести её поведением — отдельное решение, не это.
-  const text = read("canvas.js");
-  const down = text.slice(text.indexOf("function canvasKeyDown"), text.indexOf("function canvasKeyUp"));
-  assert.ok(!down.includes('"Enter"'), "на плане появился Enter — теперь его надо назвать в подсказках");
   for (const hint of [strings.canvas.hintLine, strings.canvas.hintRoom]) {
-    assert.ok(!/Enter/.test(hint), "подсказка плана обещает Enter, которого у холста нет");
+    assert.match(hint, /Enter/);
     assert.match(hint, /Двойной клик|двойной клик/, "чем же кончается ломаная");
   }
 });

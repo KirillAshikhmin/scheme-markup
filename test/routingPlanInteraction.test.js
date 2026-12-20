@@ -1,0 +1,88 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as panel from "../src/panels/routing.js";
+
+const bounds = {x:0, y:0, width:800, height:400};
+const view = {zoom:1, offsetX:0, offsetY:0};
+const measure = value => value === "WW" ? 30 : 10;
+const node = (id, x, label = "ii") =>
+  ({id, label, schemeId:"s", kind:"junction", position:{xMm:x, yMm:160}});
+
+test("вошедшая в кадр подпись появляется при сдвиге, прежняя едет со своей точкой", () => {
+  const cache = panel.routingLabelCache();
+  const project = {};
+  const entries = cache.world(project, "s", [node("a",620),node("b",900)]);
+  const initial = cache.place(entries, view, {bounds, measure});
+  assert.ok(initial[0].box);
+  assert.equal(initial[1].box, null);
+  const moved = cache.place(entries, {...view,offsetX:-500}, {bounds, measure});
+  assert.equal(moved[0].box.x,initial[0].box.x-500);
+  assert.equal(moved[1].point.x,400);
+  assert.ok(moved[1].box);
+  assert.equal(panel.routingLabelHit(moved, moved[1].point).key,"node:b");
+  assert.equal(panel.routingLabelHit(moved, moved[1].box).key,"node:b");
+  assert.equal(panel.routingLabelHit(moved, {x:900,y:160}),null);
+});
+
+test("новая редакция с той же длиной текста и новой точкой заново измеряет подпись", () => {
+  const cache = panel.routingLabelCache();
+  const entries = cache.world({}, "s", [node("a",280)]);
+  const before = cache.place(entries,view,{bounds,measure})[0];
+  const next = cache.world({}, "s", [node("a",340,"WW")]);
+  const after = cache.place(next,view,{bounds,measure})[0];
+  assert.ok(after.box.width > before.box.width);
+  assert.equal(after.point.x,340);
+  const edge = cache.place(next,{...view,offsetX:455},{bounds,measure})[0];
+  assert.ok(edge.box && edge.box.x + edge.box.width <= 800);
+});
+
+test("при повторной отрисовке холст сохраняет буфер, смена плотности меняет размеры", () => {
+  const resized = [];
+  const canvas = new Proxy({ width:800, height:400 }, {
+    set(target, key, value) { resized.push(key); target[key] = value; return true; },
+  });
+  panel.routingCanvasSize(canvas, 800, 400, 1);
+  assert.deepEqual(resized, []);
+  panel.routingCanvasSize(canvas, 800, 400, 2);
+  assert.deepEqual([canvas.width,canvas.height],[1600,800]);
+  panel.routingCanvasSize(canvas, 800, 405, 2);
+  assert.deepEqual(resized,["width","height","height"]);
+});
+
+test("нулевые правый и нижний края не растягивают план, панели остаются за его пределами", () => {
+  const canvas = {left:20,top:50,right:820,bottom:750,width:800,height:700};
+  const top = [{left:32,top:58,right:160,bottom:112}];
+  const dock = {left:32,right:810,top:610,bottom:735};
+  const pane = {left:32,right:810,top:355,bottom:600};
+  const side = {left:820,right:940,top:50,bottom:750};
+  const full = panel.routingPlanArea(canvas, top, [side,dock]);
+  const partial = panel.routingPlanArea(canvas, top, [pane,dock]);
+  const drawing = {minX:-4000,minY:-4000,maxX:0,maxY:0};
+  const open = panel.routingFitView(drawing, [], partial);
+  const hidden = panel.routingFitView(drawing, [], full);
+  assert.ok(hidden.zoom > open.zoom);
+  assert.ok(open.offsetY < 305 && hidden.offsetY < 560);
+  assert.ok(open.offsetY - 4000 * open.zoom > 62);
+  assert.equal((open.offsetX - 2000 * open.zoom),400);
+  const extended = panel.routingFitView(drawing, [{x:10000,y:12000}], partial);
+  assert.ok(extended.offsetY + 12000 * extended.zoom < 305);
+  assert.ok(extended.offsetX + 10000 * extended.zoom < 800);
+});
+
+test("точка линейки у угла стены совпадает с фиксацией, три модификатора сохраняют свободный ввод", () => {
+  const project = {walls:[{id:"w",schemeId:"s",aMm:{x:100,y:100},bMm:{x:600,y:100}}]};
+  const cursor = {x:104,y:101};
+  const aim = event => panel.routingMeasurePoint(project,"s",cursor,view,event);
+  assert.deepEqual(aim({type:"pointermove"}),{x:100,y:100});
+  assert.deepEqual(aim({type:"pointerup"}),{x:100,y:100});
+  for (const modifier of ["altKey","ctrlKey","metaKey"]) {
+    assert.deepEqual(aim({type:"pointermove",[modifier]:true}),cursor);
+    assert.deepEqual(aim({type:"pointerup",[modifier]:true}),cursor);
+  }
+});
+
+test("с кабеля доступны все его линии ровно по одному разу, включая несколько ролей одной линии", () => {
+  const lines = [{id:"1",label:"A"},{id:"2",label:"B"},{id:"3",label:"C"}];
+  const cable = {roles:[{lineId:"1"},{lineId:"3"},{lineId:"1"}]};
+  assert.deepEqual(panel.routingCableLines(lines,cable),[lines[0],lines[2]]);
+});
