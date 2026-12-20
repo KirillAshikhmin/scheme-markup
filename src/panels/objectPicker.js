@@ -299,7 +299,7 @@ export function createObjectTiles(options = {}) {
     const groups = groupsOf(search.value, { key });
     browser.setEntries(groups.flatMap((group) => group.entries.map((entry) => ({ id: entry.key, name: entry.name }))), search.value);
     const width = typeof window === "undefined" ? 0 : window.innerWidth;
-    columns = pickerLayout(groups, objectPickerColumnLimit(width), objectPickerWeight);
+    columns = pickerLayout(groups, objectPickerColumnLimit(width), objectPickerWeight, { balance: !search.value.trim() });
     box.replaceChildren(
       ...columns.map((column) => uiEl("div", { class: "picker__column" }, column.map(categoryBlock))),
     );

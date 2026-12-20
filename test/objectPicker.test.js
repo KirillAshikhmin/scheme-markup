@@ -31,7 +31,25 @@ import { OBJECT_CATEGORIES, objectCatalogEntry, objectCatalogKeys } from "../src
 import { strings } from "../src/strings.js";
 
 const keysOf = (groups) => groups.flatMap((group) => group.entries.map((entry) => entry.key));
-const layout = (groups, limit = 3) => pickerLayout(groups, limit, objectPickerWeight);
+const layout = (groups, limit = 3) => pickerLayout(groups, limit, objectPickerWeight, { balance: true });
+
+test("короткие категории заполняют колонки, а Транспорт не стоит один", () => {
+  const groups = objectPickerGroups("");
+  const before = groups.map(group => ({ ...group, entries: [...group.entries] }));
+  for (const limit of [2, 3, 4]) {
+    const columns = layout(groups, limit);
+    assert.equal(columns.length, limit);
+    assert.deepEqual([...keysOf(columns.flat())].sort(), [...keysOf(groups)].sort());
+    const transport = columns.find(column => column.some(group => group.category === "transport"));
+    assert.ok(transport.length > 1, "автомобиль снова занял отдельную колонку");
+    const heights = columns.map(column => column.reduce((sum, group) => sum + objectPickerWeight(group), 0));
+    assert.ok(Math.max(...heights) - Math.min(...heights) <= 3, "колонки несбалансированы: " + heights);
+  }
+  assert.deepEqual(groups, before, "исходный каталог не переставляем и не меняем");
+  assert.deepEqual(layout(groups, 1), [groups], "на узком экране порядок каталога сохраняется");
+  assert.deepEqual(layout([], 4), []);
+  assert.deepEqual(layout(groups.slice(-1), 4), [groups.slice(-1)]);
+});
 
 test("в окне стоит весь каталог сразу — ни одной вещи не потеряно", () => {
   const groups = objectPickerGroups("");
