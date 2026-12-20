@@ -197,10 +197,24 @@ function pickerFill(groups, height, weightOf) {
 // зияла пустая половина окна. Здесь колонка набивается подряд до высоты самой
 // длинной категории: пустых мест между категориями не остаётся, а колонок
 // выходит ровно столько, сколько понадобилось, — не больше `limit`.
-export function pickerLayout(groups, limit = PICKER_MAX_COLUMNS, weightOf = pickerWeight) {
+// balance разрешает переставить категории по высоте: крупные идут первыми,
+// короткие занимают самую свободную колонку. Каталог объектов использует это,
+// чтобы единственный автомобиль не держал отдельный пустой столбец. По
+// умолчанию порядок категорий прежний — справочник типов не переставляем.
+export function pickerLayout(groups, limit = PICKER_MAX_COLUMNS, weightOf = pickerWeight, { balance = false } = {}) {
   const list = Array.isArray(groups) ? groups.filter(Boolean) : [];
   if (list.length === 0) return [];
   const cap = Math.max(1, Math.floor(Number(limit)) || 1);
+  if (balance && cap > 1) {
+    const columns = Array.from({ length: Math.min(cap, list.length) }, () => []);
+    const heights = columns.map(() => 0);
+    for (const group of [...list].sort((a, b) => weightOf(b) - weightOf(a))) {
+      const target = heights.indexOf(Math.min(...heights));
+      columns[target].push(group);
+      heights[target] += weightOf(group);
+    }
+    return columns;
+  }
   const total = list.reduce((sum, group) => sum + weightOf(group), 0);
   let height = Math.max(...list.map(weightOf));
   let columns = pickerFill(list, height, weightOf);
