@@ -6001,22 +6001,81 @@ width: 2px;
 height: 12px;
 background: linear-gradient(to bottom, #fff 0 4px, transparent 4px 8px, #fff 8px 12px);
 }
-.volume__fps {
+.volume__stage {
+--volume-fps-line: 17px;
+--volume-fps-padding: 6px;
+--volume-fps-height: calc(4 * var(--volume-fps-line) + 2 * var(--volume-fps-padding) + 2px);
+--volume-corner-step: calc(var(--canvas-corner-size) + var(--canvas-corner-gap));
+}
+.volume__stage:has(.volume__clock--touch) {
+--volume-fps-line: 15px;
+--volume-fps-padding: 3px;
+}
+.volume__stage .canvas-hint:not(.is-collapsed) {
+max-height: max(42px, calc(100% - var(--volume-fps-height) - var(--volume-fps-bottom, var(--canvas-corner-edge)) - var(--canvas-corner-edge) - var(--canvas-corner-gap) - var(--volume-plate-shift, 0px)));
+}
+#app.is-mobile .volume__stage .canvas-hint {
+--volume-plate-shift: var(--volume-corner-step);
+}
+#app.is-mobile .volume__stage .canvas-hint--info,
+#app #canvas-area:has(.view-notes) .volume__stage .canvas-hint {
+--volume-plate-shift: calc(2 * var(--volume-corner-step) + var(--view-notes-h, 0px));
+}
+.volume__stage .canvas-hint__text {
+align-self: stretch;
+overflow-y: auto;
+overscroll-behavior: contain;
+touch-action: pan-y;
+}
+.volume__stage .canvas-hint__text.is-scrollable {
+cursor: auto;
+pointer-events: auto;
+}
+.volume__fpsPlate {
+--volume-fps-min: calc(var(--canvas-corner-edge) + var(--canvas-corner-size));
 position: absolute;
 left: var(--canvas-corner-edge);
-top: calc(var(--canvas-corner-edge) + 80px);
-max-width: calc(100% - 2 * var(--canvas-corner-edge));
-overflow: hidden;
-text-overflow: ellipsis;
-padding: 3px 6px;
-border-radius: 4px;
-background: rgba(13, 17, 23, 0.72);
-color: #7ee787;
-font: 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
-white-space: nowrap;
+top: calc(max(var(--volume-fps-min), var(--volume-fps-above, 0px)) + var(--canvas-corner-gap));
+width: min(248px, calc(100% - 2 * var(--canvas-corner-edge)));
+display: flex;
+align-items: flex-start;
+gap: var(--canvas-corner-gap);
 pointer-events: none;
-user-select: none;
 z-index: 5;
+}
+.volume__stage:has(.volume__paramsBtn:not([hidden])) .volume__fpsPlate {
+--volume-fps-min: calc(var(--canvas-corner-edge) + var(--canvas-corner-size) + var(--volume-corner-step));
+}
+#canvas-area:has(.view-notes) .volume__fpsPlate {
+--volume-fps-min: calc(var(--canvas-corner-edge) + 2 * var(--volume-corner-step) + var(--view-notes-h, 0px));
+}
+.volume__fpsBtn {
+position: static;
+flex: none;
+font-size: 10px;
+font-weight: 650;
+touch-action: none;
+}
+.volume__fpsBtn[aria-expanded="true"] {
+color: var(--accent);
+border-color: currentColor;
+}
+.volume__fps {
+flex: 1;
+min-width: 0;
+padding: var(--volume-fps-padding) 10px;
+border: 1px solid var(--canvas-line);
+border-radius: 6px;
+background: rgba(255, 255, 255, 0.92);
+color: #57606a;
+font-size: 12px;
+line-height: var(--volume-fps-line);
+font-variant-numeric: tabular-nums;
+white-space: pre-line;
+}
+.volume__fps::first-line {
+color: var(--canvas-text);
+font-weight: 600;
 }
 .volume__saved { display: grid; gap: 6px; min-width: 0; }
 .volume__savedRow { display: flex; align-items: center; gap: 4px; min-width: 0; }
@@ -8176,7 +8235,7 @@ max-height:min(44dvh,max(110px,calc(100dvh - var(--workspace-header-inset,160px)
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5244754;
+    var PAGE_BYTES = 5258529;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -12132,8 +12191,11 @@ pick:"Клик по стене чертежа открывает её развё
 },
 volume:{
 title:"Объём · {name}",
-fps:"{fps} к/с · интервал {interval} мс · JS {ms} мс, макс {max} · граней {polygons} · холст {w}×{h} ×{ratio}",
-fpsIdle:"кадров нет — поле ждёт движения · холст {w}×{h} ×{ratio}",
+fpsButton:"FPS",
+fpsExpand:"Показать FPS и параметры кадра",
+fpsCollapse:"Свернуть FPS и параметры кадра (Esc)",
+fps:"{fps} к/с · интервал {interval} мс\nJS {ms} мс · макс. {max} мс\nГраней {polygons}\nХолст {w} × {h} · ×{ratio}",
+fpsIdle:"Нет движения\nХолст {w} × {h} · ×{ratio}",
 titleFloor:"Объём · {name} · этаж {floor}",
 open:"Объём",
 openHint:"Пройти по этой схеме в объёме: стены с толщиной, пол, потолок, проёмы и объекты. Режим только смотрит — объект он не меняет.",
@@ -12447,7 +12509,7 @@ showCardHint:
 "выделение останется рамкой на самой вещи и строкой в списке. В «Схеме» и «Чертеже» карточка показывается как прежде.",
 showFps:"Показывать FPS",
 showFpsHint:
-"Темп кадров, время счёта кадра и число граней в углу «Объёма». Счётчик считает только уже нарисованные по событию кадры и не запускает отрисовку сам.",
+"Частота кадров, время расчёта, число граней и размер холста. Кнопка FPS в углу «Объёма» открывает и сворачивает эту же панель.",
 action:"Действие",
 actionHint:"Действие — то же, что клавиша E: открыть дверь или штору под прицелом, при запущенном доме — щёлкнуть устройство. Держите — долгое нажатие клавиши.",
 homeHint:
@@ -51040,14 +51102,22 @@ const VOLUME_NIGHT_RGB =[18,26,54];
 
 function volumeFaceNormal(points){
 if(!points || points.length < 3)return { x:0,y:0,z:1 };
-const[a,b,c]= points;
+const a = points[0];
+let x = 0,y = 0,z = 0;
+for(let i = 1;i + 1 < points.length;i += 1){
+const b = points[i];
+const c = points[i + 1];
 const ux = b.x - a.x;
 const uy = b.y - a.y;
 const uz = b.z - a.z;
 const vx = c.x - a.x;
 const vy = c.y - a.y;
 const vz = c.z - a.z;
-return volumeNormalize({ x:uy * vz - uz * vy,y:uz * vx - ux * vz,z:ux * vy - uy * vx });
+x += uy * vz - uz * vy;
+y += uz * vx - ux * vz;
+z += ux * vy - uy * vx;
+}
+return volumeNormalize({ x,y,z });
 }
 function volumeShade(normal){
 const dot = normal.x * VOLUME_LIGHT.x + normal.y * VOLUME_LIGHT.y + normal.z * VOLUME_LIGHT.z;
@@ -51580,8 +51650,12 @@ const a = points[index];
 const b = points[(index + 1)% points.length];
 const sa = volumePointSide(plane,a);
 const sb = volumePointSide(plane,b);
+const tangent = sa === 0 && sb !== 0 && volumePointSide(plane,points[(index + points.length - 1)% points.length])=== sb;
+if(tangent)(sb > 0 ? front:back).push(a);
+else {
 if(sa >= 0)front.push(a);
 if(sa <= 0)back.push(a);
+}
 if(sa * sb < 0){
 const da = plane.x * a.x + plane.y * a.y + plane.z * a.z - plane.d;
 const db = plane.x * b.x + plane.y * b.y + plane.z * b.z - plane.d;
@@ -51596,6 +51670,44 @@ return {
 front:front.length >= 3 ? { ...face,p:front }:null,
 back:back.length >= 3 ? { ...face,p:back }:null,
 };
+}
+function volumeOrderAppendHalf(face,plane,out){
+if(!face)return;
+const { p,n } = face;
+const count = p.length;
+if(count < 6){ out.push(face);return;}
+const ends =[];
+for(let i = 0;i < count;i += 1){
+if(volumePointSide(plane,p[i])!== 0)continue;
+const start = volumePointSide(plane,p[(i + count - 1)% count])=== 0;
+const end = volumePointSide(plane,p[(i + 1)% count])=== 0;
+if(start !== end)ends.push({ i,start });
+}
+if(ends.length < 4){ out.push(face);return;}
+const x = n.y * plane.z - n.z * plane.y;
+const y = n.z * plane.x - n.x * plane.z;
+const z = n.x * plane.y - n.y * plane.x;
+const along = i => x * p[i].x + y * p[i].y + z * p[i].z;
+ends.sort((a,b)=> along(a.i)- along(b.i));
+const links = new Map();
+for(let k = 0;k < ends.length;k += 2){
+const a = ends[k],b = ends[k + 1];
+if(!b || a.start === b.start){ out.push(face);return;}
+if(a.start)links.set(b.i,a.i);
+else links.set(a.i,b.i);
+}
+while(links.size){
+const first = links.values().next().value;
+const points =[];
+let i = first;
+do {
+points.push(p[i]);
+const next = links.get(i);
+if(next !== undefined)links.delete(i);
+i = next === undefined ?(i + 1)% count:next;
+} while(i !== first);
+if(points.length >= 3)out.push({ ...face,p:points });
+}
 }
 function volumeOrderTree(faces,cuts = null,slot = null){
 const statics =[];
@@ -51648,8 +51760,8 @@ else if(side === 1)front.push(face);
 else if(side === -1)back.push(face);
 else {
 const cut = volumeSplitFace(face,job.node.plane,cuts);
-if(cut.front)front.push(cut.front);
-if(cut.back)back.push(cut.back);
+volumeOrderAppendHalf(cut.front,job.node.plane,front);
+volumeOrderAppendHalf(cut.back,job.node.plane,back);
 }
 }
 const next = {
@@ -51727,8 +51839,8 @@ back.push(item);
 continue;
 }
 const cut = volumeSplitFace(item,plane,cuts);
-if(cut.front)front.push(cut.front);
-if(cut.back)back.push(cut.back);
+volumeOrderAppendHalf(cut.front,plane,front);
+volumeOrderAppendHalf(cut.back,plane,back);
 }
 return { node:{ plane,same,front:null,back:null,count:0 },front,back };
 }
@@ -62953,6 +63065,134 @@ const floors = geometry.floors.filter(f=>Number.isFinite(f.datum?.baseMm)&& sche
 return floors.length>1 && floors.some(f=>f.current)? {floors}:null;
 }
 
+const SEAM_COS = Math.cos(VOLUME_WALL_SAME_DEG * Math.PI / 180);
+const SEAM_EPS = 1e-6;
+function seamEdge(a,b){
+const length = Math.hypot(b.x - a.x,b.y - a.y);
+if(length < SEAM_EPS)return null;
+const x =(b.x - a.x)/ length,y =(b.y - a.y)/ length;
+return {
+a,b,length,
+along:p =>(p.x - a.x)* x +(p.y - a.y)* y,
+across:p =>(p.x - a.x)* y -(p.y - a.y)* x,
+point:(t,d)=>({ x:a.x + x * t + y * d,y:a.y + y * t - x * d }),
+};
+}
+function seamRanges(edge,other,walls =[],reach = VOLUME_SUN_PROBE_MM){
+const start = edge.along(other.b),end = edge.along(other.a);
+if(end - start < other.length * SEAM_COS)return[];
+const from = Math.max(0,start),to = Math.min(edge.length,end);
+if(to - from < SEAM_EPS)return[];
+const d = edge.across(other.b);
+const slope =(edge.across(other.a)- d)/(end - start);
+const gap = t => d +(t - start)* slope;
+const min = Math.min(gap(from),gap(to)),max = Math.max(gap(from),gap(to));
+if(max < SEAM_EPS || min > reach + SEAM_EPS)return[];
+const ranges =[];
+function add(lo,hi,limit){
+if(Math.abs(slope)> 1e-12){
+const zero = start - d / slope,far = start +(limit - d)/ slope;
+lo = Math.max(lo,Math.min(zero,far));
+hi = Math.min(hi,Math.max(zero,far));
+}
+if(hi - lo < SEAM_EPS || gap((lo + hi)/ 2)> limit + SEAM_EPS)return;
+const line = fraction =>[lo,hi].map(t => edge.point(t,Math.max(0,gap(t))* fraction));
+ranges.push([line(0),line(0.5),line(1)]);
+}
+if(max > VOLUME_SUN_PROBE_MM + SEAM_EPS){
+for(const wall of walls){
+const width = Number(wall.thicknessMm);
+if(min > width + 2 * VOLUME_FLOOR_LAP)continue;
+const a = edge.along(wall.aMm),b = edge.along(wall.bMm);
+const lo = Math.max(from,Math.min(a,b)),hi = Math.min(to,Math.max(a,b));
+if(hi - lo < SEAM_EPS)continue;
+const da = edge.across(wall.aMm),db = edge.across(wall.bMm);
+if(Math.abs(a - b)< Math.hypot(a - b,da - db)* SEAM_COS)continue;
+const touches = t => {
+const axis = da +(db - da)*(t - a)/(b - a);
+return Math.max(Math.abs(axis),Math.abs(gap(t)- axis))<= width / 2 + VOLUME_FLOOR_LAP + SEAM_EPS;
+};
+if(touches(lo)&& touches(hi))add(lo,hi,width + 2 * VOLUME_FLOOR_LAP);
+}
+}
+if(min <= VOLUME_SUN_PROBE_MM + SEAM_EPS)add(from,to,VOLUME_SUN_PROBE_MM);
+return ranges;
+}
+function volumeRoomSeams(rooms,walls,flatCeilings,{ roofOff,storeyMm,wallHeights }){
+const result =[];
+const bodies = walls.map(wallBodyGeometry);
+const reach = Math.max(VOLUME_SUN_PROBE_MM,...bodies.map(w => Number(w.thicknessMm)+ 2 * VOLUME_FLOOR_LAP));
+const ends =[];
+function strip(owner,line,middle,floor,ceiling){
+const points = volumeClockwise([...line,middle[1],middle[0]]);
+const room = volumeRoomKey(owner);
+if(floor)result.push(volumePainted(volumeFace(points.map(p => volumeAt(p,0)),VOLUME_FLOOR_RGB,
+{ normal:{ x:0,y:0,z:1 },room }),owner.floorRgb,"floor"));
+if(ceiling)result.push(volumePainted(volumeFace(points.map(p => volumeAt(p,owner.heightMm)).reverse(),VOLUME_CEILING_RGB,
+{ normal:{ x:0,y:0,z:-1 },both:!roofOff,room }),owner.ceilingRgb,"ceiling"));
+}
+const edges = rooms.map(({ pointsMm })=> pointsMm.map((a,i)=> seamEdge(a,pointsMm[(i + 1)% pointsMm.length])).filter(Boolean));
+for(let i = 0;i < rooms.length;i++)for(let j = i + 1;j < rooms.length;j++){
+const a = rooms[i],b = rooms[j];
+const floor = a.hasFloor && b.hasFloor;
+const ceiling = flatCeilings.has(a)&& flatCeilings.has(b);
+if(!floor && !ceiling)continue;
+for(const edge of edges[i])for(const other of edges[j]){
+for(const[left,middle,right]of seamRanges(edge,other,bodies,reach)){
+strip(a,left,middle,floor,ceiling);
+strip(b,right,middle,floor,ceiling);
+for(const end of[seamEdge(left[0],right[0]),seamEdge(right[1],left[1])]){
+if(end)ends.push({ end,a,b,floor,ceiling:ceiling && a.heightMm === b.heightMm });
+}
+if(ceiling && a.heightMm !== b.heightMm && Math.max(a.heightMm,b.heightMm)<= storeyMm){
+const[p,q]= middle;
+const owner = a.heightMm > b.heightMm ? a:b;
+result.push(volumePainted(volumeFace([volumeAt(p,a.heightMm),volumeAt(q,a.heightMm),
+volumeAt(q,b.heightMm),volumeAt(p,b.heightMm)],VOLUME_CEILING_RGB,
+{ both:true,room:volumeRoomKey(owner)}),owner.ceilingRgb,"ceiling"));
+}
+}
+}
+}
+for(const[index,joint]of ends.entries()){
+function close(other,floor,ceiling){
+if(!floor && !ceiling)return;
+for(const[left,,right]of seamRanges(joint.end,other)){
+strip(joint.a,left,right,floor,ceiling);
+}
+}
+for(const[i,room]of rooms.entries()){
+if(joint.a === room || joint.b === room)continue;
+const ceiling = joint.ceiling && flatCeilings.has(room)&& joint.a.heightMm === room.heightMm;
+for(const edge of edges[i])close(edge,joint.floor && room.hasFloor,ceiling);
+}
+for(let k = 0;k < index;k++){
+const other = ends[k];
+close(other.end,joint.floor && other.floor,joint.ceiling && other.ceiling && joint.a.heightMm === other.a.heightMm);
+}
+}
+for(const wall of bodies){
+const v = wallVectors(wall);
+if(!v)continue;
+for(const sign of[-1,1]){
+const offset = Number(wall.thicknessMm)* sign / 2;
+const side = p =>({ x:Number(p.x)+ v.n.x * offset,y:Number(p.y)+ v.n.y * offset });
+const face = sign > 0 ? seamEdge(side(wall.aMm),side(wall.bMm)):seamEdge(side(wall.bMm),side(wall.aMm));
+if(!face)continue;
+for(const[i,room]of rooms.entries()){
+const ceiling = flatCeilings.has(room)&& wallHeights.get(wall.id)>= room.heightMm;
+if(!room.hasFloor && !ceiling)continue;
+for(const edge of edges[i]){
+for(const[near,,far]of seamRanges(face,edge)){
+strip(room,far,near,room.hasFloor,ceiling);
+}
+}
+}
+}
+}
+return result;
+}
+
 const FLOOR_SURFACE_AREA_MIN_MM2 = 1e-6;
 function floorSurfaceBounds(points){
 return {
@@ -62964,38 +63204,78 @@ function floorSurfaceOverlap(a,b){
 return Math.min(a.maxX,b.maxX)- Math.max(a.minX,b.minX)> 1e-6 &&
 Math.min(a.maxY,b.maxY)- Math.max(a.minY,b.minY)> 1e-6;
 }
-function volumeFloorSurfaceFaces(faces){
-const covered =[];
-const result =[];
-for(const face of faces){
-const z = face.p?.[0]?.z;
-if(face.line || face.thing || face.markId || face.layer === VOLUME_LAYER_BASE || !volumeIsFloor(face)||
-!(face.n?.z > 0.999999)|| !face.p?.every(point => Math.abs(point.z - z)< 1e-6)){
-result.push(face);
-continue;
-}
-const bounds = floorSurfaceBounds(face.p);
-const overlaps = covered.filter(item => Math.abs(item.z - z)< 1e-6 && floorSurfaceOverlap(bounds,item.bounds));
-const points = face.p.filter((point,index,list)=> {
-const previous = list[(index + list.length - 1)% list.length];
-return point.x !== previous.x || point.y !== previous.y;
+function floorSurfaceMask(polygon){
+const points = polygon.filter((point,index)=> {
+const previous = polygon[(index + polygon.length - 1)% polygon.length];
+return Math.hypot(point.x - previous.x,point.y - previous.y)> 1e-8;
 });
-const parts = slopeConvexParts(points,FLOOR_SURFACE_AREA_MIN_MM2);
+return { bounds:floorSurfaceBounds(points),parts:slopeConvexParts(points,FLOOR_SURFACE_AREA_MIN_MM2)};
+}
+function floorSurfaceCut(face,mask,covered){
 let pieces = null;
 let changed = false;
-for(const prior of overlaps){
-if(!pieces)pieces = parts.map(points =>({ points:points.map(point =>({ x:point.x,y:point.y,z }))}));
+const z = face.p[0].z;
+for(const prior of covered){
+if(!floorSurfaceOverlap(mask.bounds,prior.bounds))continue;
+if(!pieces)pieces = mask.parts.map(points =>({ points:points.map(({ x,y })=>({ x,y,z }))}));
 for(const cut of prior.parts){
 const clipped = slopePiecesCut(pieces,cut,FLOOR_SURFACE_AREA_MIN_MM2);
 if(clipped.cut.length){ changed = true;pieces = clipped.pieces;}
-if(!pieces.length)break;
+if(!pieces.length)return[];
 }
-if(!pieces.length)break;
 }
-if(changed)for(const piece of pieces)result.push({ ...face,p:piece.points });
-else result.push(face);
-covered.push({ z,bounds,parts });
+if(!changed)return[face];
+return pieces.map(({ points })=>({ ...face,p:face.n.z < 0 ? points.reverse():points }));
 }
+function volumeFloorSurfaceFaces(faces,{ seams =[],rooms =[],voids,capMm } = {}){
+const covered = new Map();
+const caps = new Map();
+const result =[];
+const holes =(voids ||[]).map(floorSurfaceMask);
+const outlines = seams.length ? rooms.map(room => floorSurfaceMask(room.pointsMm)):[];
+const tops = new Map();
+for(const face of faces){
+if(face.line || face.thing || face.markId || !volumeIsWall(face)|| !(face.n.z > 0.999999))continue;
+const z = face.p[0].z;
+if(!face.p.every(point => Math.abs(point.z - z)< 1e-6))continue;
+if(!caps.has(z))caps.set(z,[]);
+const mask = floorSurfaceMask(face.p);
+tops.set(face,floorSurfaceCut(face,mask,caps.get(z)));
+caps.get(z).push(mask);
+}
+function add(face,seam){
+if(tops.has(face)){
+result.push(...tops.get(face));
+return;
+}
+if(face.line || face.thing || face.markId || face.layer === VOLUME_LAYER_BASE || !face.p?.length){
+result.push(face);
+return;
+}
+const z = face.p[0].z;
+const floor = face.n.z > 0.999999 && volumeIsFloor(face);
+const ceiling = face.n.z < -0.999999 && volumeIsCeiling(face);
+if(!(floor || ceiling)|| !face.p.every(point => Math.abs(point.z - z)< 1e-6)){
+result.push(face);
+return;
+}
+const mask = floorSurfaceMask(face.p);
+const key =(floor ? "floor":"ceiling")+ z;
+if(!covered.has(key)){
+const cutVoid = ceiling && capMm > VOLUME_SLAB_MM && Math.abs(z -(capMm - VOLUME_SLAB_MM))<= VOLUME_PLANE_EPS_MM;
+covered.set(key,[...(cutVoid ? holes:[]),...(ceiling ? caps.get(z)||[]:[])]);
+}
+const prior = covered.get(key);
+const cuts = seam ?[...prior,...outlines]:prior;
+const parts = floorSurfaceCut(face,mask,cuts);
+result.push(...parts);
+if(parts.length)prior.push(mask);
+if(seam && floor)for(const part of parts){
+for(const slab of volumeSlabFaces(part.p,z))add(slab,false);
+}
+}
+for(const face of faces)add(face,false);
+for(const face of seams)add(face,true);
 return result;
 }
 
@@ -63459,6 +63739,7 @@ ceilingMm:schemeHeight.mm,
 };
 if(lifted)landMm = outline.rect;
 }
+const flatCeilings = new Set();
 for(const room of rooms){
 if(room.hasFloor){
 faces.push(
@@ -63473,7 +63754,8 @@ room.floorRgb,
 );
 volumeSlabFaces(room.pointsMm,0,faces);
 }
-if(volumeCeilingUnderVoid(room,options.voids,options.capMm,options.roofVoids))continue;
+const inSlab = Math.abs(room.heightMm -(options.capMm - VOLUME_SLAB_MM))<= VOLUME_PLANE_EPS_MM;
+if((!inSlab || room.slopes)&& volumeCeilingUnderVoid(room,options.voids,options.capMm,options.roofVoids))continue;
 if(room.hasCeiling === false)continue;
 if(room.slopes){
 let pieces = slopeCeilingPieces(room.pointsMm,room.slopes,room.heightMm);
@@ -63536,6 +63818,7 @@ room.ceilingRgb,
 }
 continue;
 }
+flatCeilings.add(room);
 faces.push(
 volumePainted(
 volumeFace(
@@ -63731,7 +64014,8 @@ if(rooms.length > 0)volumeTagRoom(faces,markFrom,where,volumeMarkProbe(place));
 volumeTagThing(faces,markFrom);
 if(!place.warmFloor &&(markImages || !place.model))volumeMarkViewLines(place,faces);
 }
-faces = volumeFloorSurfaceFaces(faces);
+const seams = volumeRoomSeams(rooms,walls,flatCeilings,{ roofOff:options.roofOff === true,storeyMm:schemeHeight.mm,wallHeights });
+faces = volumeFloorSurfaceFaces(faces,{ seams,rooms,voids:options.voids,capMm:options.capMm });
 volumeTagIndoor(faces,rooms);
 const openKeys = new Set(rooms.filter((room)=> room.hasCeiling === false).map(volumeRoomKey).filter(Boolean));
 if(openKeys.size > 0){
@@ -64957,7 +65241,7 @@ const py = xy[2 * p + 1];
 const d1 =(bx - ax)*(py - ay)-(by - ay)*(px - ax);
 const d2 =(cx - bx)*(py - by)-(cy - by)*(px - bx);
 const d3 =(ax - cx)*(py - cy)-(ay - cy)*(px - cx);
-if(d1 > eps && d2 > eps && d3 > eps)free = false;
+if(d1 > eps && d2 > eps && d3 >= -eps)free = false;
 }
 if(!free)continue;
 out.push(a,b,c);
@@ -65035,31 +65319,27 @@ lines.col.push(c[0],c[1],c[2],c[0],c[1],c[2]);
 }
 continue;
 }
-let nx = 0;
-let ny = 0;
-let nz = 0;
-if(face.n){
-nx = face.n.x;
-ny = face.n.y;
-nz = face.n.z;
-} else {
-for(let i = 0;i < P.length;i += 1){
-const p = P[i];
-const q = P[(i + 1)% P.length];
-nx +=(p.y - q.y)*(p.z + q.z);
-ny +=(p.z - q.z)*(p.x + q.x);
-nz +=(p.x - q.x)*(p.y + q.y);
-}
-}
+let { x:nx,y:ny,z:nz } = face.n || volumeFaceNormal(P);
 const nl = Math.hypot(nx,ny,nz);
 if(!(nl > 0))continue;
 nx /= nl;
 ny /= nl;
 nz /= nl;
+const triangleDot =(a,b,d)=> {
+const ux = b.x - a.x;
+const uy = b.y - a.y;
+const uz = b.z - a.z;
+const wx = d.x - a.x;
+const wy = d.y - a.y;
+const wz = d.z - a.z;
+return(uy * wz - uz * wy)* nx +(uz * wx - ux * wz)* ny +(ux * wy - uy * wx)* nz;
+};
 let tri;
 if(P.length === 3)tri =[0,1,2];
-else if(P.length === 4)tri =[0,1,2,0,2,3];
-else {
+else if(P.length === 4){
+const outside = triangleDot(P[0],P[1],P[2])* triangleDot(P[0],P[2],P[3])< 0;
+tri = outside ?[0,1,3,1,2,3]:[0,1,2,0,2,3];
+} else {
 const ax = Math.abs(nx);
 const ay = Math.abs(ny);
 const az = Math.abs(nz);
@@ -65119,13 +65399,7 @@ for(let i = 0;i < tri.length;i += 3){
 const a = P[tri[i]];
 const b = P[tri[i + 1]];
 const d = P[tri[i + 2]];
-const ux = b.x - a.x;
-const uy = b.y - a.y;
-const uz = b.z - a.z;
-const wx = d.x - a.x;
-const wy = d.y - a.y;
-const wz = d.z - a.z;
-const dot =(uy * wz - uz * wy)* nx +(uz * wx - ux * wz)* ny +(ux * wy - uy * wx)* nz;
+const dot = triangleDot(a,b,d);
 if(Math.abs(dot)< 1e-9)continue;
 const front = dot > 0 ?[a,d,b]:[a,b,d];
 for(const p of front)emit(p,1);
@@ -65276,14 +65550,13 @@ const fills =[...byRoom.values()].filter((fill)=> fill.power > 0).map((fill)=>({
 return { spots,points,rest,fills,total:joined.length };
 }
 function volumeMeshThingLift(face){
-const id = face && face.thing !== undefined && face.thing !== null ? Number(face.thing):NaN;
+const id = face && face.thing != null && face.thing !== false ? Number(face.thing):NaN;
 return Number.isFinite(id)? 0.1 +(Math.abs(id)% 7)* 0.12:0;
 }
 function volumeMeshThingShift(face){
-const id = face && face.thing !== undefined && face.thing !== null ? Number(face.thing):NaN;
-if(!Number.isFinite(id))return null;
 const size = volumeMeshThingLift(face);
-const n = Math.abs(Math.trunc(id));
+if(!size)return null;
+const n = Math.abs(Math.trunc(Number(face.thing)));
 return { x:n & 1 ? size:-size,y:n & 2 ? size:-size,z:size };
 }
 function volumeMeshArtLift(baseMm = 1){
@@ -95356,7 +95629,8 @@ Array.isArray(item.scenario.targets),
 .map((item)=> treeDeep(item));
 }
 
-function volumeGlFastMesh(mesh,{ step = 0.5,extraVertices = 1500000 } = {}){
+const VOLUME_GL_FAST_EXTRA_VERTICES = 1500000;
+function volumeGlFastMesh(mesh,{ step = 0.5,extraVertices = VOLUME_GL_FAST_EXTRA_VERTICES } = {}){
 const names = Object.keys(mesh).filter(key => ArrayBuffer.isView(mesh[key]));
 const widths = Object.fromEntries(names.map(key =>[key,mesh[key].length /(mesh.pos.length / 3)]));
 const out = Object.fromEntries(names.map(key =>[key,[]]));
@@ -95720,8 +95994,10 @@ lost = true;
 });
 const world = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60,1,VOLUME_GL_NEAR,2500);
+const surface = { vertexColors:true,roughness:0.95,metalness:0,shadowSide:THREE.FrontSide };
 const mats = {
-solid:new THREE.MeshStandardMaterial({ vertexColors:true,roughness:0.95,metalness:0,side:THREE.DoubleSide,shadowSide:THREE.FrontSide }),
+solid:new THREE.MeshStandardMaterial({ ...surface,side:THREE.DoubleSide }),
+oriented:new THREE.MeshStandardMaterial({ ...surface,side:THREE.FrontSide }),
 clear:new THREE.MeshLambertMaterial({ vertexColors:true,side:THREE.DoubleSide,transparent:true,depthWrite:false }),
 line:new THREE.LineBasicMaterial({ vertexColors:true }),
 glow:new THREE.MeshBasicMaterial({ vertexColors:true,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,toneMapped:false }),
@@ -95740,6 +96016,7 @@ overLine:new THREE.LineBasicMaterial({ vertexColors:true,toneMapped:false }),
 land:new THREE.ShadowMaterial({ opacity:0.32 }),
 };
 const roomLighting = volumeGlLightingMake(THREE,mats.solid);
+mats.oriented.onBeforeCompile = mats.solid.onBeforeCompile;
 mats.clear.onBeforeCompile =(shader)=> {
 Object.assign(shader.uniforms,roomLighting.uniforms);
 shader.vertexShader = shader.vertexShader
@@ -95855,6 +96132,9 @@ node.visible = next.getAttribute("position")!== undefined && next.getAttribute("
 const solid = new THREE.Mesh(empty(),mats.solid);
 solid.castShadow = true;
 solid.receiveShadow = true;
+const oriented = new THREE.Mesh(empty(),mats.oriented);
+oriented.castShadow = true;
+oriented.receiveShadow = true;
 const glassGroup = new THREE.Group();
 glassGroup.name = "glass";
 let glassMeshes =[];
@@ -95924,7 +96204,7 @@ const routingPicked = new THREE.Mesh(new THREE.BufferGeometry(),routingPickedMat
 routingPicked.renderOrder = 8;
 routingPicked.frustumCulled = false;
 routingPicked.visible = false;
-world.add(solid,fixtures,land,contact,haloGroup,glassGroup,clearShadow,windowLight,lines,led,glow,overSolid,overClear,overLines,routingLines,routingFadeLines,routingHaloLines,routingPicked);
+world.add(solid,oriented,fixtures,land,contact,haloGroup,glassGroup,clearShadow,windowLight,lines,led,glow,overSolid,overClear,overLines,routingLines,routingFadeLines,routingHaloLines,routingPicked);
 const routingBoxGroup = new THREE.Group();
 routingBoxGroup.renderOrder = 5;
 world.add(routingBoxGroup);
@@ -96256,10 +96536,17 @@ if(!face.sides)return -1;
 if(face.sides.out)return roomNumber(null);
 return face.sides.a !== face.sides.b ? roomNumber(face.sides.b):-1;
 };
-const mesh = volumeMeshBuild(scene.faces,{
+const regularFaces =[];
+const orientedFaces =[];
+for(const face of scene.faces){
+if(isLed(face)|| isScreen(face)|| isLand(face)|| isFixture(face))continue;
+const ceiling = volumeIsCeiling(face)&&(face.roomOwn === undefined ? face.room:face.roomOwn);
+if((face.both || ceiling)&& !face.line && glassAlpha(face)>= 1)orientedFaces.push(face);
+else regularFaces.push(face);
+}
+const options = {
 tag:roomOf,
 tagOther:roomOther,
-keep:(face)=> !isLed(face)&& !isScreen(face)&& !isLand(face)&& !isFixture(face),
 lift:(face)=> {
 if(face.layer === VOLUME_LAYER_BASE)return -4;
 if(face.art)return art(face);
@@ -96269,9 +96556,19 @@ return 0;
 shift:volumeMeshThingShift,
 sink:(face)=>(!face.markId && !face.thing && face.n && Math.abs(face.n.z)< 0.5 && !String(face.doorId || "").startsWith("thing:")? 120:0),
 outside:volumeGlOutside,
-});
-if(fastLightOn)mesh.solid = volumeGlFastMesh(mesh.solid);
+};
+const mesh = volumeMeshBuild(regularFaces,options);
+const directed = volumeMeshBuild(orientedFaces,options);
+if(fastLightOn){
+let extraVertices = VOLUME_GL_FAST_EXTRA_VERTICES;
+for(const group of[mesh,directed]){
+const before = group.solid.pos.length;
+group.solid = volumeGlFastMesh(group.solid,{ extraVertices });
+extraVertices -=(group.solid.pos.length - before)/ 3;
+}
+}
 swap(solid,geometry(mesh.solid,3));
+swap(oriented,geometry(directed.solid,3));
 glassMeshBuild(scene);
 swap(clearShadow,geometry(volumeMeshBuild(scene.faces,{
 keep:(face)=>(Boolean(face.thing)&& face.clear === true)|| face.clear === "sheer",
@@ -96284,7 +96581,7 @@ swap(fixtures,geometry(volumeMeshBuild(scene.faces,{ keep:(face)=> isFixture(fac
 swap(land,geometry(volumeMeshBuild(scene.faces,{ keep:isLand,alpha:()=> 1,lift:()=> -4 }).solid,3));
 litFaces = scene.faces.filter((face)=> !face.line &&(face.lit || isScreen(face))&& face.markId);
 lampWays = volumeLampOpenings(scene);
-triangles =(mesh.solid.pos.length + mesh.clear.pos.length)/ 9;
+triangles =(mesh.solid.pos.length + directed.solid.pos.length + mesh.clear.pos.length)/ 9;
 contactMesh(scene);
 glowKey = "";
 const b = scene.boundsMm;
@@ -96557,7 +96854,7 @@ node.dispose();
 spots.length = 0;
 points.length = 0;
 shadowLevel = null;
-for(const node of[solid,fixtures,land,clearShadow,windowLight,lines,led,glow,overSolid,overClear,overLines])node.geometry.dispose();
+for(const node of[solid,oriented,fixtures,land,clearShadow,windowLight,lines,led,glow,overSolid,overClear,overLines])node.geometry.dispose();
 contact.geometry.dispose();
 if(contactMaterial.map)contactMaterial.map.dispose();
 contactMaterial.dispose();
@@ -96633,7 +96930,7 @@ smooth:false,
 ghost:false,
 simulation:true,
 hideCard:false,
-fps:false,
+fps:fpsMeterShown(false,globalThis.location?.search,globalThis.location?.hash),
 fastLight:false,
 physical:true,
 gl:true,
@@ -96646,6 +96943,7 @@ linkArrows:true,
 };
 const watchers = new Set();
 let loaded = false;
+let fpsTouched = false;
 let ready = null;
 function tell(){
 for(const watcher of watchers)watcher();
@@ -96741,7 +97039,7 @@ for(const[key,name]of[
 waits.push(
 Promise.resolve(getSetting(key))
 .then((saved)=> {
-if(saved !== true)return;
+if(saved !== true ||(name === "fps" && fpsTouched))return;
 params[name]= true;
 tell();
 })
@@ -96831,6 +97129,7 @@ const key = keys[name];
 if(!key)return;
 const next = Boolean(on);
 if(next === params[name])return;
+if(name === "fps")fpsTouched = true;
 params[name]= next;
 setSetting(key,next);
 tell();
@@ -101159,6 +101458,59 @@ const VOLUME_HINT_SETTING = "volumeHintCollapsed";
 const VOLUME_SUMMARY_SETTING = "volumeSummaryCollapsed";
 const VOLUME_SAVED_SETTING = "volumeSavedViewsCollapsed";
 const volumeSavedPlateState = { collapsed:false,touched:false,ready:null };
+function volumeFpsClearance(plate,controls){
+let bottom = 0;
+for(const rect of controls){
+if(rect.left < plate.right && rect.right > plate.left)bottom = Math.max(bottom,rect.bottom);
+}
+return bottom;
+}
+function createVolumeFpsPlate(canvasSize){
+const button = uiButton(strings.volume.fpsButton,{
+class:"canvas-corner volume__fpsBtn",
+attrs:{ "aria-controls":"volume-fps" },
+on:{ click:()=> volumeParamsFlag("fps",!volumeParamsRead().fps)},
+});
+const details = uiEl("div",{ class:"volume__fps",attrs:{ id:"volume-fps",hidden:"hidden" } });
+const node = uiEl("div",{ class:"volume__fpsPlate" },[button,details]);
+let meter = null;
+let timer = null;
+function update(){
+const read = meter.read(performance.now());
+const { width,height,ratio } = canvasSize();
+const num =(value,digits)=> value.toFixed(digits).replace(".",",");
+const size = { w:width,h:height,ratio:num(ratio,2)};
+const said = read.fps === null
+? text("volume.fpsIdle",size)
+:text("volume.fps",{
+...size,
+fps:Math.round(read.fps),
+interval:num(1000 / read.fps,1),
+ms:num(read.ms,1),
+max:num(read.maxMs,1),
+polygons:read.polygons,
+});
+if(details.textContent !== said)details.textContent = said;
+}
+function sync(onScreen){
+const open = onScreen && volumeParamsRead().fps;
+const label = open ? strings.volume.fpsCollapse:strings.volume.fpsExpand;
+button.title = label;
+button.setAttribute("aria-label",label);
+button.setAttribute("aria-expanded",String(open));
+details.hidden = !open;
+if(open && !meter){
+meter = createFpsMeter();
+update();
+timer = setInterval(update,250);
+} else if(!open && meter){
+clearInterval(timer);
+timer = null;
+meter = null;
+}
+}
+return { node,button,sync,get meter(){ return meter;} };
+}
 function volumeKeyMove(code){
 return volumeNavigationDirection(code);
 }
@@ -101849,56 +102201,10 @@ refreshHour();
 redraw();
 });
 const glResolution = volumeGlResolutionMake();
-let fpsMeter = null;
-let fpsNode = null;
-let fpsTimer = null;
-function fpsEnabled(){
-return fpsMeterShown(
-volumeParamsRead().fps,
-typeof location !== "undefined" ? location.search:"",
-typeof location !== "undefined" ? location.hash:"",
-);
-}
-function fpsText(){
-const read = fpsMeter.read(performance.now());
+const fpsPlate = createVolumeFpsPlate(()=> {
 const target = glOn()&& gl ? gl.canvas:node;
-const ratio = target.width / Math.max(1,viewport().width);
-const num =(value,digits)=> value.toFixed(digits).replace(".",",");
-return read.fps === null
-? text("volume.fpsIdle",{ w:target.width,h:target.height,ratio:num(ratio,2)})
-:text("volume.fps",{
-fps:Math.round(read.fps),
-interval:num(1000 / read.fps,1),
-ms:num(read.ms,1),
-max:num(read.maxMs,1),
-polygons:read.polygons,
-w:target.width,
-h:target.height,
-ratio:num(ratio,2),
+return { width:target.width,height:target.height,ratio:target.width / viewport().width };
 });
-}
-function syncFpsMeter(){
-if(fpsEnabled()){
-if(!fpsMeter)fpsMeter = createFpsMeter();
-if(!fpsNode){
-fpsNode = uiEl("div",{ class:"volume__fps",attrs:{ "aria-hidden":"true" } });
-stage.append(fpsNode);
-}
-if(fpsTimer === null && typeof setInterval === "function"){
-fpsTimer = setInterval(()=> {
-if(closed || !fpsNode || !fpsMeter)return;
-const said = fpsText();
-if(fpsNode.textContent !== said)fpsNode.textContent = said;
-},250);
-}
-return;
-}
-if(fpsTimer !== null && typeof clearInterval === "function")clearInterval(fpsTimer);
-fpsTimer = null;
-if(fpsNode)fpsNode.remove();
-fpsNode = null;
-fpsMeter = null;
-}
 const savedField = createSavedViewControls("field");
 const savedColumn = createSavedViewControls("column");
 if(!volumeSavedPlateState.ready){
@@ -101926,16 +102232,20 @@ savedField.node,
 aimNode,
 clockNode,
 hintPlate.node,
+fpsPlate.node,
 askBox,
 ]);
-syncFpsMeter();
 const ctx = node.getContext ? node.getContext("2d"):null;
 let stageSize = { width:0,height:0 };
 const stageWatch =
 typeof ResizeObserver === "function"
-? new ResizeObserver(()=> {
+? new ResizeObserver((entries)=> {
 if(closed)return;
 const box = viewport();
+if(entries.some((entry)=> entry.target !== stage)){
+placeFps();
+placeStance();
+}
 if(box.width === stageSize.width && box.height === stageSize.height)return;
 stageSize = box;
 resize();
@@ -101979,6 +102289,22 @@ collapsed:true,
 const emptyNote = uiEl("p",{ class:"screen-empty",attrs:{ hidden:"hidden" } });
 stage.append(summaryPlate.node,emptyNote);
 hosts.stage.replaceChildren(stage);
+const fpsAbove =[hintPlate.node,summaryPlate.node,paramsButton.node,savedField.node];
+if(stageWatch){
+for(const element of[fpsPlate.node,clockNode,...fpsAbove])stageWatch.observe(element);
+}
+function placeFps(){
+const field = stage.getBoundingClientRect();
+if(stanceBox.hidden)stage.style.removeProperty("--volume-fps-bottom");
+else stage.style.setProperty("--volume-fps-bottom",field.bottom - clockNode.getBoundingClientRect().top + "px");
+const controls = fpsAbove.filter((element)=> !element.hidden).map((element)=> element.getBoundingClientRect());
+const bottom = volumeFpsClearance(fpsPlate.node.getBoundingClientRect(),controls);
+fpsPlate.node.style.setProperty("--volume-fps-above",Math.max(0,bottom - field.top)+ "px");
+for(const plate of[hintPlate,summaryPlate]){
+const body = plate.node.querySelector(".canvas-hint__text");
+body.classList.toggle("is-scrollable",body.scrollHeight > body.clientHeight);
+}
+}
 const floorLine = uiEl("span",{ class:"volume__floorLine" });
 const floorButton = uiButton("",{
 class:"ui-btn ui-btn--wide",
@@ -102504,6 +102830,7 @@ node.width = Math.round(box.width * ratio);
 node.height = Math.round(box.height * ratio);
 backingRatio = ratio;
 rain.resize(box.width,box.height,ratio);
+placeFps();
 placeStance();
 syncSavedViews();
 redraw();
@@ -102522,7 +102849,7 @@ return { left:rect.left - origin.left,top:rect.top - origin.top,bottom:rect.bott
 };
 const gap = 10;
 let top = 0;
-for(const rect of[rectOf(paramsButton.node),rectOf(hintPlate.node)]){
+for(const rect of[rectOf(paramsButton.node),rectOf(hintPlate.node),rectOf(fpsPlate.node)]){
 if(rect && rect.left < box.width / 2)top = Math.max(top,rect.bottom + gap);
 }
 return { top,bottom:box.height - VOLUME_STICK_EDGE_PX - VOLUME_STICK_RADIUS * 2 - gap };
@@ -102626,7 +102953,7 @@ redraw();
 }
 function paramsChanged(){
 const chosen = volumeParamsRead();
-syncFpsMeter();
+fpsPlate.sync(screenMode()=== "volume");
 if(chosen.linkArrows !== linkArrowsShown){
 linkArrowsShown = chosen.linkArrows;
 rebuildOverlay();
@@ -102677,6 +103004,7 @@ else crouchButton.setAttribute("aria-pressed",crouchLatched ? "true":"false");
 }
 function paint(){
 if(!ctx || closed)return;
+const fpsMeter = fpsPlate.meter;
 const paintFrom = fpsMeter ? performance.now():0;
 paintScene();
 if(fpsMeter)fpsMeter.frame(paintFrom,performance.now(),shownStale && gl ? gl.triangles():shown.length,moving());
@@ -103414,7 +103742,7 @@ return { left:rect.left - origin.left,right:rect.right - origin.left,top:rect.to
 };
 const touch =[rectOf(stanceBox),rectOf(stickGhost)].filter(Boolean);
 const controls = touch.length > 0 ?[...touch,rectOf(stairButton)].filter(Boolean):[];
-const corners =[rectOf(viewButton),rectOf(paramsButton.node),rectOf(savedField.node),rectOf(hintPlate.node),rectOf(summaryPlate.node)].filter(Boolean);
+const corners =[viewButton,paramsButton.node,savedField.node,hintPlate.node,summaryPlate.node,fpsPlate.node].map(rectOf).filter(Boolean);
 const top = corners.reduce((most,rect)=> Math.max(most,rect.bottom),0);
 const place = volumeCardPlace(box,controls,top);
 card.style.left = place ? place.left + "px":"";
@@ -103842,6 +104170,7 @@ syncHint();
 }
 function onWheel(event){
 if(!event.ctrlKey && event.target && card.contains(event.target))return;
+if(!event.ctrlKey && event.target?.closest?.(".canvas-hint__text.is-scrollable"))return;
 if(view !== "around")return;
 event.preventDefault();
 const step = gestureWheel(event,wheelStreak);
@@ -104151,7 +104480,7 @@ return;
 }
 return;
 }
-if(event.key === "Enter" && floorAction().kind !== "none"){
+if(event.key === "Enter" && event.target !== fpsPlate.button && floorAction().kind !== "none"){
 event.preventDefault();
 event.stopPropagation();
 floorByHand();
@@ -104174,6 +104503,12 @@ return;
 if(event.key === "Escape" && locked){
 event.stopPropagation();
 if(typeof document.exitPointerLock === "function")document.exitPointerLock();
+return;
+}
+if(event.key === "Escape" && fpsPlate.meter){
+event.preventDefault();
+event.stopPropagation();
+volumeParamsFlag("fps",false);
 return;
 }
 if(volumeAltKey(event)){
@@ -104404,7 +104739,7 @@ if(gl){
 gl.drop();
 gl = null;
 }
-if(fpsTimer !== null)clearInterval(fpsTimer);
+fpsPlate.sync(false);
 if(settleTimer !== null)clearTimeout(settleTimer);
 if(fallWarmTimer !== null)clearTimeout(fallWarmTimer);
 fallWarmTimer = null;
@@ -104473,6 +104808,7 @@ paramsFields.refresh();
 paramsButton.refresh();
 syncSavedViews();
 }
+if("screen" in changed)fpsPlate.sync(state.screen === "volume");
 if(state.schemeId !== schemeId){
 followScheme(state);
 return;
@@ -104544,6 +104880,7 @@ syncClock();
 syncStanceWords();
 sync();
 resize();
+fpsPlate.sync(screenMode()=== "volume");
 if(volumeFitsOnArrive({ empty:scene.empty,looked,view }))fit();
 if(typeof stage.focus === "function")stage.focus({ preventScroll:true });
 fallWarmWant();
