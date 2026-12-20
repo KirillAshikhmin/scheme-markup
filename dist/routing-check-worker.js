@@ -1742,6 +1742,83 @@ const neighbors =[...new Set([segment.fromNodeId,segment.toNodeId].flatMap(nodeI
 return { segmentId,order:exits.map(row => row.cableId),rows:[exits.map(row => row.cableId)],exits,neighbors };
 }
 const ROUTING_GUESS_DIAMETER_MM = 8;
+const ROUTING_AUTO_GAP_MM = 5;
+function routingContinueBendOrder(project,byId,placements){
+const fixed = new Set(),neighbors = new Map();
+for(const segment of project.routingSegments ||[]){
+const row = placements.get(segment.id)?.offsets;
+if(row &&(segment.layout || segment.locked))fixed.add(row);
+}
+const link =(a,b,sign,id)=> {
+if(!neighbors.has(a))neighbors.set(a,new Map());
+const links = neighbors.get(a);
+if(!links.has(b))links.set(b,{ sign,ids:new Set()});
+const connection = links.get(b);
+if(connection.sign !== sign)connection.sign = 0;
+connection.ids.add(id);
+};
+const sign =(place,step)=>(place.side === 'right' ? -1:1)*(step.reverse ? -1:1);
+for(const cable of project.routingCables ||[]){
+const steps = cable.walk ||[];
+for(let i = 1;i < steps.length;i++){
+const first = steps[i - 1],second = steps[i];
+const a = placements.get(first.segmentId),b = placements.get(second.segmentId);
+if(!a || !b || a.offsets === b.offsets || Math.min(a.offsets.size,b.offsets.size)< 2 ||
+fixed.has(a.offsets)&& fixed.has(b.offsets))continue;
+const left = byId.get(first.segmentId),right = byId.get(second.segmentId);
+if(left.schemeId !== right.schemeId || left.schemeId !== left.toSchemeId || right.schemeId !== right.toSchemeId)continue;
+const start = first.reverse ? left.points[1]:left.points.at(-2);
+const end = second.reverse ? right.points.at(-2):right.points[1];
+const u = first.reverse ? left.points[0]:left.points.at(-1);
+const v = second.reverse ? right.points.at(-1):right.points[0];
+if(!Number.isFinite(u.z)|| u.z !== v.z || start.z !== u.z || end.z !== u.z ||
+Math.hypot(u.x - v.x,u.y - v.y)> 1e-6)continue;
+const dx = u.x - start.x,dy = u.y - start.y,ex = end.x - v.x,ey = end.y - v.y;
+const scale = Math.hypot(dx,dy)* Math.hypot(ex,ey);
+if(scale < 1e-6 || Math.abs(dx * ex + dy * ey)> 1e-6 * scale)continue;
+const orientation = sign(a,first)* sign(b,second);
+link(a.offsets,b.offsets,orientation,cable.id);
+link(b.offsets,a.offsets,orientation,cable.id);
+}
+}
+const seen = new Set(fixed);
+const assigned = new Map();
+const queue =[...fixed];
+const propagate =()=> {
+for(const source of queue){
+seen.add(source);
+for(const[target,{sign,ids}]of neighbors.get(source)||[]){
+if(seen.has(target)|| !sign || ids.size < 2)continue;
+const shared =[...ids];
+const placed = assigned.get(target);
+if(shared.some(id => placed?.has(id)|| !source.has(id)|| !target.has(id)||
+source.get(id).row !== source.get(shared[0]).row))continue;
+shared.sort((a,b)=> sign *(source.get(a).offsetMm - source.get(b).offsetMm));
+const order =[...target.keys()].sort((a,b)=> target.get(a).offsetMm - target.get(b).offsetMm);
+let index = 0,at = 0;
+for(const current of order){
+const id = ids.has(current)? shared[index++]:current;
+const place = target.get(id);
+target.set(id,{...place,offsetMm:at + place.diameterMm / 2});
+at += place.diameterMm + ROUTING_AUTO_GAP_MM;
+}
+if(!placed){
+assigned.set(target,new Set(ids));
+queue.push(target);
+} else {
+for(const id of shared)placed.add(id);
+}
+}
+}
+queue.length = 0;
+};
+propagate();
+for(const row of[...neighbors.keys()].sort((a,b)=> b.size-a.size)){
+if(seen.has(row))continue;
+queue.push(row);
+propagate();
+}
+}
 const routingChainCache = new WeakMap();
 function routingChainPlacements(project,geometry){
 let byGeometry = routingChainCache.get(project);
@@ -1830,7 +1907,7 @@ for(const[id,place]of saved.offsets)if(union.includes(id)){
 offsets.set(id,{ ...place });
 if(place.guessed)unknown.push(id);
 }
-at = Math.max(0,...[...offsets.values()].map(place => place.offsetMm + place.diameterMm / 2))+ 5;
+at = Math.max(0,...[...offsets.values()].map(place => place.offsetMm + place.diameterMm / 2))+ ROUTING_AUTO_GAP_MM;
 }
 const order = saved
 ?[...union.filter(id => !offsets.has(id)).sort((a,b)=> String(a).localeCompare(String(b),"ru",{ numeric:true }))]
@@ -1847,7 +1924,7 @@ const info = routingCableLayoutInfo(cableById.get(id));
 const diameter = Number.isFinite(info.diameterMm)? info.diameterMm:ROUTING_GUESS_DIAMETER_MM;
 if(!Number.isFinite(info.diameterMm))unknown.push(id);
 offsets.set(id,{ row:0,offsetMm:at + diameter / 2,diameterMm:diameter,guessed:!Number.isFinite(info.diameterMm)});
-at += diameter + 5;
+at += diameter + ROUTING_AUTO_GAP_MM;
 }
 for(const id of chain){
 const axis = directionOf(byId.get(id));
@@ -1856,6 +1933,7 @@ const localSide = opposite ?(side === "left" ? "right":"left"):side;
 placements.set(id,{ offsets,unknown,side:localSide });
 }
 }
+routingContinueBendOrder(project,byId,placements);
 byGeometry.set(geometry,placements);
 return placements;
 }
@@ -1890,12 +1968,12 @@ const usedWidth = Math.max(0,...rowWidths.map(row => row.width));
 const unknown = rowWidths.flatMap(row => row.unknown);
 return { segmentId,layout:null,auto:true,rows,rowWidths,usedWidth,availableWidth:null,
 deficitMm:null,offsets,unplaced:[],unknown,configured:false,
-problems:[],side:chain.side || "left",gapMm:5,heightMm:null };
+problems:[],side:chain.side || "left",gapMm:ROUTING_AUTO_GAP_MM,heightMm:null };
 }
 const proposal = routingLayoutOrderProposal(project,segmentId,geometry);
 const order = proposal?.order?.length ? proposal.order:cables.map(cable => cable.id).sort();
 const infos = new Map(cables.map(cable =>[cable.id,routingCableLayoutInfo(cable)]));
-const gap = 5;
+const gap = ROUTING_AUTO_GAP_MM;
 const placed =[...order];
 const unknown = order.filter(id => !Number.isFinite(infos.get(id)?.diameterMm));
 let at = 0;
@@ -7905,6 +7983,17 @@ inExport:"В PNG и на печать связи идут по отметке в
 },
 warnings:{
 title:"Предупреждения",
+routing:{
+errors:"Ошибки трасс · {count}",
+overlaps:"Отрицательный зазор · мест {count} · пар {pairs}",
+crossings:"Остальные сближения · мест {count} · пар {pairs}",
+review:"Подключения, проходы и данные · {count}",
+gap:"Зазор {value} мм",
+place:"{where} · пар в этом месте {count}",
+errorsBadge:"Ошибок {count}",
+reviewBadge:"Проверить {count}",
+summary:"Ошибок {errors} · проверить {review} · всего записей {total}",
+},
 open:"Предупреждения объекта",
 openHint:"Что стоит посмотреть: повторы номеров, потерянные связи, вид типов",
 okLabel:"Предупреждений нет",

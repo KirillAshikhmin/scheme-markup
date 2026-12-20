@@ -3321,6 +3321,17 @@ export const strings = {
   },
   warnings: {
     title: "Предупреждения",
+    routing: {
+      errors: "Ошибки трасс · {count}",
+      overlaps: "Отрицательный зазор · мест {count} · пар {pairs}",
+      crossings: "Остальные сближения · мест {count} · пар {pairs}",
+      review: "Подключения, проходы и данные · {count}",
+      gap: "Зазор {value} мм",
+      place: "{where} · пар в этом месте {count}",
+      errorsBadge: "Ошибок {count}",
+      reviewBadge: "Проверить {count}",
+      summary: "Ошибок {errors} · проверить {review} · всего записей {total}",
+    },
     open: "Предупреждения объекта",
     openHint: "Что стоит посмотреть: повторы номеров, потерянные связи, вид типов",
     okLabel: "Предупреждений нет",

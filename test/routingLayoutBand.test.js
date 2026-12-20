@@ -133,3 +133,77 @@ test('места из расчёта без включённого показа 
   const section = { ...geometry.segments[0], cableIds: ['a'], systems: ['power'], issues: [], layout };
   assert.deepEqual(pathsDrawn(section, []).map(s => s.points), [[[0, 0], [1000, 0]]]);
 });
+
+function turnFixture() {
+  const pt = (x, y) => ({x, y, z:2700});
+  const nodes = [pt(0,0), pt(900,0), pt(900,700), pt(200,700)];
+  const segments = ['a','b','c'].map((id, i) => ({
+    id, schemeId:'1', toSchemeId:'1', lengthMm:700,
+    points:i === 1 ? [nodes[2], nodes[1]] : [nodes[i], nodes[i+1]],
+  }));
+  const cables = ['1','2','3'].map((id,i) => ({
+    id, label:id, layout:{diameterMm:10+i*2, bendRadiusMm:60, bendBasis:'axis'}, walk:segments.map(s=>({segmentId:s.id,reverse:s.id==='b'})),
+  }));
+  const p = { routingCables:cables, routingSegments:segments.map(s=>({id:s.id})) };
+  return { p, g:{segments} };
+}
+
+test('две дуги подряд сохраняют физический порядок полос даже при обратной записи средней оси', () => {
+  const {p,g} = turnFixture();
+  const original = structuredClone(p);
+  const rows = g.segments.map(s => routingAutoLayout(p,s.id,g).rows[0]);
+  assert.deepEqual(rows[1], [...rows[0]].reverse());
+  assert.deepEqual(rows[2], rows[0]);
+  assert.deepEqual(p,original);
+});
+
+test('сохранённый ряд задаёт порядок через два поворота, диаметры и зазор остаются у своих кабелей', () => {
+  const {p,g} = turnFixture();
+  p.routingSegments[2].layout = {rows:[['2','1','3']],side:'right',gapMm:8};
+  const original = structuredClone(p);
+  const first = routingAutoLayout(p,'a',g);
+  assert.deepEqual(first.rows,[['3','1','2']]);
+  assert.deepEqual(first.rows[0].map(id=>first.offsets.get(id).offsetMm),[7,24,40]);
+  assert.deepEqual(routingAutoLayout(p,'b',g).rows,[['2','1','3']]);
+  assert.deepEqual(routingAutoLayout(p,'c',g).rows,original.routingSegments[2].layout.rows);
+  assert.deepEqual(p,original);
+});
+
+test('у наклонного перехода нет плоского поворота, ручные места за ним не переносятся', () => {
+  const {p,g} = turnFixture();
+  p.routingSegments[0].layout = {rows:[['2','1','3']],side:'left',gapMm:8};
+  g.segments[0].points[0].z = 200;
+  assert.deepEqual(routingAutoLayout(p,'b',g).rows,[['1','2','3']]);
+});
+
+test('поворот в готовой геометрии не меняет порядок кабелей на скруглениях', () => {
+  const {p,g} = turnFixture();
+  p.routingSegments[0].layout = {rows:[['2','1','3']],side:'left',gapMm:5};
+  for (const cable of p.routingCables) cable.layout.startOnRow = true;
+  const lines = p.routingCables.map(cable=>routingLaidCablePath(p,cable.id,g,{auto:true}).points);
+  const orient = (a,b,c) => (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+  for (const [i,line] of lines.entries()) {
+    assert.ok(line.length > 10);
+    for (const other of lines.slice(i+1)) {
+      for (let j=1; j<line.length; j++) for (let k=1; k<other.length; k++) {
+        const a=line[j-1], b=line[j], c=other[k-1], d=other[k];
+        assert.ok(orient(a,b,c)*orient(a,b,d) >= 0 || orient(c,d,a)*orient(c,d,b) >= 0,
+          'отрезки двух кабелей пересекаются');
+      }
+    }
+  }
+});
+
+test('два независимых пучка в одном коридоре продолжают каждый свой сохранённый порядок', () => {
+  const {p,g} = turnFixture();
+  const ids = ['1','2','3','4'];
+  p.routingCables = ids.map((id,i)=>({
+    id, label:id, walk:i < 2 ? [{segmentId:'a'},{segmentId:'b',reverse:true}]
+      : [{segmentId:'b',reverse:true},{segmentId:'c'}],
+  }));
+  p.routingSegments[0].layout = {rows:[['1','2']],side:'left'};
+  p.routingSegments[2].layout = {rows:[['3','4']],side:'left'};
+  const order = routingAutoLayout(p,'b',g).rows[0];
+  assert.ok(order.indexOf('2') < order.indexOf('1'));
+  assert.ok(order.indexOf('4') < order.indexOf('3'));
+});

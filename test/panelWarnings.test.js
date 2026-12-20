@@ -504,3 +504,28 @@ test("переход к рекомендации раскрывает скрыт
   assert.equal(filter.query, "ничегонет");
   assert.equal(warnings.warningRevealFilter(box.project, null, filter), filter);
 });
+
+test('счётчик разделяет ошибки, проверки и исходные пары в одном месте', () => {
+  const p = createProject();
+  p.routingNodes = [{id:'a',schemeId:'1'},{id:'b',schemeId:'1'}];
+  p.routingSegments = ['1','2','3'].map(id=>({id,fromNodeId:'a',toNodeId:'b'}));
+  const pair = (key, clearanceMm, x, segment) => ({
+    key, code:'distanceCrossing', severity:'incomplete', refs:[],
+    evidence:{clearanceMm,pointMm:{x,y:0,z:1000},segments:['1',segment]},
+  });
+  const checks = [pair('one',-6,10,'2'), pair('two',-3,11,'3'), pair('three',28,10,'3'),
+    pair('far',-6,600,'2'),{key:'unknown',code:'passportMissing',severity:'incomplete',refs:[]}];
+  const model = warningsModel(p,[],checks);
+  assert.equal(model.total,5);
+  assert.equal(model.errors,0);
+  assert.equal(model.reviewCount,4);
+  assert.equal(model.routingGroups[0].key,'overlaps');
+  assert.equal(model.routingGroups[0].count,2);
+  assert.equal(model.routingGroups[0].issues.length,3);
+  assert.deepEqual(model.routingGroups.flatMap(g=>g.issues.map(i=>i.key)).sort(),checks.map(i=>i.key).sort());
+  const actual = warningsModel(p,[],[...checks,{key:'fault',code:'systemDistance',severity:'error'}]);
+  assert.equal(actual.errors,1);
+  assert.equal(actual.reviewCount,4);
+  assert.equal(actual.level,'error');
+  assert.equal(actual.routingGroups[0].key,'errors');
+});

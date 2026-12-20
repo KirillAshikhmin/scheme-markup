@@ -1,5 +1,5 @@
 import { validateRouting } from "../routing/checks.js";
-import { routingElectricalOverview, routingIssueTarget } from "../routing/presentation.js";
+import { routingElectricalOverview, routingIssueTarget, routingIssueEvidenceScheme, routingIssueGroups, routingIssuePairLabel } from "../routing/presentation.js";
 // Предупреждения объекта: всё, что нашёл `model.validate`, одним списком со
 // счётчиком в шапке.
 //
@@ -33,6 +33,7 @@ import {
   findRoom,
   findScenario,
   findScheme,
+  schemeAnchorOriginMm,
   findSchemeObject,effectiveObjectGeometry,planMmToFraction,
   findType,
   problemAccepted,
@@ -282,6 +283,36 @@ export function warningWhere(project, place) {
   return parts.join(" · ");
 }
 
+// В шапке показываем рабочие пункты. Для пересечений это места на этаже,
+// в раскрытом списке остаются все пары, включая положительные зазоры.
+function warningRoutingGroups(project, issues) {
+  if (!issues.length) return [];
+  const nodes = new Map((project.routingNodes || []).map(n => [n.id, n.schemeId]));
+  const segments = new Map((project.routingSegments || []).map(s => [s.id, {
+    schemeId: nodes.get(s.fromNodeId), toSchemeId: nodes.get(s.toNodeId),
+  }]));
+  const buckets = new Map();
+  for (const issue of issues) {
+    const key = issue.severity === "error" ? "errors" : issue.code !== "distanceCrossing" ? "review"
+      : issue.evidence?.clearanceMm < 0 ? "overlaps" : "crossings";
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(issue);
+  }
+  const groups = [];
+  for (const key of ["errors", "overlaps", "crossings", "review"]) {
+    const rows = buckets.get(key);
+    if (!rows) continue;
+    const spatial = key === "overlaps" || key === "crossings";
+    const places = spatial ? routingIssueGroups(rows.map(issue => ({
+      ...issue, placeScope: issue.placeScope || routingIssueEvidenceScheme(issue, null, segments),
+    }))) : null;
+    const count = places ? places.length : rows.length;
+    const title = text("warnings.routing." + key, {count, pairs: rows.length});
+    groups.push({key, title, issues: rows, count, places});
+  }
+  return groups;
+}
+
 /**
  * Список для панели: группы одинаковых предупреждений, внутри — по одной
  * строке на случай. Чистая функция от объекта — её и считает панель, один раз
@@ -365,7 +396,12 @@ export function warningsModel(project, recommendations = [], checkedRoutingIssue
     ...record,
     level: PROJECT_CHECK_CODES.includes(record.code) ? "ask" : record.kind === "warning" ? "warning" : "error",
   }));
-  return { total, level: total === 0 ? "ok" : groups[0]?.level || (routingIssues.some(i=>i.severity==="error") ? "error":"warning"), groups, accepted, routingIssues };
+  const routingGroups = warningRoutingGroups(project, routingIssues);
+  const items = [...groups, ...routingGroups];
+  const errors = items.reduce((n, group) => n + (group.level === "error" || group.key === "errors" ? group.count : 0), 0);
+  const reviewCount = items.reduce((n, group) => n + group.count, 0) - errors;
+  const level = !total ? "ok" : errors ? "error" : routingIssues.length ? "warning" : groups[0].level;
+  return {total, errors, reviewCount, level, groups, accepted, routingIssues, routingGroups};
 }
 
 /** Адресный переход открывает выбранную привязку, включая выключенную. */
@@ -852,6 +888,88 @@ function mountWarningsPanel(host, api) {
     drop.scrollTop = scroll;
   }
 
+  function shortCablePair(issue) {
+    const ids = (issue.refs || []).filter(r => r.collection === "routingCables").map(r => r.id);
+    if (ids.length !== 2) return "";
+    const label = id => {
+      const cable = getState().project.routingCables.find(c => c.id === id);
+      return cable?.label?.split(" · ")[0] || text("routing.issueCableFallback", {id});
+    };
+    return text("routing.issuePairLabel", {first: label(ids[0]), second: label(ids[1])});
+  }
+
+  function routingWarningRow(issue) {
+    const project = getState().project;
+    const message = text(issue.messageKey, issue.args);
+    const pair = shortCablePair(issue);
+    const clearance = issue.evidence?.clearanceMm;
+    const ref = issue.refs?.[0];
+    const label = pair || [message, ref?.id && "№ " + ref.id].filter(Boolean).join(" · ");
+    const gap = Number.isFinite(clearance) ? text("warnings.routing.gap", {
+      value: clearance.toLocaleString("ru-RU", {maximumFractionDigits: 2}),
+    }) : "";
+    return uiButton([label, gap].filter(Boolean).join(" · "), {
+      class: "ui-btn ui-btn--wide" + (issue.severity === "error" ? " routing-error" : ""),
+      title: pair ? routingIssuePairLabel(issue, project.routingCables) + " · " + message : message,
+      attrs: {"data-warnings-issue": issue.key},
+      on: {click: () => {
+        const target = routingIssueTarget(getState().project, issue);
+        setOpen(false);
+        setScreen("routing");
+        setState({routingSelection: target.selection, ...(target.schemeId ? {schemeId: target.schemeId} : {})});
+        queueMicrotask(() => document.dispatchEvent(new window.CustomEvent("routing-issue", {detail: issue})));
+      }},
+    });
+  }
+
+  function routingWarningGroup(group) {
+    const level = group.key === "errors" ? "error" : group.key === "overlaps" ? "warning" : "ask";
+    const key = "routing:" + group.key;
+    const section = uiEl("div", {class: "warnings__section"});
+    const chevron = uiIcon("chevron");
+    chevron.classList.add("warnings__chevron");
+    const show = expanded.has(key);
+    section.append(uiEl("button", {
+      class: "warnings__group warnings__row--" + level + (show ? " is-open" : ""), type: "button",
+      attrs: {"aria-expanded": String(show), "data-warnings-group": group.key},
+      on: {click: () => {
+        if (show) expanded.delete(key);
+        else expanded.add(key);
+        renderDrop();
+        drop.querySelector('[data-warnings-group="' + group.key + '"]')?.focus({preventScroll: true});
+      }},
+    }, [levelDot(level), uiEl("span", {class: "warnings__text", text: group.title}), chevron]));
+    if (!show) return section;
+    // Раскрытие одного места не создаёт сотни кнопок для остальных мест.
+    for (const place of group.places || []) {
+      if (place.issues.length === 1) {
+        section.append(routingWarningRow(place.issues[0]));
+        continue;
+      }
+      const details = uiEl("details", {class: "warnings__section"});
+      const first = place.issues[0];
+      const point = place.pointMm;
+      const scheme = first.placeScope && findScheme(getState().project, first.placeScope);
+      const origin = scheme && schemeAnchorOriginMm(getState().project, scheme.id);
+      const where = point && origin ? text("routing.issuePointValue", {
+        x: Math.round(point.x - origin.x), y: Math.round(point.y - origin.y),
+      }) : shortCablePair(first);
+      details.append(uiEl("summary", {class:"warnings__place", text:text("warnings.routing.place", {
+        where: where || text(first.messageKey, first.args), count: place.issues.length,
+      })}));
+      details.addEventListener("toggle", () => {
+        if (details.open && details.childElementCount === 1) details.append(...place.issues.map(routingWarningRow));
+      });
+      section.append(details);
+    }
+    if (!group.places) section.append(...group.issues.map(routingWarningRow));
+    return section;
+  }
+
+  function warningSummary() {
+    return text("warnings.routing.summary", {errors:model.errors, review:model.reviewCount, total:model.total});
+  }
+
   function renderDropBody() {
     if (model.total == null) {
       drop.replaceChildren(uiEl("p", { class: "warnings__why", text: strings.warnings.checking }));
@@ -877,11 +995,10 @@ function mountWarningsPanel(host, api) {
       routing.append(uiEl("p",{class:"warnings__why",attrs:{role:"status","data-warnings-routing-status":""},text:routingNotice}));
       const reportStates=reportStatesOf(state.project);
       for(const kind of ["geometry","topology","electrical"])routing.append(uiEl("p",{class:"warnings__why",attrs:{"data-warnings-routing-state":kind},text:reportStateLabel(kind,reportStates[kind])}));
-      for(const issue of model.routingIssues || [])routing.append(uiButton(text(issue.messageKey,issue.args),{class:"ui-btn ui-btn--wide routing-error",on:{click:()=>{
-        const target=routingIssueTarget(getState().project,issue);setOpen(false);setScreen("routing");
-        setState({routingSelection:target.selection,...(target.schemeId?{schemeId:target.schemeId}:{})});
-        queueMicrotask(()=>document.dispatchEvent(new window.CustomEvent("routing-issue",{detail:issue})));
-      }}}));
+      if (model.routingGroups.length) {
+        routing.prepend(uiEl("p", {class: "warnings__head", text: warningSummary()}));
+        routing.append(...model.routingGroups.map(routingWarningGroup));
+      }
       analysis.append(routing);
     }
     if (model.total === 0) {
@@ -917,11 +1034,13 @@ function mountWarningsPanel(host, api) {
     toggle.classList.toggle("is-ask", pending || level === "ask");
     toggle.classList.toggle("is-ok", !pending && level === "ok");
     const icon = uiIcon(!pending && level === "ok" ? "ok" : "warning");
-    count.textContent = pending ? "…" : model.total > 0 ? String(model.total) : "";
+    const grouped = !pending && model.routingIssues?.length > 0;
+    count.textContent = pending ? "…" : grouped ? text(model.errors ? "warnings.routing.errorsBadge" : "warnings.routing.reviewBadge",
+      {count: model.errors || model.reviewCount}) : model.total > 0 ? String(model.total) : "";
     toggle.replaceChildren(icon, count);
     const label = pending ? strings.warnings.checking : model.total > 0 ? strings.warnings.open : strings.warnings.okLabel;
-    toggle.setAttribute("aria-label", label);
-    toggle.title = pending ? strings.warnings.checkingHint : model.total > 0 ? strings.warnings.openHint : strings.warnings.okLabel;
+    toggle.setAttribute("aria-label", grouped ? label + ". " + warningSummary() : label);
+    toggle.title = pending ? strings.warnings.checkingHint : grouped ? warningSummary() : model.total > 0 ? strings.warnings.openHint : strings.warnings.okLabel;
   }
 
   // Пересчёт — только на смену объекта: на кадр отрисовки и на движение мыши

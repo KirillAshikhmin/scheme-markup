@@ -1073,6 +1073,26 @@
   line-height: 1;
 }
 
+.warnings__drop [data-warnings-issue] {
+  height: auto;
+  min-height: 34px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  justify-content: flex-start;
+}
+
+.warnings__place {
+  padding: 7px 8px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--panel-text);
+}
+
+.warnings__place:hover {
+  background: #21262d;
+}
+
 .warnings__count:empty {
   display: none;
 }
