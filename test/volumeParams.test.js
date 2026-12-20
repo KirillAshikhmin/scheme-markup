@@ -146,6 +146,34 @@ test("FPS выключен по умолчанию и запоминается �
   assert.equal(await getSetting("volumeFps"), false);
 });
 
+test("?fps раскрывает панель без записи в настройки, а после сворачивания не открывает её снова", async () => {
+  await setSetting("volumeFps", false);
+  const previous = globalThis.location;
+  try {
+    globalThis.location = { search: "?fps", hash: "" };
+    const fresh = await import("../src/panels/volumeParams.js?fps-address");
+    await fresh.volumeParamsReady();
+    assert.equal(fresh.volumeParamsRead().fps, true, "галочка и кнопка должны показывать один выбор");
+    assert.equal(await getSetting("volumeFps"), false);
+    fresh.volumeParamsFlag("fps", false);
+    fresh.volumeParamsArrive(Date.now());
+    assert.equal(fresh.volumeParamsRead().fps, false, "адрес отменил явное сворачивание");
+  } finally {
+    if (previous === undefined) delete globalThis.location;
+    else globalThis.location = previous;
+  }
+});
+
+test("поздний ответ настроек не раскрывает уже свёрнутый FPS", async () => {
+  await setSetting("volumeFps", true);
+  const fresh = await import("../src/panels/volumeParams.js?fps-late");
+  fresh.volumeParamsLoad();
+  fresh.volumeParamsFlag("fps", true);
+  fresh.volumeParamsFlag("fps", false);
+  await fresh.volumeParamsReady();
+  assert.equal(fresh.volumeParamsRead().fps, false);
+});
+
 // ——— «Не показывать карточку метки» (таск 09 сценариев, G22, история 8.7) ————
 
 test("8.7: отметка «Не показывать карточку метки» по умолчанию снята и помнится в браузере", async () => {

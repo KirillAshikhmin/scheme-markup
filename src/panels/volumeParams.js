@@ -37,6 +37,7 @@
 // (`createVolumeParamsFields`) — разбор у `volumeParamsHome` ниже.
 import { strings, text } from "../strings.js";
 import { getSetting, setSetting } from "../store.js";
+import { fpsMeterShown } from "../fpsMeter.js";
 import { VOLUME_BACKDROP_DEFAULT, VOLUME_BACKDROP_KINDS, VOLUME_SLAB_MM, volumeBackdropKindOf } from "../volume.js";
 import { VOLUME_GL_SHADOW_DEFAULT, VOLUME_GL_SHADOW_LEVELS } from "../volumeGl.js";
 
@@ -260,8 +261,9 @@ const params = {
   simulation: true,
   // Карточка выделенной метки в «Объёме» (G22): умолчание — видна.
   hideCard: false,
-  // Счётчик кадра: умолчание выключено, пока его не включили вручную или адресом.
-  fps: false,
+  // Адрес раскрывает счётчик только при открытии страницы. Дальше кнопка и
+  // галочка меняют один выбор, даже когда в адресе по-прежнему есть ?fps.
+  fps: fpsMeterShown(false, globalThis.location?.search, globalThis.location?.hash),
   fastLight: false,
   // Физический свет ламп (правка после сборки сценариев): умолчание — включён.
   physical: true,
@@ -286,6 +288,7 @@ const params = {
 // говорит об этом через `volumeParamsWatch`.
 const watchers = new Set();
 let loaded = false;
+let fpsTouched = false;
 // Ответ хранилища на все отметки разом (`volumeParamsReady`): «Объём» ждёт его,
 // прежде чем запускать дом, — иначе снятая отметка запускала бы дом на миг до
 // того, как хранилище ответит.
@@ -399,7 +402,7 @@ export function volumeParamsLoad() {
     waits.push(
       Promise.resolve(getSetting(key))
         .then((saved) => {
-          if (saved !== true) return;
+          if (saved !== true || (name === "fps" && fpsTouched)) return;
           params[name] = true;
           tell();
         })
@@ -529,6 +532,7 @@ export function volumeParamsFlag(name, on) {
   if (!key) return;
   const next = Boolean(on);
   if (next === params[name]) return;
+  if (name === "fps") fpsTouched = true;
   params[name] = next;
   setSetting(key, next);
   tell();

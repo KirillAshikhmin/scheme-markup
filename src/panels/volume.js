@@ -174,7 +174,7 @@ import {
   volumeStart,
   volumeStep,
 } from "../volume.js";
-import { createFpsMeter, fpsMeterShown } from "../fpsMeter.js";
+import { createFpsMeter } from "../fpsMeter.js";
 import { volumeGlResolutionMake } from "../volumeGlResolution.js";
 import { volumeGlLoad, volumeGlMake } from "../volumeGl.js";
 import { markCardModel, markCardParts } from "./markCard.js";
@@ -218,6 +218,67 @@ const VOLUME_SAVED_SETTING = "volumeSavedViewsCollapsed";
 // Как у общих плашек, память переживает пересборку поверхности. Это настройка
 // браузера, не часть проекта; позднее чтение не отменяет уже сделанный выбор.
 const volumeSavedPlateState = { collapsed: false, touched: false, ready: null };
+
+/** Нижняя кромка элементов над FPS, в той же системе координат. */
+export function volumeFpsClearance(plate, controls) {
+  let bottom = 0;
+  for (const rect of controls) {
+    if (rect.left < plate.right && rect.right > plate.left) bottom = Math.max(bottom, rect.bottom);
+  }
+  return bottom;
+}
+
+/** У счётчика и галочки «Показывать FPS» одна настройка. Замер и таймер
+ * живут только на экране объёма с раскрытой плашкой и не заказывают кадры. */
+export function createVolumeFpsPlate(canvasSize) {
+  const button = uiButton(strings.volume.fpsButton, {
+    class: "canvas-corner volume__fpsBtn",
+    attrs: { "aria-controls": "volume-fps" },
+    on: { click: () => volumeParamsFlag("fps", !volumeParamsRead().fps) },
+  });
+  const details = uiEl("div", { class: "volume__fps", attrs: { id: "volume-fps", hidden: "hidden" } });
+  const node = uiEl("div", { class: "volume__fpsPlate" }, [button, details]);
+  let meter = null;
+  let timer = null;
+
+  function update() {
+    const read = meter.read(performance.now());
+    const { width, height, ratio } = canvasSize();
+    const num = (value, digits) => value.toFixed(digits).replace(".", ",");
+    const size = { w: width, h: height, ratio: num(ratio, 2) };
+    const said = read.fps === null
+      ? text("volume.fpsIdle", size)
+      : text("volume.fps", {
+          ...size,
+          fps: Math.round(read.fps),
+          interval: num(1000 / read.fps, 1),
+          ms: num(read.ms, 1),
+          max: num(read.maxMs, 1),
+          polygons: read.polygons,
+        });
+    if (details.textContent !== said) details.textContent = said;
+  }
+
+  function sync(onScreen) {
+    const open = onScreen && volumeParamsRead().fps;
+    const label = open ? strings.volume.fpsCollapse : strings.volume.fpsExpand;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.setAttribute("aria-expanded", String(open));
+    details.hidden = !open;
+    if (open && !meter) {
+      meter = createFpsMeter();
+      update();
+      timer = setInterval(update, 250);
+    } else if (!open && meter) {
+      clearInterval(timer);
+      timer = null;
+      meter = null;
+    }
+  }
+
+  return { node, button, sync, get meter() { return meter; } };
+}
 
 /** Публичный разбор клавиш поля. */
 export function volumeKeyMove(code) {
@@ -2164,63 +2225,11 @@ function createVolume({ api, hosts }) {
     refreshHour();
     redraw();
   });
-  // Счётчик кадров включается настройкой браузера или прежней быстрой дверью
-  // `?fps`. Таймер существует только пока его видно; кадры он не заказывает.
   const glResolution = volumeGlResolutionMake();
-  let fpsMeter = null;
-  let fpsNode = null;
-  let fpsTimer = null;
-
-  function fpsEnabled() {
-    return fpsMeterShown(
-      volumeParamsRead().fps,
-      typeof location !== "undefined" ? location.search : "",
-      typeof location !== "undefined" ? location.hash : "",
-    );
-  }
-
-  function fpsText() {
-    const read = fpsMeter.read(performance.now());
+  const fpsPlate = createVolumeFpsPlate(() => {
     const target = glOn() && gl ? gl.canvas : node;
-    const ratio = target.width / Math.max(1, viewport().width);
-    // Дробь по-русски — запятой, как во всех числах сборки.
-    const num = (value, digits) => value.toFixed(digits).replace(".", ",");
-    return read.fps === null
-      ? text("volume.fpsIdle", { w: target.width, h: target.height, ratio: num(ratio, 2) })
-      : text("volume.fps", {
-          fps: Math.round(read.fps),
-          interval: num(1000 / read.fps, 1),
-          ms: num(read.ms, 1),
-          max: num(read.maxMs, 1),
-          polygons: read.polygons,
-          w: target.width,
-          h: target.height,
-          ratio: num(ratio, 2),
-        });
-  }
-
-  function syncFpsMeter() {
-    if (fpsEnabled()) {
-      if (!fpsMeter) fpsMeter = createFpsMeter();
-      if (!fpsNode) {
-        fpsNode = uiEl("div", { class: "volume__fps", attrs: { "aria-hidden": "true" } });
-        stage.append(fpsNode);
-      }
-      if (fpsTimer === null && typeof setInterval === "function") {
-        fpsTimer = setInterval(() => {
-          if (closed || !fpsNode || !fpsMeter) return;
-          const said = fpsText();
-          if (fpsNode.textContent !== said) fpsNode.textContent = said;
-        }, 250);
-      }
-      return;
-    }
-    if (fpsTimer !== null && typeof clearInterval === "function") clearInterval(fpsTimer);
-    fpsTimer = null;
-    if (fpsNode) fpsNode.remove();
-    fpsNode = null;
-    fpsMeter = null;
-  }
+    return { width: target.width, height: target.height, ratio: target.width / viewport().width };
+  });
 
   const savedField = createSavedViewControls("field");
   const savedColumn = createSavedViewControls("column");
@@ -2249,9 +2258,9 @@ function createVolume({ api, hosts }) {
     aimNode,
     clockNode,
     hintPlate.node,
+    fpsPlate.node,
     askBox,
   ]);
-  syncFpsMeter();
   const ctx = node.getContext ? node.getContext("2d") : null;
 
   // ——— поле меряется по своему прямоугольнику (таск 231, дефект D79) ————
@@ -2275,9 +2284,13 @@ function createVolume({ api, hosts }) {
   let stageSize = { width: 0, height: 0 };
   const stageWatch =
     typeof ResizeObserver === "function"
-      ? new ResizeObserver(() => {
+      ? new ResizeObserver((entries) => {
           if (closed) return;
           const box = viewport();
+          if (entries.some((entry) => entry.target !== stage)) {
+            placeFps();
+            placeStance();
+          }
           if (box.width === stageSize.width && box.height === stageSize.height) return;
           stageSize = box;
           resize();
@@ -2349,6 +2362,25 @@ function createVolume({ api, hosts }) {
   const emptyNote = uiEl("p", { class: "screen-empty", attrs: { hidden: "hidden" } });
   stage.append(summaryPlate.node, emptyNote);
   hosts.stage.replaceChildren(stage);
+  // Высота раскрытых плашек и ряда видов меняется и без изменения ширины поля.
+  const fpsAbove = [hintPlate.node, summaryPlate.node, paramsButton.node, savedField.node];
+  if (stageWatch) {
+    for (const element of [fpsPlate.node, clockNode, ...fpsAbove]) stageWatch.observe(element);
+  }
+
+  function placeFps() {
+    const field = stage.getBoundingClientRect();
+    if (stanceBox.hidden) stage.style.removeProperty("--volume-fps-bottom");
+    else stage.style.setProperty("--volume-fps-bottom", field.bottom - clockNode.getBoundingClientRect().top + "px");
+    const controls = fpsAbove.filter((element) => !element.hidden).map((element) => element.getBoundingClientRect());
+    const bottom = volumeFpsClearance(fpsPlate.node.getBoundingClientRect(), controls);
+    fpsPlate.node.style.setProperty("--volume-fps-above", Math.max(0, bottom - field.top) + "px");
+    for (const plate of [hintPlate, summaryPlate]) {
+      const body = plate.node.querySelector(".canvas-hint__text");
+      body.classList.toggle("is-scrollable", body.scrollHeight > body.clientHeight);
+    }
+  }
+
   // Этаж — в колонке, рядом с видом (таск 153): на каком этаже человек стоит,
   // видно и не подходя к лестнице, а переход остаётся **один на обе кнопки** —
   // то же правило `volumeFloorAction`, что у кнопки в поле. Второго способа
@@ -3091,6 +3123,7 @@ function createVolume({ api, hosts }) {
     node.height = Math.round(box.height * ratio);
     backingRatio = ratio;
     rain.resize(box.width, box.height, ratio);
+    placeFps();
     placeStance();
     // Спрятали левую колонку ручкой — поле стало шире, и сохранённые виды
     // должны переехать из колонки в плашку. Своего события у ручки нет;
@@ -3127,7 +3160,7 @@ function createVolume({ api, hosts }) {
     };
     const gap = 10;
     let top = 0;
-    for (const rect of [rectOf(paramsButton.node), rectOf(hintPlate.node)]) {
+    for (const rect of [rectOf(paramsButton.node), rectOf(hintPlate.node), rectOf(fpsPlate.node)]) {
       if (rect && rect.left < box.width / 2) top = Math.max(top, rect.bottom + gap);
     }
     // Снизу — след джойстика хода в левом углу (правка после сборки
@@ -3298,7 +3331,7 @@ function createVolume({ api, hosts }) {
     // переводят часто, а пересобирать карточку-пульт на каждый перевод нельзя
     // — под пальцем ползунок.
     const chosen = volumeParamsRead();
-    syncFpsMeter();
+    fpsPlate.sync(screenMode() === "volume");
     if (chosen.linkArrows !== linkArrowsShown) {
       linkArrowsShown = chosen.linkArrows;
       rebuildOverlay();
@@ -3386,6 +3419,7 @@ function createVolume({ api, hosts }) {
 
   function paint() {
     if (!ctx || closed) return;
+    const fpsMeter = fpsPlate.meter;
     const paintFrom = fpsMeter ? performance.now() : 0;
     paintScene();
     if (fpsMeter) fpsMeter.frame(paintFrom, performance.now(), shownStale && gl ? gl.triangles() : shown.length, moving());
@@ -4595,7 +4629,7 @@ function createVolume({ api, hosts }) {
     const controls = touch.length > 0 ? [...touch, rectOf(stairButton)].filter(Boolean) : [];
     // Сверху — угловые кнопки и развёрнутые плашки подсказки и сводки: плашка
     // лежит слоем выше карточки и закрыла бы её голову с кнопкой «закрыть».
-    const corners = [rectOf(viewButton), rectOf(paramsButton.node), rectOf(savedField.node), rectOf(hintPlate.node), rectOf(summaryPlate.node)].filter(Boolean);
+    const corners = [viewButton, paramsButton.node, savedField.node, hintPlate.node, summaryPlate.node, fpsPlate.node].map(rectOf).filter(Boolean);
     const top = corners.reduce((most, rect) => Math.max(most, rect.bottom), 0);
     const place = volumeCardPlace(box, controls, top);
     card.style.left = place ? place.left + "px" : "";
@@ -5526,6 +5560,7 @@ function createVolume({ api, hosts }) {
     // двигают сцену: иначе длинный комментарий не дочитать. Щипок (он приходит
     // с `ctrlKey`) остаётся приближением сцены, как и над остальным полем.
     if (!event.ctrlKey && event.target && card.contains(event.target)) return;
+    if (!event.ctrlKey && event.target?.closest?.(".canvas-hint__text.is-scrollable")) return;
     if (view !== "around") return;
     event.preventDefault();
     const step = gestureWheel(event, wheelStreak);
@@ -6017,7 +6052,7 @@ function createVolume({ api, hosts }) {
     // клавиша «согласиться», которой отвечают на сам вопрос, и единственная
     // новая в окне: E, R, V, F, W A S D, стрелки, Shift и Alt заняты. Делает
     // она ровно то же, что кнопка на поле, — и решает это одно правило.
-    if (event.key === "Enter" && floorAction().kind !== "none") {
+    if (event.key === "Enter" && event.target !== fpsPlate.button && floorAction().kind !== "none") {
       event.preventDefault();
       event.stopPropagation();
       floorByHand();
@@ -6050,6 +6085,13 @@ function createVolume({ api, hosts }) {
     if (event.key === "Escape" && locked) {
       event.stopPropagation();
       if (typeof document.exitPointerLock === "function") document.exitPointerLock();
+      return;
+    }
+    // У панели последняя очередь после инструментов, карточки и захвата мыши.
+    if (event.key === "Escape" && fpsPlate.meter) {
+      event.preventDefault();
+      event.stopPropagation();
+      volumeParamsFlag("fps", false);
       return;
     }
     // Alt (на Mac — Option) отпускает мышь, как Esc (G211): «Показывай
@@ -6461,7 +6503,7 @@ function createVolume({ api, hosts }) {
       gl.drop();
       gl = null;
     }
-    if (fpsTimer !== null) clearInterval(fpsTimer);
+    fpsPlate.sync(false);
     if (settleTimer !== null) clearTimeout(settleTimer);
     // Подготовка пачки (таск 285) живёт ровно столько, сколько поверхность:
     // разобранной готовить нечего, и память уходит вместе со сценой.
@@ -6561,6 +6603,7 @@ function createVolume({ api, hosts }) {
           paramsButton.refresh();
           syncSavedViews();
         }
+        if ("screen" in changed) fpsPlate.sync(state.screen === "volume");
         if (state.schemeId !== schemeId) {
           followScheme(state);
           return;
@@ -6694,6 +6737,7 @@ function createVolume({ api, hosts }) {
   syncStanceWords();
   sync();
   resize();
+  fpsPlate.sync(screenMode() === "volume");
   if (volumeFitsOnArrive({ empty: scene.empty, looked, view })) fit();
   if (typeof stage.focus === "function") stage.focus({ preventScroll: true });
   // Первая сборка сцены идёт не через `setScene`, поэтому заказ подготовки

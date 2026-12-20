@@ -1055,29 +1055,101 @@
   background: linear-gradient(to bottom, #fff 0 4px, transparent 4px 8px, #fff 8px 12px);
 }
 
-/* Своего правила у плашек объёма больше нет (G228): подсказка слева, сводка
-   справа — и обе берут вид у общей `.canvas-hint` в `canvas.css`. Поле объёма
-   тёмное, а плашки светлые — те же, что над планом: инструмент один, и читаться
-   они должны одинаково. */
+/* На низком поле длинная подсказка могла вытолкнуть за край даже кнопку
+   счётчика. Резервируем место под четыре строки замера и зазоры. Текст
+   забирает прокрутку только там, где он действительно не помещается. */
+.volume__stage {
+  --volume-fps-line: 17px;
+  --volume-fps-padding: 6px;
+  --volume-fps-height: calc(4 * var(--volume-fps-line) + 2 * var(--volume-fps-padding) + 2px);
+  --volume-corner-step: calc(var(--canvas-corner-size) + var(--canvas-corner-gap));
+}
 
-/* Диагностика FPS: левый угол под двумя рядами кнопок. Не перехватывает
-   мышь и касания, не занимает центр с сохранёнными видами. */
-.volume__fps {
+/* Над джойстиком и кнопками движения оставляем место до полосы часов. */
+.volume__stage:has(.volume__clock--touch) {
+  --volume-fps-line: 15px;
+  --volume-fps-padding: 3px;
+}
+
+.volume__stage .canvas-hint:not(.is-collapsed) {
+  max-height: max(42px, calc(100% - var(--volume-fps-height) - var(--volume-fps-bottom, var(--canvas-corner-edge)) - var(--canvas-corner-edge) - var(--canvas-corner-gap) - var(--volume-plate-shift, 0px)));
+}
+
+#app.is-mobile .volume__stage .canvas-hint {
+  --volume-plate-shift: var(--volume-corner-step);
+}
+
+#app.is-mobile .volume__stage .canvas-hint--info,
+#app #canvas-area:has(.view-notes) .volume__stage .canvas-hint {
+  --volume-plate-shift: calc(2 * var(--volume-corner-step) + var(--view-notes-h, 0px));
+}
+
+.volume__stage .canvas-hint__text {
+  align-self: stretch;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.volume__stage .canvas-hint__text.is-scrollable {
+  cursor: auto;
+  pointer-events: auto;
+}
+
+/* Та же кнопка угла, что и у подсказки. У сложенной плашки сохраняем
+   ширину для расчёта места под сводкой, чтобы кнопка не прыгала при клике.
+   Мышь и касания берёт только сама кнопка. */
+.volume__fpsPlate {
+  --volume-fps-min: calc(var(--canvas-corner-edge) + var(--canvas-corner-size));
   position: absolute;
   left: var(--canvas-corner-edge);
-  top: calc(var(--canvas-corner-edge) + 80px);
-  max-width: calc(100% - 2 * var(--canvas-corner-edge));
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: 3px 6px;
-  border-radius: 4px;
-  background: rgba(13, 17, 23, 0.72);
-  color: #7ee787;
-  font: 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
-  white-space: nowrap;
+  top: calc(max(var(--volume-fps-min), var(--volume-fps-above, 0px)) + var(--canvas-corner-gap));
+  width: min(248px, calc(100% - 2 * var(--canvas-corner-edge)));
+  display: flex;
+  align-items: flex-start;
+  gap: var(--canvas-corner-gap);
   pointer-events: none;
-  user-select: none;
   z-index: 5;
+}
+
+.volume__stage:has(.volume__paramsBtn:not([hidden])) .volume__fpsPlate {
+  --volume-fps-min: calc(var(--canvas-corner-edge) + var(--canvas-corner-size) + var(--volume-corner-step));
+}
+
+#canvas-area:has(.view-notes) .volume__fpsPlate {
+  --volume-fps-min: calc(var(--canvas-corner-edge) + 2 * var(--volume-corner-step) + var(--view-notes-h, 0px));
+}
+
+.volume__fpsBtn {
+  position: static;
+  flex: none;
+  font-size: 10px;
+  font-weight: 650;
+  touch-action: none;
+}
+
+.volume__fpsBtn[aria-expanded="true"] {
+  color: var(--accent);
+  border-color: currentColor;
+}
+
+.volume__fps {
+  flex: 1;
+  min-width: 0;
+  padding: var(--volume-fps-padding) 10px;
+  border: 1px solid var(--canvas-line);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #57606a;
+  font-size: 12px;
+  line-height: var(--volume-fps-line);
+  font-variant-numeric: tabular-nums;
+  white-space: pre-line;
+}
+
+.volume__fps::first-line {
+  color: var(--canvas-text);
+  font-weight: 600;
 }
 
 

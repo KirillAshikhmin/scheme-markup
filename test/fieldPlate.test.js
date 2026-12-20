@@ -9,6 +9,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { createFieldPlate, plateUnseen } from "../src/panels/plate.js";
+import { createVolumeFpsPlate, volumeFpsClearance } from "../src/panels/volume.js";
+import { volumeParamsFlag, volumeParamsRead, volumeParamsWatch } from "../src/panels/volumeParams.js";
 
 // Своя маленькая страница: плашке нужны `createElement`, `createElementNS` и
 // горсть свойств узла (тот же приём, что в `volumeParamGroups.test.js`).
@@ -81,6 +83,54 @@ function withPage(run) {
 }
 
 const body = (plate) => plate.node.children.find((child) => child.className === "canvas-hint__text");
+
+test("FPS встаёт под подсказкой и уступает сводке только при пересечении по ширине", () => {
+  const fps = { left: 32, right: 272 };
+  const hint = { left: 32, right: 412, bottom: 180 };
+  const summary = { left: 520, right: 800, bottom: 250 };
+  assert.equal(volumeFpsClearance(fps, [hint, summary]), 180);
+  assert.equal(volumeFpsClearance(fps, [hint, { ...summary, left: 150 }]), 250);
+  assert.equal(volumeFpsClearance(fps, [summary]), 0);
+});
+
+test("кнопка FPS и галочка управляют одной панелью, а за пределами «Объёма» замеры останавливаются", () => {
+  withPage(() => {
+    const fps = createVolumeFpsPlate(() => ({ width: 1600, height: 900, ratio: 1.5 }));
+    const stop = volumeParamsWatch(() => fps.sync(true));
+    try {
+      fps.sync(true);
+      const { button } = fps;
+      const details = fps.node.children.find((child) => child.getAttribute("id") === button.getAttribute("aria-controls"));
+      assert.equal(button.getAttribute("aria-expanded"), "false");
+      assert.equal(details.hidden, true);
+      assert.equal(fps.meter, null);
+      button.click();
+      assert.equal(volumeParamsRead().fps, true);
+      assert.equal(button.getAttribute("aria-expanded"), "true");
+      assert.equal(details.hidden, false);
+      assert.match(details.textContent, /1600.*900.*1,50/);
+      const first = fps.meter;
+      assert.ok(first);
+      fps.sync(false);
+      assert.equal(fps.meter, null);
+      assert.equal(volumeParamsRead().fps, true);
+      fps.sync(true);
+      assert.ok(fps.meter && fps.meter !== first, "пауза между экранами попала в счётчик");
+      volumeParamsFlag("fps", false);
+      assert.equal(details.hidden, true);
+      assert.equal(fps.meter, null);
+      volumeParamsFlag("fps", true);
+      assert.equal(details.hidden, false);
+      button.click();
+      assert.equal(volumeParamsRead().fps, false);
+      assert.equal(button.getAttribute("aria-expanded"), "false");
+      assert.equal(fps.meter, null);
+    } finally {
+      stop();
+      fps.sync(false);
+    }
+  });
+});
 
 test("плашка заводится свёрнутой, когда об этом сказано, и развёрнутой — когда нет", () => {
   withPage(() => {
