@@ -55,3 +55,22 @@ test("сессия принимает готовые отчёты из пото�
   assert.deepEqual(session.reports(project), rows);
   assert.deepEqual(session.reports({ ...project, id: "another" }), []);
 });
+
+test("подготовка ссылки в потоке отдаёт только публичную версию и соблюдает флаг кабелей", async () => {
+  const {viewLinkRead} = await import("../src/viewLink.js");
+  const project = projectFixture();
+  const replies = [];
+  const scope = {postMessage: message => replies.push(message)};
+  routingSnapshotWorkerMain(scope, bytes => bytes);
+  for (const includeRouting of [false,true]) {
+    const token = replies.length;
+    await scope.onmessage({data: {kind:"link",token,project,options:{includeRouting}}});
+    const result = replies[token];
+    assert.equal(result.kind,"link");
+    assert.equal(result.token,token);
+    assert.deepEqual(Object.keys(result).sort(),["kind","packed","token"]);
+    const {project:restored} = await viewLinkRead(result.packed.text,{decompress:bytes=>bytes});
+    assert.equal(restored.routingCables?.length,includeRouting ? project.routingCables.length : undefined);
+    assert.equal(restored.routingReports?.some(row => !!row.inputSnapshot) || false,false);
+  }
+});

@@ -9,7 +9,8 @@ import { busyRun } from "./busy.js";
 // перезапустить в интерфейсе. При отказе остаётся доступен локальный запуск.
 export async function routingLocalFallback(message, active) {
   const { project } = message;
-  const heavy = project.routingCables?.length > 64 || project.routingSegments?.length > 256;
+  const heavy = (message.kind !== "link" || message.options.includeRouting)
+    && (project.routingCables?.length > 64 || project.routingSegments?.length > 256);
   if (heavy && !await uiConfirm({
     title: strings.routing.localTitle, message: strings.routing.localWarning,
     confirmLabel: strings.routing.localRun, confirmClass: "ui-btn ui-btn--accent",

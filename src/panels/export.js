@@ -7,13 +7,13 @@
 // поэтому скрытое фильтром не попадает ни в таблицу, ни в картинку, ни в легенду.
 import {documentationSheetFilter,documentationSheetStats} from "../documentation.js";
 import { PANEL_IDS, appAllows, registerPanel } from "../app.js";
-import { brotliCompress, brotliReachable } from "../brotliCodec.js";
+import { brotliReachable } from "../brotliCodec.js";
 import { scenarioLibIndex, scenarioLibRefOf } from "../scenarioLib.js";
 import { strings, text } from "../strings.js";
 import { VIEW_LINK_PARAM, viewLinkPack } from "../viewLink.js";
 import { buildRoutingSheets, routingOutputDateTime } from "../routing/presentation.js";
 import { routingOutputCsv } from "../routing/outputCsv.js";
-import { routingSnapshotRequest, routingSnapshotCancel } from "../routingCheckClient.js";
+import { routingSnapshotRequest, routingSnapshotCancel, routingLinkTask } from "../routingCheckClient.js";
 import { routingLocalFallback } from "./routingJobs.js";
 import { ROUTING_SYSTEMS } from "../routing/model.js";
 import { routingWorkspaceChecks } from "../projectChecks.js";
@@ -1555,19 +1555,23 @@ export function exportLinkLong(chars) {
 /**
  * Собрать ссылку: `{url, chars, stats}`; `chars` — знаки нагрузки (то, что
  * называет окно). `options`: `{compress, index, base, madeAt}`; `index` — реестр
- * библиотеки сценариев (`Map` из `scenarioLibIndex`): его узнавание оборачивается
- * в `{refOf}`, как ждёт `viewLinkPack`, — плоский `Map` ему не годится.
+ * библиотеки сценариев. В поток уходят только узнанные исходники с их точными ссылками.
  */
 export async function exportLinkBuild(project, options = {}) {
   const index = options.index instanceof Map ? options.index : new Map();
-  const packed = await viewLinkPack(project, {
-    compress: options.compress,
-    libraryIndex: { refOf: (source) => scenarioLibRefOf(source, index) },
-    madeAt: options.madeAt,
-    includeRouting: options.includeRouting,
-    includeEquipment: options.includeEquipment,
-    reports: options.reports,
-  });
+  const libraryIndex = [];
+  for (const {source} of project.scenarios || []) {
+    const ref = scenarioLibRefOf(source,index);
+    if (ref) libraryIndex.push({...ref,source});
+  }
+  const payload = {
+    libraryIndex, madeAt:options.madeAt, includeRouting:options.includeRouting,
+    includeEquipment:options.includeEquipment, reports:options.includeRouting ? options.reports : undefined,
+  };
+  const packed = options.task
+    ? await options.task.pack(project, payload, routingLocalFallback)
+    : await viewLinkPack(project, {...payload, compress:options.compress});
+  if (!packed) return null;
   return {
     url: String(options.base || EXPORT_LINK_PAGE) + "#" + VIEW_LINK_PARAM + "=" + packed.text,
     chars: packed.stats.chars,
@@ -1591,22 +1595,30 @@ export function exportLinkDialog(api) {
   const equipmentOption=uiEl("label",{class:"ui-check"},[includeEquipment,uiEl("span",{text:strings.equipmentProject.includeEquipment})]);
   equipmentOption.hidden=!(project.equipmentUnits?.length||project.equipmentFunctions?.length||project.equipmentKits?.length||project.equipmentSelections?.length||project.placements?.length);
   const body = uiEl("div", { class: "export__link" }, [option,equipmentOption,contents]);
-  const reports=routingWorkspaceChecks.reports(project);
+  const task = routingLinkTask();
+  let generation=0;
+  function closeLink() {
+    generation++;
+    task.cancel();
+    modal.close();
+  }
   const modal = uiModal({
-    title: strings.exportPanel.linkDialog,
+    title: strings.exportPanel.linkDialog, onCancel: closeLink,
     body,
-    actions: [uiButton(strings.dialog.close, { class: "ui-btn", on: { click: () => modal.close() } })],
+    actions: [uiButton(strings.dialog.close, { class: "ui-btn", on: { click: closeLink } })],
   });
   const library = scenarioLibIndex().catch(()=>new Map());
-  let generation=0;
   async function renderLink() {
     const requested=++generation;
     const includeRouting=include.checked;
     contents.replaceChildren(uiEl("p",{class:"modal__text",text:strings.exportPanel.linkBusy}));
     try {
       const index=await library;
-      const built = await exportLinkBuild(project, { compress: brotliCompress, index, base: exportLinkBase(), includeRouting,includeEquipment:includeEquipment.checked,reports });
       if (requested!==generation) return;
+      const reports=includeRouting ? routingWorkspaceChecks.reports(project) : undefined;
+      const built = await exportLinkBuild(project, {task, index, base: exportLinkBase(), includeRouting,includeEquipment:includeEquipment.checked,reports});
+      if (requested!==generation) return;
+      if (!built) { contents.textContent=strings.exportPanel.linkCancelled; return; }
       const field = uiEl("textarea", { class: "export__linkText", attrs: { readonly: "readonly", rows: "4" } });
       field.value = built.url;
       const copy = uiButton(strings.exportPanel.linkCopy, {

@@ -7,7 +7,7 @@ import { routingCheckInput, routingIssueState } from "../src/routing/checks.js";
 import { buildElectricalReport } from "../src/routing/calculations.js";
 import { routingSnapshotWorkerMain } from "../src/routing/snapshotWorker.js";
 import { routingCheckWorkerMain } from "../src/routing/checkWorker.js";
-import { routingCheckRequest, routingCheckCancel, routingReportsRequest, routingSnapshotRequest, routingSnapshotCancel, routingSnapshotCached } from "../src/routingCheckClient.js";
+import { routingLinkTask, routingCheckRequest, routingCheckCancel, routingReportsRequest, routingSnapshotRequest, routingSnapshotCancel, routingSnapshotCached } from "../src/routingCheckClient.js";
 import { routingRunChecks } from "../src/panels/routingJobs.js";
 import { strings } from "../src/strings.js";
 import { exportRoutingDialog } from "../src/panels/export.js";
@@ -247,4 +247,19 @@ test("запоздавшая проверка не заменяет отчёты
   jobs[0].reply();
   assert.equal(called, false);
   assert.equal(routingWorkspaceChecks.reports(current).length, 0);
+});
+
+test("повторная сборка ссылки и закрытие окна останавливают предыдущую упаковку", async t => {
+  const jobs = transport(t), project = fixture(), task = routingLinkTask();
+  const first = task.pack(project,{includeRouting:true});
+  const second = task.pack(project,{includeRouting:false});
+  assert.equal(await first,null);
+  assert.equal(jobs[0].stopped,true);
+  jobs[0].onmessage({data:{...jobs[0].message,packed:{text:"старая"}}});
+  jobs[1].onmessage({data:{...jobs[1].message,packed:{text:"новая"}}});
+  assert.equal((await second).text,"новая");
+  const third = task.pack(project,{includeRouting:true});
+  task.cancel();
+  assert.equal(await third,null);
+  assert.equal(jobs[2].stopped,true);
 });

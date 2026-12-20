@@ -9869,6 +9869,7 @@ linkDialog:"Ссылка на объект",
 linkHint:"Собрать ссылку, по которой заказчик откроет объект в просмотре",
 linkNoProject:"Объект не открыт",
 linkBusy:"Собираем ссылку…",
+linkCancelled:"Подготовка ссылки отменена.",
 linkLength:"Длина ссылки: {chars} знаков",
 linkLong:"В сообщение мессенджера такая длина не влезает — пришлите письмом или файлом",
 linkCopy:"Копировать",
@@ -38850,8 +38851,572 @@ return out;
 }
 const routingWorkspaceChecks = createRoutingCheckSession();
 
+// src/viewLink.js
+const VIEW_LINK_VERSION = 2;
+const VIEW_LINK_PARAM = "o";
+const VIEW_LINK_BROKEN = "viewLinkBroken";
+const VIEW_LINK_DROPPED = Object.freeze(["accepted","equipmentTypes","equipment","placements","publicEquipment",...EQUIPMENT_PERSISTED_COLLECTIONS]);
+const VIEW_LINK_KEPT = Object.freeze([
+"categories",
+"markTypes",
+"schemes",
+"marks",
+"rooms",
+"outlines",
+"groups",
+"counters",
+]);
+const VIEW_LINK_DIGITS = 6;
+const VIEW_LINK_SCALE = 10 ** VIEW_LINK_DIGITS;
+const VIEW_LINK_ROUND_MAX = 1e9;
+const VIEW_LINK_B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const VIEW_LINK_B64_NONE = 255;
+const VIEW_LINK_B64_BACK =(()=> {
+const back = new Uint8Array(128).fill(VIEW_LINK_B64_NONE);
+for(let index = 0;index < VIEW_LINK_B64.length;index += 1)back[VIEW_LINK_B64.charCodeAt(index)]= index;
+return back;
+})();
+const VIEW_LINK_REGEX_AFTER = new Set([
+"return","typeof","instanceof","in","of","new","delete","void","throw","case","do","else","yield","await",
+]);
+function viewLinkIsWord(ch){
+if(ch === undefined)return false;
+const code = ch.charCodeAt(0);
+if(code >= 0x80)return true;
+if(code >= 48 && code <= 57)return true;
+if(code >= 65 && code <= 90)return true;
+if(code >= 97 && code <= 122)return true;
+return ch === "_" || ch === "$";
+}
+function viewLinkBreaksOf(body){
+let breaks = "";
+for(let at = 0;at < body.length;at += 1){
+const code = body.charCodeAt(at);
+if(code === 10 || code === 13 || code === 0x2028 || code === 0x2029)breaks += body[at];
+}
+return breaks;
+}
+function viewLinkVersionSaid(version){
+const got = Number(version);
+return Number.isFinite(got)&& got > VIEW_LINK_VERSION
+? text("view.linkNewVersion",{ version:got,current:VIEW_LINK_VERSION })
+:strings.view.linkOldVersion;
+}
+function viewLinkFail(reason,extra = {}){
+const error = new Error(reason === "version" ? viewLinkVersionSaid(extra.version):strings.view.linkBroken);
+error.code = VIEW_LINK_BROKEN;
+error.reason = reason;
+Object.assign(error,extra);
+return error;
+}
+function viewLinkRound(value){
+if(!Number.isFinite(value)|| Number.isInteger(value))return value;
+if(Math.abs(value)>= VIEW_LINK_ROUND_MAX)return value;
+const rounded = Math.round(value * VIEW_LINK_SCALE)/ VIEW_LINK_SCALE;
+return rounded === 0 ? 0:rounded;
+}
+function viewLinkClean(value){
+if(Array.isArray(value))return value.map(viewLinkClean);
+if(value && typeof value === "object"){
+const out = {};
+for(const[key,raw]of Object.entries(value)){
+const cleaned = viewLinkClean(raw);
+if(cleaned === null || cleaned === undefined || cleaned === "")continue;
+if(Array.isArray(cleaned)&& cleaned.length === 0)continue;
+if(cleaned && typeof cleaned === "object" && !Array.isArray(cleaned)&& Object.keys(cleaned).length === 0){
+continue;
+}
+out[key]= cleaned;
+}
+return out;
+}
+return typeof value === "number" ? viewLinkRound(value):value;
+}
+function viewLinkNoComments(source){
+const out =[];
+let i = 0;
+let last = "punct";
+let lastWord = "";
+const frames =[];
+let depth = 0;
+const template =()=> {
+const from = i;
+while(i < source.length){
+const ch = source[i];
+if(ch === "\\"){
+i += 2;
+continue;
+}
+if(ch === "`"){
+i += 1;
+out.push(source.slice(from,i));
+last = "value";
+return true;
+}
+if(ch === "$" && source[i + 1]=== "{"){
+i += 2;
+out.push(source.slice(from,i));
+frames.push(depth);
+last = "punct";
+return true;
+}
+i += 1;
+}
+return false;
+};
+while(i < source.length){
+const ch = source[i];
+const next = source[i + 1];
+if(ch === "/" && next === "/"){
+while(i < source.length && viewLinkBreaksOf(source[i])=== "")i += 1;
+continue;
+}
+if(ch === "/" && next === "*"){
+const end = source.indexOf("*/",i + 2);
+if(end < 0)return null;
+const body = source.slice(i,end + 2);
+i = end + 2;
+const breaks = viewLinkBreaksOf(body);
+out.push(breaks === "" ? " ":breaks);
+continue;
+}
+if(ch === '"' || ch === "'"){
+const from = i;
+i += 1;
+while(i < source.length && source[i]!== ch)i += source[i]=== "\\" ? 2:1;
+i += 1;
+out.push(source.slice(from,i));
+last = "value";
+continue;
+}
+if(ch === "`"){
+out.push("`");
+i += 1;
+if(!template())return null;
+continue;
+}
+if(ch === "/" &&(last === "punct" ||(last === "word" && VIEW_LINK_REGEX_AFTER.has(lastWord)))){
+const from = i;
+let inClass = false;
+i += 1;
+while(i < source.length){
+const c = source[i];
+if(c === "\\"){
+i += 2;
+continue;
+}
+if(c === "\n")return null;
+i += 1;
+if(c === "[")inClass = true;
+else if(c === "]")inClass = false;
+else if(c === "/" && !inClass)break;
+}
+while(i < source.length && viewLinkIsWord(source[i]))i += 1;
+out.push(source.slice(from,i));
+last = "value";
+continue;
+}
+if(viewLinkIsWord(ch)){
+const from = i;
+while(i < source.length && viewLinkIsWord(source[i]))i += 1;
+const word = source.slice(from,i);
+out.push(word);
+last = /^[0-9]/.test(word)? "value":"word";
+lastWord = word;
+continue;
+}
+if(ch === "{")depth += 1;
+else if(ch === "}"){
+if(frames.length > 0 && frames[frames.length - 1]=== depth){
+frames.pop();
+out.push("}");
+i += 1;
+if(!template())return null;
+continue;
+}
+depth -= 1;
+}
+out.push(ch);
+i += 1;
+if(ch !== " " && ch !== "\t" && ch !== "\n" && ch !== "\r"){
+last = ch === ")" || ch === "]" || ch === "}" ? "value":"punct";
+}
+}
+return out.join("");
+}
+function viewLinkParses(source){
+const make = globalThis.Function;
+if(typeof make !== "function")return false;
+try {
+new make(source);
+return true;
+} catch {
+return false;
+}
+}
+function viewLinkTrimSource(source){
+if(typeof source !== "string" || source === "")return source;
+const short = viewLinkNoComments(source);
+if(short === null || short === source)return source;
+return viewLinkParses(short)? short:source;
+}
+function viewLinkLibRef(source,index){
+if(!index || typeof source !== "string" || source === "")return null;
+if(typeof index.refOf === "function"){
+const ref = index.refOf(source);
+return ref && typeof ref === "object" ? ref:null;
+}
+const entries = typeof index.values === "function" ?[...index.values()]:Array.isArray(index)? index:[];
+for(const entry of entries){
+if(entry && typeof entry === "object" && typeof entry.source === "string" && entry.source === source){
+return { name:entry.name,version:entry.version,hash:entry.hash };
+}
+}
+return null;
+}
+function viewLinkScenarios(list,options){
+const index = options.libraryIndex || null;
+const stripJs = options.stripJs !== false;
+let linked = 0;
+let inlined = 0;
+const scenarios = list.map((scenario)=> {
+if(!scenario || typeof scenario !== "object")return scenario;
+const lib = scenarioLibOf(scenario)|| scenarioLibOf({ lib:viewLinkLibRef(scenario.source,index)});
+if(lib){
+linked += 1;
+const { source:dropped,...rest } = scenario;
+return { ...rest,lib };
+}
+if(typeof scenario.source !== "string" || scenario.source === "")return scenario;
+inlined += 1;
+return stripJs ? { ...scenario,source:viewLinkTrimSource(scenario.source)}:scenario;
+});
+return { scenarios,linked,inlined };
+}
+function viewLinkStrip(project,opts = {}){
+return viewLinkStripped(project,opts).project;
+}
+function routingPublicNetworkFields(source,keys){
+return {...routingPublicFields(source,keys),...(source?.source||source?.sourceHidden?{sourceHidden:true}:{})};
+}
+function routingPublicFields(source,keys){
+return Object.fromEntries(keys.filter(key => source?.[key]=== null ||["number","string","boolean"].includes(typeof source?.[key])).map(key =>[key,source[key]]));
+}
+function routingPublicPosition(position){
+return position ? routingPublicFields(position,["xMm","yMm","zRef","offsetMm"]):null;
+}
+function routingPublicEndpoint(endpoint){
+return routingPublicFields(endpoint,["nodeId","portId","signal"]);
+}
+function routingPublicCore(core){
+return {
+...routingPublicFields(core,["core","function"]),
+...(core.from ? { from:routingPublicEndpoint(core.from)}:{}),
+...(core.to ? { to:routingPublicEndpoint(core.to)}:{}),
+};
+}
+function routingPublicIssue(issue){
+const reason = typeof issue.code==="string" && /^[A-Za-z]+$/.test(issue.code)? "routingCalculation.electricalReasons."+issue.code:"";
+const key = typeof issue.messageKey === "string" && /^routing(?:Bus|Connections)?\.[A-Za-z.]+$/.test(issue.messageKey)
+? issue.messageKey:reason;
+const fieldWords = new Set([...Object.keys(strings.routingCalculation.fields),...Object.keys(strings.routingCalculation.electricalInputs),...Object.keys(strings.routingCalculation.ruleNames),...Object.keys(strings.routingCalculation.ledChannelNames),
+"source","members","roles","coreMap","from","to","nodeId","portId","lineId","settings","dali","modbus","supply","units","limits","segments","points","tap","repeaters","serial","terminals","cable","trunk","stub","topology","product","powerSupply","led","load","channels","feedShares","internalModel","electrical",
+"nodes","loadSnapshot","temperatureGround","temperatureAir","groupingAir","groupingGround","voltageDropLimit","protectiveSection","protection","N","PE","installation","installationProfileSnapshot","position","offsetMm","path","walk","entries","data","lengthMm","inputPath","controller","powerSupplySnapshot","inrushWithstand","ledConditions","currentDistribution","overrideDistribution","networkCompatibility","neutralEarthPaths","workingPaths","penModel","threePhaseConductors","disconnectionScope"]);
+const field = typeof issue.field === "string" && issue.field.split(".").every(part=>fieldWords.has(part)||/^\d+$/.test(part))? issue.field:"";
+const projected = {severity:["error","warning","incomplete"].includes(issue.severity)? issue.severity:"incomplete",
+messageKey:key && text(key)!==key && !/\{[^}]+\}/.test(text(key))? key:"routingOutput.publicIssue",
+...(Object.hasOwn(strings.routingCalculation.ruleNames,issue.ruleId)? {ruleId:issue.ruleId}:{}),
+...(field ? {field}:{}),
+...(["geometry","topology","routing","electrical","ledSupply"].includes(issue.scope)? {scope:issue.scope}:{}),
+...(Array.isArray(issue.refs)? {refs:issue.refs.filter(ref=>["routingCables","routingLines","routingNodes","routingSegments","routingLedSections","routingConstraints","routingPorts","routingTerminals","schemes","marks"].includes(ref.collection)).map(ref=>({collection:ref.collection,id:ref.id}))}:{})};
+return {...projected,key:"public:"+routingStampDigest(projected)};
+}
+function routingShareProjection(project,options = {}){
+if(!options.includeRouting || !(project.routingNodes?.some(n=>n.position)|| project.routingCables?.length || project.routingLines?.length || project.routingLedSections?.length))return {};
+const base = options.base || project;
+const nodes =(project.routingNodes ||[]).filter(n=>n.position).map(n=>({
+...routingPublicFields(n,["id","label","kind","schemeId"]),
+position:routingPublicPosition(n.position),
+...(n.host ? {host:routingPublicFields(n.host,["markId","objectId","wallId","binding"])}:{}),
+ports:(n.ports ||[]).map(port=>({...routingPublicFields(port,["id","label","kind","channel","protocol"]),...(Array.isArray(port.requiredSignals)?{requiredSignals:[...port.requiredSignals]}:{}),signals:(port.signals ||[]).map(signal=>routingPublicFields(signal,["signal","purpose"])).filter(contact=>typeof contact.signal==="string")})),
+}));
+const projection = {
+routingVersion:1,
+routingNodes:nodes,
+...(project.routingTerminals?.length?{routingTerminals:project.routingTerminals.map(terminal=>({...routingPublicFields(terminal,["id","nodeId","label"]),contacts:terminal.contacts.map(contact=>routingPublicFields(contact,["portId","signal"]))}))}:{}),
+routingSegments:(project.routingSegments ||[]).map(s=>({...routingPublicFields(s,["id","fromNodeId","toNodeId","passageId"]),locked:false})),
+routingLines:(project.routingLines ||[]).map(line=>({
+...routingPublicFields(line,["id","label","system","topology"]),
+source:routingPublicEndpoint(line.source),
+members:(line.members ||[]).map(routingPublicEndpoint),
+settings:{...routingPublicFields(line.settings,["group","contactModelVersion"]),...(line.settings?.ethernet?{ethernet:routingPublicNetworkFields(line.settings.ethernet,["medium","linkMode","speedMbps","pairs","category","shield","poe","maxChannelLengthMm","status"])}:{}),...(line.settings?.contact?{contact:routingPublicNetworkFields(line.settings.contact,["type","currentKind","voltageV","maxCurrentA","maxLengthMm","status"])}:{})},
+review:{},
+})),
+routingCables:(project.routingCables ||[]).map(cable=>({
+...routingPublicFields(cable,["id","label","status"]),
+from:routingPublicEndpoint(cable.from),to:routingPublicEndpoint(cable.to),
+walk:(cable.walk ||[]).map(step=>routingPublicFields(step,["segmentId","reverse"])),
+roles:(cable.roles ||[]).map(role=>({lineId:role.lineId,coreMap:(role.coreMap ||[]).map(routingPublicCore)})),
+allowance:{},review:{},
+})),
+routingSettings:{...(project.routingSettings?.separationRules?{separationRules:project.routingSettings.separationRules.map(rule=>({...routingPublicNetworkFields(rule,["distanceMm","sharedPath","sharedCable","status"]),systems:[...rule.systems]}))}:{}),floorDatums:(project.routingSettings?.floorDatums ||[]).map(datum=>({
+...routingPublicFields(datum,["schemeId","baseMm","slabMm"]),
+alignmentConfirmed:datum.alignmentConfirmed===true && datum.geometryStamp===routingFloorStamp(project,datum.schemeId),
+geometryStamp:routingFloorStamp(base,datum.schemeId),
+}))},
+};
+const projected = {...base,...projection};
+projection.routingConstraints =(project.routingConstraints ||[]).filter(c=>c.kind==="passage").map(c=>{
+const geometry = {...routingPublicFields(c.geometry,["wallId","toSchemeId","widthMm","heightMm"]),
+entry:routingPublicPosition(c.geometry.entry),exit:routingPublicPosition(c.geometry.exit)};
+const passage = {...routingPublicFields(c,["id","kind","schemeId"]),geometry,settings:{},confirmation:{
+confirmed:c.confirmation?.confirmed===true && c.confirmation.geometryStamp===routingPassageStamp(project,c),
+}};
+if(passage.confirmation.confirmed)passage.confirmation.geometryStamp = routingPassageStamp(projected,passage);
+return passage;
+});
+projection.routingLedSections =(project.routingLedSections ||[]).map(section=>{
+const original = routingLedHostStamp(project,section.markId);
+const stamp = routingLedHostStamp(projected,section.markId);
+const boundary = item=>({alongMm:item.alongMm,hostGeometryStamp:item.hostGeometryStamp===original ? stamp:""});
+return {...routingPublicFields(section,["id","markId","powerSupplyNodeId","controllerNodeId"]),start:boundary(section.start),end:boundary(section.end),
+feedNodeIds:[...section.feedNodeIds],profileSnapshot:{},channelMap:[]};
+});
+const activeReports = routingOutputReports(project,options.reports);
+const snapshot=buildRoutingOutputSnapshot(project,{reports:activeReports,readonly:true,print:false});
+const visibleMarks=new Set((base.marks||[]).map(mark=>mark.id));
+const publicTableProject={...project,marks:(project.marks||[]).filter(mark=>visibleMarks.has(mark.id)),routingNodes:(project.routingNodes||[]).filter(node=>!node.host?.markId||visibleMarks.has(node.host.markId)).map(node=>({...node,ports:(node.ports||[]).map(port=>port.ioBinding&&!visibleMarks.has(port.ioBinding.moduleMarkId)?{...port,ioBinding:null}:port)})),routingLines:(project.routingLines||[]).filter(line=>!line.settings?.powerGroup||Array.isArray(line.settings.powerGroup.consumerMarkIds)&&[line.settings.powerGroup.sourceMarkId,...line.settings.powerGroup.consumerMarkIds].every(id=>visibleMarks.has(id)))};
+const newKinds=new Set(["powerGroups","consumers","junctions","ioBindings","electricalChecks"]);
+const outputTables=routingPublicOutputTables([...snapshot.tables.filter(table=>!newKinds.has(table.kind)),...electricalProjectTables(publicTableProject)]);
+const electricalState=snapshot.view.checks.electrical.outputState;
+const checkStates=Object.fromEntries(["geometry","topology"].map(kind=>[kind,routingOutputCheckState(snapshot.view.checks[kind])]));
+const publicChecks = checks => Object.fromEntries(Object.entries(checks).map(([kind,check])=>[kind,
+routingPublicFields(check,["state","outputState","applicable","ready"])]));
+const checks = publicChecks(snapshot.view.checks);
+const cableStates = snapshot.view.cables.map(cable =>({cableId:cable.id,checks:publicChecks(cable.checks)}));
+const reports = activeReports.length ? activeReports:[{createdAt:"",issuedState:"draft"}];
+const checkContext = {};
+projection.routingReports = reports.map((report,index)=>{
+const localCheck =["geometry","topology"].includes(report.kind);
+const outputState = routingReportOutputState(project,report,checkContext);
+const issuedState = outputState==="actual" ? "checked":"draft";
+const checkKind = localCheck && !Object.keys(report.inputSnapshot?.selection || {}).length ? report.kind:["geometry","topology"].includes(report.results?.checkKind)? report.results.checkKind:null;
+const results = {checkKind,outputState,
+...(index===0 ? {electricalState,checkStates,checks,cableStates,outputTables,outputCreatedAt:snapshot.createdAt}:{}),
+issues:(report.results?.issues ||[]).map(routingPublicIssue),
+tables:(report.results?.tables ||[]).map(row=>routingPublicFields(row,["cableId","lineId","label","lengthMm","status"]))};
+const inputStamp = routingStampDigest({issuedState,results});
+return {id:String(index+1),createdAt:report.createdAt || "",kind:"publicSummary",inputStamp,issuedState,results};
+});
+return projection;
+}
+function viewLinkStripped(project,opts = {}){
+if(!project || typeof project !== "object")throw viewLinkFail("shape");
+const next = {};
+for(const[key,value]of Object.entries(project)){
+if(VIEW_LINK_DROPPED.includes(key)|| key.startsWith("routing"))continue;
+next[key]= value;
+}
+if(Array.isArray(next.reviewNotes))next.reviewNotes = next.reviewNotes.filter(note => !note.deleted);
+Object.assign(next,mountingPublicProjection(next));
+if(Array.isArray(next.marks))next.marks=next.marks.map(mark=>{
+if(mark.typeId !== COMMENT_TYPE_ID && Object.hasOwn(mark,"original")){
+const {original,...visible} = mark;
+mark = visible;
+}
+if(!mark.electrical)return mark;
+const {electrical,...rest}=mark;
+return opts.includeRouting?{...rest,electrical:routingPublicFields(electrical,["voltageV","powerW","currentA","network","inputKind","connection","ip","protocols","status","nature","role","purpose","currentKind","powerBasis","designPowerW","modelName","modelStatus","controlledPowerW","controlledLoadState"])}:["physical","virtual"].includes(electrical.nature)?{...rest,electrical:{nature:electrical.nature}}:rest;
+});
+if(Array.isArray(next.markTypes))next.markTypes = next.markTypes.map(type => {
+const { routingPreset,...rest } = type;
+return rest;
+});
+if(next.counters)next.counters = Object.fromEntries(Object.entries(next.counters).filter(([key])=> !key.startsWith("#routing")&& !EQUIPMENT_PERSISTED_COLLECTIONS.map(idCounterKey).includes(key)));
+if(project.routingVersion === 1)next.formatVersion = projectFormatVersion(next);
+if(Array.isArray(next.schemes)){
+next.schemes = next.schemes.map((scheme)=> {
+if(!scheme || typeof scheme !== "object" || scheme.imageId === undefined)return scheme;
+const { imageId:dropped,...rest } = scheme;
+return rest;
+});
+}
+let linked = 0;
+let inlined = 0;
+if(Array.isArray(next.scenarios)){
+const done = viewLinkScenarios(next.scenarios,opts);
+next.scenarios = done.scenarios;
+linked = done.linked;
+inlined = done.inlined;
+}
+const cleaned = viewLinkClean(next);
+for(const key of VIEW_LINK_KEPT){
+if(cleaned[key]!== undefined)continue;
+if(Array.isArray(next[key]))cleaned[key]=[];
+else if(next[key]&& typeof next[key]=== "object")cleaned[key]= {};
+}
+const routing = routingShareProjection(project,{...opts,base:cleaned});
+if(routing.routingVersion){
+Object.assign(cleaned,routing);
+}
+if(opts.includeEquipment===true)cleaned.publicEquipment=equipmentPublicSummary(project);
+cleaned.formatVersion = projectFormatVersion(cleaned);
+return { project:cleaned,scenarios:{ linked,inlined } };
+}
+function viewLinkEncode(bytes){
+let out = "";
+for(let at = 0;at < bytes.length;at += 3){
+const a = bytes[at];
+const b = bytes[at + 1];
+const c = bytes[at + 2];
+out += VIEW_LINK_B64[a >> 2];
+out += VIEW_LINK_B64[((a & 3)<< 4)|(b === undefined ? 0:b >> 4)];
+if(b === undefined)break;
+out += VIEW_LINK_B64[((b & 15)<< 2)|(c === undefined ? 0:c >> 6)];
+if(c === undefined)break;
+out += VIEW_LINK_B64[c & 63];
+}
+return out;
+}
+function viewLinkDecode(chars){
+const length = chars.length;
+if(length % 4 === 1)throw viewLinkFail("payload");
+const bytes = new Uint8Array(Math.floor((length * 3)/ 4));
+let out = 0;
+let bits = 0;
+let acc = 0;
+for(let at = 0;at < length;at += 1){
+const code = chars.charCodeAt(at);
+const digit = code < 128 ? VIEW_LINK_B64_BACK[code]:VIEW_LINK_B64_NONE;
+if(digit === VIEW_LINK_B64_NONE)throw viewLinkFail("payload");
+acc =(acc << 6)| digit;
+bits += 6;
+if(bits >= 8){
+bits -= 8;
+bytes[out]=(acc >> bits)& 0xff;
+out += 1;
+}
+}
+return bytes.subarray(0,out);
+}
+async function viewLinkPack(project,opts = {}){
+const compress = opts.compress;
+if(typeof compress !== "function")throw viewLinkFail("codec");
+const stripped = viewLinkStripped(project,opts);
+const madeAt = opts.madeAt instanceof Date ? opts.madeAt.toISOString():opts.madeAt || new Date().toISOString();
+const payload = {
+v:VIEW_LINK_VERSION,
+at:String(madeAt),
+p:stripped.project,
+};
+const json = new TextEncoder().encode(JSON.stringify(payload));
+const packed = await compress(json);
+const bytes = packed instanceof Uint8Array ? packed:new Uint8Array(packed);
+const result = VIEW_LINK_VERSION + "." + viewLinkEncode(bytes);
+return {
+text:result,
+bytes,
+stats:{
+json:json.length,
+packed:bytes.length,
+chars:result.length,
+scenarios:stripped.scenarios,
+},
+};
+}
+async function viewLinkRead(linkText,opts = {}){
+const decompress = opts.decompress;
+if(typeof linkText !== "string" || linkText === "")throw viewLinkFail("payload");
+const dot = linkText.indexOf(".");
+if(dot <= 0)throw viewLinkFail("payload");
+const head = linkText.slice(0,dot);
+if(!/^[0-9]{1,4}$/.test(head))throw viewLinkFail("payload");
+const version = Number(head);
+if(version !== VIEW_LINK_VERSION)throw viewLinkFail("version",{ version });
+if(typeof decompress !== "function")throw viewLinkFail("codec");
+const body = linkText.slice(dot + 1);
+if(body === "")throw viewLinkFail("payload");
+const bytes = viewLinkDecode(body);
+let json = null;
+try {
+const plain = await decompress(bytes);
+json = new TextDecoder().decode(plain instanceof Uint8Array ? plain:new Uint8Array(plain));
+} catch {
+throw viewLinkFail("codec");
+}
+let payload = null;
+try {
+payload = JSON.parse(json);
+} catch {
+throw viewLinkFail("payload");
+}
+if(!payload || typeof payload !== "object" || Array.isArray(payload))throw viewLinkFail("shape");
+if(payload.v !== VIEW_LINK_VERSION)throw viewLinkFail("version",{ version:payload.v });
+const project = payload.p;
+if(!project || typeof project !== "object" || Array.isArray(project))throw viewLinkFail("shape");
+if(
+typeof project.id !== "string" ||
+!Array.isArray(project.markTypes)||
+!Array.isArray(project.schemes)||
+!Array.isArray(project.marks)
+){
+throw viewLinkFail("shape");
+}
+return {
+project,
+madeAt:typeof payload.at === "string" ? payload.at:"",
+version,
+warnings:[],
+};
+}
+
+// src/brotliCodec.js
+const BROTLI_DECODER_MODULE = "./vendor/brotli-dec-wasm/brotli_dec_wasm.js";
+const BROTLI_ENCODER_MODULE = "./vendor/brotli-wasm/brotli_wasm.js";
+const BROTLI_QUALITY = 11;
+let brotliDecoderPromise = null;
+let brotliEncoderPromise = null;
+function brotliLoad(path){
+return import(path);
+}
+async function brotliDecoder(){
+if(!brotliDecoderPromise){
+brotliDecoderPromise = brotliLoad(BROTLI_DECODER_MODULE).then(async(module)=> {
+await module.default();
+return module;
+});
+}
+return brotliDecoderPromise;
+}
+async function brotliEncoder(){
+if(!brotliEncoderPromise){
+brotliEncoderPromise = brotliLoad(BROTLI_ENCODER_MODULE).then(async(module)=> {
+await module.default();
+return module;
+});
+}
+return brotliEncoderPromise;
+}
+async function brotliCompress(bytes,options = {}){
+const module = await brotliEncoder();
+const quality = Number.isFinite(options.quality)? options.quality:BROTLI_QUALITY;
+return module.compress(bytes instanceof Uint8Array ? bytes:new Uint8Array(bytes),{ quality });
+}
+async function brotliDecompress(bytes){
+const module = await brotliDecoder();
+return module.decompress(bytes instanceof Uint8Array ? bytes:new Uint8Array(bytes));
+}
+function brotliReachable(){
+if(typeof location === "undefined" || !location.protocol)return true;
+return location.protocol !== "file:";
+}
+
 // src/routing/snapshotWorker.js
-function routingSnapshotWork(data){
+function routingSnapshotWork(data,compress = brotliCompress){
+if(data.kind === "link"){
+return viewLinkPack(data.project,{...data.options,compress})
+.then(({text,stats})=>({packed:{text,stats}}));
+}
 if(data.kind === "reports"){
 const session = createRoutingCheckSession();
 const reports = session.run(data.project);
@@ -38859,13 +39424,14 @@ return { reports,states:session.reportStates(data.project),issues:validateRoutin
 }
 return { snapshot:buildRoutingOutputSnapshot(data.project,data.options || {})};
 }
-function routingSnapshotWorkerMain(scope){
-scope.onmessage = event => {
+function routingSnapshotWorkerMain(scope,compress = brotliCompress){
+scope.onmessage = async event => {
 const data = event?.data;
 if(!data || typeof data.token !== "number" || !data.project)return;
-const reply = { token:data.token,kind:data.kind === "reports" ? "reports":"snapshot" };
+const reply = { token:data.token,kind:data.kind === "link" || data.kind === "reports" ? data.kind:"snapshot" };
 try {
-scope.postMessage({ ...reply,...routingSnapshotWork(data)});
+const result = routingSnapshotWork(data,compress);
+scope.postMessage({ ...reply,...(data.kind === "link" ? await result:result)});
 } catch(error){
 scope.postMessage({ ...reply,error:String(error?.message || error)});
 }

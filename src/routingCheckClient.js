@@ -1,7 +1,7 @@
 import { routingWorkspaceChecks } from "./projectChecks.js";
 import { routingFreezeOutput } from "./routing/presentation.js";
 
-// Три независимых задания. Проверка не ждёт выгрузку, два подписчика на
+// Независимые задания. Проверка не ждёт выгрузку, два подписчика на
 // один ключ ждут один и тот же ответ. Заменённое задание тоже завершает
 // ожидание подписчиков, но его ответ уже не меняет ни кэш, ни интерфейс.
 let routingTaskSequence = 0;
@@ -88,6 +88,22 @@ const routingReportsTask = routingWorkerTask("routing-snapshot-worker.js", "repo
 const routingOutputTask = routingWorkerTask("routing-snapshot-worker.js", "snapshot", data => ({ snapshot: data.snapshot }));
 
 routingWorkspaceChecks.subscribe(project => routingOutputTask.invalidate(project));
+
+// Окно ссылки владеет заданием. Закрытие освобождает и результат сжатия.
+export function routingLinkTask() {
+  const task = routingWorkerTask("routing-snapshot-worker.js", "link", data => ({packed:data.packed}));
+  return {
+    cancel: task.cancel,
+    pack(project, options, fallback) {
+      return new Promise((resolve,reject) => {
+        task.request(project, options, {options}, result => {
+          if (result.error) reject(new Error(result.error));
+          else resolve(result.packed || null);
+        }, fallback);
+      });
+    },
+  };
+}
 
 export function routingReportsRequest(project, callback, fallback) {
   return routingReportsTask.request(project, "reports", {}, callback, fallback);

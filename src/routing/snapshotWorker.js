@@ -4,7 +4,14 @@ import { buildRoutingOutputSnapshot } from "./presentation.js";
 import { validateRouting } from "./checks.js";
 import { createRoutingCheckSession } from "../projectChecks.js";
 
-export function routingSnapshotWork(data) {
+import { viewLinkPack } from "../viewLink.js";
+import { brotliCompress } from "../brotliCodec.js";
+
+export function routingSnapshotWork(data, compress = brotliCompress) {
+  if (data.kind === "link") {
+    return viewLinkPack(data.project, {...data.options, compress})
+      .then(({text,stats}) => ({packed:{text,stats}}));
+  }
   if (data.kind === "reports") {
     const session = createRoutingCheckSession();
     const reports = session.run(data.project);
@@ -14,13 +21,14 @@ export function routingSnapshotWork(data) {
   return { snapshot: buildRoutingOutputSnapshot(data.project, data.options || {}) };
 }
 
-export function routingSnapshotWorkerMain(scope) {
-  scope.onmessage = event => {
+export function routingSnapshotWorkerMain(scope, compress = brotliCompress) {
+  scope.onmessage = async event => {
     const data = event?.data;
     if (!data || typeof data.token !== "number" || !data.project) return;
-    const reply = { token: data.token, kind: data.kind === "reports" ? "reports" : "snapshot" };
+    const reply = { token: data.token, kind: data.kind === "link" || data.kind === "reports" ? data.kind : "snapshot" };
     try {
-      scope.postMessage({ ...reply, ...routingSnapshotWork(data) });
+      const result = routingSnapshotWork(data, compress);
+      scope.postMessage({ ...reply, ...(data.kind === "link" ? await result : result) });
     } catch (error) {
       scope.postMessage({ ...reply, error: String(error?.message || error) });
     }
