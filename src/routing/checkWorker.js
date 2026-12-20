@@ -6,7 +6,6 @@
 // выбор кабеля к потоку не обращается. Ответ несёт номер запроса: запоздавший
 // результат старой редакции страница не применяет.
 import { routingIssueState, validateRouting } from "./checks.js";
-import { routingContactGraphWithin } from "./terminals.js";
 import { buildRoutingGeometry } from "./geometry.js";
 
 export function routingCheckWorkerMain(scope) {
@@ -15,7 +14,7 @@ export function routingCheckWorkerMain(scope) {
     if (!data || typeof data !== "object" || typeof data.token !== "number" || !data.project) return;
     try {
       const geometry = data.geometry || buildRoutingGeometry(data.project);
-      const issues = routingContactGraphWithin(data.project, () => validateRouting(data.project, { geometry }));
+      const issues = validateRouting(data.project, { geometry });
       const context = {};
       const validity = data.reports?.map(report => routingIssueState(data.project, report, context));
       scope.postMessage({ token: data.token, issues, validity });

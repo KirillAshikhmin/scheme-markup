@@ -1,5 +1,6 @@
 import { nextIds, applyRoutingPatch } from "../model.js";
 import { routingIssue, routingInputStamp } from "./model.js";
+import { routingGesturePaths } from "./layout.js";
 import { buildRoutingGeometry } from "./geometry.js";
 
 export function routingAffectedCables(project, { nodeIds = [], segmentIds = [] } = {}) {
@@ -10,7 +11,7 @@ export function routingAffectedCables(project, { nodeIds = [], segmentIds = [] }
 
 // Чистая подготовка: промежуточные указатели не пишут объект и не занимают ID.
 // applyRoutingPatch и canvasCommit вызываются только при завершении жеста.
-export function routingEditPatch(project, command) {
+function routingEditCandidate(project, command) {
   const fail = (code, field = "") => ({ patch: null, problems: [routingIssue(code, field)], affectedCableIds: [] });
   if (!command || typeof command !== "object") return fail("input");
   const nodes = project.routingNodes || []; const segments = project.routingSegments || []; const cables = project.routingCables || [];
@@ -116,10 +117,43 @@ export function routingEditPatch(project, command) {
   } else return fail("input");
   if (command.kind !== "lock" && command.kind !== "detach" && segments.some(segment => segment.locked && (segmentIds.includes(segment.id) || nodeIds.some(id => [segment.fromNodeId, segment.toNodeId].includes(id))))) return fail("locked");
   if (!affectedCableIds.length) affectedCableIds = routingAffectedCables(project, { nodeIds, segmentIds });
+  return { patch, affectedCableIds, selection, nodeIds, segmentIds, problems: [] };
+}
+
+// Только добавление излома и перенос. Никаких записей, ведомостей или
+// проверки всей сети при перемещении указателя.
+export function routingGestureFrame(project, command, geometry, layout = false) {
+  if (!["movePoint", "moveSegment", "insertBend"].includes(command?.kind))
+    return { problems: [routingIssue("input")] };
+  const draft = routingEditCandidate(project, command);
+  if (!draft.patch) return draft;
+  const changed = { ...project };
+  for (const [key, values] of Object.entries(draft.patch.put)) {
+    const byId = new Map(values.map(value => [value.id, value]));
+    changed[key] = project[key].map(item => {
+      const replacement = byId.get(item.id);
+      byId.delete(item.id);
+      return replacement || item;
+    });
+    changed[key].push(...byId.values());
+  }
+  const nodes = new Set(draft.patch.put.routingNodes.map(n => n.id));
+  const segments = new Set((draft.patch.put.routingSegments || []).map(s => s.id));
+  for (const s of changed.routingSegments) if (nodes.has(s.fromNodeId) || nodes.has(s.toNodeId)) segments.add(s.id);
+  const oldNodes = new Map(geometry.nodes.map(n => [n.id, n]));
+  const next = buildRoutingGeometry(changed, { constraints: false, draft: { geometry, nodes, segments, oldNodes } });
+  const paths = layout ? routingGesturePaths(project, geometry, changed, next, draft.affectedCableIds, command, layout) : null;
+  return { project: changed, geometry: next, paths, affectedCableIds: draft.affectedCableIds, problems: [] };
+}
+
+export function routingEditPatch(project, command) {
+  const draft = routingEditCandidate(project, command);
+  if (!draft.patch) return draft;
+  const { patch, nodeIds, segmentIds, affectedCableIds, selection } = draft;
   const candidate = applyRoutingPatch(project, patch);
   if (candidate.problems.length) return { patch: null, problems: candidate.problems, affectedCableIds };
   const changedNodes = new Set([...(patch.put?.routingNodes || []).map(n => n.id), ...nodeIds]);
   const changedSegments = new Set([...(patch.put?.routingSegments || []).map(s => s.id), ...segmentIds, ...(candidate.project.routingSegments || []).filter(s => changedNodes.has(s.fromNodeId) || changedNodes.has(s.toNodeId)).map(s => s.id)]);
   const problems = ["lock", "detach"].includes(command.kind) ? [] : buildRoutingGeometry(candidate.project).problems.filter(issue => ["position", "surface", "forbidden", "selfIntersection"].includes(issue.code) && issue.refs.some(ref => ref.collection === "routingNodes" && changedNodes.has(ref.id) || ref.collection === "routingSegments" && changedSegments.has(ref.id) || ref.collection === "routingCables" && affectedCableIds.includes(ref.id)));
-  return { patch: problems.length ? null : patch, problems, affectedCableIds, selection, sourceStamp: routingInputStamp(project) };
+  return { patch: problems.length ? null : patch, problems, affectedCableIds, selection, sourceStamp: routingInputStamp(project), candidate: problems.length ? null : candidate };
 }

@@ -181,20 +181,26 @@ export function buildRoutingGeometry(project, options = {}) {
   const state = routingState(project);
   const stamp = fast ? null : routingInputStamp({ nodes: state.routingNodes, segments: state.routingSegments, schemes: project.schemes, settings: state.routingSettings, outlines: project.outlines, rooms: project.rooms, walls: project.walls, marks: project.marks, objects: project.schemeObjects, mountingConnections:project.mountingConnections, objectMountSections:project.objectMountSections, objectVolumes:project.objectVolumes, constraints: state.routingConstraints, decisions: state.routingDecisions, cables: state.routingCables, lines: state.routingLines });
   if (!fast && routingGeometryCache?.stamp === stamp) return routingGeometryCache.geometry;
-  const surfaces = routingSurfaces(project);
+  // Во время жеста меняются только координаты узлов или один излом.
+  // Все остальные поверхности и участки принадлежат исходному снимку.
+  const reuse = fast && options.draft;
+  const surfaces = reuse ? reuse.geometry.surfaces : routingSurfaces(project);
   const problems = [];
   const usedNodeIds = new Set([
     ...state.routingSegments.flatMap(segment => [segment.fromNodeId, segment.toNodeId]),
     ...state.routingCables.flatMap(cable => [cable.from.nodeId, cable.to.nodeId]),
   ]);
   const nodes = state.routingNodes.filter(node => node.data?.connectionDraft !== true || usedNodeIds.has(node.id)).map(node => {
+    if (reuse && !reuse.nodes.has(node.id) && reuse.oldNodes.has(node.id)) return reuse.oldNodes.get(node.id);
     const point = routingPointWorld(project, node, { surfaces });
     problems.push(...point.problems);
     return { id: node.id, schemeId: node.schemeId, position: node.position, ...point };
   });
   const byId = new Map(nodes.map(node => [node.id, node]));
   const rawNodes = new Map(state.routingNodes.map(node => [node.id, node]));
-  const segments = state.routingSegments.map(segment => {
+  const segments = state.routingSegments.map((segment, i) => {
+    if (reuse && !reuse.segments.has(segment.id) && reuse.geometry.segments[i]?.id === segment.id)
+      return reuse.geometry.segments[i];
     const from = byId.get(segment.fromNodeId); const to = byId.get(segment.toNodeId);
     const result = { ...segment, schemeId: from?.schemeId, toSchemeId: to?.schemeId, points: [], lengthMm: null, problems: [] };
     const fail = code => { const issue = routingGeomIssue(code, "routingSegments", segment.id); result.problems.push(issue); problems.push(issue); return result; };

@@ -554,7 +554,7 @@ function routingUnbundledCablePath(project, cableId, geometry, options = {}) {
   // Геометрия кэшируется на редакцию объекта, поэтому ключ по ней верен;
   // выбор кабеля больше не перестраивает пути соседей.
   const cacheKey = cableId + (options.auto ? "|auto" : "|saved");
-  const cacheable = geometry && typeof geometry === "object";
+  const cacheable = !options.draft && geometry && typeof geometry === "object";
   if (cacheable) {
     const cached = routingLaidCableCache.get(geometry);
     if (cached?.has(cacheKey)) return cached.get(cacheKey);
@@ -566,8 +566,8 @@ function routingUnbundledCablePath(project, cableId, geometry, options = {}) {
     cached.set(cacheKey, value);
     return value;
   };
-  const segmentById = new Map((geometry.segments || []).map(segment => [segment.id, segment]));
-  const layouts = new Map();
+  const segmentById = options.segmentById || new Map((geometry.segments || []).map(segment => [segment.id, segment]));
+  const layouts = options.layouts || new Map();
   const layoutOf = id => {
     if (!layouts.has(id)) {
       const saved = routingSegmentLayout(project, id);
@@ -596,7 +596,7 @@ function routingUnbundledCablePath(project, cableId, geometry, options = {}) {
   const firstPlanarIndex = walk.findIndex(step => planarLength(orientedPoints(step)) > 1e-6);
   // Повторно используем проверку монотонного подъёма из реального корпуса.
   // Старый расчёт по записанному узлу не меняется; это физический auto-показ.
-  const preview = options.auto ? routingPreviewCabinetExits(project, geometry) : null;
+  const preview = options.auto ? options.exits || routingPreviewCabinetExits(project, geometry) : null;
   const previewExit = preview?.exits.get(cable.id);
   for (let walkIndex = 0; walkIndex < walk.length; walkIndex += 1) {
     const step = walk[walkIndex];
@@ -626,7 +626,7 @@ function routingUnbundledCablePath(project, cableId, geometry, options = {}) {
       offsetMm = previewExit?.offset ?? 0;
     } else if (walkIndex === 0 && place && walk.length > 1 && !(preview?.explicitRises.has(cable.id) && layout?.configured)) offsetMm = 0;
     if (place) laid = true;
-    if (!current) current = { schemeId: step.reverse ? segment.toSchemeId : segment.schemeId, toSchemeId: step.reverse ? segment.schemeId : segment.toSchemeId, edges: [], segmentIds: [] };
+    if (!current) current = { schemeId: step.reverse ? segment.toSchemeId : segment.schemeId, toSchemeId: step.reverse ? segment.schemeId : segment.toSchemeId, edges: [], edgeSegmentIds: [], segmentIds: [] };
     current.segmentIds.push(segment.id);
     for (let i = 1; i < source.length; i += 1) {
       const a = source[i - 1], b = source[i];
@@ -656,6 +656,10 @@ function routingUnbundledCablePath(project, cableId, geometry, options = {}) {
         current.edges.push([a, mid, previewExit.offset, bendRadiusMm], [mid, b, offsetMm, bendRadiusMm]);
       } else current.edges.push([a, b, offsetMm, bendRadiusMm]);
     }
+    // После склейки на одной прямой остаётся несколько редактируемых
+    // участков. Привязка хранится для каждого исходного ребра, включая
+    // два ребра искусственного перехода и профиль наклонного потолка.
+    while (current.edgeSegmentIds.length < current.edges.length) current.edgeSegmentIds.push(segment.id);
     const next = step.reverse ? segment.schemeId : segment.toSchemeId;
     if (next !== current.schemeId || walkIndex === walk.length - 1) {
       pieces.push({ ...current, points: routingOffsetPolyline(current.edges, { onBendProblem: problem => bendProblems.push({ ...problem, schemeId: current.schemeId }) }) });
@@ -676,13 +680,53 @@ export function routingLaidCablePaths(project, geometry, options = {}) {
   if (!cached) { cached = new Map(); routingLaidPathsCache.set(project, cached); }
   if (!cached.get(key) || cached.get(key).geometry !== geometry) {
     const paths = new Map();
+    const shared = { ...options, layouts: new Map(), segmentById: new Map(geometry.segments.map(s => [s.id, s])) };
     for (const cable of project.routingCables || []) {
-      const laid = routingUnbundledCablePath(project, cable.id, geometry, options);
+      const laid = routingUnbundledCablePath(project, cable.id, geometry, shared);
       if (laid) paths.set(cable.id, laid);
     }
     cached.set(key, { geometry, paths: routingBundlePaths(paths, geometry) });
   }
   return cached.get(key).paths;
+}
+
+// Оставляем места в рядах неподвижными на время жеста. На отпускании
+// пересчитываем предложение целиком для новой редакции.
+export function routingGesturePaths(project, geometry, changed, next, affected, command, mode) {
+  const auto = mode !== "saved";
+  const paths = new Map(routingLaidCablePaths(project, geometry, { auto }));
+  const layouts = auto ? new Map(routingAutoLayoutMap(project, geometry)) : new Map();
+  if (auto && command.kind === "insertBend") layouts.set(next.segments.at(-1).id, layouts.get(command.segmentId));
+  const options = { auto, draft: true, layouts, segmentById: new Map(next.segments.map(s => [s.id, s])),
+    exits: auto ? routingPreviewCabinetExits(project, geometry) : null };
+  const moved = new Map();
+  for (const id of affected) {
+    const path = routingUnbundledCablePath(changed, id, next, options);
+    if (path) moved.set(id, path);
+    else paths.delete(id);
+  }
+  for (const [id, path] of routingBundlePaths(moved, next)) paths.set(id, path);
+  return paths;
+}
+
+// Точка на готовой дуге относится к ближайшему из смещённых рёбер.
+// Проецируем именно место попадания, а не середину склеенной прямой.
+export function routingPathSource(piece, point) {
+  if (piece.segmentIds.length === 1) return piece.segmentIds[0];
+  let nearest = Infinity, result = null;
+  for (const [index, [a, b, offset]] of piece.edges.entries()) {
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    const length = Math.hypot(dx, dy);
+    const shift = length ? offset / length : 0;
+    const x = point.x - a.x + dy * shift, y = point.y - a.y - dx * shift, z = point.z - a.z;
+    const t = Math.max(0, Math.min(1, (x * dx + y * dy + z * dz) / (dx * dx + dy * dy + dz * dz || 1)));
+    const distance = (x - t * dx) ** 2 + (y - t * dy) ** 2 + (z - t * dz) ** 2;
+    if (distance < nearest) {
+      nearest = distance;
+      result = piece.edgeSegmentIds[index];
+    }
+  }
+  return result;
 }
 
 /** Одиночный запрос получает тот же второй проход, что план и ведомость. */

@@ -1,3 +1,4 @@
+import { routingPathSource } from "./layout.js";
 import { strings, text } from "../strings.js";
 import { drawFont } from "../render.js";
 import { blockLabelOf, labelOf, effectiveMarkPlace, segmentDistance2D } from "../model.js";
@@ -60,7 +61,7 @@ export function routingPlanItems(geometry, cables, schemeId, selectedCableId = n
       const path = cablePaths.get(cable.id);
       if (!path?.laid) continue;
       const pieces = path.pieces.filter(piece => piece.schemeId === schemeId || piece.toSchemeId === schemeId)
-        .map(piece => ({ ...piece, points: piece.points.map(local) }));
+        .map(piece => ({ ...piece, origin, points: piece.points.map(local) }));
       if (pieces.length) laid.push({ cableId: cable.id, systems: cable.systems || [], reserve: cable.status === "reserve", pieces });
     }
   }
@@ -89,7 +90,15 @@ export function hitRoutingPlan(items, point, view, { handles = true } = {}) {
         const a = screen(piece.points[i - 1]); const b = screen(piece.points[i]);
         const distance = segmentDistance2D(point, a, b);
         if (distance <= 9 && (!best || distance < best.distance)) {
-          best = { kind: "segment", id: piece.segmentIds?.[0] || null, cableIds: [cable.cableId], selected: false, systems: cable.systems || [], distance, laid: true };
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const t = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+          const from = piece.points[i - 1], to = piece.points[i];
+          const id = routingPathSource(piece, {
+            x: from.x + t * (to.x - from.x) + piece.origin.x,
+            y: from.y + t * (to.y - from.y) + piece.origin.y,
+            z: from.z + t * (to.z - from.z),
+          });
+          best = { kind: "segment", id, cableIds: [cable.cableId], selected: items.selectedCableIds.includes(cable.cableId), systems: cable.systems || [], distance, laid: true };
         }
       }
     }

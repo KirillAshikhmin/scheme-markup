@@ -1799,7 +1799,7 @@ function routingUnbundledCablePath(project,cableId,geometry,options = {}){
 const cable =(project.routingCables ||[]).find(row => row.id === cableId);
 if(!cable)return null;
 const cacheKey = cableId +(options.auto ? "|auto":"|saved");
-const cacheable = geometry && typeof geometry === "object";
+const cacheable = !options.draft && geometry && typeof geometry === "object";
 if(cacheable){
 const cached = routingLaidCableCache.get(geometry);
 if(cached?.has(cacheKey))return cached.get(cacheKey);
@@ -1811,8 +1811,8 @@ if(!cached){ cached = new Map();routingLaidCableCache.set(geometry,cached);}
 cached.set(cacheKey,value);
 return value;
 };
-const segmentById = new Map((geometry.segments ||[]).map(segment =>[segment.id,segment]));
-const layouts = new Map();
+const segmentById = options.segmentById || new Map((geometry.segments ||[]).map(segment =>[segment.id,segment]));
+const layouts = options.layouts || new Map();
 const layoutOf = id => {
 if(!layouts.has(id)){
 const saved = routingSegmentLayout(project,id);
@@ -1837,7 +1837,7 @@ return step?.reverse ?[...points].reverse():points;
 const planarLength = points => points.slice(1).reduce((sum,point,index)=>
 sum + Math.hypot(point.x - points[index].x,point.y - points[index].y),0);
 const firstPlanarIndex = walk.findIndex(step => planarLength(orientedPoints(step))> 1e-6);
-const preview = options.auto ? routingPreviewCabinetExits(project,geometry):null;
+const preview = options.auto ? options.exits || routingPreviewCabinetExits(project,geometry):null;
 const previewExit = preview?.exits.get(cable.id);
 for(let walkIndex = 0;walkIndex < walk.length;walkIndex += 1){
 const step = walk[walkIndex];
@@ -1856,7 +1856,7 @@ if(leadingRiser && options.auto && !layout?.configured){
 offsetMm = previewExit?.offset ?? 0;
 } else if(walkIndex === 0 && place && walk.length > 1 && !(preview?.explicitRises.has(cable.id)&& layout?.configured))offsetMm = 0;
 if(place)laid = true;
-if(!current)current = { schemeId:step.reverse ? segment.toSchemeId:segment.schemeId,toSchemeId:step.reverse ? segment.schemeId:segment.toSchemeId,edges:[],segmentIds:[]};
+if(!current)current = { schemeId:step.reverse ? segment.toSchemeId:segment.schemeId,toSchemeId:step.reverse ? segment.schemeId:segment.toSchemeId,edges:[],edgeSegmentIds:[],segmentIds:[]};
 current.segmentIds.push(segment.id);
 for(let i = 1;i < source.length;i += 1){
 const a = source[i - 1],b = source[i];
@@ -1881,6 +1881,7 @@ const mid = { x:a.x +(b.x - a.x)* t,y:a.y +(b.y - a.y)* t,z:a.z +(b.z - a.z)* t 
 current.edges.push([a,mid,previewExit.offset,bendRadiusMm],[mid,b,offsetMm,bendRadiusMm]);
 } else current.edges.push([a,b,offsetMm,bendRadiusMm]);
 }
+while(current.edgeSegmentIds.length < current.edges.length)current.edgeSegmentIds.push(segment.id);
 const next = step.reverse ? segment.schemeId:segment.toSchemeId;
 if(next !== current.schemeId || walkIndex === walk.length - 1){
 pieces.push({ ...current,points:routingOffsetPolyline(current.edges,{ onBendProblem:problem => bendProblems.push({ ...problem,schemeId:current.schemeId })})});
@@ -1898,13 +1899,47 @@ let cached = routingLaidPathsCache.get(project);
 if(!cached){ cached = new Map();routingLaidPathsCache.set(project,cached);}
 if(!cached.get(key)|| cached.get(key).geometry !== geometry){
 const paths = new Map();
+const shared = { ...options,layouts:new Map(),segmentById:new Map(geometry.segments.map(s =>[s.id,s]))};
 for(const cable of project.routingCables ||[]){
-const laid = routingUnbundledCablePath(project,cable.id,geometry,options);
+const laid = routingUnbundledCablePath(project,cable.id,geometry,shared);
 if(laid)paths.set(cable.id,laid);
 }
 cached.set(key,{ geometry,paths:routingBundlePaths(paths,geometry)});
 }
 return cached.get(key).paths;
+}
+function routingGesturePaths(project,geometry,changed,next,affected,command,mode){
+const auto = mode !== "saved";
+const paths = new Map(routingLaidCablePaths(project,geometry,{ auto }));
+const layouts = auto ? new Map(routingAutoLayoutMap(project,geometry)):new Map();
+if(auto && command.kind === "insertBend")layouts.set(next.segments.at(-1).id,layouts.get(command.segmentId));
+const options = { auto,draft:true,layouts,segmentById:new Map(next.segments.map(s =>[s.id,s])),
+exits:auto ? routingPreviewCabinetExits(project,geometry):null };
+const moved = new Map();
+for(const id of affected){
+const path = routingUnbundledCablePath(changed,id,next,options);
+if(path)moved.set(id,path);
+else paths.delete(id);
+}
+for(const[id,path]of routingBundlePaths(moved,next))paths.set(id,path);
+return paths;
+}
+function routingPathSource(piece,point){
+if(piece.segmentIds.length === 1)return piece.segmentIds[0];
+let nearest = Infinity,result = null;
+for(const[index,[a,b,offset]]of piece.edges.entries()){
+const dx = b.x - a.x,dy = b.y - a.y,dz = b.z - a.z;
+const length = Math.hypot(dx,dy);
+const shift = length ? offset / length:0;
+const x = point.x - a.x + dy * shift,y = point.y - a.y - dx * shift,z = point.z - a.z;
+const t = Math.max(0,Math.min(1,(x * dx + y * dy + z * dz)/(dx * dx + dy * dy + dz * dz || 1)));
+const distance =(x - t * dx)** 2 +(y - t * dy)** 2 +(z - t * dz)** 2;
+if(distance < nearest){
+nearest = distance;
+result = piece.edgeSegmentIds[index];
+}
+}
+return result;
 }
 function routingLaidCablePath(project,cableId,geometry,options = {}){
 if(!(project.routingCables ||[]).some(cable => cable.id === cableId))return null;
@@ -26512,20 +26547,24 @@ if(cached)return cached;
 const state = routingState(project);
 const stamp = fast ? null:routingInputStamp({ nodes:state.routingNodes,segments:state.routingSegments,schemes:project.schemes,settings:state.routingSettings,outlines:project.outlines,rooms:project.rooms,walls:project.walls,marks:project.marks,objects:project.schemeObjects,mountingConnections:project.mountingConnections,objectMountSections:project.objectMountSections,objectVolumes:project.objectVolumes,constraints:state.routingConstraints,decisions:state.routingDecisions,cables:state.routingCables,lines:state.routingLines });
 if(!fast && routingGeometryCache?.stamp === stamp)return routingGeometryCache.geometry;
-const surfaces = routingSurfaces(project);
+const reuse = fast && options.draft;
+const surfaces = reuse ? reuse.geometry.surfaces:routingSurfaces(project);
 const problems =[];
 const usedNodeIds = new Set([
 ...state.routingSegments.flatMap(segment =>[segment.fromNodeId,segment.toNodeId]),
 ...state.routingCables.flatMap(cable =>[cable.from.nodeId,cable.to.nodeId]),
 ]);
 const nodes = state.routingNodes.filter(node => node.data?.connectionDraft !== true || usedNodeIds.has(node.id)).map(node => {
+if(reuse && !reuse.nodes.has(node.id)&& reuse.oldNodes.has(node.id))return reuse.oldNodes.get(node.id);
 const point = routingPointWorld(project,node,{ surfaces });
 problems.push(...point.problems);
 return { id:node.id,schemeId:node.schemeId,position:node.position,...point };
 });
 const byId = new Map(nodes.map(node =>[node.id,node]));
 const rawNodes = new Map(state.routingNodes.map(node =>[node.id,node]));
-const segments = state.routingSegments.map(segment => {
+const segments = state.routingSegments.map((segment,i)=> {
+if(reuse && !reuse.segments.has(segment.id)&& reuse.geometry.segments[i]?.id === segment.id)
+return reuse.geometry.segments[i];
 const from = byId.get(segment.fromNodeId);const to = byId.get(segment.toNodeId);
 const result = { ...segment,schemeId:from?.schemeId,toSchemeId:to?.schemeId,points:[],lengthMm:null,problems:[]};
 const fail = code => { const issue = routingGeomIssue(code,"routingSegments",segment.id);result.problems.push(issue);problems.push(issue);return result;};
@@ -37106,6 +37145,10 @@ let routingValidateCache = null;
 function validateRouting(project,context = {}){
 const external = Boolean(context.issues || context.cableLength);
 if(!external && routingValidateCache?.project === project)return routingValidateCache.issues;
+return routingContactGraphWithin(project,()=> routingInputStampScope(project,
+()=> validateRoutingSnapshot(project,context,external)));
+}
+function validateRoutingSnapshot(project,context,external){
 const geometry = context.geometry || buildRoutingGeometry(project);
 const issues =[...(geometry.problems ||[]),...routingLedChecks(project,geometry),...routingNetworkProblems(project)];
 issues.push(...routingLayoutProblems(project).map(problem =>({

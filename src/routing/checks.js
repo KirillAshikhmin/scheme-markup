@@ -1,8 +1,8 @@
 import { routingContactSnapshot, routingContactMode, routingLineContacts, routingContactPortBridges, routingBusConductorPaths } from "./contactPaths.js";
-import { routingTerminalProblems } from "./terminals.js";
+import { routingTerminalProblems, routingContactGraphWithin } from "./terminals.js";
 import { routingNetworkProblems } from "./network.js";
 import { electricalProjectIssues, electricalMarkIsPhysical } from "./electricalProject.js";
-import { routingRouteContextStamp, routingRouteStamp, routingIssue, routingInputStamp, routingStampDigest } from "./model.js";
+import { routingRouteContextStamp, routingRouteStamp, routingIssue, routingInputStamp, routingStampDigest, routingInputStampScope } from "./model.js";
 // Геометрические и протокольные проверки маршрутов.
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry } from "./geometry.js";
 import { classicCircuitProblems } from "./connections.js";
@@ -205,6 +205,13 @@ export function validateRouting(project, context = {}) {
   // только готовые issues и длина кабеля (их источник — вызывающий).
   const external = Boolean(context.issues || context.cableLength);
   if (!external && routingValidateCache?.project === project) return routingValidateCache.issues;
+  // Область живёт только до возврата из проверки. Её разделяют рабочий
+  // поток, резервный синхронный путь и выпуск ведомостей.
+  return routingContactGraphWithin(project, () => routingInputStampScope(project,
+    () => validateRoutingSnapshot(project, context, external)));
+}
+
+function validateRoutingSnapshot(project, context, external) {
   const geometry = context.geometry || buildRoutingGeometry(project);
   const issues = [...(geometry.problems || []), ...routingLedChecks(project, geometry), ...routingNetworkProblems(project)];
   // Физическая раскладка: только настроенные участки. Старый объект без неё

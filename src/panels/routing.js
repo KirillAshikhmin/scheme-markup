@@ -26,7 +26,7 @@ import { routingCableContacts, routingConnectionsButton, routingConnectionsPicke
 import { PANEL_IDS, registerPanel, appAllows, panelHidden, setPanelHidden, setScreen } from "../app.js";
 import { createRoutingLine, setRoutingLedFeeds, applyRoutingPatch, applyRoutingProposal, routingInputStamp, findScheme, schemesInOrder, labelOf, markSizes, markPlace, effectiveMarkPlace,effectiveMarkGeometry, planFractionToMm, drawingBoundsMm, schemeAnchorOriginMm, setSchemeAnchor, setSchemeWallHeight, schemeAnchorOf, wallHeightOf, nextIds, wallCornerTargets } from "../model.js";
 import { ROUTING_SYSTEMS, routingIssue } from "../routing/model.js";
-import { routingEditPatch, routingAffectedCables } from "../routing/editing.js";
+import { routingEditPatch, routingAffectedCables, routingGestureFrame } from "../routing/editing.js";
 import { routingPlanItems, drawRoutingPlan, hitRoutingPlan, routingPlanLegend, routingPlanLabels, layoutRoutingLabels, drawRoutingLabels } from "../routing/render.js";
 import { ROUTING_SYSTEM_ORDER, routingSystemPaint, routingSystemList, routingSystemText } from "../routing/systemStyle.js";
 import { routingEndpointFromMark, routingFloorStamp, routingPassageStamp, buildRoutingGeometry, routingLedGeometry, routingLedHostGeometry, routingLedHostStamp, routingLedPoint } from "../routing/geometry.js";
@@ -598,7 +598,8 @@ function mountRouting(host, api) {
     // узлы трасс. Подписи раскладываются общим алгоритмом — тем же, что на
     // PNG и PDF; не влезла рядом — строка остаётся в перечне, без паутины.
     const markerBoxes = [];
-    const labelEntries = labelCache.world(state.project, state.schemeId, data.nodes);
+    const frame = gesture?.frame;
+    const labelEntries = labelCache.world(frame?.project || state.project, state.schemeId, frame?.project.routingNodes || data.nodes);
     const showMarkLabels = state.markLabelsShown !== false;
     for (const entry of labelEntries) {
       for (const worldPoint of entry.points || [entry.point]) {
@@ -621,12 +622,16 @@ function mountRouting(host, api) {
     }
     const measured=measuring() && measureEnds("drawing",measureKeyOf(state));
     if(measured?.from && measured.to)drawMeasure(ctx,bridge.toScreen(measured.from),bridge.toScreen(measured.to),measureDrawingLines(measured.from,measured.to));
-    const shown = gesture?.previewData || data;
+    const shown = frame ? { ...data, geometry: frame.geometry, problems: [] } : data;
+    if (frame && gesture.hit.kind === "insert") {
+      const byId = new Map(frame.project.routingCables.map(c => [c.id, c.walk]));
+      shown.cables = data.cables.map(c => ({ ...c, walk: byId.get(c.id) || c.walk }));
+    }
     // Режим «Раскладка» показывает каждый кабель отдельно: сохранённая
     // раскладка главнее, остальные участки раскладываются автоматически.
     // Карта берётся готовой редакции и не пересчитывается на каждый кадр жеста.
     const layoutBySegment = routingLayoutShown ? routingAutoLayoutMap(state.project, data.geometry) : null;
-    const cablePaths = routingLayoutShown ? routingLaidCablePaths(state.project, data.geometry, { auto: true }) : null;
+    const cablePaths = routingLayoutShown ? frame?.paths || routingLaidCablePaths(state.project, data.geometry, { auto: true }) : null;
     planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, routingSelectionCableIds(state.project, state.routingSelection), shown.problems, layoutBySegment, cablePaths);
     const passageById = new Map((data.passages || []).map(passage => [passage.id, passage]));
     for (const obstacle of planItems.obstacles) if (obstacle.kind === "passage") obstacle.passageConfirmed = passageById.get(obstacle.id)?.confirmed === true;
@@ -2228,8 +2233,7 @@ function mountRouting(host, api) {
     return routingMeasurePoint(state.project, state.schemeId, screen, view, event, ends);
   }
 
-  function previewGesture(point, free = false) {
-    const current = gesture; if (!current) return;
+  function gestureCommand(current, point, free) {
     const project = current.project; const hit = current.hit;
     const raw = { x: (point.x - view.offsetX) / view.zoom, y: (point.y - view.offsetY) / view.zoom };
     const delta = { x: raw.x - current.start.x, y: raw.y - current.start.y };
@@ -2248,15 +2252,26 @@ function mountRouting(host, api) {
       const at = snappedPoint(project, hit, { x: node.position.xMm + delta.x, y: node.position.yMm + delta.y }, free);
       command = { kind: "moveSegment", segmentId: hit.id, dxMm: at.x - node.position.xMm, dyMm: at.y - node.position.yMm };
     }
-    const result = routingEditPatch(project, command);
-    current.result = result;
-    if (result.patch) {
-      const preview = applyRoutingPatch(project, result.patch, { expectedStamp: result.sourceStamp });
-      current.previewData = buildRoutingView(preview.project, getState().routingSelection);
-      notice = text("routing.affected", { labels: project.routingCables.filter(c => result.affectedCableIds.includes(c.id)).map(c => c.label).join(", ") });
-    } else { current.previewData = null; notice = result.problems.map(issueText).join(" "); }
-    current.moved = Math.hypot(point.x - current.screenStart.x, point.y - current.screenStart.y) > 3;
-    note.textContent = notice; paint();
+    return command;
+  }
+
+  function previewGesture(point, free) {
+    const current = gesture;
+    current.pending = { point, free };
+    if (current.scheduled) return;
+    current.scheduled = requestAnimationFrame(() => {
+      current.scheduled = null;
+      if (current !== gesture || current.project !== getState().project) return;
+      const { point, free } = current.pending;
+      const command = gestureCommand(current, point, free);
+      const frame = routingGestureFrame(current.project, command, data.geometry, routingLayoutShown);
+      current.frame = frame.project ? frame : null;
+      notice = frame.project
+        ? text("routing.affected", { labels: current.project.routingCables.filter(c => frame.affectedCableIds.includes(c.id)).map(c => c.label).join(", ") })
+        : frame.problems.map(issueText).join(" ");
+      note.textContent = notice;
+      paint();
+    });
   }
 
   canvas.addEventListener("pointerleave", () => hideHoverTip());
@@ -2283,7 +2298,7 @@ function mountRouting(host, api) {
     }
     if (!measuring() && !form && !pointPicker && !pickEndpoint && !event.shiftKey && !panHeld && event.button === 0 && appAllows("editRouting", state) && hit && (hit.kind !== "segment" || (hit.selected && !routingLabelAt(point)))) {
       editSelection = hit.kind === "insert" ? { kind: "segment", id: hit.id } : { kind: hit.kind, id: hit.id };
-      gesture = { project: state.project, hit, start: { x: (point.x - view.offsetX) / view.zoom, y: (point.y - view.offsetY) / view.zoom }, screenStart: point, moved: false, result: null };
+      gesture = { project: state.project, hit, start: { x: (point.x - view.offsetX) / view.zoom, y: (point.y - view.offsetY) / view.zoom }, screenStart: point };
       showProperties(); paint();
       if (hit.kind === "insert") previewGesture(point, event.ctrlKey || event.metaKey);
       return;
@@ -2312,10 +2327,17 @@ function mountRouting(host, api) {
     if (gesture) {
       const finished = gesture; gesture = null;
       if (finished.project !== getState().project) { notice = words.problems.stale; paint(); return; }
-      if (finished.result?.patch && (finished.moved || finished.hit.kind === "insert")) {
-        notice = "";
-        const result = applyRoutingPatch(finished.project, finished.result.patch, { expectedStamp: finished.result.sourceStamp });
-        if (result.changed && !result.problems.length) { editSelection = finished.result.selection || editSelection; canvasCommit(finished.project, result.project, words.moved); }
+      const moved = Math.hypot(point.x - finished.screenStart.x, point.y - finished.screenStart.y) > 3;
+      if (moved || finished.hit.kind === "insert") {
+        // Последнее событие движения могло ещё не попасть в кадр.
+        const command = gestureCommand(finished, point, event.ctrlKey || event.metaKey);
+        const result = routingEditPatch(finished.project, command);
+        notice = result.problems.map(issueText).join(" ");
+        note.textContent = notice;
+        if (result.candidate?.changed) {
+          editSelection = result.selection || editSelection;
+          canvasCommit(finished.project, result.candidate.project, words.moved);
+        }
       }
       showProperties(); paint(); return;
     }
