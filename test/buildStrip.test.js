@@ -149,14 +149,15 @@ test("собранная страница и поток: без коммента
   // 5,5 МБ: слои выделения линии, статичных подписей и карточки цепи (main) и
   // новые модели, вещи и настройки отрисовки (правка 2026-12-05) добавили к
   // странице около двадцати килобайт; сжатая страница по-прежнему укладывается
-  // в 1,25 МБ — этот предел важнее, он про сеть.
+  // в 1,30 МиБ — этот предел важнее, он про сеть. Бюджет увеличен
+  // по решению пользователя 2026-12-20 для группового выделения чертежа.
   assert.ok(Buffer.byteLength(html) < 5.5 * 1024 * 1024, "страница снова тяжелее 5,5 МБ: " + Buffer.byteLength(html));
   assert.ok(!/^\s*\/\//m.test(script), "в странице остался строчный комментарий, включая заголовки модулей");
   // Фиксируем максимальный уровень сжатия: default zlib различается по Node
   // и ОС, а GitHub Pages сам отдаёт страницу через gzip/Brotli на своей стороне.
   const compressedPageBytes = gzipSync(html, { level: 9 }).length;
-  assert.ok(compressedPageBytes < 1.25 * 1024 * 1024, "compressed page exceeds 1.25 MiB: " + compressedPageBytes);
-  assert.ok(compressedPageBytes < 1.25 * 1024 * 1024 - 2048, "нет запаса для разных реализаций gzip: " + compressedPageBytes);
+  assert.ok(compressedPageBytes < 1.30 * 1024 * 1024, "compressed page exceeds 1.30 MiB: " + compressedPageBytes);
+  assert.ok(compressedPageBytes < 1.30 * 1024 * 1024 - 2048, "нет запаса для разных реализаций gzip: " + compressedPageBytes);
   const { source } = await workerBundle();
   assert.equal(source, worker.source);
   assert.ok(Buffer.byteLength(source) < 450 * 1024, "поток снова везёт лишнее: " + Buffer.byteLength(source));
