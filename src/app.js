@@ -1386,6 +1386,35 @@ export function setSectionBadge(id, value) {
   if (badge) badge.textContent = value == null || value === "" ? "" : String(value);
 }
 
+// Настройки читаются независимо. Пока база открывается, человек может
+// поменять переключатель даже дважды. Такой выбор старой записью не заменяем.
+export async function restoreDisplayFlags(read = getSetting) {
+  const fields = [
+    [GUIDES_SETTING,"guidesShown"], [PLAN_SETTING,"planShown"],
+    [ROUTING_PLAN_SETTING,"routingPlanShown"], [DRAWING_SETTING,"drawingShown"],
+    [DRAWING_ROOMS_SETTING,"drawingRoomsShown"], [MARK_LABELS_SETTING,"markLabelsShown"],
+    [ELEVATION_SETTING,"elevationShown"], [GRID_SETTING,"gridShown"],
+    [GRID_SNAP_SETTING,"gridSnap"], [ELEVATION_VIEWS_SETTING,"elevationViews"],
+    [ELEVATION_GROW_SETTING,"elevationGrow"], [OBJECTS_SETTING,"objectsShown"],
+    [LINKS_SETTING,"linksShown"], [MARKS_HIGHLIGHT_SETTING,"marksHighlight"],
+    [SCHEME_FONT_SETTING,"schemeFont"],
+  ];
+  const pending = new Set(fields.map(([,field]) => field));
+  const stop = subscribe((_,changed) => {
+    for (const field of Object.keys(changed)) pending.delete(field);
+  });
+  try {
+    await Promise.all(fields.map(async ([key,field]) => {
+      let value;
+      try { value = await read(key); } catch { return; }
+      if (!pending.delete(field)) return;
+      if (field === "schemeFont" ? FONT_KINDS.includes(value) : typeof value === "boolean") {
+        setState({[field]:value});
+      }
+    }));
+  } finally { stop(); }
+}
+
 function wireSections() {
   for (const button of document.querySelectorAll("[data-section]")) {
     button.addEventListener("click", () => {
@@ -1420,74 +1449,7 @@ function wireSections() {
     .catch(() => {});
   // Та же история у шкалы: страница стартует с ней, и она гаснет, когда
   // хранилище ответит «спрятана».
-  Promise.resolve(getSetting(GUIDES_SETTING))
-    .then((saved) => {
-      if (saved === false) setState({ guidesShown: false });
-    })
-    .catch(() => {});
-  // Подложка и чертёж: оба стартуют показанными и гаснут по настройке.
-  Promise.resolve(getSetting(PLAN_SETTING))
-    .then((saved) => {
-      if (saved === false) setState({ planShown: false });
-    })
-    .catch(() => {});
-  Promise.resolve(getSetting(ROUTING_PLAN_SETTING))
-    .then((saved) => {
-      if (saved === true) setState({ routingPlanShown: true });
-    })
-    .catch(() => {});
-  Promise.resolve(getSetting(DRAWING_SETTING))
-    .then((saved) => {
-      if (saved === false) setState({ drawingShown: false });
-    })
-    .catch(() => {});
-  Promise.resolve(getSetting(DRAWING_ROOMS_SETTING))
-    .then((saved) => {
-      if (saved === false) setState({ drawingRoomsShown: false });
-    })
-    .catch(() => {});
-  Promise.resolve(getSetting(MARK_LABELS_SETTING))
-    .then((saved) => {
-      if (saved === false) setState({ markLabelsShown: false });
-    })
-    .catch(() => {});
-  Promise.resolve(getSetting(ELEVATION_SETTING))
-    .then((saved) => {
-      if (saved === false) setState({ elevationShown: false });
-    })
-    .catch(() => {});
-  // Сетка чертежа и притяжка (таск 187): обе стартуют взведёнными и гаснут по
-  // настройке — то же правило, что у подложки.
-  Promise.resolve(getSetting(GRID_SETTING))
-    .then((saved) => {
-      if (saved === false) setState({ gridShown: false });
-    })
-    .catch(() => {});
-  Promise.resolve(getSetting(GRID_SNAP_SETTING))
-    .then((saved) => {
-      if (saved === false) setState({ gridSnap: false });
-    })
-    .catch(() => {});
-  Promise.resolve(getSetting(ELEVATION_VIEWS_SETTING))
-    .then((saved) => {
-      if (saved === false) setState({ elevationViews: false });
-    })
-    .catch(() => {});
-  // Умолчание у границы снятое (D42), поэтому поднимается **взведённая**
-  // отметка: сравнение с `true`, а не с `false`, как у соседей сверху.
-  Promise.resolve(getSetting(ELEVATION_GROW_SETTING))
-    .then((saved) => {
-      if (saved === true) setState({ elevationGrow: true });
-    })
-    .catch(() => {});
-  // Вещи чертежа: «скрыть все» и карта спрятанных поштучно. Карта читается
-  // целиком, а в состояние ложится список того объекта, который к этой минуте
-  // открыт, — объект поднимается из базы тоже не сразу.
-  Promise.resolve(getSetting(OBJECTS_SETTING))
-    .then((saved) => {
-      if (saved === false) setState({ objectsShown: false });
-    })
-    .catch(() => {});
+  restoreDisplayFlags();
   Promise.resolve(getSetting(HIDDEN_OBJECTS_SETTING))
     .then((saved) => {
       if (!saved || typeof saved !== "object") return;
@@ -1499,26 +1461,6 @@ function wireSections() {
     .catch(() => {});
   // Связи, наоборот, стартуют спрятанными и зажигаются, когда хранилище
   // ответит «показаны».
-  Promise.resolve(getSetting(LINKS_SETTING))
-    .then((saved) => {
-      if (saved === true) setState({ linksShown: true });
-    })
-    .catch(() => {});
-  // «Подсвечивать метки» (G15) — так же: стартует снятой и зажигается, когда
-  // хранилище ответит «включена».
-  Promise.resolve(getSetting(MARKS_HIGHLIGHT_SETTING))
-    .then((saved) => {
-      if (saved === true) setState({ marksHighlight: true });
-    })
-    .catch(() => {});
-  // Шрифт схемы: стартует чертёжным и меняется, если в настройках лежит другой
-  // известный вид. Чужое слово игнорируется — лучше умолчание, чем схема без
-  // шрифта из-за опечатки в хранилище.
-  Promise.resolve(getSetting(SCHEME_FONT_SETTING))
-    .then((saved) => {
-      if (FONT_KINDS.includes(saved) && saved !== FONT_DRAFT) setState({ schemeFont: saved });
-    })
-    .catch(() => {});
   // Память вида (G294): карта «объект → режим, схема, расположение». Читается
   // асинхронно, как остальные настройки, и объект к этой минуте может быть ещё
   // не открыт — тогда она применится сама, когда он откроется.

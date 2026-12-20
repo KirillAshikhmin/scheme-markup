@@ -1,5 +1,4 @@
-import { migrateWallThicknessOffsets } from "../model.js";
-import { routingReconcile } from "../routing/model.js";
+import { migrateProject } from "../projectFile.js";
 // Объекты: список в шапке, переключение, переименование, удаление,
 // первый запуск и автосохранение в браузер.
 import { appAllows, LAST_PROJECT_KEY, PANEL_IDS, registerPanel, setScreen } from "../app.js";
@@ -7,14 +6,7 @@ import {
   createProject,
   addScheme,
   ensureProjectKey,
-  fillTypeSizes,
-  idsMigrate,
-  migrateCommentType,
   migrateScenarioLib,
-  migrateScenarios,
-  migrateTypeKinds,
-  migrateVacuumShape,
-  projectFormatVersion,
 } from "../model.js";
 import { autosaveCancel, autosaveDropBase } from "../autosave.js";
 import { scenarioLibIndex, scenarioLibRefOf } from "../scenarioLib.js";
@@ -32,7 +24,6 @@ import {
   storeMode,
 } from "../store.js";
 import { strings, text } from "../strings.js";
-import { migrateDevices, migrateThingMarks, thingMarksMigrated } from "../deviceMigrate.js";
 import { formatMegabytes, uiButton, uiConfirm, uiEl, uiIconLabelButton, uiModal } from "./ui.js";
 import { projectPropsDialog } from "./projectProps.js";
 import { TYPE_TEMPLATE_KEY, typesTemplateFrom } from "./types.js";
@@ -40,44 +31,10 @@ import { openProjectFileDialog } from "./file.js";
 
 const SAVE_DELAY_MS = 400;
 
-/**
- * Объект из базы браузера, доведённый до этой сборки, — второй конвейер
- * открытия рядом с `projectFile.migrateProject` (тот — для файла). Миграции
- * те же и в том же порядке: иначе один объект открывался бы по-разному из
- * базы и из архива. Каждая миграция у объекта, которому нечего менять,
- * отдаёт тот же объект, — и прежний объект из базы открывается байт в байт
- * таким, каким лёг туда (G68).
- */
+// Для IndexedDB и ZIP порядок миграций единственный. Реестр у локального
+// объекта может стать доступным уже после открытия, см. pinLibraryScripts.
 export function projectsMigrateStored(stored, library = null) {
-  migrateWallThicknessOffsets(stored);
-  const migrated = fillTypeSizes(migrateCommentType(migrateTypeKinds(stored).project).project).project;
-  // Знак «РП» (таск 280, G414) — тем же местом в череде, что у файла: трапеция
-  // прежнего шаблона становится кругом со срезом у типа с этим кодом, ровно
-  // этим знаком и без названного изображения. Меняется одно поле справочника.
-  const shaped = migrateVacuumShape(migrated).project;
-  // Сценарии и привязки логики (таск 01 сценариев): терпимое чтение. Затем
-  // ссылка на библиотечный скрипт (таск 06 просмотра): текст, совпавший с
-  // библиотечным побайтово, уезжает в `scenario.lib`; двери узнавания нет —
-  // объект остаётся прежним (G68). Затем аксессуары (правка после сборки
-  // сценариев) — тем же порядком, что у файла.
-  const pinned = migrateScenarioLib(migrateScenarios(shaped).project, library).project;
-  // Номера вместо uuid и вещи меткам приборов (G08–G11, G01) — тем же порядком,
-  // что у файла: перенумерация после миграций, которые удаляют сущности, и до
-  // перевода аксессуаров (он переселяет адреса в опциях привязок, а адрес — это
-  // номер метки).
-  // Вещи достраиваются **один раз на объект**: признак — версия формата, с
-  // которой объект лёг в базу (`thingMarksMigrated`). Иначе каждое открытие
-  // возвращало бы снятую рукой связь и достраивало заново удалённую вещь.
-  const renumbered = idsMigrate(pinned).project;
-  const numbered = thingMarksMigrated(stored) ? renumbered : migrateThingMarks(renumbered).project;
-  const devices = routingReconcile(migrateDevices(numbered).project);
-  // Версия формата дописывается **итогу**: объект, прошедший эту трубу,
-  // пронумерован целиком и потому всегда версии 8 (ADR 030), а в базе он до
-  // сих пор лежал версией 5/6 — то есть на следующем открытии выглядел
-  // непереведённым. Совпала — тот же объект по ссылке, как и у всех миграций
-  // здесь (G68).
-  const version = projectFormatVersion(devices);
-  return devices.formatVersion === version ? devices : { ...devices, formatVersion: version };
+  return migrateProject(stored, { stored:true, library });
 }
 
 /**
@@ -383,7 +340,9 @@ function mountProjectsPanel(host, api) {
     // он тем же правилом, что и при чтении файла, — иначе один и тот же объект
     // открывался бы по-разному из базы и из архива. Тем же правилом и там же
     // переезжает комментарий со строки справочника на встроенный тип (G173).
-    const migrated = projectsMigrateStored(stored);
+    let migrated;
+    try { migrated = projectsMigrateStored(stored); }
+    catch (error) { notify(error.message,"error"); renderList(); return; }
     // Постоянный ключ у объектов, заведённых до его появления, дописывается
     // здесь — один раз, при открытии. Это не правка разметки: `updatedAt` не
     // трогается, в истории отмены ничего не появляется, а в базу объект

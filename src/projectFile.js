@@ -387,9 +387,8 @@ function looksLikeProject(value) {
 // `unpackProject` — от вызывающего, упаковка — не передаёт вовсе (объект к тому
 // времени уже переведён, а заново узнавать нечего). Двери нет — текст
 // сценариев остаётся текстом, и файл читается ровно как прежде (G68).
-function migrateProject(loaded, options = {}) {
-  migrateWallThicknessOffsets(loaded);
-  const version = Number(loaded.formatVersion);
+export function migrateProject(loaded, options = {}) {
+  const version = options.stored && loaded.formatVersion == null ? 1 : Number(loaded.formatVersion);
   if (!Number.isFinite(version) || version < 1) throw fileError("foreignProject");
   // Читаются все версии этой сборки: 5 — объект без сценариев, 6 — с ними
   // (таск 01 сценариев), 7 — со ссылками на библиотеку (таск 06 просмотра).
@@ -397,7 +396,12 @@ function migrateProject(loaded, options = {}) {
   if (version > FORMAT_VERSION_MAX) {
     throw fileError("futureVersion", { version, current: FORMAT_VERSION_MAX });
   }
-  const filled = {
+  migrateWallThicknessOffsets(loaded);
+  // Объект из базы и файл проходят одну последовательность преобразований.
+  // В базе ссылка на уже актуальный объект нужна для пропуска лишней записи.
+  const complete = Array.isArray(loaded.rooms) && Array.isArray(loaded.outlines)
+    && Array.isArray(loaded.groups) && loaded.counters && typeof loaded.counters === "object";
+  const filled = options.stored && complete ? loaded : {
     ...loaded,
     // Версия — по содержимому (`projectFormatVersion`): объект без сценариев
     // остаётся версией 5 и байт в байт прежним файлом.

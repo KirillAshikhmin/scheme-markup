@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 // Настоящий painter с контекстом canvas без браузера. rAF может передать
 // timestamp начала кадра, который чуть раньше performance.now() в busyShow.
 const source = readFileSync(new URL('../src/panels/busy.js', import.meta.url), 'utf8');
-const create = new Function(source.slice(source.indexOf('const BUSY_TURN_SECONDS'),
+import {loadingModels} from '../src/loadingModels.js';
+const create = new Function('loadingModels', source.slice(source.indexOf('const BUSY_TURN_SECONDS'),
   source.indexOf('function busyCalm()')) + '\n' + source.slice(source.indexOf('function busyPaintModel('),
   source.indexOf('function busyTick(')) + '\nreturn busyPaintModel;');
 
@@ -14,7 +15,7 @@ for (const calm of [false, true]) test(`окно ожидания выдержи
   const ctx = { clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {},
     fill() { faces++; }, stroke() {} };
   const state = { started: 100.5, calm, canvas: { width: 260, getContext: () => ctx } };
-  const paint = create();
+  const paint = create(loadingModels);
   for (const now of [100, 100.5, 101, 5000, 10000, 25000, 60000]) {
     assert.doesNotThrow(() => paint(state, now));
     assert.ok(Number.isFinite(ctx.globalAlpha));

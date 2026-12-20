@@ -21,3 +21,11 @@ test("чертёж без подложки по-прежнему выгружа�
   const {project} = addScheme(createProject(),{name:"План"});
   assert.equal((await unpackProject(await packProject(project))).images.size,0);
 });
+
+test("устаревший редактор не перезаписывает будущую версию из базы", async () => {
+  const {projectsMigrateStored} = await import("../src/panels/projects.js");
+  const current = createProject();
+  assert.throws(() => projectsMigrateStored({...current,formatVersion:999}),{code:"futureVersion"});
+  const loaded = projectsMigrateStored(current);
+  assert.equal(projectsMigrateStored(loaded),loaded);
+});

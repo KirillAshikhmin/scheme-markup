@@ -3548,6 +3548,7 @@ return terminalPreflight(project,{ put:{ routingNodes:[node],routingCables:[chan
 
 // src/routing/contactPaths.js
 function routingContactProject(input){
+if(input.routingNodes && input.routingTerminals && input.routingCables && input.routingLines)return input;
 if(input.routingNodes)return {...input,routingTerminals:input.routingTerminals||[],routingCables:input.routingCables||[],routingLines:input.routingLines||[]};
 const merge =(previous,current)=>[...new Map([...(previous ||[]),...(current ||[])].map(row =>[row.id,row])).values()];
 return {routingNodes:merge(input.contactNetwork?.nodes,input.nodes),routingTerminals:input.terminals ||[],
@@ -5184,6 +5185,7 @@ run:"Предложить размещение",stop:"Отменить поис�
 variantHeaders:["Вариант","Новых БП","DC, м","AC, м","Действие"],supplyHeaders:["БП / место","Участки","Нагрузка / доступно, W","Выход, V"],routeHeaders:["Кабель","Система","Длина, м"],
 },
 routingCalculation:{
+retrySnapshot:"Повторить расчёт",
 "loading":"Считаем пути и ведомости…",
 "placement":"Размещение БП",
 "ledSupply":"Питание лент",
@@ -6656,6 +6658,7 @@ routingOutput:{
 headerTooLong:"Название объекта или пояснение занимает весь лист. Сократите его перед выгрузкой PDF.",
 suffix:"монтажный комплект",title:"Монтажный комплект и CSV",hint:"Планы, подключения, журнал, закупка и расчёты",
 empty:"Добавьте монтажные линии или узлы, чтобы сформировать комплект.",
+selectSystem:"Выберите систему для плана.",cancelled:"Подготовка ведомостей отменена.",
 pickFloors:"Этажи и схемы",pickSystems:"Системы для плана (журнал и ведомости — по всем)",selectFloor:"Выберите хотя бы один этаж или схему.",
 failed:"Комплект не сформирован: {message}",download:"Скачать монтажный PDF",preparing:"Формируем монтажный комплект…",
 plan:"Поэтажный план трасс",heights:"Высоты и привязки",passages:"Монтажные проходы",
@@ -6903,6 +6906,9 @@ routing:{
 "ledFunctionMapNode":"Узел",
 "ledFunctionMapPort":"Порт",
 "ledFunctionMapUnknown":"Недоступный адрес #{id} — сохранено",
+needsPlan:"Чтобы изменить трассу или разместить узел, переключитесь на «План».",
+linkedLine:"Линия «{line}»",
+actionGroups:{ calculation:"Расчёт",equipment:"Оборудование",electrical:"Электрические связи" },
 planHelp:"Подсказка",linesAndSearch:"Линии / поиск",
 plan:"План",properties:"Свойства",close:"Закрыть",mm:"мм",measure:"Линейка",
 allFloors:"Все этажи",filterFloor:"Фильтр этажа",roomFilter:"Помещение",allRooms:"Все помещения",group:"Группа",allGroups:"Все группы",groupSaved:"Изменить группу линии",
@@ -6959,6 +6965,10 @@ issueCheckActual:"Проверки выполнены на этой редакц
 issueCheckStale:"Часть результатов устарела: объект изменился после проверки. Пересчитайте перед выдачей.",
 issueCheckIncomplete:"Есть незавершённые проверки. Неполный результат не считается успешным.",
 issueCheckNotRun:"Полный расчёт проверок не запускался. Замечания ниже относятся к текущей редакции.",
+localTitle:"Фоновый расчёт недоступен",
+localWarning:"Объект большой. Во время расчёта эта вкладка может несколько секунд не отвечать.",
+localRun:"Рассчитать в этой вкладке",
+issueCheckFailed:"Не удалось проверить трассы. {message}",
 issueCheckPending:"Проверка выполняется: план доступен, замечания появятся следом.",
 issueCheckCancel:"Отменить проверку",
 issueCheckCancelled:"Проверка отменена. Её результат не применён.",
@@ -7079,7 +7089,7 @@ hintPoint:
 hintSelectMode:
 "Клик выбирает метку, перетаскивание двигает её или подпись, двойной клик по подписи возвращает её на место, Delete удаляет, Esc снимает выделение. Метка из блока везёт весь блок; с зажатым Ctrl едет одна она и ложится на сетку в полметки — так получаются ровные ряды и шахматный порядок, а Alt ведёт свободно. Клик по стенке контура выделяет помещение: вершину двигают перетаскиванием, «+» на стенке добавляет новую, двойной клик по вершине убирает. Стрелки листают план, как прокрутка, удержание разгоняет ход; «+» и «−» меняют масштаб. Перетаскивание с Shift или с зажатым пробелом — сдвиг: так план возят и поверх меток.",
 hintLine:
-"Добавление линией: клик — вершина. Двойной клик по последней завершает линию, по первой — замыкает. Backspace — убрать вершину, Esc — отменить, ещё раз — вернуться в «Выделение». Направление липнет к ровным углам через 15°, а курсор — к прежним вершинам ломаной по пунктирным направляющим; у курсора виден градус, Alt — рисовать свободно.",
+"Добавление линией: клик — вершина. Enter или двойной клик по последней вершине завершает линию, двойной клик по первой — замыкает. Backspace — убрать вершину, Esc — отменить, ещё раз — вернуться в «Выделение». Направление липнет к ровным углам через 15°, а курсор — к прежним вершинам ломаной по пунктирным направляющим; у курсора виден градус, Alt — рисовать свободно.",
 hintCorner:
 "Точка садится в угол чертежа — тот, что обведён кружком с буквой: пойманный показан кольцом, и он старше направляющей. Углы ловятся, пока на плане показан чертёж и задан масштаб.",
 hintComment:
@@ -7114,10 +7124,10 @@ hintOutlineEdit:
 "Правка контура: вершина тащится мышью, двойной клик по вершине убирает её. Бледная ручка на середине стенки разбивает её — нажмите или тяните. Контур замкнут, продолжать его нечем, и меньше трёх вершин у него не бывает. Направление липнет к ровным углам и к прежним вершинам, Alt — свободно. Esc заканчивает правку.",
 outlineEditOn:"Правка контура: тащите вершины, ручка на середине стенки разобьёт её, двойной клик по вершине уберёт её",
 draftFinished:"Начатая линия дочерчена: {label}. Ctrl+Z отменит",
-draftDropped:"Незаконченный черновик убран: в нём была одна вершина",
+draftDropped:"Незавершённый черновик убран при смене инструмента",
 hintRoom:
-"Обводим помещение «{name}»: клик — вершина по стене, двойной клик по первой замыкает контур. Backspace — убрать вершину, Esc — отменить. Направление липнет к ровным углам через 15°, а курсор — к прежним вершинам ломаной по пунктирным направляющим; у курсора виден градус, Alt — рисовать свободно.",
-modeRoomSaid:"Обводка помещения: клик — вершина по стене, двойной клик по первой замыкает контур. Esc — выйти.",
+"Обводим помещение «{name}»: клик — вершина по стене, Enter или двойной клик по первой замыкает контур. Backspace — убрать вершину, Esc — отменить. Направление липнет к ровным углам через 15°, а курсор — к прежним вершинам ломаной по пунктирным направляющим; у курсора виден градус, Alt — рисовать свободно.",
+modeRoomSaid:"Обводка помещения: клик — вершина по стене, Enter или двойной клик по первой замыкает контур. Esc — выйти.",
 hintRoomTrace:
 "Помещение «{name}» по чертежу: клик внутри комнаты — контур найдётся сам по стенам. Часть комнаты, занятую соседним помещением, он не захватит, а дверной проём для него — глухая стена. Определение разовое: поправите стену, и контур сам не поедет. Esc — выйти.",
 modeRoomTraceSaid:"Помещение по чертежу: клик внутри комнаты найдёт контур по стенам. Esc — выйти.",
@@ -8236,6 +8246,8 @@ originSet:"Начало координат чертежа — середина �
 sheetMarks:"У схемы появился лист, и метки остались на своих местах: {count}",
 draftSettled:"— начатое дочерчено, Ctrl+Z отменит",
 draftShort:"Начатое убрано: в нём была одна вершина",
+draftMore:"Поставьте ещё одну вершину, чтобы завершить линию",
+draftMoreClosed:"Для замкнутого контура нужны хотя бы три вершины",
 draftFlat:"Начатое убрано: из обведённого контура прямоугольника не вышло",
 draftScheme:"Начатое убрано: сменилась схема, чертят уже другую",
 replaceDropped:"Привязка чертежа снята: план другой — привяжите заново в окне «Чертёж».",
@@ -20558,7 +20570,7 @@ u:{ x:dx / len || 0,y:dy / len || 0 },
 n:{ x:dy / len || 0,y:-dx / len || 0 },
 };
 }
-function segmentDistanceMm(point,from,to){
+function segmentDistance2D(point,from,to){
 const dx = to.x - from.x;
 const dy = to.y - from.y;
 const length = dx * dx + dy * dy;
@@ -20567,6 +20579,7 @@ let t =((point.x - from.x)* dx +(point.y - from.y)* dy)/ length;
 t = Math.min(1,Math.max(0,t));
 return Math.hypot(point.x -(from.x + t * dx),point.y -(from.y + t * dy));
 }
+const segmentDistanceMm = segmentDistance2D;
 function wallLengthMm(wall){
 if(!wall || !wall.aMm || !wall.bMm)return 0;
 return Math.round(Math.hypot(Number(wall.bMm.x)- Number(wall.aMm.x),Number(wall.bMm.y)- Number(wall.aMm.y)));
@@ -22479,6 +22492,9 @@ joins.push(at);
 const kept = stops.filter((item)=> !joins.some((at)=> Math.abs(item - at)< WALL_STOP_JOIN_MM));
 return[...new Set([...kept,...joins])].sort((a,b)=> a - b);
 }
+function wallMountAlong(mounting){
+return mounting.position?.alongMm ?? mounting.position?.xMm ?? 0;
+}
 function splitWall(project,wallId,atMm){
 const wall = requireWall(project,wallId);
 const vectors = wallVectors(wall);
@@ -22513,7 +22529,21 @@ from >= at
 :{ ...opening,atMm:fit(from,width,firstLength)},
 );
 }
-const marks = project.marks.map((mark)=> {
+const onSecond =(entity)=> {
+const mounting = entity?.mounting;
+return mounting?.host?.kind === "wall" && mounting.host.id === wallId && wallMountAlong(mounting)>= at;
+};
+const moveMount =(entity)=> {
+if(!onSecond(entity))return entity;
+const { mounting } = entity;
+const along = wallMountAlong(mounting);
+const local = along <= length ? Math.min(along - at,secondLength):along - at;
+const field = mounting.position.alongMm == null ? "xMm":"alongMm";
+return { ...entity,mounting:{ ...mounting,host:{ ...mounting.host,id:second.id },
+position:{ ...mounting.position,[field]:local } } };
+};
+const marks = project.marks.map((original)=> {
+const mark = moveMount(original);
 const binding = markWall(mark);
 if(!binding || binding.wallId !== wallId)return mark;
 const middle = binding.toMm === null ? binding.atMm:(binding.atMm + binding.toMm)/ 2;
@@ -22534,8 +22564,19 @@ continue;
 walls.push(first,second);
 }
 const allOpenings = openingsOf(project).map((opening)=> moved.get(opening.id)|| opening);
+const patch = { walls,openings:allOpenings,marks,counters:mint.counters };
+if(schemeObjectsOf(project).some(onSecond))patch.schemeObjects = project.schemeObjects.map(moveMount);
+if(project.mountingConnections?.length){
+patch.mountingConnections = project.mountingConnections.map((entry)=> {
+if(entry.reference !== "host" || !Number.isFinite(entry.position?.xMm))return entry;
+const mark = entry.markId && findMark(project,entry.markId);
+const owner = mark ? markPlace(project,mark).object || mark:findSchemeObject(project,entry.objectId);
+if(!onSecond(owner))return entry;
+return { ...entry,position:{ ...entry.position,xMm:entry.position.xMm - at } };
+});
+}
 return {
-project:withProject(project,{ walls,openings:allOpenings,marks,counters:mint.counters }),
+project:withProject(project,patch),
 first,
 second,
 };
@@ -26039,6 +26080,16 @@ if(["free","floor","ceiling"].includes(m.host.kind))return Number.isFinite(p.xMm
 const at=mountingHostPoint(host.hostFrame,p,host.hostHorizontal);
 return at?{x:at.x,y:at.y}:legacy;
 }
+function mountingSurfaceIssues(project,mounting,surface){
+if(!mounting)return[];
+if(mounting.host?.kind === "wall"){
+const wall = findWall(project,mounting.host.id);
+const along = wallMountAlong(mounting);
+if(wall &&(along < 0 || along > wallLengthMm(wall)))return[{ code:"mountingHost" }];
+}
+return mounting.host?.kind === "ceiling" ||["finishedCeiling","structuralCeiling"].includes(mounting.elevation?.reference)
+? surface.issues:[];
+}
 function effectiveObjectGeometry(project,object,seen=new Set()){
 if(!object)return resolveMountingGeometry({});
 if(seen.has(object.id))return {...resolveMountingGeometry({owner:{kind:"object",id:object.id}}),issues:[{code:"mountingCycle"}]};
@@ -26051,7 +26102,7 @@ const owner={kind:"object",id:object.id};
 return resolveMountingGeometry({owner,pointMm:at,turnDeg:object.turnDeg||0,
 bodySizeMm:{x:spans.widthMm,y:spans.depthMm,z:typeof object.heightMm==="number"?object.heightMm:null},
 sizes:{},legacySeat:"upright",legacyBottomMm:object.heightAboveFloorMm??0,mounting:object.mounting,
-...host,...surface,surfaceIssues:object.mounting&&(object.mounting.host?.kind==="ceiling"||["finishedCeiling","structuralCeiling"].includes(object.mounting.elevation?.reference))?surface.issues:[],surfaceNormal:host.surfaceNormal||surface.normal,surfaceProvenance:surface.provenance,connections:mountingConnectionsOf(project,owner)});
+...host,...surface,surfaceIssues:mountingSurfaceIssues(project,object.mounting,surface),surfaceNormal:host.surfaceNormal||surface.normal,surfaceProvenance:surface.provenance,connections:mountingConnectionsOf(project,owner)});
 }
 function effectiveMarkGeometry(project,mark,options={}){
 if(!mark)return resolveMountingGeometry({});
@@ -26069,7 +26120,7 @@ const at=options.pointMm&&!options.retainPosition?options.pointMm:mountingPlanPo
 const surface=effectiveCeilingSurfaces(project,mark.schemeId,at);
 return resolveMountingGeometry({owner,pointMm:at,resolvedPointMm:options.pointMm&&!options.retainPosition?options.pointMm:null,turnDeg:place.turnDeg??mark.turnDeg??0,sizes:place.sizes,
 legacySeat:mark.mounting?undefined:markAxisSeat(project,mark),mounting:mark.mounting,...host,
-...surface,surfaceIssues:mark.mounting&&(mark.mounting.host?.kind==="ceiling"||["finishedCeiling","structuralCeiling"].includes(mark.mounting.elevation?.reference))?surface.issues:[],surfaceNormal:host.surfaceNormal||surface.normal,surfaceProvenance:surface.provenance,connections:mountingConnectionsOf(project,owner)});
+...surface,surfaceIssues:mountingSurfaceIssues(project,mark.mounting,surface),surfaceNormal:host.surfaceNormal||surface.normal,surfaceProvenance:surface.provenance,connections:mountingConnectionsOf(project,owner)});
 }
 function effectiveMarkPath(project,mark){
 const raw=(mark?.points||[]).map(p=>planFractionToMm(project,mark.schemeId,p));
@@ -26522,19 +26573,6 @@ const dot = d.x * d.x + d.y * d.y + d.z * d.z;
 const t = dot ? Math.max(0,Math.min(1,((point.x - a.x)* d.x +(point.y - a.y)* d.y +(point.z - a.z)* d.z)/ dot)):0;
 return { x:a.x + d.x * t,y:a.y + d.y * t,z:a.z + d.z * t };
 }
-function routingSegmentDistance(a,b,c,d){
-const sub =(p,q)=>({ x:p.x - q.x,y:p.y - q.y,z:p.z - q.z });
-const dot =(p,q)=> p.x * q.x + p.y * q.y + p.z * q.z;
-const u = sub(b,a);const v = sub(d,c);const w = sub(a,c);
-const aa = dot(u,u);const bb = dot(u,v);const cc = dot(v,v);const dd = dot(u,w);const ee = dot(v,w);
-let best = Math.min(routingXYZDistance(a,routingClosestPoint(a,c,d)),routingXYZDistance(b,routingClosestPoint(b,c,d)),routingXYZDistance(c,routingClosestPoint(c,a,b)),routingXYZDistance(d,routingClosestPoint(d,a,b)));
-const den = aa * cc - bb * bb;
-if(den > 1e-9){
-const s =(bb * ee - cc * dd)/ den;const t =(aa * ee - bb * dd)/ den;
-if(s >= 0 && s <= 1 && t >= 0 && t <= 1)best = Math.min(best,Math.hypot(w.x + s * u.x - t * v.x,w.y + s * u.y - t * v.y,w.z + s * u.z - t * v.z));
-}
-return best;
-}
 function routingSegmentBounds(a,b){
 return { minX:Math.min(a.x,b.x),maxX:Math.max(a.x,b.x),minY:Math.min(a.y,b.y),maxY:Math.max(a.y,b.y),minZ:Math.min(a.z,b.z),maxZ:Math.max(a.z,b.z)};
 }
@@ -26546,35 +26584,45 @@ return Math.hypot(dx,dy,dz);
 }
 function routingPolylineDistance(first,second,cap = Infinity){
 let value = Infinity;
-const left =[];
-for(let i = 1;i < first.length;i++)left.push({ a:first[i - 1],b:first[i],box:routingSegmentBounds(first[i - 1],first[i])});
-const right =[];
-for(let j = 1;j < second.length;j++)right.push({ a:second[j - 1],b:second[j],box:routingSegmentBounds(second[j - 1],second[j])});
-for(const one of left)for(const two of right){
-if(Number.isFinite(cap)&& routingBoundsGap(one.box,two.box)> cap)continue;
-value = Math.min(value,routingSegmentDistance(one.a,one.b,two.a,two.b));
+const limited = Number.isFinite(cap);
+const boxes = limited ? second.slice(1).map((b,j)=> routingSegmentBounds(second[j],b)):null;
+for(let i = 1;i < first.length;i++){
+const a = first[i - 1],b = first[i];
+const box = limited ? routingSegmentBounds(a,b):null;
+for(let j = 1;j < second.length;j++){
+if(limited && routingBoundsGap(box,boxes[j - 1])> cap)continue;
+const nearest = routingSegmentNearest(a,b,second[j - 1],second[j],false);
+value = Math.min(value,nearest.distance);
 if(value === 0)return 0;
+}
 }
 return value;
 }
-function routingSegmentNearest(a,b,c,d){
+function routingSegmentNearest(a,b,c,d,withAngle = true){
 const sub =(p,q)=>({ x:p.x - q.x,y:p.y - q.y,z:p.z - q.z });
 const dot =(p,q)=> p.x * q.x + p.y * q.y + p.z * q.z;
-const u = sub(b,a);const v = sub(d,c);const w = sub(a,c);
-const aa = dot(u,u);const bb = dot(u,v);const cc = dot(v,v);const dd = dot(u,w);const ee = dot(v,w);
+const cross =(p,q)=>({ x:p.y * q.z - p.z * q.y,y:p.z * q.x - p.x * q.z,z:p.x * q.y - p.y * q.x });
+const u = sub(b,a),v = sub(d,c),normal = cross(u,v);
+const den = dot(normal,normal);
 let best = null;
 const consider =(p,q)=> {
 const distance = routingXYZDistance(p,q);
 if(!best || distance < best.distance)best = { distance,p,q };
 };
-consider(a,routingClosestPoint(a,c,d));consider(b,routingClosestPoint(b,c,d));
-consider(c,routingClosestPoint(c,a,b));consider(d,routingClosestPoint(d,a,b));
-const den = aa * cc - bb * bb;
-if(den > 1e-9){
-const s = Math.max(0,Math.min(1,(bb * ee - cc * dd)/ den));
-const t = Math.max(0,Math.min(1,(aa * ee - bb * dd)/ den));
-consider({ x:a.x + s * u.x,y:a.y + s * u.y,z:a.z + s * u.z },{ x:c.x + t * v.x,y:c.y + t * v.y,z:c.z + t * v.z });
+if(den > 0){
+const w = sub(c,a);
+const s = dot(cross(w,v),normal)/ den;
+const t = dot(cross(w,u),normal)/ den;
+if(s >= 0 && s <= 1 && t >= 0 && t <= 1){
+consider({ x:a.x + s * u.x,y:a.y + s * u.y,z:a.z + s * u.z },
+{ x:c.x + t * v.x,y:c.y + t * v.y,z:c.z + t * v.z });
 }
+}
+if(!best){
+consider(a,routingClosestPoint(a,c,d));consider(b,routingClosestPoint(b,c,d));
+consider(routingClosestPoint(c,a,b),c);consider(routingClosestPoint(d,a,b),d);
+}
+if(!withAngle)return best;
 const ulen = Math.hypot(u.x,u.y,u.z);
 const vlen = Math.hypot(v.x,v.y,v.z);
 const cos = ulen && vlen ? Math.abs(dot(u,v)/(ulen * vlen)):0;
@@ -31018,9 +31066,9 @@ project.marks.filter((mark)=> mark.schemeId === scheme.id && markVisible(project
 ).map((mark)=> visibleMark(project,mark));
 }
 function visibleMark(project,mark){
-if(markObjectId(mark)=== null)return mark;
+if(!mark)return mark;
 const held = markPlaceHolder(project,mark);
-if(!held.object || held.points === mark.points)return mark;
+if(held.points === mark.points)return mark;
 return { ...mark,points:held.points };
 }
 const MARK_STACK_REACH_RATIO = 1;
@@ -31126,10 +31174,7 @@ return points.map((point)=>({ x:point.x + shift.at.x,y:point.y + shift.at.y }));
 }
 function labelOrigin(project,target,stacks){
 if(target.markIds){
-const points = labelMemberIds(target)
-.map((id)=> project.marks.find((mark)=> mark.id === id))
-.filter(Boolean)
-.map((mark)=> markStackPoints(mark,stacks)[0]);
+const points = labelMemberMarks(project,target).map((mark)=> markStackPoints(mark,stacks)[0]);
 if(points.length === 0)return { x:0,y:0 };
 const sum = points.reduce((acc,point)=>({ x:acc.x + point.x,y:acc.y + point.y }),{ x:0,y:0 });
 return { x:sum.x / points.length,y:sum.y / points.length };
@@ -31138,6 +31183,11 @@ return markStackPoints(target,stacks)[0];
 }
 function labelMemberIds(target){
 return target.shownIds || target.markIds;
+}
+function labelMemberMarks(project,target){
+return target.shownMarks || labelMemberIds(target)
+.map((id)=> visibleMark(project,findMark(project,id)))
+.filter(Boolean);
 }
 function labelLead(project,target){
 if(!target)return null;
@@ -31298,7 +31348,7 @@ const state = renderView(view);
 return labelBoxIn(
 project,
 scheme,
-target,
+target.markIds ? target:visibleMark(project,target),
 state,
 labelLayout(project,scheme,filter,state),
 markStacks(project,scheme,filter,state),
@@ -31360,11 +31410,12 @@ if(!group){
 targets.push(mark);
 continue;
 }
-target = { ...group,shownIds:[]};
+target = { ...group,shownIds:[],shownMarks:[]};
 byGroup.set(mark.groupId,target);
 targets.push(target);
 }
 target.shownIds.push(mark.id);
+target.shownMarks.push(mark);
 }
 return targets;
 }
@@ -31416,10 +31467,7 @@ return slots;
 }
 function labelReach(project,target,stacks){
 const origin = labelOrigin(project,target,stacks);
-const ids = target.markIds ? labelMemberIds(target):null;
-const marks = ids
-? ids.map((id)=> project.marks.find((mark)=> mark.id === id)).filter(Boolean)
-:[target];
+const marks = target.markIds ? labelMemberMarks(project,target):[target];
 let left = 0;
 let right = 0;
 for(const mark of marks){
@@ -31827,7 +31875,7 @@ const screen = outlineScreen(scheme,outline,state);
 for(let i = 0;i < screen.length;i += 1){
 const a = screen[i];
 const b = screen[(i + 1)% screen.length];
-if(distanceToSegment(point,a,b)<= OUTLINE_HIT_PX + extra){
+if(segmentDistance2D(point,a,b)<= OUTLINE_HIT_PX + extra){
 return { outlineId:outline.id,part:"edge",index:i };
 }
 }
@@ -32101,25 +32149,6 @@ drawHandleSquare(ctx,handle,tint);
 }
 ctx.restore();
 }
-function pointInPolygon(point,points){
-let inside = false;
-for(let i = 0,j = points.length - 1;i < points.length;j = i,i += 1){
-const a = points[i];
-const b = points[j];
-const crosses = a.y > point.y !== b.y > point.y;
-if(crosses && point.x <((b.x - a.x)*(point.y - a.y))/(b.y - a.y)+ a.x)inside = !inside;
-}
-return inside;
-}
-function distanceToSegment(point,a,b){
-const dx = b.x - a.x;
-const dy = b.y - a.y;
-const lengthSq = dx * dx + dy * dy;
-if(lengthSq === 0)return Math.hypot(point.x - a.x,point.y - a.y);
-let t =((point.x - a.x)* dx +(point.y - a.y)* dy)/ lengthSq;
-t = Math.max(0,Math.min(1,t));
-return Math.hypot(point.x -(a.x + t * dx),point.y -(a.y + t * dy));
-}
 function insideBox(point,box){
 const rect = labelBounds(box);
 return(
@@ -32167,7 +32196,7 @@ const geometry = shapeGeometry(style.shape,screen[vertex].x,screen[vertex].y,rad
 const near =
 geometry.kind === "circle"
 ? Math.hypot(point.x - geometry.cx,point.y - geometry.cy)<= slack
-:pointInPolygon(point,geometry.points)||
+:pointInOutline(point,geometry.points)||
 Math.hypot(point.x - geometry.cx,point.y - geometry.cy)<= slack;
 if(near)return { markId:mark.id,part:"mark",groupId:mark.groupId,index:vertex };
 }
@@ -32176,7 +32205,7 @@ const last = mark.closed ? screen.length:screen.length - 1;
 for(let segment = 0;segment < last;segment += 1){
 const a = screen[segment];
 const b = screen[(segment + 1)% screen.length];
-if(distanceToSegment(point,a,b)<= Math.max(4,radius * 0.6)+ extra){
+if(segmentDistance2D(point,a,b)<= Math.max(4,radius * 0.6)+ extra){
 return { markId:mark.id,part:"line",groupId:mark.groupId,index:segment };
 }
 }
@@ -32818,16 +32847,6 @@ wall = wallBodyGeometry(wall);
 const leaves = drawingDoorLeaves(wall,opening);
 return leaves.length > 0 ? leaves[0]:null;
 }
-function drawingInsidePolygon(point,corners){
-let inside = false;
-for(let i = 0,j = corners.length - 1;i < corners.length;j = i,i += 1){
-const a = corners[i];
-const b = corners[j];
-const crosses = a.y > point.y !== b.y > point.y;
-if(crosses && point.x <((b.x - a.x)*(point.y - a.y))/(b.y - a.y)+ a.x)inside = !inside;
-}
-return inside;
-}
 function drawingHitObject(object,pointMm,slackMm){
 const corners = schemeObjectCorners(object);
 if(corners.length === 0)return false;
@@ -32838,7 +32857,7 @@ if(segmentDistanceMm(pointMm,corners[index - 1],corners[index])<= limit)return t
 }
 return false;
 }
-if(drawingInsidePolygon(pointMm,corners))return true;
+if(pointInOutline(pointMm,corners))return true;
 const limit = Number(slackMm)|| 0;
 for(let index = 0;index < corners.length;index += 1){
 if(segmentDistanceMm(pointMm,corners[index],corners[(index + 1)% corners.length])<= limit)return true;
@@ -37296,7 +37315,39 @@ if(Number.isFinite(profile.voltageV)&& Number.isFinite(controller?.data?.voltage
 return issues;
 }
 const ROUTING_CHECK_METHOD = "routing-checks:2";
-function routingCheckInput(project,kind,selection = {}){
+function routingCheckDependencies(project){
+const segments = new Map((project.routingSegments ||[]).map(s =>[s.id,s]));
+const nodes = new Map((project.routingNodes ||[]).map(n =>[n.id,n]));
+const cables = new Map();
+const floors = new Map();
+for(const cable of project.routingCables ||[]){
+const { review,...data } = cable;
+cables.set(cable,data);
+const ids = new Set();
+for(const step of cable.walk){
+const segment = segments.get(step.segmentId);
+if(!segment)continue;
+for(const id of[segment.fromNodeId,segment.toNodeId]){
+if(nodes.has(id))ids.add(nodes.get(id).schemeId);
+}
+}
+floors.set(cable,[...ids]);
+}
+return { project,cables,floors,digests:new WeakMap()};
+}
+function routingCheckStamp(input,dependencies){
+const digest = row => {
+if(!row || typeof row !== "object")return routingStampDigest(row);
+if(!dependencies.digests.has(row))dependencies.digests.set(row,routingStampDigest(row));
+return dependencies.digests.get(row);
+};
+const compact = group => Object.fromEntries(Object.entries(group).map(([key,value])=>
+[key,Array.isArray(value)? value.map(digest):value]));
+const scoped = compact(input);
+for(const key of["physical","separation"])if(input[key])scoped[key]= compact(input[key]);
+return "routing-check:1:" + routingStampDigest(scoped);
+}
+function routingCheckInput(project,kind,selection = {},dependencies = routingCheckDependencies(project),compact = false){
 const all = !Object.keys(selection).length;
 const explicitLines = new Set(selection.lineIds ||[]);
 const cables =(project.routingCables ||[]).filter(c => all ||(selection.cableIds ||[]).includes(c.id)|| c.roles.some(r => explicitLines.has(r.lineId)));
@@ -37322,7 +37373,7 @@ constraints:(project.routingConstraints ||[]).filter(c => schemeIds.has(c.scheme
 };
 const busLineIds = new Set(lines.filter(line =>["dali","modbusRtu"].includes(line.system)).map(line => line.id));
 const busGeometry = kind === "topology" && busLineIds.size ? buildRoutingGeometry(project):null;
-const cableData = cables.map(({ review,...cable })=> cable);
+const cableData = cables.map(cable => dependencies.cables.get(cable));
 const lineData = lines.map(({ review,...line })=>({...line,
 ...(busGeometry && busLineIds.has(line.id)? {
 protocolLengths:(project.routingCables ||[]).filter(cable => cable.status === "connected" && cable.roles.some(role => role.lineId === line.id)).map(cable =>({
@@ -37340,28 +37391,47 @@ const common = { projectId:project.id,selection,kind,cables:cableData,lines:line
 profiles:(project.routingProfiles ||[]).filter(p => profileIds.has(p.id))};
 if(kind === "topology"){
 const bus = lines.some(l =>["dali","modbusRtu"].includes(l.system));
-const designStamp=routingInputStamp({marks:(project.marks||[]).filter(m=>m.electrical||!electricalMarkIsPhysical(project,m)).map(m=>({id:m.id,electrical:m.electrical,physical:electricalMarkIsPhysical(project,m)})),nodes:(project.routingNodes||[]).filter(n=>n.data?.serviceAccess||n.data?.loadSnapshot||n.data?.loadQuantity!=null||n.ports?.some(p=>p.ioBinding)).map(n=>({id:n.id,loadSnapshot:n.data?.loadSnapshot,loadQuantity:n.data?.loadQuantity,serviceAccess:n.data?.serviceAccess,ledAccess:n.data?.ledConditions?.accessible,ports:n.ports})),groups:(project.routingLines||[]).filter(l=>l.settings?.powerGroup).map(l=>({id:l.id,group:l.settings.powerGroup}))});
-return { ...common,designStamp,...(routingContactMode(project)?{contactStamp:routingStampDigest(routingContactSnapshot(project))}:{}),nodes:nodes.map(n =>({ id:n.id,ports:n.ports||[],kind:n.kind,...(n.host?{host:n.host}:{})})),...(bus ? { physical }:{})};
+const stamp = compact ? routingStampDigest:routingInputStamp;
+const designStamp = dependencies[compact ? "design":"legacyDesign"]??= stamp({
+marks:(project.marks ||[]).filter(m => m.electrical || !electricalMarkIsPhysical(project,m))
+.map(m =>({ id:m.id,electrical:m.electrical,physical:electricalMarkIsPhysical(project,m)})),
+nodes:(project.routingNodes ||[]).filter(n => n.data?.serviceAccess || n.data?.loadSnapshot || n.data?.loadQuantity != null || n.ports?.some(p => p.ioBinding))
+.map(n =>({ id:n.id,loadSnapshot:n.data?.loadSnapshot,loadQuantity:n.data?.loadQuantity,
+serviceAccess:n.data?.serviceAccess,ledAccess:n.data?.ledConditions?.accessible,ports:n.ports })),
+groups:(project.routingLines ||[]).filter(l => l.settings?.powerGroup).map(l =>({ id:l.id,group:l.settings.powerGroup })),
+});
+const contacts = dependencies.contacts ??= routingContactMode(project)
+? { contactStamp:routingStampDigest(routingContactSnapshot(project))}:{};
+return { ...common,designStamp,...contacts,
+nodes:nodes.map(n =>({ id:n.id,ports:n.ports ||[],kind:n.kind,...(n.host ? {host:n.host}:{})})),
+...(bus ? { physical }:{})};
 }
-const neighbouring =(project.routingCables ||[]).filter(c => !cables.includes(c)&& c.walk.some(step => {
-const segment = project.routingSegments?.find(s => s.id === step.segmentId);
-return segment &&[segment.fromNodeId,segment.toNodeId].some(id => project.routingNodes?.some(n => n.id === id && schemeIds.has(n.schemeId)));
-}));
-const neighbourSegments =(project.routingSegments ||[]).filter(s => neighbouring.some(c => c.walk.some(step => step.segmentId === s.id)));
+const selected = new Set(cables);
+const neighbouring =(project.routingCables ||[]).filter(c =>
+!selected.has(c)&& dependencies.floors.get(c).some(id => schemeIds.has(id)));
+const neighbourIds = new Set(neighbouring.flatMap(c => c.walk.map(step => step.segmentId)));
+const neighbourSegments =(project.routingSegments ||[]).filter(s => neighbourIds.has(s.id));
+const neighbourNodes = new Set(neighbourSegments.flatMap(s =>[s.fromNodeId,s.toNodeId]));
 return { ...common,physical,sections,separation:{ distanceMm:project.routingSettings?.systemDistanceMm ?? null,...(project.routingSettings?.separationRules?.length?{rules:project.routingSettings.separationRules}:{}),
-cables:neighbouring.map(({review,...c})=> c),segments:neighbourSegments,
-nodes:(project.routingNodes ||[]).filter(n => neighbourSegments.some(s => s.fromNodeId === n.id || s.toNodeId === n.id))} };
+cables:neighbouring.map(c => dependencies.cables.get(c)),segments:neighbourSegments,
+nodes:(project.routingNodes ||[]).filter(n => neighbourNodes.has(n.id))} };
 }
-function routingIssueState(project,report){
+function routingIssueState(project,report,context = {}){
 if(!report)return "idle";
 if(!project || !["geometry","topology"].includes(report.kind)|| report.methodVersion !== ROUTING_CHECK_METHOD || !report.inputSnapshot || !report.results || !Array.isArray(report.results.issues))return "stale";
-const current = routingCheckInput(project,report.kind,report.inputSnapshot.selection || {});
-return report.inputStamp === routingInputStamp(current)&& report.inputStamp === routingInputStamp(report.inputSnapshot)? "current":"stale";
+if(context.dependencies?.project !== project)context.dependencies = routingCheckDependencies(project);
+const dependencies = context.dependencies;
+const compact = report.inputStamp?.startsWith?.("routing-check:1:");
+const stamp = compact ? input => routingCheckStamp(input,dependencies):routingInputStamp;
+const current = routingCheckInput(project,report.kind,report.inputSnapshot.selection || {},dependencies,compact);
+return report.inputStamp === stamp(current)&& report.inputStamp === stamp(report.inputSnapshot)? "current":"stale";
 }
 function buildRoutingReport(project,kind = "geometry",selection = {},context = {}){
 if(!["geometry","topology"].includes(kind))throw new Error("routing check kind");
-const inputSnapshot = routingCheckInput(project,kind,selection);
-const inputStamp = routingInputStamp(inputSnapshot);
+if(context.dependencies?.project !== project)context.dependencies = routingCheckDependencies(project);
+const dependencies = context.dependencies;
+const inputSnapshot = routingCheckInput(project,kind,selection,dependencies,true);
+const inputStamp = routingCheckStamp(inputSnapshot,dependencies);
 const chosen = new Set([...(inputSnapshot.cables ||[]).map(c => "routingCables:" + c.id),...(inputSnapshot.lines ||[]).map(l => "routingLines:" + l.id),
 ...(inputSnapshot.physical?.nodes || inputSnapshot.nodes ||[]).map(n => "routingNodes:" + n.id),...(inputSnapshot.physical?.segments ||[]).map(s => "routingSegments:" + s.id),
 ...(inputSnapshot.sections ||[]).map(s => "routingLedSections:" + s.id),...(inputSnapshot.physical?.constraints ||[]).map(s => "routingConstraints:" + s.id),...(inputSnapshot.physical?.marks ||[]).map(s => "marks:" + s.id)]);
@@ -37741,9 +37811,9 @@ if((ROUTING_ISSUE_RANK[marker.severity]?? 3)<(ROUTING_ISSUE_RANK[cluster.severit
 }
 return[...clusters.values()];
 }
-function routingViewCheck(project,reports,kind,cable = null){
+function routingViewCheck(project,reports,kind,cable,stateOf){
 const matching = reports.filter(r => r.kind === kind &&(!cable || !Object.keys(r.inputSnapshot?.selection || {}).length || r.inputSnapshot?.selection?.cableIds?.includes(cable.id)|| r.inputSnapshot?.selection?.lineIds?.some(id => cable.roles.some(role => role.lineId === id))));
-const states = matching.map(r => routingIssueState(project,r));
+const states = matching.map(stateOf);
 const covered =(collection,id)=> matching.some(r => !Object.keys(r.inputSnapshot?.selection || {}).length || r.inputSnapshot?.[collection]?.some(item=>item.id===id));
 const complete = cable ||(project.routingCables ||[]).every(c=>covered("cables",c.id))&&(kind!=="geometry" ||(project.routingLedSections ||[]).every(s=>covered("sections",s.id)));
 const state = !states.length || !complete ? "idle":states.every(s => s === "current")? "current":"stale";
@@ -37754,11 +37824,11 @@ return {state,issues,applicable,ready:state === "current" && applicable && !issu
 function routingOutputReports(project,sessionReports){
 return[...new Set([...(sessionReports ||[]),...(project.routingReports ||[])])];
 }
-function routingReportOutputState(project,report){
+function routingReportOutputState(project,report,context = {}){
 if(!report)return "notRun";
 if(report.kind === "publicSummary")return report.results?.outputState ||(report.issuedState === "checked" ? "actual":"draft");
 const current = report.kind === "electrical" ? routingElectricalReportState(project,report)
-:report.kind === "ledSupply" ? routingLedReportState(project,report):routingIssueState(project,report);
+:report.kind === "ledSupply" ? routingLedReportState(project,report):routingIssueState(project,report,context);
 if(current !== "current")return "stale";
 const calculation = report.results?.calculation;
 if(calculation?.status === "partial")return calculation.checks?.some(check => check.reason === "ledInternalModel" && check.status === "incomplete")? "draft":"partial";
@@ -37799,8 +37869,13 @@ const reports = context.exactReports ? context.reports:routingOutputReports(proj
 const issued = reports.every(report=>report.kind==="publicSummary")? reports:[];
 const deferred = context.deferChecks === true && !issued.length && !context.readonly;
 const geometry = context.geometry || buildRoutingGeometry(project,{ constraints:!deferred });
+const checkContext = {},checkStates = new Map();
+function stateOf(report){
+if(!checkStates.has(report))checkStates.set(report,context.validity?.get(report)|| routingIssueState(project,report,checkContext));
+return checkStates.get(report);
+}
 function check(kind,cable){
-if(!issued.length)return routingViewCheck(project,reports,kind,cable);
+if(!issued.length)return routingViewCheck(project,reports,kind,cable,stateOf);
 const precise = cable ? issued.flatMap(report=>report.results?.cableStates ||[]).find(row=>row.cableId===cable.id)?.checks[kind]
 :issued.find(report=>report.results?.checks)?.results.checks[kind];
 if(precise)return {...precise,issues:[]};
@@ -37816,7 +37891,7 @@ function reportState(report){
 if(!states.has(report))states.set(report,routingReportOutputState(project,report));
 return states.get(report);
 }
-const pendingCheck = {state:"pending",outputState:"pending",ready:false,issues:[],applicable:true};
+const pendingCheck = {state:context.stopped ? "idle":"pending",outputState:context.stopped ? "notRun":"pending",ready:false,issues:[],applicable:true};
 const checks = deferred ? {geometry:pendingCheck,topology:pendingCheck,electrical:pendingCheck}
 :{geometry:check("geometry"),topology:check("topology"),electrical:routingElectricalOverview(project,reports,null,reportState)};
 const findings = issued.length ? issued.flatMap(report=>report.results?.issues ||[]):context.readonly ? reports.flatMap(report=>report.results?.issues ||[]):deferred ?[]:[...(context.validateResults || validateRouting(project,{geometry})),...reports.filter(report=>["electrical","ledSupply"].includes(report.kind)&&reportState(report)!=="stale").flatMap(report=>report.results?.issues ||[])];
@@ -38495,11 +38570,10 @@ Object.freeze(item);
 return item;
 }
 function buildRoutingOutputSnapshot(source,options = {}){
-const project=structuredClone(source);
-return routingInputStampScope(project,()=> buildRoutingOutputSnapshotOf(project,source,options));
+const { project,reports } = structuredClone({ project:source,reports:routingOutputReports(source,options.reports)});
+return routingContactGraphWithin(project,()=> routingInputStampScope(project,()=> buildRoutingOutputSnapshotOf(project,reports,options)));
 }
-function buildRoutingOutputSnapshotOf(project,source,options){
-const reports=structuredClone(routingOutputReports(source,options.reports));
+function buildRoutingOutputSnapshotOf(project,reports,options){
 const view=buildRoutingView(project,null,{reports,exactReports:true,readonly:options.readonly});
 const schemes=options.schemes || project.schemes;
 const schemeIds=options.schemeIds;
@@ -38655,16 +38729,19 @@ if(!furnitureByScheme.has(mark.schemeId)){
 furnitureByScheme.set(mark.schemeId,schemeObjectsOnScheme(project,mark.schemeId).filter((object)=> {
 const entry = objectCatalogEntry(schemeObjectKeyOf(project,object));
 return entry && entry.category === "furniture" && object.shape === "rect" && Number.isFinite(object.heightMm)&& object.heightMm > 0;
+}).map(object => {
+const geometry = objectClearanceGeometry(project,object);
+const corners = schemeObjectCorners(geometry.completeness === "known" ? object:effectiveSchemeObject(project,object));
+return { object,geometry,corners };
 }));
 }
-for(const object of furnitureByScheme.get(mark.schemeId)){
+for(const { object,geometry,corners } of furnitureByScheme.get(mark.schemeId)){
 if(object.id === markObjectId(mark))continue;
-const geometry=objectClearanceGeometry(project,object);
 if(geometry.completeness!=="known"){
-if(pointInOutline(physical.pointMm||place.atMm,schemeObjectCorners(effectiveSchemeObject(project,object))))result.push(projectCheckIssue("checkFurnitureGeometry",project,mark,object));
+if(pointInOutline(physical.pointMm||place.atMm,corners))result.push(projectCheckIssue("checkFurnitureGeometry",project,mark,object));
 continue;
 }
-if(physical.body?clearanceObstacles(physical.body,[geometry]).length:!explicit&&!geometry.volumes.length&&height>object.heightAboveFloorMm&&height<schemeObjectTopMm(object)&&pointInOutline(place.atMm,schemeObjectCorners(object)))result.push(projectCheckIssue("checkFurnitureOverlap",project,mark,object));
+if(physical.body?clearanceObstacles(physical.body,[geometry]).length:!explicit&&!geometry.volumes.length&&height>object.heightAboveFloorMm&&height<schemeObjectTopMm(object)&&pointInOutline(place.atMm,corners))result.push(projectCheckIssue("checkFurnitureOverlap",project,mark,object));
 }
 }
 return result;
@@ -38684,11 +38761,18 @@ status:(project)=> checked === project && project ? "ready":checked && project &
 }
 function createRoutingCheckSession(){
 const reports = new Map();
-const states = new Map();
+const states = new Map(),listeners = new Set(),validity = new WeakMap();
+const empty = Object.freeze([]);
+const rowsOf = project => project ? reports.get(project.id)|| project.routingReports || empty:empty;
 const keep =(project,rows,next)=> {
+const changed = rowsOf(project)!== rows;
 reports.set(project.id,rows);
-if(next)states.set(project.id,{ project,reports:rows,states:next });
+if(next)states.set(project.id,{ project,states:next });
 else states.delete(project.id);
+if(changed){
+validity.set(project,new Map(rows.filter(r => next?.[r.kind]=== "current").map(r =>[r,"current"])));
+for(const listener of listeners)listener(project);
+}
 };
 return {
 run(project){
@@ -38697,11 +38781,17 @@ const result =[];
 const context = {issues:validateRouting(project)};
 for(const cable of project.routingCables ||[])for(const kind of["geometry","topology"])result.push(buildRoutingReport(project,kind,{cableIds:[cable.id]},context));
 for(const section of project.routingLedSections ||[])result.push(buildRoutingReport(project,"geometry",{sectionIds:[section.id]},context));
-keep(project,result,routingReportStates(project,result));
-return result;
+const rows = routingFreezeOutput(structuredClone(result));
+keep(project,rows,routingReportStates(project,rows,true));
+return rows;
 }));
 },
-reports(project){ return project ? reports.get(project.id)|| project.routingReports ||[]:[];},
+reports:rowsOf,
+subscribe(listener){ listeners.add(listener);return()=> listeners.delete(listener);},
+rememberValidity(project,rows,values){
+if(rows === rowsOf(project))validity.set(project,new Map(rows.map((row,i)=>[row,values[i]])));
+},
+validity(project){ return validity.get(project);},
 reportStates(project){
 const row = project ? states.get(project.id):null;
 return row && row.project === project ? row.states:null;
@@ -38713,38 +38803,36 @@ keep(project,stored,next || routingReportStates(project,stored));
 },
 };
 }
-function routingReportStates(project,reports){
-const out = {};
+function routingReportStates(project,reports,fresh = false,validity = null){
+const out = {},context = {};
 for(const kind of["geometry","topology"]){
 const chosen =(reports ||[]).filter(report => report.kind === kind);
-const states = chosen.map(report => routingIssueState(project,report));
+const states = chosen.map(report => fresh ? "current":validity?.get(report)|| routingIssueState(project,report,context));
 out[kind]= !states.length ? "idle":states.every(state => state === "current")? "current":"stale";
 }
-out.electrical = "idle";
+out.electrical = routingElectricalOverview(project,routingOutputReports(project,reports)).outputState;
 return out;
 }
 const routingWorkspaceChecks = createRoutingCheckSession();
 
 // src/routing/snapshotWorker.js
-function routingSnapshotWorkerMain(scope){
-scope.onmessage =(event)=> {
-const data = event && event.data;
-if(!data || typeof data !== "object" || typeof data.token !== "number" || !data.project)return;
+function routingSnapshotWork(data){
 if(data.kind === "reports"){
-try {
 const session = createRoutingCheckSession();
 const reports = session.run(data.project);
-scope.postMessage({ token:data.token,kind:"reports",reports,states:session.reportStates(data.project)});
-} catch(error){
-scope.postMessage({ token:data.token,kind:"reports",error:String(error && error.message ? error.message:error)});
+return { reports,states:session.reportStates(data.project),issues:validateRouting(data.project)};
 }
-return;
+return { snapshot:buildRoutingOutputSnapshot(data.project,data.options || {})};
 }
+function routingSnapshotWorkerMain(scope){
+scope.onmessage = event => {
+const data = event?.data;
+if(!data || typeof data.token !== "number" || !data.project)return;
+const reply = { token:data.token,kind:data.kind === "reports" ? "reports":"snapshot" };
 try {
-const snapshot = buildRoutingOutputSnapshot(data.project,data.options || {});
-scope.postMessage({ token:data.token,kind:"snapshot",snapshot });
+scope.postMessage({ ...reply,...routingSnapshotWork(data)});
 } catch(error){
-scope.postMessage({ token:data.token,kind:"snapshot",error:String(error && error.message ? error.message:error)});
+scope.postMessage({ ...reply,error:String(error?.message || error)});
 }
 };
 }

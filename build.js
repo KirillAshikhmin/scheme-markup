@@ -15,6 +15,7 @@ import { readdir, readFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import vm from "node:vm";
+import { loadingModels } from "./src/loadingModels.js";
 import { strings, text } from "./src/strings.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -1022,13 +1023,14 @@ export function splashFrom(template, bytes) {
     .replace(/^\s*<!--[\s\S]*?-->\s*/, "")
     .replace(/(<style>)([\s\S]*?)(<\/style>)/, (match, open, css, close) => open + stripCssComments(css) + close)
     .replace(/(<script>)([\s\S]*?)(<\/script>)/, (match, open, code, close) => open + stripComments(code) + close);
-  for (const slot of ["{{title}}", "{{steps}}", "{{bytes}}"]) {
+  for (const slot of ["{{title}}", "{{steps}}", "{{bytes}}", "{{loadingModels}}"]) {
     if (!body.includes(slot)) throw new Error("В заставке нет места подстановки " + slot);
   }
   return (
     body
       .replace("{{title}}", () => escapeHtml(strings.app.title))
       .replace("{{steps}}", () => steps)
+      .replace("{{loadingModels}}", () => loadingModels.toString())
       .replace("{{bytes}}", () => String(Math.max(0, Math.round(bytes))))
       .split("\n")
       .map((line) => (line ? "    " + line : line))

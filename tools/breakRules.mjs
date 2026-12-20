@@ -126,7 +126,7 @@ export const BREAK_RULES = [
   {"rule": "routingPortOwner", "said": "вложенные порты имеют собственные номера и счётчики", "file": "src/routing/model.js", "was": "nested: \"ports\", nestedKey: \"routingPorts\",", "now": "", "tests": ["test/routingModel.test.js", "test/markIds.test.js"]},
   {"rule": "routingPortRef", "said": "оконцевание кабеля переезжает за своим портом", "file": "src/routing/model.js", "was": "\"to.portId\": \"routingPorts\", \"walk.*.segmentId\"", "now": "\"walk.*.segmentId\"", "tests": ["test/routingPersistence.test.js"]},
   {"rule": "routingFormat", "said": "принятая монтажная запись сохраняет формат 11 даже после очистки", "file": "src/model.js", "was": "  if (project.routingVersion === 1) return FORMAT_VERSION_ROUTING;", "now": "", "tests": ["test/routingModel.test.js"]},
-  {"rule": "routingReadStored", "said": "повреждённый граф из браузера не оживляет исчезнувший порт", "file": "src/panels/projects.js", "was": "const devices = routingReconcile(migrateDevices(numbered).project);", "now": "const devices = migrateDevices(numbered).project;", "tests": ["test/routingPersistence.test.js"]},
+  {"rule": "routingReadStored", "said": "повреждённый граф из браузера не оживляет исчезнувший порт", "file": "src/projectFile.js", "was": "const migrated = routingReconcile(migrateDevices(numbered).project);", "now": "const migrated = options.stored ? migrateDevices(numbered).project : routingReconcile(migrateDevices(numbered).project);", "tests": ["test/routingPersistence.test.js"]},
   {"rule": "routingReadFile", "said": "повреждённый граф из ZIP не оживляет исчезнувший узел", "file": "src/projectFile.js", "was": "const migrated = routingReconcile(migrateDevices(numbered).project);", "now": "const migrated = migrateDevices(numbered).project;", "tests": ["test/routingPersistence.test.js"]},
   {"rule": "routingMerge", "said": "чужой физический граф не теряется при слиянии", "file": "src/merge.js", "was": "export const MERGE_ENTITIES = [\n  ...ROUTING_COLLECTIONS,", "now": "export const MERGE_ENTITIES = [", "tests": ["test/routingPersistence.test.js"]},
   {"rule": "routingMergePorts", "said": "порты двух независимых графов не получают один номер", "file": "src/merge.js", "was": "if (clashPorts.length) clashed.set(\"routingPorts\", clashPorts);", "now": "", "tests": ["test/routingPersistence.test.js"]},
@@ -648,11 +648,7 @@ export const BREAK_RULES = [
   },
   // ——— трубы открытия: файл и база открывают объект одинаково ————————————————
   //
-  // Правило одно на две трубы (`projectFile.migrateProject` и
-  // `panels/projects.js: projectsMigrateStored`), а записей две — по записи на
-  // трубу. Иначе сказать «обе спрашивают одно и то же» нечем: порчу в одной
-  // красный тест другой не ловит, а объект, открытый из базы иначе, чем из
-  // архива, — это уже два разных объекта у одного человека.
+  // У открытия общий код. Мутации по-прежнему проверяют оба входа по отдельности.
   {
     rule: "thingsOnceFile",
     said: "труба файла спрашивает «объект уже переведён?» у объекта, каким он пришёл: спроси она у перенумерованного — вещи не достроились бы ни разу",
@@ -694,25 +690,25 @@ export const BREAK_RULES = [
   {
     rule: "thingsOnceStored",
     said: "труба базы спрашивает «объект уже переведён?» у объекта, каким он лёг в базу: снятую рукой связь второе открытие не возвращает",
-    file: "src/panels/projects.js",
-    was: `thingMarksMigrated(stored)`,
-    now: `thingMarksMigrated(renumbered)`,
+    file: "src/projectFile.js",
+    was: `thingMarksMigrated(loaded)`,
+    now: `thingMarksMigrated(options.stored ? renumbered : loaded)`,
     tests: ["test/markObjectMigrate.test.js"],
   },
   {
     rule: "storedDevices",
     said: "труба базы переводит аксессуары тем же `migrateDevices`, что и труба файла: иначе один объект открывался бы по-разному из базы и из архива",
-    file: "src/panels/projects.js",
-    was: `  const devices = routingReconcile(migrateDevices(numbered).project);`,
-    now: `  const devices = routingReconcile(numbered);`,
+    file: "src/projectFile.js",
+    was: `  const migrated = routingReconcile(migrateDevices(numbered).project);`,
+    now: `  const migrated = routingReconcile(options.stored ? numbered : migrateDevices(numbered).project);`,
     tests: ["test/deviceModel.test.js"],
   },
   {
     rule: "storedVersion",
     said: "объект из базы уносит версию формата, посчитанную **по содержимому**: в базе он лежал пятёркой и на следующем открытии выглядел бы непереведённым (ADR 030)",
-    file: "src/panels/projects.js",
-    was: `  const version = projectFormatVersion(devices);`,
-    now: `  const version = Number(devices.formatVersion) || 0;`,
+    file: "src/projectFile.js",
+    was: `  const current = projectFormatVersion(migrated);`,
+    now: `  const current = options.stored ? Number(migrated.formatVersion) || 0 : projectFormatVersion(migrated);`,
     tests: ["test/markObjectMigrate.test.js"],
   },
 ];

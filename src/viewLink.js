@@ -581,9 +581,10 @@ export function routingShareProjection(project, options = {}) {
   const checks = publicChecks(snapshot.view.checks);
   const cableStates = snapshot.view.cables.map(cable => ({cableId:cable.id,checks:publicChecks(cable.checks)}));
   const reports = activeReports.length ? activeReports : [{createdAt:"",issuedState:"draft"}];
+  const checkContext = {};
   projection.routingReports = reports.map((report,index)=>{
     const localCheck = ["geometry","topology"].includes(report.kind);
-    const outputState = routingReportOutputState(project,report);
+    const outputState = routingReportOutputState(project,report,checkContext);
     const issuedState = outputState==="actual" ? "checked" : "draft";
     const checkKind = localCheck && !Object.keys(report.inputSnapshot?.selection || {}).length ? report.kind : ["geometry","topology"].includes(report.results?.checkKind) ? report.results.checkKind : null;
     const results = {checkKind,outputState,
