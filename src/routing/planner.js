@@ -99,7 +99,7 @@ class RouteQueue {
 }
 
 /** Pure, deterministic heuristic. Progress timing belongs to the session, never to the proposal. */
-export async function planRouting(input, { signal, onProgress, maxOperations = 2000000, maxVertices = 12000, maxEdges = 40000 } = {}) {
+export async function planRouting(input, { signal, onProgress, maxOperations = 2000000, maxVertices = 12000, maxEdges = 120000 } = {}) {
   const project = input.project, selection = input.selection;
   const proposal = { sourceStamp: input.sourceStamp, status: 'ready', patch: null, preview: { routes: [], orders: [], connections: [] }, requiredConfirmations: [], unrouted: [], diagnostics: [...input.problems] };
   let phase='prepare';
@@ -537,6 +537,16 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
       const onMount=n=>n.position.zRef===mount.zRef && n.position.offsetMm===mount.offsetMm;
       const fixedByKey=new Map(fixed.map(f=>[routePairKey(f.first,f.last),f]));
       const fixedKeys=new Set(fixedByKey.keys());
+      function allowedEdge(a,b) {
+        const key=routePairKey(a.key,b.key);
+        const fixedEdge=fixedByKey.get(key);
+        if(mount.surface==='wall'&&!fixedEdge&&!wallAllowed(a,b))return null;
+        const geometry=fixedEdge?.geometry || edgeGeometry(a,b,systems);
+        if(!geometry||!distanceAllowed(geometry,systems,cable.id))return null;
+        const shared=occupiedByKey.get(key)?.some(compatible);
+        const passages=(geometry.crossings||[]).filter(c=>!c.confirmed&&!c.existing&&!passageIds.has(c.key)).length;
+        return {a:a.key,b:b.key,key,geometry,newMm:shared||fixedEdge?0:geometry.lengthMm,passages};
+      }
       if(fast) {const edge={a:start,b:end,key:routePairKey(start,end),geometry:direct,newMm:0,passages:0};vertices.get(start).edges.push(edge);vertices.get(end).edges.push(edge);}
       const list=fast?[]:[...vertices.values()].sort((a,b)=>a.key<b.key?-1:1);
       for await (const [i,j] of routingPlannerCandidatePairs(list,onMount,fixed,node=>routingPointWorld(project,node,{surfaces}).xyzMm,{epsilon:routeEpsilon,checkpoint})) {
@@ -547,11 +557,7 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
         }
         const vertical=a.schemeId===b.schemeId && a.position.xMm===b.position.xMm && a.position.yMm===b.position.yMm;
         if(!(onMount(a)&&onMount(b)) && !vertical && !fixedKeys.has(routePairKey(a.key,b.key))) continue;
-        if(mount.surface==='wall'&&!wallAllowed(a,b)&&!fixedKeys.has(routePairKey(a.key,b.key)))continue;
-        const geometry=fixedByKey.get(routePairKey(a.key,b.key))?.geometry || edgeGeometry(a,b,systems); if(!geometry) continue;
-        if(!distanceAllowed(geometry,systems,cable.id))continue;
-        const shared=occupiedByKey.get(routePairKey(a.key,b.key))?.some(compatible);
-        const edge={a:a.key,b:b.key,key:routePairKey(a.key,b.key),geometry,newMm:shared||fixedKeys.has(routePairKey(a.key,b.key))?0:geometry.lengthMm,passages:(geometry.crossings||[]).filter(c=>!c.confirmed&&!c.existing&&!passageIds.has(c.key)).length};
+        const edge=allowedEdge(a,b);if(!edge)continue;
         a.edges.push(edge);b.edges.push(edge);
       }
       async function search(startKey,endKey) {
@@ -580,20 +586,59 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
         }
         return null;
       }
-      const routeKeys=[start],routeEdges=[];let routeCost=[0,0,0,0,''];let failed=false;
+      const routeKeys=[start],routeEdges=[];let failed=false;
       const stops=[...must.filter(key=>key!==mountStart||fixed[0]?.first!==start).map(key=>({key})),...fixed.flatMap(f=>[{key:f.first},{key:f.last,fixed:f}]),...(fixed.at(-1)?.last===end?[]:[{key:mountEnd}]),{key:end}];
       for(const stop of stops) {
         const target=stop.key;
         let path;
         if(stop.fixed) {
           const edge=vertices.get(routeKeys.at(-1)).edges.find(e=>e.key===routePairKey(stop.fixed.first,stop.fixed.last));
-          path=edge?{keys:[stop.fixed.first,stop.fixed.last],edges:[edge],cost:[edge.newMm,edge.passages,0,edge.geometry.lengthMm,edge.key]}:null;
+          path=edge?{keys:[stop.fixed.first,stop.fixed.last],edges:[edge]}:null;
         } else path=await search(routeKeys.at(-1),target);
         if(!path) {failed=true;break;}
         routeKeys.push(...path.keys.slice(1));routeEdges.push(...path.edges);
-        routeCost=routeCost.map((v,i)=>i===4?v+path.cost[i]:v+path.cost[i]);
       }
       if(failed || new Set(routeKeys).size!==routeKeys.length) { proposal.unrouted.push({cableId:cable.id,from:cable.from,to:cable.to,code:'plannerNoPath'});continue; }
+      // Прямой угол ищем только на выбранном пути, а не для каждой пары
+      // графа. Существующую общую магистраль, ручные участки и уклоны
+      // сохраняем. Угол принадлежит той же поверхности, что и оба конца.
+      for(let i=0;i<routeEdges.length;i++) {
+        const edge=routeEdges[i],a=vertices.get(routeKeys[i]),b=vertices.get(routeKeys[i+1]);
+        if(fixedKeys.has(edge.key)||a.schemeId!==b.schemeId||!onMount(a)||!onMount(b))continue;
+        const axis=edge.geometry.points;
+        if(axis.length<2||axis.some(p=>Math.abs(p.z-axis[0].z)>routeEpsilon))continue;
+        const p=a.position,q=b.position;
+        if(Math.abs(p.xMm-q.xMm)<=routeEpsilon||Math.abs(p.yMm-q.yMm)<=routeEpsilon)continue;
+        if(occupiedByKey.get(edge.key)?.some(span=>!span.reusableOnly&&compatible(span)))continue;
+        let best=null;
+        for(const [xMm,yMm] of [[q.xMm,p.yMm],[p.xMm,q.yMm]]) {
+          await checkpoint();
+          const corner={schemeId:a.schemeId,position:{xMm,yMm,...mountPosition}};
+          corner.key=routePointKey(corner);
+          if(routeKeys.includes(corner.key))continue;
+          const first=allowedEdge(a,corner);
+          if(!first)continue;
+          const last=allowedEdge(corner,b);
+          if(!last)continue;
+          const legs=[first,last];
+          if(legs.some(leg=>leg.geometry.points.some(point=>Math.abs(point.z-axis[0].z)>routeEpsilon)))continue;
+          // На соседнем участке недопустим возврат вдоль той же оси.
+          // С несоседним не должно появиться нового самопересечения.
+          if(routeEdges.some((other,j)=>j!==i&&legs.some((leg,k)=>{
+            const neighbor=k===0?i-1:i+1;
+            return j===neighbor ? routingSharedSpan(leg.geometry.points,other.geometry.points)
+              : routingPolylineDistance(leg.geometry.points,other.geometry.points,routeEpsilon)<routeEpsilon;
+          })))continue;
+          const cost=[first.passages+last.passages,first.newMm+last.newMm,0,first.geometry.lengthMm+last.geometry.lengthMm,''];
+          if(!best||routeCompare(cost,best.cost)<0)best={corner,legs,cost};
+        }
+        if(!best)continue;
+        // Два полноценных участка нужны и для сохранения, и для повторного
+        // использования коридора следующим кабелем. Кэш прямой не изменяем.
+        routeKeys.splice(i+1,0,vertex(best.corner));
+        routeEdges.splice(i,1,...best.legs);
+        i++;
+      }
       // Маршрут становится общим коридором только после проверки целого
       // пути. Если проверка не прошла, промежуточные узлы и проходы не
       // должны влиять на поиск следующих кабелей.
@@ -674,7 +719,13 @@ export async function planRouting(input, { signal, onProgress, maxOperations = 2
       }
       for (const span of pendingOccupied) occupy(span);
       put.routingCables.push(candidateCable);
-      routeCost[2]=points.slice(2).reduce((sum,p,i)=>sum+routeTurn(points[i],points[i+1],p),0);
+      const routeCost=[
+        routeEdges.reduce((sum,edge)=>sum+edge.newMm,0),
+        routeEdges.reduce((sum,edge)=>sum+edge.passages,0),
+        points.slice(2).reduce((sum,p,i)=>sum+routeTurn(points[i],points[i+1],p),0),
+        routeEdges.reduce((sum,edge)=>sum+edge.geometry.lengthMm,0),
+        routeKeys.slice(1).map(key=>'|'+key).join(''),
+      ];
       proposal.preview.routes.push({cableId:cable.id,lengthMm:routeCost[3],cost:routeCost,points,spans});
       } catch (error) {
         interrupted = true;

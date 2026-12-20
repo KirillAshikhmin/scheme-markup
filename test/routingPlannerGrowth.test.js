@@ -55,7 +55,7 @@ test('множество чужих вершин на других высота�
   const result = await planRouting(buildRoutingInput(project, { cableIds: ['1'] }).input, { maxOperations: 1000 });
   assert.equal(result.status, 'ready');
   assert.equal(result.preview.routes.length, 1);
-  assert.equal(result.preview.routes[0].lengthMm, 5000);
+  assert.equal(result.preview.routes[0].lengthMm, 7000);
 });
 
 test('ход поиска учитывает обработанный кабель, даже если путь для него не найден', async () => {
