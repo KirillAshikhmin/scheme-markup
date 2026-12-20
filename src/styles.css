@@ -1589,6 +1589,12 @@ body {
 .routing-output-detail { max-width:24rem; white-space:pre-line; }
 .routing-output-dialog fieldset { min-width:0; max-width:100%; overflow-wrap:anywhere; }
 .routing-output-dialog .ui-check { display:flex; }
+.routing-output-dialog { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+.routing-output-dialog .ui-select { width:100%; min-width:0; max-width:100%; }
+.routing-output-dialog .modal__hint, .routing-output-dialog .modal__text { margin:0; }
+.routing-output-dialog :empty:is(p,strong) { display:none; }
+.routing-output-dialog [data-routing-pdf-pages] { font-size:14px; }
+.routing-output-dialog fieldset:nth-of-type(2) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)); gap:4px; }
 
 .routing-journal-table { min-width:650px; }
 .routing-journal-table th:first-child { min-width:15rem; }

@@ -7731,6 +7731,12 @@ background:var(--panel-bg); border-bottom:1px solid var(--panel-line);
 .routing-output-detail { max-width:24rem; white-space:pre-line; }
 .routing-output-dialog fieldset { min-width:0; max-width:100%; overflow-wrap:anywhere; }
 .routing-output-dialog .ui-check { display:flex; }
+.routing-output-dialog { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+.routing-output-dialog .ui-select { width:100%; min-width:0; max-width:100%; }
+.routing-output-dialog .modal__hint, .routing-output-dialog .modal__text { margin:0; }
+.routing-output-dialog :empty:is(p,strong) { display:none; }
+.routing-output-dialog [data-routing-pdf-pages] { font-size:14px; }
+.routing-output-dialog fieldset:nth-of-type(2) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)); gap:4px; }
 .routing-journal-table { min-width:650px; }
 .routing-journal-table th:first-child { min-width:15rem; }
 .routing-journal-table :is(th,td):not(:first-child) { min-width:4.5rem; text-align:right; }
@@ -8171,7 +8177,7 @@ max-height:min(44dvh,max(110px,calc(100dvh - var(--workspace-header-inset,160px)
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5238436;
+    var PAGE_BYTES = 5244754;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -10637,6 +10643,13 @@ bulk:"Общие подключения",chooseFields:"Отметьте поля
 contacts:{ phase:"Постоянная фаза L",switchedPhase:"Коммутируемая фаза L′",neutral:"Нейтраль N",earth:"Защитный проводник PE",common:"Общий контакт",switched:"Выход выключателя",traveller1:"Перекидной контакт 1",traveller2:"Перекидной контакт 2",in1:"Вход 1",in2:"Вход 2",out1:"Выход 1",out2:"Выход 2" },
 },
 routingOutput:{
+pdfChoice:"Состав PDF",brief:"Краткий комплект",pdfPlans:"Планы с увеличенными фрагментами",
+pdfFloorPlans:"Только поэтажные планы",pdfAll:"Все разделы и приложения",pdfPages:"Страниц в PDF — {count}",
+pdfProgress:"Готовим страницу {page} из {count}…",pdfBriefHint:"Поэтажные планы, таблица линий и сводка замечаний при наличии. Подробные разделы можно скачать отдельно.",
+pdfLarge:"Большой документ. Для печати можно выбрать отдельный раздел.",
+pdfReferences:"Источники и пояснения",pdfReferenceHeaders:["Код","Исходные данные"],pdfRef:"С{number}",
+issueSummary:"Сводка замечаний",issueSummaryHeaders:["Статус","Количество","Что уточнить"],
+issueSummaryHint:"Места и обозначения приведены в отдельной ведомости «Замечания и неполные проверки».",
 headerTooLong:"Название объекта или пояснение занимает весь лист. Сократите его перед выгрузкой PDF.",
 suffix:"монтажный комплект",title:"Монтажный комплект и CSV",hint:"Планы, подключения, журнал, закупка и расчёты",
 empty:"Добавьте монтажные линии или узлы, чтобы сформировать комплект.",
@@ -72827,7 +72840,8 @@ const ROUTING_PAGE_DETAILS_RULE = 83;
 const ROUTING_TABLE_TOP = 181;
 const routingPrintFont =(size,weight)=> drawFont(size,weight,fontFamilyOf(FONT_SYSTEM));
 const ROUTING_TABLE_WIDTHS = {
-routeLegend:[.08,.32,.46,.14],
+routeLegend:[.45,.42,.13],
+pdfReferences:[.11,.89],issueSummary:[.19,.13,.68],
 routeSegments:[.14,.30,.26,.12,.18],
 routeDecisions:[.14,.09,.22,.13,.06,.08,.09,.09,.10],
 segmentLayouts:[.09,.34,.13,.17,.11,.16],
@@ -72851,7 +72865,7 @@ results:[.15,.16,.10,.13,.17,.29],
 values:[.27,.28,.10,.09,.10,.16],
 calculation:[.12,.18,.15,.23,.10,.09,.13],
 heights:[.19,.17,.25,.25,.14],passages:[.15,.15,.21,.21,.13,.15],
-connections:[.14,.21,.14,.21,.30],schedule:[.19,.17,.19,.19,.13,.13],problems:[.18,.22,.60],
+connections:[.14,.21,.14,.21,.30],schedule:[.31,.10,.19,.17,.12,.11],problems:[.18,.22,.60],
 };
 function exportRoutingHeader(ctx,width,height,sheet,project,index,total){
 const words = strings.routingOutput;
@@ -73116,12 +73130,17 @@ ctx.fillText(hint,margin,height-105,width-2*margin);
 }
 function routingPdfWrap(ctx,value,width){
 return String(value ?? "—").split("\n").flatMap(line => {
+if(ctx.measureText(line).width<=width)return[line];
 const result=[];
 let part="";
 for(const chunk of line.split(/(\s+)/)){
-if(part && ctx.measureText(part+chunk).width>width){ result.push(part.trimEnd());part="";}
-for(const char of chunk){
-if(part && ctx.measureText(part+char).width>width){ result.push(part.trimEnd());part="";}
+if(ctx.measureText(part+chunk).width<=width){ part+=chunk;continue;}
+if(part.trim())result.push(part.trimEnd());
+part=chunk.trimStart();
+if(ctx.measureText(part).width<=width)continue;
+part="";
+for(const char of chunk.trimStart()){
+if(part && ctx.measureText(part+char).width>width){ result.push(part);part="";}
 part+=char;
 }
 }
@@ -73130,7 +73149,6 @@ return[...result,part.trimEnd()];
 }
 function routingPdfTable(sheet,width,height,project){
 const ctx=exportCanvas(1,1).getContext("2d");
-ctx.font=routingPrintFont(18);
 const span=width-ROUTING_PAGE_MARGIN*2;
 ctx.font=routingPrintFont(21);
 const subtitleLines=routingPdfWrap(ctx,[project.name,sheet.subtitle].filter(Boolean).join(" · "),span);
@@ -73145,8 +73163,8 @@ const tableHeader=sheet.headers.map((value,index)=>routingPdfWrap(ctx,value,colu
 const headerHeight=Math.max(...tableHeader.map(lines=>lines.length))*23+18;
 const capacity=height-ROUTING_PAGE_DETAILS_RULE-tableTop-headerHeight-4;
 if(capacity<50)throw new Error(strings.routingOutput.headerTooLong);
-ctx.font=routingPrintFont(18);
-const rowPadding=sheet.kind==="connections" ? 23:14;
+ctx.font=routingPrintFont(16);
+const rowPadding=sheet.kind==="connections" ? 23:7;
 const pages=[];
 let rows=[],used=0;
 for(const row of sheet.rows){
@@ -73173,7 +73191,7 @@ const width=sheet.columns.reduce((sum,column)=>sum+column,0);
 const drawRow=(cells,height,fill,header)=>{
 ctx.fillStyle=fill;
 ctx.fillRect(margin,y,width,height);
-ctx.font=routingPrintFont(header ? sheet.headerSize:18,header ? 650:400);
+ctx.font=routingPrintFont(header ? sheet.headerSize:16,header ? 650:400);
 let x=margin;
 cells.forEach((lines,i)=>{
 const column=sheet.columns[i];
@@ -73194,7 +73212,7 @@ ctx.strokeStyle="#59738a";
 ctx.stroke();
 }
 ctx.fillStyle=header ? "#fff":"#172e46";
-for(const[index,line]of lines.entries())ctx.fillText(line,x+12,y+25+index*23,column-24);
+for(const[index,line]of lines.entries())ctx.fillText(line,x+12,y+(header ? 25:21)+index*23,column-24);
 if(i){
 ctx.fillStyle=header ? "#607891":"#dbe3ec";
 ctx.fillRect(x,y,1,height);
@@ -73208,14 +73226,90 @@ for(const[i,row]of sheet.tableRows.entries()){
 drawRow(row.cells,row.height,i%2 ? "#edf3f8":"#f8fafc",false);
 }
 }
+function routingPdfChoices(sheets){
+const words=strings.routingOutput;
+const choices=[{id:"brief",label:words.brief}];
+if(sheets.some(s=>s.kind==="plan" && !s.viewBox))choices.push({id:"floorPlans",label:words.pdfFloorPlans});
+if(sheets.some(s=>s.kind==="plan" && s.viewBox))choices.push({id:"plans",label:words.pdfPlans});
+const printed=new Set(["plan"]);
+for(const sheet of sheets){
+if(printed.has(sheet.kind))continue;
+printed.add(sheet.kind);
+choices.push({id:sheet.kind,label:sheet.title});
+}
+choices.push({id:"all",label:words.pdfAll});
+return choices;
+}
+function routingPdfBrief(sheets){
+const words=strings.routingOutput;
+const selected=sheets.filter(s=>s.kind==="plan" && !s.viewBox || s.kind==="schedule");
+const groups=new Map();
+let issues;
+for(const sheet of sheets)if(sheet.kind==="problems"){
+issues=sheet;
+for(const[severity,,description]of sheet.rows){
+const key=JSON.stringify([severity,description]);
+if(!groups.has(key))groups.set(key,[severity,0,description]);
+groups.get(key)[1]++;
+}
+}
+if(groups.size){
+let rows=[...groups.values()];
+if(rows.length>24){
+const counts=new Map();
+for(const[severity,count]of rows)counts.set(severity,(counts.get(severity)||0)+count);
+rows=[...counts].map(([severity,count])=>[severity,count,words.problems]);
+}
+selected.push({...issues,kind:"issueSummary",title:words.issueSummary,subtitle:words.issueSummaryHint,
+headers:words.issueSummaryHeaders,rows});
+}
+return selected.length ? selected:sheets;
+}
+function routingPdfReferences(sheet){
+const fields={journal:[10],equipmentParameters:[3,7],segmentLayouts:[4]}[sheet.kind];
+if(!fields)return[sheet];
+const words=strings.routingOutput;
+const counts=new Map();
+for(const row of sheet.rows)for(const i of fields){
+const value=row[i];
+if(typeof value==="string" && value.length>80)counts.set(value,(counts.get(value)||0)+1);
+}
+const refs=new Map();
+const rows=sheet.rows.map(row=>row.map((value,i)=>{
+if(!fields.includes(i)|| !(counts.get(value)>1))return value;
+if(!refs.has(value))refs.set(value,text("routingOutput.pdfRef",{number:refs.size+1}));
+return refs.get(value);
+}));
+if(!refs.size)return[sheet];
+return[{...sheet,rows},{...sheet,kind:"pdfReferences",title:words.pdfReferences,subtitle:sheet.title,
+headers:words.pdfReferenceHeaders,rows:[...refs].map(([value,code])=>[code,value])}];
+}
+function routingPdfPages(project,sheets,mode="all"){
+const {width,height}=ROUTING_PAGE_MM;
+const selected=mode==="brief" ? routingPdfBrief(sheets):sheets.filter(sheet=>
+mode==="all" || mode===sheet.kind || sheet.kind==="plan" &&(mode==="plans" || mode==="floorPlans" && !sheet.viewBox));
+const sections=[];
+for(const sheet of selected){
+const previous=sections.at(-1);
+if(!sheet.headers)sections.push(sheet);
+else if(previous?.kind===sheet.kind && previous.title===sheet.title && previous.subtitle===sheet.subtitle
+&& previous.headers?.length===sheet.headers.length && previous.headers.every((value,i)=>value===sheet.headers[i])){
+previous.rows.push(...sheet.rows);
+}
+else sections.push({...sheet,rows:sheet.rows.slice()});
+}
+return sections.flatMap(sheet=>!sheet.headers ?[sheet]:routingPdfReferences(sheet).flatMap(table=>
+routingPdfTable(table,width*ROUTING_PAGE_PX,height*ROUTING_PAGE_PX,project)));
+}
 async function exportRoutingPdf(project,sheets,options = {}){
 if(!sheets.length)throw new Error(strings.routingOutput.empty);
 await drawFontReady();
 const {width,height}=ROUTING_PAGE_MM;
 const px={width:width*ROUTING_PAGE_PX,height:height*ROUTING_PAGE_PX};
-const physical=sheets.flatMap(sheet=>sheet.headers ? routingPdfTable(sheet,px.width,px.height,project):[sheet]);
+const physical=options.pages || routingPdfPages(project,sheets,options.mode);
 const pages=[];
 for(const[index,sheet]of physical.entries()){
+if(options.progress?.(index+1,physical.length)===false)return null;
 const canvas=exportCanvas(px.width,px.height);
 const ctx=canvas.getContext("2d");
 exportRoutingHeader(ctx,px.width,px.height,sheet,project,index,physical.length);
@@ -87110,18 +87204,50 @@ const input=uiEl("input",{attrs:{type:"checkbox",checked:"checked","data-routing
 return {key,input,label:uiEl("label",{class:"ui-check"},[input,uiEl("span",{text:strings.routing.systems[key]})])};
 });
 const systems=uiEl("fieldset",{},[uiEl("legend",{text:words.pickSystems}),...systemChoices.map(choice=>choice.label)]);
-const body=uiEl("div",{class:"routing-output-dialog"},[floors,systems,snapshotLabel,uiField(words.csvKind,csvKind),status]);
+const pdfKind=uiEl("select",{class:"ui-select",attrs:{"data-routing-pdf-kind":""}});
+const pdfCount=uiEl("strong",{attrs:{"data-routing-pdf-pages":"","aria-live":"polite"}});
+const pdfHint=uiEl("p",{class:"modal__hint"});
+const body=uiEl("div",{class:"routing-output-dialog"},[
+uiField(words.pdfChoice,pdfKind),pdfCount,pdfHint,floors,systems,uiField(words.csvKind,csvKind),snapshotLabel,status,
+]);
+let pdfMode="brief";
+let pdfPages=[];
 let snapshot=null;
 let snapshotToken=0;
 let pendingToken=null;
 let preparing=false;
 let closed=false;
 let failure="";
+function showPdfPages(){
+pdfPages=[];
+pdfCount.textContent=pdfHint.textContent="";
+if(snapshot){
+try {
+pdfPages=routingPdfPages(snapshot.project,snapshot.sheets,pdfMode);
+pdfCount.textContent=text("routingOutput.pdfPages",{count:pdfPages.length});
+pdfHint.textContent=pdfMode==="brief" ? words.pdfBriefHint:pdfPages.length>100 ? words.pdfLarge:"";
+} catch(error){
+pdfHint.textContent=text("routingOutput.failed",{message:String(error?.message || error)});
+}
+}
+pdf.disabled=preparing || !pdfPages.length;
+}
+pdfKind.addEventListener("change",()=>{
+pdfMode=pdfKind.value;
+status.textContent="";
+showPdfPages();
+});
 function snapshotReady(){
+const choices=snapshot ? routingPdfChoices(snapshot.sheets):[];
+if(snapshot && !choices.some(choice=>choice.id===pdfMode))pdfMode="brief";
+pdfKind.replaceChildren(...choices.map(choice=>uiEl("option",{value:choice.id,text:choice.label})));
+pdfKind.value=pdfMode;
+pdfKind.disabled=preparing||!choices.length;
+showPdfPages();
 const kind=csvKind.value,tables=snapshot?.tables.filter(table=>table.rows.length)||[];
 csvKind.replaceChildren(...tables.map(table=>uiEl("option",{value:table.kind,text:table.title})));
 if(tables.some(table=>table.kind===kind))csvKind.value=kind;
-csv.disabled=preparing||!tables.length;pdf.disabled=preparing||!snapshot?.sheets.length;csvKind.disabled=csv.disabled;
+csv.disabled=preparing||!tables.length;csvKind.disabled=csv.disabled;
 snapshotLabel.textContent=snapshot?words.snapshot+" · "+routingOutputDateTime(snapshot.createdAt)+" · "+strings.routingOutput.states[snapshot.view.checks.electrical.outputState]:"";
 }
 function invalidateSnapshot(){
@@ -87180,21 +87306,28 @@ status.textContent=words.handedOff;
 }catch(error){status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});}
 }}});
 const pdf=uiButton(words.download,{class:"ui-btn ui-btn--accent",attrs:{"data-routing-export-pdf":""},on:{click:async()=>{
-if(!snapshot?.sheets.length)return;
-const issued=snapshot,images=new Map();
+if(preparing || !pdfPages.length || !snapshot)return;
+const issued=snapshot,pages=pdfPages,images=new Map();
+const section=routingPdfChoices(issued.sheets).find(choice=>choice.id===pdfMode);
 preparing=true;
-floors.disabled=systems.disabled=csv.disabled=csvKind.disabled=pdf.disabled=true;
+floors.disabled=systems.disabled=csv.disabled=csvKind.disabled=pdfKind.disabled=pdf.disabled=true;
 status.textContent=words.preparing;
 try {
-for(const sheet of issued.sheets.filter(sheet=>sheet.kind==="plan")){
+for(const sheet of pages.filter(sheet=>sheet.kind==="plan")){
+if(closed || snapshot!==issued)return;
 const scheme=schemes.find(item=>item.id===sheet.floor.schemeId);
-if(!scheme?.imageId)continue;
+if(!scheme?.imageId || images.has(scheme.id))continue;
 const blob=await getImage(scheme.imageId);
 if(!blob)throw new Error(words.missingPlanImage);
 images.set(scheme.id,await decodePlanImage(blob));
 }
-const file=await exportRoutingPdf(issued.project,issued.sheets,{images});
-exportDownload(file,exportFileName(issued.project,words.suffix,"pdf"));
+const file=await exportRoutingPdf(issued.project,issued.sheets,{images,pages,progress(page,count){
+if(closed || snapshot!==issued)return false;
+pdfCount.textContent=text("routingOutput.pdfProgress",{page,count});
+return true;
+}});
+if(!file || closed || snapshot!==issued)return;
+exportDownload(file,exportFileName(issued.project,section?.label || words.suffix,"pdf"));
 if(snapshot===issued)status.textContent=words.handedOff;
 } catch(error){
 if(snapshot===issued)status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});
@@ -87202,7 +87335,7 @@ if(snapshot===issued)status.textContent=text("routingOutput.failed",{message:Str
 for(const image of images.values())releasePlanImage(image);
 preparing=false;
 floors.disabled=systems.disabled=false;
-snapshotReady();
+if(!closed)snapshotReady();
 }
 }}});
 const unsubscribe = routingWorkspaceChecks.subscribe(changed => {

@@ -46,7 +46,7 @@ import {
   exportFileName,
   exportFitArea,
   exportPdf,
-  exportRoutingPdf,
+  exportRoutingPdf, routingPdfChoices, routingPdfPages,
   exportRoomArea,
   exportRoomFilter,
   exportRoomName,
@@ -1373,18 +1373,50 @@ export function exportRoutingDialog(api, selected = null, onClose = null) {
     return {key,input,label:uiEl("label",{class:"ui-check"},[input,uiEl("span",{text:strings.routing.systems[key]})])};
   });
   const systems=uiEl("fieldset",{},[uiEl("legend",{text:words.pickSystems}),...systemChoices.map(choice=>choice.label)]);
-  const body=uiEl("div",{class:"routing-output-dialog"},[floors,systems,snapshotLabel,uiField(words.csvKind,csvKind),status]);
+  const pdfKind=uiEl("select",{class:"ui-select",attrs:{"data-routing-pdf-kind":""}});
+  const pdfCount=uiEl("strong",{attrs:{"data-routing-pdf-pages":"","aria-live":"polite"}});
+  const pdfHint=uiEl("p",{class:"modal__hint"});
+  const body=uiEl("div",{class:"routing-output-dialog"},[
+    uiField(words.pdfChoice,pdfKind),pdfCount,pdfHint,floors,systems,uiField(words.csvKind,csvKind),snapshotLabel,status,
+  ]);
+  let pdfMode="brief";
+  let pdfPages=[];
   let snapshot=null;
   let snapshotToken=0;
   let pendingToken=null;
   let preparing=false;
   let closed=false;
   let failure="";
+  function showPdfPages() {
+    pdfPages=[];
+    pdfCount.textContent=pdfHint.textContent="";
+    if (snapshot) {
+      try {
+        pdfPages=routingPdfPages(snapshot.project,snapshot.sheets,pdfMode);
+        pdfCount.textContent=text("routingOutput.pdfPages",{count:pdfPages.length});
+        pdfHint.textContent=pdfMode==="brief" ? words.pdfBriefHint : pdfPages.length>100 ? words.pdfLarge : "";
+      } catch (error) {
+        pdfHint.textContent=text("routingOutput.failed",{message:String(error?.message || error)});
+      }
+    }
+    pdf.disabled=preparing || !pdfPages.length;
+  }
+  pdfKind.addEventListener("change",()=>{
+    pdfMode=pdfKind.value;
+    status.textContent="";
+    showPdfPages();
+  });
   function snapshotReady() {
+    const choices=snapshot ? routingPdfChoices(snapshot.sheets) : [];
+    if (snapshot && !choices.some(choice=>choice.id===pdfMode)) pdfMode="brief";
+    pdfKind.replaceChildren(...choices.map(choice=>uiEl("option",{value:choice.id,text:choice.label})));
+    pdfKind.value=pdfMode;
+    pdfKind.disabled=preparing||!choices.length;
+    showPdfPages();
     const kind=csvKind.value, tables=snapshot?.tables.filter(table=>table.rows.length)||[];
     csvKind.replaceChildren(...tables.map(table=>uiEl("option",{value:table.kind,text:table.title})));
     if(tables.some(table=>table.kind===kind))csvKind.value=kind;
-    csv.disabled=preparing||!tables.length;pdf.disabled=preparing||!snapshot?.sheets.length;csvKind.disabled=csv.disabled;
+    csv.disabled=preparing||!tables.length;csvKind.disabled=csv.disabled;
     snapshotLabel.textContent=snapshot?words.snapshot+" · "+routingOutputDateTime(snapshot.createdAt)+" · "+strings.routingOutput.states[snapshot.view.checks.electrical.outputState]:"";
   }
   function invalidateSnapshot() {
@@ -1443,21 +1475,28 @@ export function exportRoutingDialog(api, selected = null, onClose = null) {
     }catch(error){status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});}
   }}});
   const pdf=uiButton(words.download,{class:"ui-btn ui-btn--accent",attrs:{"data-routing-export-pdf":""},on:{click:async()=>{
-    if(!snapshot?.sheets.length)return;
-    const issued=snapshot, images=new Map();
+    if (preparing || !pdfPages.length || !snapshot) return;
+    const issued=snapshot, pages=pdfPages, images=new Map();
+    const section=routingPdfChoices(issued.sheets).find(choice=>choice.id===pdfMode);
     preparing=true;
-    floors.disabled=systems.disabled=csv.disabled=csvKind.disabled=pdf.disabled=true;
+    floors.disabled=systems.disabled=csv.disabled=csvKind.disabled=pdfKind.disabled=pdf.disabled=true;
     status.textContent=words.preparing;
     try {
-      for (const sheet of issued.sheets.filter(sheet=>sheet.kind==="plan")) {
+      for (const sheet of pages.filter(sheet=>sheet.kind==="plan")) {
+        if (closed || snapshot!==issued) return;
         const scheme=schemes.find(item=>item.id===sheet.floor.schemeId);
-        if (!scheme?.imageId) continue;
+        if (!scheme?.imageId || images.has(scheme.id)) continue;
         const blob=await getImage(scheme.imageId);
         if(!blob)throw new Error(words.missingPlanImage);
         images.set(scheme.id,await decodePlanImage(blob));
       }
-      const file=await exportRoutingPdf(issued.project,issued.sheets,{images});
-      exportDownload(file,exportFileName(issued.project,words.suffix,"pdf"));
+      const file=await exportRoutingPdf(issued.project,issued.sheets,{images,pages,progress(page,count){
+        if (closed || snapshot!==issued) return false;
+        pdfCount.textContent=text("routingOutput.pdfProgress",{page,count});
+        return true;
+      }});
+      if (!file || closed || snapshot!==issued) return;
+      exportDownload(file,exportFileName(issued.project,section?.label || words.suffix,"pdf"));
       if (snapshot===issued) status.textContent=words.handedOff;
     } catch (error) {
       if (snapshot===issued) status.textContent=text("routingOutput.failed",{message:String(error?.message || error)});
@@ -1465,7 +1504,7 @@ export function exportRoutingDialog(api, selected = null, onClose = null) {
       for (const image of images.values()) releasePlanImage(image);
       preparing=false;
       floors.disabled=systems.disabled=false;
-      snapshotReady();
+      if (!closed) snapshotReady();
     }
   }}});
   const unsubscribe = routingWorkspaceChecks.subscribe(changed => {

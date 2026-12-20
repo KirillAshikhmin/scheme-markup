@@ -171,6 +171,7 @@ function dialogDocument() {
     prepend(...children) { this.children.unshift(...children); },
     replaceChildren(...children) { this.children = children; },
     remove() {}, focus() {},
+    getContext:()=>({measureText:value=>({width:String(value).length*8})}),
     all() { return this.children.flatMap(n => [n, ...n.all()]); },
     querySelector(selector) { return this.all().find(n => selector.startsWith(".") ? n.className === selector.slice(1) : selector.includes(n.tagName.toLowerCase())); },
   });
@@ -212,6 +213,12 @@ test("снятие всех систем или этажа отменяет ра
   floors.events.change();
   jobs[2].reply();
   assert.ok(!pdf.disabled && !csv.disabled);
+  const scope=attribute("data-routing-pdf-kind");
+  assert.equal(scope.value,"brief");
+  scope.value="floorPlans";
+  scope.events.change();
+  assert.equal(attribute("data-routing-pdf-pages").textContent,"Страниц в PDF — 1");
+  assert.equal(jobs.length,3,"выбор раздела не пересчитывает объект");
   attribute("data-routing-output-close").events.click();
 });
 

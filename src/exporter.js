@@ -211,7 +211,8 @@ const ROUTING_TABLE_TOP = 181;
 
 const routingPrintFont = (size,weight) => drawFont(size,weight,fontFamilyOf(FONT_SYSTEM));
 const ROUTING_TABLE_WIDTHS = {
-  routeLegend:[.08,.32,.46,.14],
+  routeLegend:[.45,.42,.13],
+  pdfReferences:[.11,.89], issueSummary:[.19,.13,.68],
   routeSegments:[.14,.30,.26,.12,.18],
   routeDecisions:[.14,.09,.22,.13,.06,.08,.09,.09,.10],
   segmentLayouts:[.09,.34,.13,.17,.11,.16],
@@ -235,7 +236,7 @@ const ROUTING_TABLE_WIDTHS = {
   values:[.27,.28,.10,.09,.10,.16],
   calculation:[.12,.18,.15,.23,.10,.09,.13],
   heights:[.19,.17,.25,.25,.14], passages:[.15,.15,.21,.21,.13,.15],
-  connections:[.14,.21,.14,.21,.30], schedule:[.19,.17,.19,.19,.13,.13], problems:[.18,.22,.60],
+  connections:[.14,.21,.14,.21,.30], schedule:[.31,.10,.19,.17,.12,.11], problems:[.18,.22,.60],
 
 };
 
@@ -516,12 +517,18 @@ function exportRoutingDiagram(ctx, sheet, width, height) {
 
 function routingPdfWrap(ctx, value, width) {
   return String(value ?? "—").split("\n").flatMap(line => {
+    if (ctx.measureText(line).width<=width) return [line];
     const result=[];
     let part="";
     for (const chunk of line.split(/(\s+)/)) {
-      if (part && ctx.measureText(part+chunk).width>width) { result.push(part.trimEnd()); part=""; }
-      for (const char of chunk) {
-        if (part && ctx.measureText(part+char).width>width) { result.push(part.trimEnd()); part=""; }
+      if (ctx.measureText(part+chunk).width<=width) { part+=chunk; continue; }
+      if (part.trim()) result.push(part.trimEnd());
+      part=chunk.trimStart();
+      if (ctx.measureText(part).width<=width) continue;
+      // Побуквенно переносим только неразрывные слова длиннее колонки.
+      part="";
+      for (const char of chunk.trimStart()) {
+        if (part && ctx.measureText(part+char).width>width) { result.push(part); part=""; }
         part+=char;
       }
     }
@@ -531,7 +538,6 @@ function routingPdfWrap(ctx, value, width) {
 
 function routingPdfTable(sheet, width, height, project) {
   const ctx=exportCanvas(1,1).getContext("2d");
-  ctx.font=routingPrintFont(18);
   const span=width-ROUTING_PAGE_MARGIN*2;
   ctx.font=routingPrintFont(21);
   const subtitleLines=routingPdfWrap(ctx,[project.name,sheet.subtitle].filter(Boolean).join(" · "),span);
@@ -546,8 +552,8 @@ function routingPdfTable(sheet, width, height, project) {
   const headerHeight=Math.max(...tableHeader.map(lines=>lines.length))*23+18;
   const capacity=height-ROUTING_PAGE_DETAILS_RULE-tableTop-headerHeight-4;
   if(capacity<50)throw new Error(strings.routingOutput.headerTooLong);
-  ctx.font=routingPrintFont(18);
-  const rowPadding=sheet.kind==="connections" ? 23 : 14;
+  ctx.font=routingPrintFont(16);
+  const rowPadding=sheet.kind==="connections" ? 23 : 7;
   const pages=[];
   let rows=[], used=0;
   for (const row of sheet.rows) {
@@ -577,7 +583,7 @@ function exportRoutingTable(ctx, sheet) {
   const drawRow=(cells,height,fill,header)=>{
     ctx.fillStyle=fill;
     ctx.fillRect(margin,y,width,height);
-    ctx.font=routingPrintFont(header ? sheet.headerSize : 18,header ? 650 : 400);
+    ctx.font=routingPrintFont(header ? sheet.headerSize : 16,header ? 650 : 400);
     let x=margin;
     cells.forEach((lines,i)=>{
       const column=sheet.columns[i];
@@ -598,7 +604,7 @@ function exportRoutingTable(ctx, sheet) {
         ctx.stroke();
       }
       ctx.fillStyle=header ? "#fff" : "#172e46";
-      for (const [index,line] of lines.entries()) ctx.fillText(line,x+12,y+25+index*23,column-24);
+      for (const [index,line] of lines.entries()) ctx.fillText(line,x+12,y+(header ? 25 : 21)+index*23,column-24);
       if (i) {
         ctx.fillStyle=header ? "#607891" : "#dbe3ec";
         ctx.fillRect(x,y,1,height);
@@ -613,14 +619,102 @@ function exportRoutingTable(ctx, sheet) {
   }
 }
 
+export function routingPdfChoices(sheets) {
+  const words=strings.routingOutput;
+  const choices=[{id:"brief",label:words.brief}];
+  if (sheets.some(s=>s.kind==="plan" && !s.viewBox)) choices.push({id:"floorPlans",label:words.pdfFloorPlans});
+  if (sheets.some(s=>s.kind==="plan" && s.viewBox)) choices.push({id:"plans",label:words.pdfPlans});
+  const printed=new Set(["plan"]);
+  for (const sheet of sheets) {
+    if (printed.has(sheet.kind)) continue;
+    printed.add(sheet.kind);
+    choices.push({id:sheet.kind,label:sheet.title});
+  }
+  choices.push({id:"all",label:words.pdfAll});
+  return choices;
+}
+
+// Сводка сохраняет число замечаний каждой категории. Исходные адреса
+// остаются в полной ведомости, даже если сообщения полностью совпадают.
+function routingPdfBrief(sheets) {
+  const words=strings.routingOutput;
+  const selected=sheets.filter(s=>s.kind==="plan" && !s.viewBox || s.kind==="schedule");
+  const groups=new Map();
+  let issues;
+  for (const sheet of sheets) if (sheet.kind==="problems") {
+    issues=sheet;
+    for (const [severity,,description] of sheet.rows) {
+      const key=JSON.stringify([severity,description]);
+      if (!groups.has(key)) groups.set(key,[severity,0,description]);
+      groups.get(key)[1]++;
+    }
+  }
+  if (groups.size) {
+    // Индивидуальные тексты с разными адресами могут дать тысячи групп.
+    // В таком случае в сводке остаются точные итоги по каждому статусу.
+    let rows=[...groups.values()];
+    if (rows.length>24) {
+      const counts=new Map();
+      for (const [severity,count] of rows) counts.set(severity,(counts.get(severity)||0)+count);
+      rows=[...counts].map(([severity,count])=>[severity,count,words.problems]);
+    }
+    selected.push({...issues,kind:"issueSummary",title:words.issueSummary,subtitle:words.issueSummaryHint,
+      headers:words.issueSummaryHeaders,rows});
+  }
+  return selected.length ? selected : sheets;
+}
+
+// У каждого раздела свой справочник длинных повторяющихся записей.
+// Переносим текст без сокращений. Данные снимка и столбцы CSV не меняются.
+function routingPdfReferences(sheet) {
+  const fields={journal:[10],equipmentParameters:[3,7],segmentLayouts:[4]}[sheet.kind];
+  if (!fields) return [sheet];
+  const words=strings.routingOutput;
+  const counts=new Map();
+  for (const row of sheet.rows) for (const i of fields) {
+    const value=row[i];
+    if (typeof value==="string" && value.length>80) counts.set(value,(counts.get(value)||0)+1);
+  }
+  const refs=new Map();
+  const rows=sheet.rows.map(row=>row.map((value,i)=>{
+    if (!fields.includes(i) || !(counts.get(value)>1)) return value;
+    if (!refs.has(value)) refs.set(value,text("routingOutput.pdfRef",{number:refs.size+1}));
+    return refs.get(value);
+  }));
+  if (!refs.size) return [sheet];
+  return [{...sheet,rows},{...sheet,kind:"pdfReferences",title:words.pdfReferences,subtitle:sheet.title,
+    headers:words.pdfReferenceHeaders,rows:[...refs].map(([value,code])=>[code,value])}];
+}
+
+export function routingPdfPages(project, sheets, mode="all") {
+  const {width,height}=ROUTING_PAGE_MM;
+  const selected=mode==="brief" ? routingPdfBrief(sheets) : sheets.filter(sheet=>
+    mode==="all" || mode===sheet.kind || sheet.kind==="plan" && (mode==="plans" || mode==="floorPlans" && !sheet.viewBox));
+  // В снимке таблицы разбиты по 19 строк. PDF сам знает высоту строк
+  // после переноса и не должен начинать новую страницу посреди таблицы.
+  const sections=[];
+  for (const sheet of selected) {
+    const previous=sections.at(-1);
+    if (!sheet.headers) sections.push(sheet);
+    else if (previous?.kind===sheet.kind && previous.title===sheet.title && previous.subtitle===sheet.subtitle
+      && previous.headers?.length===sheet.headers.length && previous.headers.every((value,i)=>value===sheet.headers[i])) {
+      previous.rows.push(...sheet.rows);
+    }
+    else sections.push({...sheet,rows:sheet.rows.slice()});
+  }
+  return sections.flatMap(sheet=>!sheet.headers ? [sheet] : routingPdfReferences(sheet).flatMap(table=>
+    routingPdfTable(table,width*ROUTING_PAGE_PX,height*ROUTING_PAGE_PX,project)));
+}
+
 export async function exportRoutingPdf(project, sheets, options = {}) {
   if (!sheets.length) throw new Error(strings.routingOutput.empty);
   await drawFontReady();
   const {width,height}=ROUTING_PAGE_MM;
   const px={width:width*ROUTING_PAGE_PX,height:height*ROUTING_PAGE_PX};
-  const physical=sheets.flatMap(sheet=>sheet.headers ? routingPdfTable(sheet,px.width,px.height,project) : [sheet]);
+  const physical=options.pages || routingPdfPages(project,sheets,options.mode);
   const pages=[];
   for (const [index,sheet] of physical.entries()) {
+    if (options.progress?.(index+1,physical.length)===false) return null;
     const canvas=exportCanvas(px.width,px.height);
     const ctx=canvas.getContext("2d");
     exportRoutingHeader(ctx,px.width,px.height,sheet,project,index,physical.length);
