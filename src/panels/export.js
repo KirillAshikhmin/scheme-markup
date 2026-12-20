@@ -1376,7 +1376,10 @@ export function exportRoutingDialog(api, selected = null, onClose = null) {
   const body=uiEl("div",{class:"routing-output-dialog"},[floors,systems,snapshotLabel,uiField(words.csvKind,csvKind),status]);
   let snapshot=null;
   let snapshotToken=0;
-  let pendingToken=null, preparing=false, closed=false, failure="";
+  let pendingToken=null;
+  let preparing=false;
+  let closed=false;
+  let failure="";
   function snapshotReady() {
     const kind=csvKind.value, tables=snapshot?.tables.filter(table=>table.rows.length)||[];
     csvKind.replaceChildren(...tables.map(table=>uiEl("option",{value:table.kind,text:table.title})));

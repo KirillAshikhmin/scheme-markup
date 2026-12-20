@@ -380,7 +380,9 @@ function mountWarningsPanel(host, api) {
   let model = warningsModel(null);
   const checks = createProjectCheckSession();
   let open = false;
-  let routingCheckPending = null, routingNotice = "", routingIssuesAvailable = false;
+  let routingCheckPending = null;
+  let routingNotice = "";
+  let routingIssuesAvailable = false;
   // Состояние отчётов считается в потоке: на главной нити пересчёт входа
   // каждого отчёта занимает секунды. Кэш не даёт пересчитать его снова при
   // следующей отрисовке списка.

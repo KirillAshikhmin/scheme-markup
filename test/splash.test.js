@@ -21,7 +21,13 @@ test("заставка собирается из словаря: заголов�
   assert.ok(strings.splash.steps.length >= 8, "подписей мало — они начнут повторяться на глазах");
   // Скрипт заставки разбирается сам по себе: он работает раньше бандла.
   const script = html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>"));
-  assert.doesNotThrow(() => new Function(script));
+  const run = new Function("window","document","navigator","setTimeout","setInterval","clearInterval", script);
+  const win = {requestAnimationFrame() {}, addEventListener() {}};
+  const root = {style:{}};
+  const doc = {getElementById: () => root};
+  run(win,doc,{},fn=>fn(),()=>1,()=>{});
+  win.schemeSplash.mark("done");
+  assert.equal(root.className,"splash--gone");
 });
 
 test("на обеих страницах заставка стоит до разметки приложения и до бандла", async () => {

@@ -137,7 +137,7 @@ function mountProjectsPanel(host, api) {
   let opening = 0;
   let otherTabs;
   try {
-    otherTabs = new BroadcastChannel("scheme-markup-projects");
+    otherTabs = new window.BroadcastChannel("scheme-markup-projects");
     otherTabs.onmessage = ({ data }) => {
       if (data?.id === getState().project?.id) notify(strings.storage.changedElsewhere,"info");
       refreshList();

@@ -7448,6 +7448,8 @@ box-shadow: 0 5px 22px #0d111726;
 }
 #workspace-dock-common { display: flex; flex-direction: column; gap: 5px; flex: none; }
 #workspace-dock-common .ui-btn { min-height: 34px; }
+#workspace-dock-common:empty { display: none; }
+#workspace-dock-tools { min-width: 0; }
 #workspace-tool-dock .panel__body { padding: 0; }
 #app.has-tool-dock [data-section-id="marks"],
 #app.has-tool-dock [data-section-id="drawTools"] { display: none; }
@@ -7463,7 +7465,7 @@ box-shadow: 0 5px 22px #0d111726;
 #workspace-tool-dock .tools__code { font-size: 13px; }
 #workspace-tool-dock .tools__type .shape-icon,
 #workspace-tool-dock .tools__type .line-icon { width: 22px; height: 22px; }
-#workspace-tool-dock .tools__row--modes { flex-wrap: nowrap; gap: 4px; }
+#workspace-tool-dock .tools__row--modes { flex-wrap: wrap; align-items: center; gap: 4px; }
 #workspace-tool-dock .tools__row--modes .ui-btn { min-height: 34px; padding: 6px 8px; }
 #workspace-tool-dock .tools__note { flex: 1 1 240px; margin: 0; line-height: 1.3; }
 #workspace-tool-dock .tools__group--block select { width: 100%; min-width: 0; }
@@ -7889,6 +7891,8 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
 @media (max-width:860px) {
 #app:not([data-app="view"]) #app-header { display:grid; grid-template-columns:minmax(0,1fr); gap:5px; padding:6px 8px; }
 #app:not([data-app="view"]) #header-start { grid-row:1; grid-column:1; flex-wrap:wrap; justify-content:center; gap:4px; }
+#app:not([data-app="view"]) #header-start #project-actions { flex:1 1 112px; min-width:112px; }
+#app.is-mobile #layout-toggle { gap:5px; }
 #app:not([data-app="view"]) #workspace-nav { grid-row:2; grid-column:1; justify-self:center; padding:0; }
 #app:not([data-app="view"]) #header-end { grid-row:3; grid-column:1; justify-content:center; flex-wrap:nowrap; gap:8px; }
 #header-view-tools .ui-btn, #header-files .ui-btn { min-width:40px; min-height:40px; width:40px; padding:8px; }
@@ -7901,6 +7905,26 @@ width:min(440px,calc(100vw - 24px)); color:var(--panel-text); background:var(--p
 #workspace-file-status { margin-left:auto; }
 #workspace-simulation .sim-bar__row { gap:4px; }
 #workspace-simulation .sim-bar__row .ui-btn { min-height:36px; }
+}
+@media (min-width:740px) and (max-width:860px) {
+#app:not([data-app="view"]):not(.is-field-bare) #app-header { grid-template-columns:minmax(0,1fr) auto; }
+#app:not([data-app="view"]) #header-start { justify-content:flex-start; }
+#app:not([data-app="view"]) #header-end { grid-row:1; grid-column:2; }
+#app:not([data-app="view"]) #workspace-nav { grid-column:1 / -1; }
+}
+@media (max-width:860px) {
+#app[data-screen="scheme"] #workspace-tool-dock { max-width:calc(100% - 16px); padding:6px 8px; }
+#workspace-tool-dock .tools { gap:5px 8px; }
+#workspace-tool-dock .tools__group--mode { flex-basis:max-content; }
+#workspace-tool-dock .tools__group--block select { min-height:34px; }
+}
+@media (max-width:480px) {
+#workspace-tool-dock .tools .tools__group { flex:1 1 100%; max-width:none; flex-direction:row; align-items:center; gap:6px; }
+#workspace-tool-dock .tools__label { flex:none; max-width:90px; line-height:1.2; }
+#workspace-tool-dock .tools__type,
+#workspace-tool-dock .tools__row--modes { flex:1; min-width:0; }
+#workspace-tool-dock .tools__group--block select { flex:1; }
+#app:not([data-app="view"]) #header-end { gap:4px; flex-wrap:wrap; }
 }
 .electrical-project-modal { width:min(960px,94vw); max-width:94vw; max-height:90dvh; color:var(--panel-text); background:var(--panel-bg); }
 .electrical-project { min-width:0; line-height:1.45; }
@@ -8127,7 +8151,7 @@ transition: opacity 0.18s ease;
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5228443;
+    var PAGE_BYTES = 5233295;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -8275,6 +8299,7 @@ transition: opacity 0.18s ease;
         ]),
       ];
     })();
+    var ctx = canvas && canvas.getContext ? canvas.getContext("2d"):null;
     var LIGHT =[0.35,0.8,-0.48];
     var MODEL_SECONDS = 3.2;
     function paintModel(){
@@ -10111,6 +10136,7 @@ mobile:{
 plan:"План",
 schemes:"Схемы",
 marks:"Метки",
+edit:"Правка",
 full:"Полная версия",
 fullHint:"Открыть полную раскладку с панелями правки",
 view:"Режим просмотра",
@@ -17345,6 +17371,38 @@ issues.push(issue);seen.set(key,issue);
 routingPreviewRiserCache.set(project,{ geometry,issues });
 return issues;
 }
+function routingBandCompare(cables,lineSystems,saved = null){
+const groups = new Map();
+const systemCounts = new Map();
+const sourceCounts = new Map();
+const savedSystems = new Set();
+const savedSources = new Set();
+for(const cable of cables){
+const systems =[...new Set((cable.roles ||[]).map(role => lineSystems.get(role.lineId)).filter(Boolean))].sort();
+const system = systems.join("/"),source = cable.from?.nodeId || "";
+const rank = system === "power" ? 0:systems.includes("power")? 1:system ? 2:3;
+groups.set(cable.id,{ system,source,rank });
+systemCounts.set(system,(systemCounts.get(system)|| 0)+ 1);
+sourceCounts.set(source,(sourceCounts.get(source)|| 0)+ 1);
+if(saved?.has(cable.id)){
+if(system)savedSystems.add(system);
+if(source)savedSources.add(source);
+}
+}
+return(a,b)=> {
+const left = groups.get(a),right = groups.get(b);
+if(left.system !== right.system){
+return Number(savedSystems.has(right.system))- Number(savedSystems.has(left.system))||
+left.rank - right.rank || systemCounts.get(right.system)- systemCounts.get(left.system)||
+left.system.localeCompare(right.system,"ru");
+}
+if(left.source === right.source)return 0;
+if(!left.source || !right.source)return left.source ? -1:1;
+return Number(savedSources.has(right.source))- Number(savedSources.has(left.source))||
+sourceCounts.get(right.source)- sourceCounts.get(left.source)||
+left.source.localeCompare(right.source,"ru",{ numeric:true });
+};
+}
 function routingLayoutOrderProposal(project,segmentId,geometry = null){
 const segment =(project.routingSegments ||[]).find(row => row.id === segmentId);
 if(!segment)return null;
@@ -17372,15 +17430,22 @@ const end = nodesById.get(cable.to?.nodeId);
 const endPoint = end?.position;
 if(endPoint && b)dirOut = { x:endPoint.xMm - b.x,y:endPoint.yMm - b.y };
 } else {
-const next = segmentById.get(walk[index + 1].segmentId);
-const nextPoints = next?.points?.length ?(walk[index + 1].reverse ?[...next.points].reverse():next.points):[];
-const c = nextPoints[1]|| nextPoints[0];
-if(b && c)dirOut = { x:c.x - b.x,y:c.y - b.y };
+for(let i = index + 1;dirIn && i < walk.length;i++){
+const points = segmentById.get(walk[i].segmentId)?.points;
+if(!points || points.length < 2)break;
+const start = walk[i].reverse ? points.at(-1):points[0];
+const end = walk[i].reverse ? points.at(-2):points[1];
+dirOut = { x:end.x - start.x,y:end.y - start.y };
+const dot = dirIn.x * dirOut.x + dirIn.y * dirOut.y;
+const cross = dirIn.x * dirOut.y - dirIn.y * dirOut.x;
+if(dot <= 0 || Math.abs(cross)> 1e-6 * dot || start.z !== end.z)break;
+}
 }
 if(!dirIn || !dirOut)return { turn:"straight",remainingMm };
 const lenIn = Math.hypot(dirIn.x,dirIn.y);
 const lenOut = Math.hypot(dirOut.x,dirOut.y);
-const sine = lenIn && lenOut ?(dirIn.x * dirOut.y - dirIn.y * dirOut.x)/(lenIn * lenOut):0;
+const sign = walk[index].reverse ? -1:1;
+const sine = lenIn && lenOut ? sign *(dirIn.x * dirOut.y - dirIn.y * dirOut.x)/(lenIn * lenOut):0;
 const turn = sine > 0.17 ? "left":sine < -0.17 ? "right":"straight";
 return { turn,remainingMm };
 };
@@ -17391,9 +17456,12 @@ label:String(cable.label || cable.id),
 ends:(cable.walk ||[]).findIndex(step => step.segmentId === segmentId)===(cable.walk ||[]).length - 1,
 }));
 const rank = turn => turn === "straight" ? 1:turn === "right" ? 0:2;
-exits.sort((left,right)=> rank(left.turn)- rank(right.turn)
+const compare = routingBandCompare(cables,new Map((project.routingLines ||[]).map(line =>[line.id,line.system])));
+exits.sort((left,right)=> compare(left.cableId,right.cableId)
+|| rank(left.turn)- rank(right.turn)
 || right.remainingMm - left.remainingMm
-|| left.label.localeCompare(right.label,"ru"));
+|| left.label.localeCompare(right.label,"ru")
+|| left.cableId.localeCompare(right.cableId,"ru",{ numeric:true }));
 const neighbors =[...new Set([segment.fromNodeId,segment.toNodeId].flatMap(nodeId =>
 (project.routingSegments ||[]).filter(row => row.id !== segmentId &&(row.fromNodeId === nodeId || row.toNodeId === nodeId)).map(row => row.id)))];
 return { segmentId,order:exits.map(row => row.cableId),rows:[exits.map(row => row.cableId)],exits,neighbors };
@@ -17483,7 +17551,10 @@ let at = 0;
 if(saved){
 side = saved.side === "right" ? "right":"left";
 normalDirection = directionOf(byId.get(saved.segmentId))|| direction;
-for(const[id,place]of saved.offsets)if(union.includes(id))offsets.set(id,{ ...place });
+for(const[id,place]of saved.offsets)if(union.includes(id)){
+offsets.set(id,{ ...place });
+if(place.guessed)unknown.push(id);
+}
 at = Math.max(0,...[...offsets.values()].map(place => place.offsetMm + place.diameterMm / 2))+ 5;
 }
 const order = saved
@@ -17495,33 +17566,7 @@ const proposal = routingLayoutOrderProposal(project,representative,geometry);
 const base =(proposal?.order ||[]).filter(id => union.includes(id));
 return[...base,...union.filter(id => !base.includes(id)).sort((a,b)=> String(a).localeCompare(String(b),"ru",{ numeric:true }))];
 })();
-const sourceOf = id => cableById.get(id)?.from?.nodeId || null;
-const systemOf = id =>[...new Set((cableById.get(id)?.roles ||[]).map(role => lineSystems.get(role.lineId)).filter(Boolean))].sort().join("/");
-const sourceCounts = new Map(),systemCounts = new Map();
-for(const id of union){
-const source = sourceOf(id);
-if(source)sourceCounts.set(source,(sourceCounts.get(source)|| 0)+ 1);
-const system = systemOf(id);
-if(system)systemCounts.set(system,(systemCounts.get(system)|| 0)+ 1);
-}
-if(sourceCounts.size > 1 || systemCounts.size > 1){
-const originalOrder = new Map(order.map((id,index)=>[id,index]));
-const savedSources = new Set([...offsets.keys()].map(sourceOf).filter(Boolean));
-const savedSystems = new Set([...offsets.keys()].map(systemOf).filter(Boolean));
-order.sort((a,b)=> {
-const leftSystem = systemOf(a),rightSystem = systemOf(b);
-if(leftSystem !== rightSystem){
-if(!leftSystem || !rightSystem)return leftSystem ? -1:1;
-return Number(savedSystems.has(rightSystem))- Number(savedSystems.has(leftSystem))||
-systemCounts.get(rightSystem)- systemCounts.get(leftSystem)|| leftSystem.localeCompare(rightSystem,"ru");
-}
-const left = sourceOf(a),right = sourceOf(b);
-if(!left || !right)return left ? -1:right ? 1:originalOrder.get(a)- originalOrder.get(b);
-if(left === right)return originalOrder.get(a)- originalOrder.get(b);
-return Number(savedSources.has(right))- Number(savedSources.has(left))||
-sourceCounts.get(right)- sourceCounts.get(left)|| left.localeCompare(right,"ru",{ numeric:true });
-});
-}
+order.sort(routingBandCompare(union.map(id => cableById.get(id)),lineSystems,offsets));
 for(const id of order){
 const info = routingCableLayoutInfo(cableById.get(id));
 const diameter = Number.isFinite(info.diameterMm)? info.diameterMm:ROUTING_GUESS_DIAMETER_MM;
@@ -17547,13 +17592,28 @@ const cables =(project.routingCables ||[]).filter(cable =>(cable.walk ||[]).some
 if(!cables.length)return null;
 const chain = geometry ? routingChainPlacements(project,geometry).get(segmentId):null;
 if(chain){
-const placed = cables.filter(cable => chain.offsets.has(cable.id))
-.map(cable =>({ id:cable.id,...chain.offsets.get(cable.id)}))
-.sort((a,b)=> a.offsetMm - b.offsetMm);
-const offsets = new Map(placed.map(place =>[place.id,{ row:0,offsetMm:place.offsetMm,diameterMm:place.diameterMm,guessed:place.guessed }]));
-const usedWidth = placed.length ? Math.max(...placed.map(place => place.offsetMm + place.diameterMm / 2)):0;
-const unknown = chain.unknown.filter(id => cables.some(cable => cable.id === id));
-return { segmentId,layout:null,auto:true,rows:[placed.map(place => place.id)],rowWidths:[{ width:usedWidth,unknown }],usedWidth,availableWidth:null,
+const placed = cables.map(cable => cable.id).filter(id => chain.offsets.has(id)).sort((a,b)=> {
+const left = chain.offsets.get(a),right = chain.offsets.get(b);
+return left.row - right.row || left.offsetMm - right.offsetMm;
+});
+const offsets = new Map(),rows =[],rowWidths =[];
+let previousRow = null;
+for(const id of placed){
+const place = chain.offsets.get(id);
+if(previousRow !== place.row){
+rows.push([]);
+rowWidths.push({ width:0,unknown:[]});
+previousRow = place.row;
+}
+rows.at(-1).push(id);
+const row = rowWidths.at(-1);
+row.width = Math.max(row.width,place.offsetMm + place.diameterMm / 2);
+if(place.guessed)row.unknown.push(id);
+offsets.set(id,{ ...place,row:rows.length - 1 });
+}
+const usedWidth = Math.max(0,...rowWidths.map(row => row.width));
+const unknown = rowWidths.flatMap(row => row.unknown);
+return { segmentId,layout:null,auto:true,rows,rowWidths,usedWidth,availableWidth:null,
 deficitMm:null,offsets,unplaced:[],unknown,configured:false,
 problems:[],side:chain.side || "left",gapMm:5,heightMm:null };
 }
@@ -69047,7 +69107,8 @@ paint:["M4.5 4.5h11v4h-11z","M15.5 6.5h3v4.5H11v2.5","M9.8 13.5h2.4v6.5H9.8z"],
 hint:["M12 4.5a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15","M9.8 9.6a2.3 2.3 0 0 1 4.4.9c0 1.6-2.2 1.9-2.2 3.3","M12 16.8v.2"],
 info:["M12 4.5a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15","M12 10.8v6","M12 7.4v.2"],
 compact:["M4 12h6","M7 9l3 3-3 3","M20 12h-6","M17 9l-3 3 3 3"],
-link:["M10.6 7.4 12.4 5.6a3.9 3.9 0 0 1 5.5 5.5l-1.8 1.8","M13.4 16.6l-1.8 1.8a3.9 3.9 0 0 1-5.5-5.5l1.8-1.8","M9.6 14.4 14.4 9.6"],
+link:["M8 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0","M21 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0","M13 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0","M6.5 8.5 9.5 15.5","M12 16 17 9"],
+share:["M9 10H4v10h16V10h-5","M12 14V3","M7.5 7.5 12 3l4.5 4.5"],
 split:["M4 12h6","M10 12 15 7h4","M10 12 15 17h4","M16.5 4.5 19 7l-2.5 2.5","M16.5 14.5 19 17l-2.5 2.5"],
 view:["M3.5 12s3.4-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3.4 5.5-8.5 5.5S3.5 12 3.5 12","M14.5 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0"],
 viewOff:["M3.5 12s3.4-5.5 8.5-5.5c1.5 0 2.8.4 4 1.1","M20.5 12s-3.4 5.5-8.5 5.5c-1.5 0-2.8-.4-4-1.1","M9.9 9.9a2.5 2.5 0 0 0 3.5 3.5","M4.5 4.5 19.5 19.5"],
@@ -70131,6 +70192,7 @@ const toEdit = mode === "mobile";
 const label = toEdit ? strings.mobile.full:strings.mobile.view;
 toggle.className = "ui-btn ui-btn--icon";
 toggle.replaceChildren(toEdit ? uiIcon("edit"):uiIcon("view"));
+if(toEdit)toggle.append(strings.mobile.edit);
 toggle.title = toEdit ? strings.mobile.fullHint:strings.mobile.viewHint;
 toggle.setAttribute("aria-label",label);
 }
@@ -72139,11 +72201,21 @@ if(g.exit){ ctx.beginPath();ctx.moveTo(at.x,at.y);const exit = screen({ x:g.exit
 }
 }
 if(items.cablePaths?.length){
+const laid = new Map();
+for(const cable of items.cablePaths)for(const piece of cable.pieces){
+if(piece.points.length < 2)continue;
+for(const id of piece.segmentIds ||[]){
+if(!laid.has(id))laid.set(id,new Set());
+laid.get(id).add(cable.cableId);
+}
+}
 for(const segment of items.segments){
 if(segment.points.length < 2)continue;
-const points = segment.points.map(screen);
-const exceeded = segment.layout?.problems?.some(problem => problem.code === "layoutWidthExceeded");
-routingStrokePath(ctx,points,{ color:exceeded ? "#b42330":"#94a3b8",width:1,dash:[3,3],alpha:.45 });
+const covered = laid.get(segment.id);
+const focused = editSelection?.kind === "segment" && editSelection.id === segment.id;
+const exceeded = segment.layout?.problems?.some(problem => problem.code === "layoutWidthExceeded" || problem.code === "fasteningWidthExceeded");
+if(!segment.selected && !focused && !exceeded && covered && segment.cableIds.every(id => covered.has(id)))continue;
+routingStrokePath(ctx,segment.points.map(screen),{ color:exceeded ? "#b42330":"#94a3b8",width:1,dash:[3,3],alpha:.45 });
 }
 for(const cable of items.cablePaths){
 const picked = items.selectedCableIds?.includes(cable.cableId);
@@ -72160,7 +72232,7 @@ if(items.cablePaths?.length)continue;
 const focused = editSelection?.kind === "segment" && editSelection.id === segment.id;
 if(segment.points.length < 2)continue;
 const points = segment.points.map(screen);
-if(segment.layout?.offsets?.size){
+if((segment.layout?.configured || segment.layout?.auto)&& segment.layout.offsets?.size){
 const layout = segment.layout;
 const exceeded = layout.problems?.some(problem => problem.code === "layoutWidthExceeded");
 routingStrokePath(ctx,points,{ color:exceeded ? "#b42330":"#94a3b8",width:1,dash:[3,3],alpha:.55 });
@@ -86941,7 +87013,10 @@ const systems=uiEl("fieldset",{},[uiEl("legend",{text:words.pickSystems}),...sys
 const body=uiEl("div",{class:"routing-output-dialog"},[floors,systems,snapshotLabel,uiField(words.csvKind,csvKind),status]);
 let snapshot=null;
 let snapshotToken=0;
-let pendingToken=null,preparing=false,closed=false,failure="";
+let pendingToken=null;
+let preparing=false;
+let closed=false;
+let failure="";
 function snapshotReady(){
 const kind=csvKind.value,tables=snapshot?.tables.filter(table=>table.rows.length)||[];
 csvKind.replaceChildren(...tables.map(table=>uiEl("option",{value:table.kind,text:table.title})));
@@ -88499,8 +88574,20 @@ if(currentId&&!choices.some(([id])=>id===currentId))choices.push([currentId,text
 return choices;
 }
 const projectElectricalNumber = value => value==null?"—":new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2}).format(value);
+const projectElectricalIndex = new WeakMap();
+function projectElectricalMark(project,id){
+if(!project)return null;
+let index = projectElectricalIndex.get(project);
+if(!index){
+index = new Map();
+for(const mark of project.marks)if(!index.has(mark.id))index.set(mark.id,mark);
+projectElectricalIndex.set(project,index);
+}
+return index.get(id)|| null;
+}
 function electricalMarkButton(state,api,markId){
-if(!state.project?.marks.some(m=>m.id===markId&&m.kind!=="comment")||!appAllows("editMarks",state))return null;
+const mark = projectElectricalMark(state.project,markId);
+if(!mark||mark.kind==="comment"||!appAllows("editMarks",state))return null;
 return uiButton(strings.electricalProject.markTitle,{attrs:{"data-mark-electrical":markId},on:{click:()=>openElectricalProject(api,{page:"consumers",markId})}});
 }
 function openElectricalProject(api,options={}){
@@ -88513,7 +88600,7 @@ modal.card.classList.add("routing-calculation-modal","electrical-project-modal")
 modal.card.setAttribute("role","dialog");modal.card.setAttribute("aria-modal","true");modal.card.setAttribute("aria-label",w.title);
 const project=()=>api.getState().project;
 const editable=()=>appAllows("editRouting",api.getState())||appAllows("editMarks",api.getState());
-const markLabel=(p,id)=>{const mark=p.marks.find(m=>m.id===id);return mark?[labelOf(p,id),findType(p,mark.typeId)?.name,findRoom(p,mark.roomId)?.name].filter(Boolean).join(" · "):w.unknown;};
+const markLabel=(p,id)=>{const mark=projectElectricalMark(p,id);return mark?[labelOf(p,id),findType(p,mark.typeId)?.name,findRoom(p,mark.roomId)?.name].filter(Boolean).join(" · "):w.unknown;};
 const nodeLabel=(p,node)=>node.label||[labelOf(p,node.host?.markId||node.data?.markId),strings.routing.nodeKinds[node.kind]].filter(Boolean).join(" · ")||w.unknown;
 const marks=p=>p.marks.filter(m=>m.kind!=="comment");
 const markOptions=p=>[["",w.none],...marks(p).filter(mark=>electricalMarkIsPhysical(p,mark)).map(m=>[m.id,markLabel(p,m.id)])];
@@ -88569,10 +88656,20 @@ const box=uiEl("fieldset",{class:"electrical-consumer-choice"},[uiEl("legend",{t
 filter.placeholder=w.search;filter.setAttribute("aria-label",w.search);
 const checkRows=marks(p).filter(mark=>electricalMarkIsPhysical(p,mark)||selected.has(mark.id)).sort((a,b)=>Number(selected.has(b.id))-Number(selected.has(a.id))).map(mark=>{
 const control=uiEl("input",{type:"checkbox",attrs:{value:mark.id,name:"consumerMarkId"}});control.checked=selected.has(mark.id);
-const row=uiEl("label",{class:"electrical-choice"},[control,uiEl("span",{text:markLabel(p,mark.id)})]);
-choices.append(row);return {row,control,mark};
+const label=markLabel(p,mark.id);
+const row=uiEl("label",{class:"electrical-choice"},[control,uiEl("span",{text:label})]);
+choices.append(row);return {row,control,mark,query:label.toLowerCase()};
 });
-const filterRows=()=>{for(const item of checkRows){const same=item.mark.id===source.value;item.row.hidden=same||!markLabel(p,item.mark.id).toLowerCase().includes(filter.value.trim().toLowerCase());item.control.disabled=same||!editable();if(same)item.control.checked=false;}};
+const filterRows=()=>{
+const query=filter.value.trim().toLowerCase();
+const disabled=!editable();
+for(const item of checkRows){
+const same=item.mark.id===source.value;
+item.row.hidden=same||!item.query.includes(query);
+item.control.disabled=same||disabled;
+if(same)item.control.checked=false;
+}
+};
 filter.addEventListener("input",filterRows);source.addEventListener("change",filterRows);filterRows();box.append(filter,choices);form.append(box);
 const protectionUnit=field(strings.equipmentBoards.protectionUnit,projectElectricalSelect([["",w.none],...(p.equipmentUnits||[]).filter(unit=>unit.kind==="device").map(unit=>[unit.id,unit.label||unit.id])],draft?.protectionUnitId??line?.settings?.protectionUnitId,"protectionUnitId"),form);
 const profiles=(p.routingProfiles||[]).filter(profile=>profile.family==="protection");
@@ -88614,7 +88711,7 @@ card.append(controls);body.append(card);
 }
 }
 function markForm(markId){
-const p=project(),mark=p.marks.find(m=>m.id===markId&&m.kind!=="comment");if(!mark)return render();
+const p=project(),mark=projectElectricalMark(p,markId);if(!mark||mark.kind==="comment")return render();
 header(w.markTitle+" · "+labelOf(p,markId));
 body.append(uiButton(strings.routingTerminals.traceTitle,{attrs:{"data-routing-trace-mark":markId},on:{click:()=>{close();routingTraceDialog(api,{markId});}}}));
 const data=mark.electrical||{},form=uiEl("form",{class:"electrical-project-form",attrs:{"data-electrical-mark-form":markId}}),grid=uiEl("div",{class:"electrical-field-grid"}),err=error(),fields={};
@@ -88691,10 +88788,16 @@ body.append(form);
 function consumers(){
 header(w.consumers);const p=project(),search=input("","markSearch","search");search.placeholder=w.search;search.setAttribute("aria-label",w.search);body.append(search);
 const list=uiEl("div");body.append(list);
-const draw=()=>{list.replaceChildren();for(const mark of marks(p).filter(m=>markLabel(p,m.id).toLowerCase().includes(search.value.trim().toLowerCase()))){
+const rows = marks(p).map(mark => {
+const label = markLabel(p,mark.id);
 const data=electricalPointRow(p,mark.id),row=uiEl("div",{class:"electrical-consumer-row"});
-row.append(uiButton(markLabel(p,mark.id),{class:"ui-btn electrical-consumer-name",attrs:{"data-electrical-consumer":mark.id},on:{click:()=>markForm(mark.id)}}),uiEl("span",{text:text("electricalProject.consumerPower",{value:projectElectricalNumber(data.inputPowerW),status:data.nature==="virtual"?w.natures.virtual:w.statuses[data.loadStatus]||w.unknown})}));list.append(row);
-}};search.addEventListener("input",draw);draw();
+row.append(uiButton(label,{class:"ui-btn electrical-consumer-name",attrs:{"data-electrical-consumer":mark.id},on:{click:()=>markForm(mark.id)}}),uiEl("span",{text:text("electricalProject.consumerPower",{value:projectElectricalNumber(data.inputPowerW),status:data.nature==="virtual"?w.natures.virtual:w.statuses[data.loadStatus]||w.unknown})}));list.append(row);
+return { row,query:label.toLowerCase()};
+});
+search.addEventListener("input",()=> {
+const query = search.value.trim().toLowerCase();
+for(const item of rows)item.row.hidden = !item.query.includes(query);
+});
 }
 function accessForm(nodeId){
 const p=project(),node=p.routingNodes?.find(n=>n.id===nodeId);if(!node)return render();
@@ -88766,7 +88869,10 @@ return[uiButton(label,{on:{click:()=>{if(openEquipmentCheck(api,issue))return;co
 function render(){if(closed)return;if(page==="consumers")consumers();else if(page==="nodes")nodes();else if(page==="io")io();else if(page==="checks")checks();else groups();}
 const projectId=project().id;
 unsubscribe=api.subscribe(()=>{if(!closed&&project()?.id!==projectId)close();});
-render();if(options.markId)markForm(options.markId);if(options.nodeId)accessForm(options.nodeId);if(options.lineId)groupForm(options.lineId);
+if(options.markId)markForm(options.markId);
+else if(options.nodeId)accessForm(options.nodeId);
+else if(options.lineId)groupForm(options.lineId);
+else render();
 }
 
 function placementSummary(project,placement){
@@ -89282,7 +89388,7 @@ class:"ui-btn file__download",label:strings.workflowUi.save,
 title:strings.file.saveHint,
 on:{ click:()=> saveToFile()},
 });
-const saveLinkItem = uiIconButton("link",{
+const saveLinkItem = uiIconButton("share",{
 label:strings.workflowUi.share,
 title:strings.file.saveLinkHint,
 on:{ click:()=> { if(!saveLinkItem.disabled)exportLinkDialog(api);} },
@@ -92351,6 +92457,18 @@ onCancel:()=> resolve(false),
 });
 });
 }
+function marksSelectionChanges(before,after,docked){
+const changes =[];
+for(const id of new Set([...before,...after])){
+const current = after.has(id);
+const open = !docked && current && after.size === 1;
+const wasOpen = !docked && before.has(id)&& before.size === 1;
+if(before.has(id)!== current || wasOpen !== open){
+changes.push({ id,current,open,rebuild:wasOpen !== open });
+}
+}
+return changes;
+}
 function mountMarksPanel(host,api){
 const { getState,setState,notify } = api;
 const filters = filtersBox(api);
@@ -93040,23 +93158,8 @@ filtersCollapsed = !filtersCollapsed;
 setSetting(MARKS_FILTERS_SETTING,filtersCollapsed);
 render();
 }
-function render(){
-pending = false;
-const state = getState();
-const context = workspaceContext(state);
-const docked = Boolean(inspector)&& context.kind !== "hidden";
-if(inspector)inspector.replaceChildren();
-host.hidden = !appAllows("markList",state);
-host.classList.toggle("is-docked",docked);
-syncCompact(state);
-if(!state.project || !state.schemeId){
-syncFilters(state,0,0);
-const empty = appAllows("editHints",state)
-?[uiEl("p",{ class:"panel__empty",text:strings.panels.canvasEmpty })]
-:[];
-list.replaceChildren(...empty);
-return;
-}
+let rendered = null;
+function fillRows(state,selected,docked){
 const rows = filtersMarkRows(state.project,state.schemeId,state.filter);
 const total = marksSchemeTotal(state.project,state.schemeId);
 syncFilters(state,rows.length,total);
@@ -93073,23 +93176,62 @@ text:total > 0
 :strings.panels.marksEmpty,
 }),
 );
-return;
+return null;
 }
-const selected = new Set(state.selectedMarkIds);
 const repeats = new Map();
 for(const item of repeatedNumbers(state.project)){
 for(const markId of item.markIds)repeats.set(markId,item.count);
 }
 const controllers = marksControllerIndex(state.project);
-list.replaceChildren(
-...rows.map((row)=> {
-const node = markRow(state,row,!docked && selected.size === 1 && selected.has(row.mark.id),repeats,controllers);
-node.classList.toggle("is-current",selected.has(row.mark.id));
-return node;
-}),
-);
+const entries = new Map();
+for(const row of rows){
+const current = selected.has(row.mark.id);
+const node = markRow(state,row,!docked && selected.size === 1 && current,repeats,controllers);
+node.classList.toggle("is-current",current);
+entries.set(row.mark.id,{ row,node });
+}
+list.replaceChildren(...Array.from(entries.values(),(entry)=> entry.node));
+return { entries,selected,repeats,controllers,docked };
+}
+function render(selectionOnly = false){
+pending = false;
+const state = getState();
+const context = workspaceContext(state);
+const docked = Boolean(inspector)&& context.kind !== "hidden";
+if(inspector)inspector.replaceChildren();
+host.hidden = !appAllows("markList",state);
+host.classList.toggle("is-docked",docked);
+syncCompact(state);
+if(!state.project || !state.schemeId){
+rendered = null;
+syncFilters(state,0,0);
+const empty = appAllows("editHints",state)
+?[uiEl("p",{ class:"panel__empty",text:strings.panels.canvasEmpty })]
+:[];
+list.replaceChildren(...empty);
+return;
+}
+const selected = new Set(state.selectedMarkIds);
+if(selectionOnly && rendered && rendered.docked === docked){
+const { entries,repeats,controllers } = rendered;
+for(const change of marksSelectionChanges(rendered.selected,selected,docked)){
+const entry = entries.get(change.id);
+if(!entry)continue;
+if(change.rebuild){
+const next = markRow(state,entry.row,change.open,repeats,controllers);
+entry.node.replaceWith(next);
+entry.node = next;
+}
+entry.node.classList.toggle("is-current",change.current);
+}
+rendered.selected = selected;
+} else {
+rendered = fillRows(state,selected,docked);
+}
+if(!rendered)return;
+const { entries,repeats,controllers } = rendered;
 if(docked && context.kind === "mark"){
-const row = rows.find((entry)=> entry.mark.id === context.ids[0]);
+const row = entries.get(context.ids[0])?.row;
 if(row){
 inspector.append(markRow(state,row,true,repeats,controllers,{ grouped:true }));
 const identity = document.getElementById("mark-window-identity");
@@ -93098,7 +93240,7 @@ if(identity && head)identity.replaceChildren(head);
 }
 }
 const selection = state.selectedMarkIds.join(",");
-const current = list.querySelector(".mark-row.is-current");
+const current = selected.size === 1 ? entries.get(state.selectedMarkIds[0])?.node:selected.size ? list.querySelector(".mark-row.is-current"):null;
 const shown = { selection,box:current ? marksRowBox(current):null };
 const need = marksScrollNeed({ selection:shownSelection,box:shownBox },shown);
 const align =
@@ -93121,23 +93263,14 @@ if(!typing())render();
 host.addEventListener("focusout",flushMarkFields);
 if(inspector)inspector.addEventListener("focusout",flushMarkFields);
 api.subscribe((state,changed)=> {
-if(
-!(
-"project" in changed ||
-"schemeId" in changed ||
-"filter" in changed ||
-"selectedMarkIds" in changed ||
-"layout" in changed ||
-"screen" in changed
-)
-){
-return;
-}
+const rebuild = "project" in changed || "schemeId" in changed || "filter" in changed ||
+"layout" in changed || "screen" in changed;
+if(!rebuild && !("selectedMarkIds" in changed))return;
 if(typing()){
 pending = true;
 return;
 }
-render();
+render(!rebuild && !pending);
 });
 render();
 Promise.resolve(getSetting(MARKS_FILTERS_SETTING))
@@ -94092,7 +94225,7 @@ let previousId = null;
 let opening = 0;
 let otherTabs;
 try {
-otherTabs = new BroadcastChannel("scheme-markup-projects");
+otherTabs = new window.BroadcastChannel("scheme-markup-projects");
 otherTabs.onmessage =({ data })=> {
 if(data?.id === getState().project?.id)notify(strings.storage.changedElsewhere,"info");
 refreshList();
@@ -114569,7 +114702,9 @@ const { getState,setState,subscribe } = api;
 let model = warningsModel(null);
 const checks = createProjectCheckSession();
 let open = false;
-let routingCheckPending = null,routingNotice = "",routingIssuesAvailable = false;
+let routingCheckPending = null;
+let routingNotice = "";
+let routingIssuesAvailable = false;
 let reportStatesCache = { project:null,reports:null,states:null };
 const expanded = new Set();
 let pending = null;

@@ -178,6 +178,7 @@
     // «Объёмом» он не связан ничем — того ещё нет на странице.
     var MODELS = ({{loadingModels}})();
 
+    var ctx = canvas && canvas.getContext ? canvas.getContext("2d") : null;
     var LIGHT = [0.35, 0.8, -0.48];
     var MODEL_SECONDS = 3.2;
     function paintModel() {
