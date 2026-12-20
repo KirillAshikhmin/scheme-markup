@@ -8,6 +8,7 @@
 // (панель показывает строку и советует выгрузить проект в файл) и продолжает
 // работать. Данные сеанса живут в памяти в любом случае.
 
+import { text } from "./strings.js";
 import { usedImageIds } from "./model.js";
 
 export const STORE_DB_NAME = "scheme-markup";
@@ -60,6 +61,9 @@ export function storeUse(kind) {
   storeReported = false;
   storeWriteReported = false;
   // Память сеанса принадлежала прежнему пространству: её записи в новое не едут.
+  for (const id of projectPending.keys()) cancelProjectSave(id);
+  projectVersions.clear();
+  conflictCopies.clear();
   storeMemory.projects.clear();
   storeMemory.images.clear();
   storeMemory.settings.clear();
@@ -204,7 +208,7 @@ async function runTransaction(name, mode, action) {
       };
       tx.onerror = () => reject(tx.error || new Error("indexeddb-failed"));
       tx.onabort = () => reject(tx.error || new Error("indexeddb-aborted"));
-      Promise.resolve(action(tx.objectStore(name)))
+      Promise.resolve(action(tx.objectStore(Array.isArray(name) ? name[0] : name), tx))
         .then((value) => {
           result = value;
         })
@@ -262,32 +266,132 @@ function summaryOf(project) {
   };
 }
 
+// Редакция принадлежит записи IndexedDB, не JSON проекта. Старые записи
+// без редакции сравниваем целиком до их первой успешной записи.
+const projectVersions = new Map();
+const savedVersions = new WeakMap();
+const projectPending = new Map();
+const projectWrites = new Map();
+const conflictCopies = new Map();
+function projectVersion(row) {
+  return row ? row.__storeRevision || JSON.stringify(row) : null;
+}
+
+function rememberProject(project, revision) {
+  projectVersions.set(project.id,revision);
+  savedVersions.set(project,revision);
+}
+
+export function projectStored(project) {
+  return !!project && savedVersions.has(project) && savedVersions.get(project) === projectVersions.get(project.id);
+}
+
+export function cancelProjectSave(id) {
+  const item = projectPending.get(id);
+  if (item) clearTimeout(item.timer);
+  projectPending.delete(id);
+}
+
+export function scheduleProjectSave(project, done, delay = 400) {
+  cancelProjectSave(project.id);
+  if (projectStored(project) && !projectWrites.has(project.id)) return;
+  const timer = setTimeout(() => flushProjectSave(project.id),delay);
+  projectPending.set(project.id,{timer,project,done});
+}
+
+export function flushProjectSave(id) {
+  if (!id) return Promise.all([...new Set([...projectPending.keys(), ...projectWrites.keys()])].map(flushProjectSave));
+  const pending = projectPending.get(id);
+  if (!pending) return projectWrites.get(id) || Promise.resolve();
+  cancelProjectSave(id);
+  const saving = saveProject(pending.project);
+  saving.then(result => pending.done?.(result,pending.project));
+  return saving;
+}
+
+export function projectSavePending() {
+  return projectPending.size > 0 || projectWrites.size > 0;
+}
+
 export async function loadProject(id) {
   if (!id) return null;
+  await flushProjectSave(id);
   if (storeMemory.projects.has(id)) return storeMemory.projects.get(id);
-  const read = await runTransaction(STORE_NAMES.projects, "readonly", (store) => idbRequest(store.get(id)));
-  return read.ok && read.result ? read.result : null;
+  const read = await runTransaction(STORE_NAMES.projects, "readonly", store => idbRequest(store.get(id)));
+  if (!read.ok || !read.result) return null;
+  const {__storeRevision, ...project} = read.result;
+  conflictCopies.delete(id);
+  rememberProject(project,projectVersion(read.result));
+  return project;
 }
 
-// Отказ записи не теряет работу: документ остаётся в памяти сеанса, а панель
-// получает повод предложить выгрузку в файл.
-export async function saveProject(project) {
-  if (!project || !project.id) return { ok: false };
-  const written = await runTransaction(STORE_NAMES.projects, "readwrite", (store) =>
-    idbRequest(store.put(project)),
-  );
-  if (written.ok) {
-    storeMemory.projects.delete(project.id);
-    return { ok: true, mode: "idb" };
-  }
-  storeMemory.projects.set(project.id, project);
-  return { ok: false, mode: "memory", error: written.error || null };
+// Записи одного документа идут последовательно даже при медленном диске.
+// Сравнение и запись выполняются внутри одной транзакции на обе коллекции.
+function serializeProjectWrite(id, action) {
+  const next = (projectWrites.get(id) || Promise.resolve()).then(action);
+  projectWrites.set(id,next);
+  return next.finally(() => {
+    if (projectWrites.get(id) === next) projectWrites.delete(id);
+  });
 }
 
-export async function deleteProject(id) {
-  storeMemory.projects.delete(id);
-  const removed = await runTransaction(STORE_NAMES.projects, "readwrite", (store) => idbRequest(store.delete(id)));
-  return { ok: removed.ok || storeModeValue === "memory" };
+export function saveProject(project, options = {}) {
+  if (!project?.id) return Promise.resolve({ok:false});
+  const id = project.id;
+  cancelProjectSave(id);
+  return serializeProjectWrite(id, async () => {
+    const revision = newStoreId();
+    let target = project;
+    const pendingImages = [];
+    const written = await runTransaction([STORE_NAMES.projects,STORE_NAMES.images],"readwrite",async (store,tx) => {
+      const current = await idbRequest(store.get(id));
+      if (projectVersion(current) !== (projectVersions.get(id) ?? null)) {
+        if (options.replace) return {refused:true};
+        // Конкурирующая вкладка может даже удалить исходный объект.
+        // Копия получает свой ключ, чтобы общая папка не слила её обратно.
+        const fork = conflictCopies.get(id) || {id:newStoreId(),key:newStoreId()};
+        target = {...project,...fork,name:text("storage.conflictName",{name:project.name})};
+      }
+      const images = tx.objectStore(STORE_NAMES.images);
+      for (const imageId of usedImageIds(target)) {
+        const image = storeMemory.images.get(imageId);
+        if (image) {
+          await idbRequest(images.put({id:imageId,...image,type:image.blob.type,size:image.blob.size}));
+          pendingImages.push(imageId);
+        } else if (await idbRequest(images.getKey(imageId)) === undefined) {
+          throw new Error("missing-project-image");
+        }
+      }
+      await idbRequest(store.put({...target,__storeRevision:revision}));
+      return {id:target.id};
+    });
+    if (written.ok && written.result?.refused) return {ok:false,conflict:true};
+    if (written.ok) {
+      for (const imageId of pendingImages) storeMemory.images.delete(imageId);
+      storeMemory.projects.delete(id);
+      rememberProject(target,revision);
+      if (target !== project) conflictCopies.set(id,{id:target.id,key:target.key});
+      return {ok:true,mode:"idb",project:target,conflict:target !== project};
+    }
+    // Не затеняем прежнюю запись неудавшейся заменой.
+    if (!options.replace || storeModeValue === "memory") storeMemory.projects.set(id,project);
+    return {ok:false,mode:"memory",error:written.error || null};
+  });
+}
+
+export function deleteProject(id) {
+  cancelProjectSave(id);
+  return serializeProjectWrite(id,async () => {
+    const removed = await runTransaction(STORE_NAMES.projects,"readwrite",async store => {
+      const row = await idbRequest(store.get(id));
+      if (projectVersion(row) !== (projectVersions.get(id) ?? null)) return false;
+      await idbRequest(store.delete(id));
+      return true;
+    });
+    const ok = removed.ok ? removed.result : storeModeValue === "memory";
+    if (ok) { storeMemory.projects.delete(id); projectVersions.delete(id); conflictCopies.delete(id); }
+    return {ok,conflict:removed.ok && !removed.result};
+  });
 }
 
 // ——— изображения ——————————————————————————————————————————————————————
@@ -353,10 +457,8 @@ export function orphanImageIds(projects, images, options = {}) {
 async function allProjectDocs() {
   const read = await runTransaction(STORE_NAMES.projects, "readonly", (store) => idbRequest(store.getAll()));
   if (!read.ok && storeModeValue === "idb") return null;
-  const docs = new Map();
-  for (const doc of read.result || []) docs.set(doc.id, doc);
-  for (const doc of storeMemory.projects.values()) docs.set(doc.id, doc);
-  return [...docs.values()];
+  // При отказе записи обе версии могут ссылаться на разные подложки.
+  return [...(read.result || []),...storeMemory.projects.values()];
 }
 
 // Записи, а не одни ключи: возраст картинки решает, можно ли её трогать.

@@ -12,7 +12,7 @@ import { mountProjectFileDrop } from "./projectFileDrop.js";
 import { LAST_PROJECT_KEY, appAllows, panelApi } from "../app.js";
 import { schemesInOrder } from "../model.js";
 import { unpackProject } from "../projectFile.js";
-import { deleteImage, putImage, saveProject, setSetting } from "../store.js";
+import { flushProjectSave, putImage, saveProject, setSetting, storeMode } from "../store.js";
 import { exportDownload } from "../exporter.js";
 import { exportLinkAvailability, exportLinkDialog } from "./export.js";
 import { clearHistory } from "../history.js";
@@ -20,7 +20,7 @@ import { strings, text } from "../strings.js";
 import { uiButton, uiButtonLabel, uiConfirm, uiDialogDepth, uiEl, uiIcon, uiIconButton, uiIconLabelButton, uiModal } from "./ui.js";
 import {
   adoptLoadedProject,
-  autosaveAdoptFolder,
+  autosaveAdoptFolder, autosaveCancel,
   autosaveAgoText,
   autosaveDropBase,
   autosaveFlush,
@@ -310,31 +310,38 @@ function mountFilePanel(host, api) {
         currentId: current ? current.id : null,
         imageIds,
       });
-      await saveProject(adopted.project);
-      await setSetting(LAST_PROJECT_KEY, adopted.project.id);
-
-      const schemes = schemesInOrder(adopted.project);
-      setState({
-        project: adopted.project,
-        schemeId: schemes.length > 0 ? schemes[0].id : null,
-        selectedMarkIds: [],
-        activeTypeId: null,
-      });
-      // Объект только что пришёл из файла — он и есть копия файла,
-      // и отметка выгрузки принадлежит уже новому идентификатору.
-      await autosaveNoteExport(adopted.project.id);
-      markSaved(adopted.project);
-      // Заменённый объект унёс с собой свои планы: картинки под старыми
-      // идентификаторами больше никому не нужны.
-      if (mode === "replace" && current) {
-        for (const scheme of current.schemes || []) {
-          if (scheme.imageId) await deleteImage(scheme.imageId);
-        }
-        // Номер объекта остался прежним, а содержимое — чужое: прежний
-        // снимок-предок к нему отношения не имеет (таск 287). Новый поднимет
-        // первая же запись в папку.
+      const replacing = mode === "replace" && current;
+      if (replacing) {
+        await flushProjectSave(current.id);
+        if (getState().project !== current) throw new Error(strings.storage.changed);
+      }
+      const saved = await saveProject(adopted.project,{replace:!!replacing});
+      if (saved.conflict) throw new Error(strings.storage.conflictRefused);
+      if (!saved.ok && storeMode() !== "memory") throw new Error(strings.storage.writeFailed);
+      if (replacing) {
+        autosaveCancel(current.id);
+        autosaveResetSync();
+        fileAdoptedKey = null;
         await autosaveDropBase(current.id);
       }
+      await setSetting(LAST_PROJECT_KEY, adopted.project.id);
+      const schemes = schemesInOrder(adopted.project);
+      // Старая история не должна пережить замену с тем же id.
+      clearHistory();
+      setState({
+        project: adopted.project,
+        documentEpoch: getState().documentEpoch + 1,
+        schemeId: schemes[0]?.id ?? null,
+        selectedMarkIds: [], selectedWallId:null, selectedOutlineId:null, routingSelection:null,
+        activeTypeId: null,
+      });
+      if (!saved.ok) {
+        setState({dirty:true});
+        notify(strings.storage.memory,"error");
+        return;
+      }
+      await autosaveNoteExport(adopted.project.id);
+      markSaved(adopted.project);
       notify(text("file.loaded", { name: adopted.project.name }), "success");
     } catch (error) {
       notify((error && error.message) || strings.errors.notAProject, "error");
@@ -443,6 +450,7 @@ function mountFilePanel(host, api) {
   // Об отказавшей записи говорим один раз — правок много, а беда одна.
   function onFolderWritten(result) {
     if (result && result.epoch != null && result.epoch !== autosaveStatus().epoch) return;
+    if (result?.ok && result.project?.id !== getState().project?.id) return;
     if (result && result.ok) {
       fileFailReported = false;
       if (result.project) {
@@ -640,7 +648,7 @@ function mountFilePanel(host, api) {
   // только свою половину.
   function applyExternal(result) {
     const state = getState();
-    if (!result || !result.project || !state.project) return;
+    if (!result || !result.project || !state.project || result.source !== state.project) return false;
     // Пока читали папку, объект могли переключить — тогда это не его правка.
     // Слияние не применено, а файл напарника уже записан предком для
     // следующего спора с ним (таск 287) — и это неверно: предком его делает
@@ -656,7 +664,7 @@ function mountFilePanel(host, api) {
     // ни отчёта, ни обрыва истории, ни строки «приехали правки: 0».
     if (result.quiet) {
       setState({ project: result.project, dirty: true });
-      autosaveSchedule(result.project, { onDone: onFolderWritten });
+      autosaveSchedule(result.project, { onDone: onFolderWritten, beforeWrite: flushProjectSave });
       renderStatus();
       return;
     }
@@ -669,7 +677,7 @@ function mountFilePanel(host, api) {
     const loud = result.counts.conflicts > 0 || result.doubled.length > 0;
     notify(loud ? strings.merge.toastConflicts : text("merge.toast", result.counts), loud ? "error" : "info");
     if (loud || result.counts.renumbered > 0) mergeReport(result);
-    autosaveSchedule(result.project, { onDone: onFolderWritten });
+    autosaveSchedule(result.project, { onDone: onFolderWritten, beforeWrite: flushProjectSave });
     renderStatus();
   }
 
@@ -784,7 +792,7 @@ function mountFilePanel(host, api) {
       });
       // Пока папка выбрана, «несохранённого» состояния почти не бывает:
       // запись уходит сама, с задержкой и по одной за раз.
-      autosaveSchedule(state.project, { onDone: onFolderWritten });
+      autosaveSchedule(state.project, { onDone: onFolderWritten, beforeWrite: flushProjectSave });
     }
     renderStatus();
   });
@@ -806,7 +814,7 @@ function mountFilePanel(host, api) {
   // дослать отложенную запись можно по-настоящему: обработчик закрытия уже
   // ничего не дождётся.
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden && autosavePendingWrite()) autosaveFlush({ onDone: onFolderWritten });
+    if (document.hidden && autosavePendingWrite()) autosaveFlush({ onDone: onFolderWritten, beforeWrite: flushProjectSave });
   });
 
   // Работа, которой нет ни в папке, ни в файле, не должна уезжать молча.
@@ -815,7 +823,7 @@ function mountFilePanel(host, api) {
   // поэтому, пока запись не легла, вопрос задаётся и при выбранной папке.
   window.addEventListener("beforeunload", (event) => {
     const waiting = autosavePendingWrite();
-    if (waiting) autosaveFlush({ onDone: onFolderWritten });
+    if (waiting) autosaveFlush({ onDone: onFolderWritten, beforeWrite: flushProjectSave });
     if (!getState().dirty) return;
     if (autosaveReady() && !waiting) return;
     event.preventDefault();

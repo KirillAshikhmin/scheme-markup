@@ -76,7 +76,10 @@ let autosaveExports = null;
 let autosaveStaleKept = null;
 let autosaveTimer = null;
 let autosaveRunning = false;
-let autosavePending = null;
+const autosavePending = new Map();
+const autosaveGeneration = new Map();
+let watchGeneration = 0;
+const basesByProject = new Map();
 let autosaveLastError = null;
 let autosaveVerified = null;
 // Последний снимок, который мы отдали в папку: общий предок для слияния.
@@ -90,7 +93,7 @@ let autosaveFileBases = new Map();
 // Время записи нашего снимка в папку. Всё, что старше, мы уже учли — и это
 // же защита от «протухшего» файла соседа: попади он в слияние, откатил бы нашу
 // работу. Свои снимки отсекаются раньше и по имени (`autosaveOwnSnapshot`).
-let autosaveSyncSince = 0;
+const autosaveSyncSince = new Map();
 // Что мы уже прочитали из папки: имя файла -> время его записи. Общая
 // отметка времени тут не годится — в папке пишут трое, и файл второго,
 // прочитанный после файла третьего, иначе остался бы незамеченным.
@@ -385,6 +388,9 @@ export async function autosaveRestore() {
     handle = null;
   }
   autosaveFolderEpoch += 1;
+  autosavePending.clear();
+  clearTimeout(autosaveTimer);
+  autosaveTimer = null;
   autosaveRunning = false;
   if (!handle || typeof handle.getFileHandle !== "function") {
     autosaveHandle = null;
@@ -402,6 +408,9 @@ export async function autosavePickFolder() {
   if (!autosaveSupported()) return autosaveStatus();
   const handle = await window.showDirectoryPicker({ id: "scheme-markup", mode: "readwrite" });
   autosaveFolderEpoch += 1;
+  autosavePending.clear();
+  clearTimeout(autosaveTimer);
+  autosaveTimer = null;
   autosaveRunning = false;
   autosaveHandle = handle;
   autosavePermission = await autosaveQueryPermission(handle);
@@ -427,6 +436,9 @@ export async function autosaveGrant() {
 
 export async function autosaveForget() {
   autosaveFolderEpoch += 1;
+  autosavePending.clear();
+  clearTimeout(autosaveTimer);
+  autosaveTimer = null;
   autosaveRunning = false;
   autosaveHandle = null;
   autosavePermission = "none";
@@ -434,11 +446,6 @@ export async function autosaveForget() {
   autosaveResetVerify();
   autosaveResetSync();
   autosaveStopWatch();
-  if (autosaveTimer) {
-    clearTimeout(autosaveTimer);
-    autosaveTimer = null;
-  }
-  autosavePending = null;
   await setSetting(AUTOSAVE_FOLDER_KEY, null);
   autosaveAnnounce();
   return autosaveStatus();
@@ -451,7 +458,8 @@ export async function autosaveWrite(project, options = {}) {
   if (!autosaveReady()) return { ok: false, reason: "noFolder" };
   const folderHandle = autosaveHandle;
   const epoch = autosaveFolderEpoch;
-  const current = () => epoch === autosaveFolderEpoch;
+  const generation = autosaveGeneration.get(project.id);
+  const current = () => epoch === autosaveFolderEpoch && generation === autosaveGeneration.get(project.id);
   const stale = () => ({ ok: false, reason: "folderChanged", epoch });
   autosaveRunning = true;
   autosaveAnnounce();
@@ -494,10 +502,10 @@ export async function autosaveWrite(project, options = {}) {
     if (typeof fileHandle.getFile === "function") {
       const stamp = await fileHandle.getFile();
       if (!current()) return stale();
-      autosaveSyncSince = Math.max(autosaveSyncSince, stamp.lastModified || 0);
-      autosaveSeen.set(name, stamp.lastModified || 0);
+      autosaveSyncSince.set(project.id, Math.max(autosaveSyncSince.get(project.id) || 0, stamp.lastModified || 0));
+      autosaveSeen.set(autosaveFileBaseKey(project,name), stamp.lastModified || 0);
     } else {
-      autosaveSyncSince = Math.max(autosaveSyncSince, date.getTime());
+      autosaveSyncSince.set(project.id, Math.max(autosaveSyncSince.get(project.id) || 0, date.getTime()));
     }
     const at = await autosaveNoteExport(project.id, options.at);
     // Объект возвращается вместе с результатом: пока шла запись, пользователь
@@ -512,44 +520,53 @@ export async function autosaveWrite(project, options = {}) {
     autosaveLastError = error;
     return { ok: false, error, epoch };
   } finally {
-    if (current()) {
+    if (epoch === autosaveFolderEpoch) {
       autosaveRunning = false;
+      if (autosavePending.size && !autosaveTimer) armFolderSave(0);
       autosaveAnnounce();
     }
   }
 }
 
-// Правки идут пачками: пишем не чаще, чем раз в AUTOSAVE_DELAY_MS, и никогда
-// двумя записями сразу — правка, пришедшая во время записи, ждёт её конца.
+// Повторная правка заменяет только ожидающий снимок того же объекта.
+// Каждый снимок помнит собственный обработчик подтверждения записи.
+function armFolderSave(delay) {
+  clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(() => autosaveFlush(), delay);
+}
+
+export function autosaveCancel(id) {
+  autosaveGeneration.set(id,(autosaveGeneration.get(id) || 0) + 1);
+  autosavePending.delete(id);
+  if (!autosavePending.size) { clearTimeout(autosaveTimer); autosaveTimer = null; }
+}
+
 export function autosaveSchedule(project, options = {}) {
   if (!autosaveReady() || !project) return false;
-  autosavePending = project;
-  if (autosaveTimer) clearTimeout(autosaveTimer);
-  autosaveTimer = setTimeout(() => {
-    autosaveTimer = null;
-    autosaveFlush(options);
-  }, typeof options.delay === "number" ? options.delay : AUTOSAVE_DELAY_MS);
+  autosavePending.set(project.id, {project,options});
+  armFolderSave(autosavePending.size > 1 ? 0 : options.delay ?? AUTOSAVE_DELAY_MS);
   return true;
 }
 
-// Есть ли незаписанная правка: отложенная, ожидающая очереди или та, что
-// пишется прямо сейчас. Вкладка спрашивает об этом перед закрытием.
 export function autosavePendingWrite() {
-  return Boolean(autosaveTimer || autosavePending || autosaveRunning);
+  return autosavePending.size > 0 || autosaveRunning;
 }
 
 export async function autosaveFlush(options = {}) {
-  if (autosaveTimer) {
-    clearTimeout(autosaveTimer);
-    autosaveTimer = null;
+  clearTimeout(autosaveTimer);
+  autosaveTimer = null;
+  let result = {ok:false,reason:"idle"};
+  const epoch = autosaveFolderEpoch;
+  for (const id of [...autosavePending.keys()]) {
+    if (autosaveRunning || epoch !== autosaveFolderEpoch) break;
+    const item = autosavePending.get(id);
+    if (!item) continue;
+    if (item.options.beforeWrite) await item.options.beforeWrite(id);
+    if (autosaveRunning || autosavePending.get(id) !== item) continue;
+    autosavePending.delete(id);
+    result = await autosaveWrite(item.project, {...item.options,...options});
+    (item.options.onDone || options.onDone)?.(result);
   }
-  if (autosaveRunning || !autosavePending) return { ok: false, reason: "idle" };
-  const project = autosavePending;
-  autosavePending = null;
-  const result = await autosaveWrite(project, options);
-  if (typeof options.onDone === "function") options.onDone(result);
-  // Пока писали, могла прийти новая правка — её запись ставим в очередь.
-  if (autosavePending) autosaveSchedule(autosavePending, options);
   return result;
 }
 
@@ -583,6 +600,7 @@ function autosaveFolderName() {
  */
 async function autosaveKeepBase(project) {
   autosaveBase = project || null;
+  if (project) basesByProject.set(project.id,project);
   if (!project || !project.id) return;
   try {
     await setSetting(autosaveBaseKey(project.id), {
@@ -648,7 +666,7 @@ function autosaveFileBaseKey(project, name) {
  * читали, и предком остаётся наш снимок — со всеми его догадками.
  */
 function autosaveFileBase(project, name) {
-  return autosaveFileBases.get(autosaveFileBaseKey(project, name)) || autosaveBase;
+  return autosaveFileBases.get(autosaveFileBaseKey(project, name)) || basesByProject.get(project.id) || null;
 }
 
 function autosaveKeepFileBase(project, name, loaded) {
@@ -664,6 +682,8 @@ function autosaveKeepFileBase(project, name, loaded) {
 export async function autosaveDropBase(projectId) {
   if (!projectId) return;
   if (autosaveBase && autosaveBase.id === projectId) autosaveBase = null;
+  basesByProject.delete(projectId);
+  autosaveSyncSince.delete(projectId);
   try {
     await setSetting(autosaveBaseKey(projectId), null);
   } catch (error) {
@@ -678,7 +698,8 @@ export async function autosaveDropBase(projectId) {
 export function autosaveResetSync() {
   autosaveBase = null;
   autosaveFileBases = new Map();
-  autosaveSyncSince = 0;
+  autosaveSyncSince.clear();
+  basesByProject.clear();
   autosaveSeen = new Map();
 }
 
@@ -772,26 +793,22 @@ export async function autosaveAdoptFolder(project) {
   await autosaveMemberId();
   // Предок чужого объекта предком не бывает: объект переключили — прежний
   // снимок к этому спору отношения не имеет.
-  if (autosaveBase && autosaveBase.id !== project.id) autosaveBase = null;
-  // Предок из хранилища — первым (таск 287): это наш же снимок, только лежит
-  // рядом с объектом, а не внутри архива, и читать его дешевле, чем
-  // распаковывать мегабайтный zip. Распаковка осталась запасным ходом — для
-  // папки, в которую этот браузер ещё не писал.
-  if (!autosaveBase) autosaveBase = await autosaveStoredBase(project);
+  const epoch = autosaveFolderEpoch;
+  const generation = autosaveGeneration.get(project.id);
+  const valid = () => epoch === autosaveFolderEpoch && generation === autosaveGeneration.get(project.id);
+  const saved = basesByProject.get(project.id) || await autosaveStoredBase(project);
   const own = await autosaveOwnEntries(project);
-  // Своего файла в папке нет вовсе — но предок мог сохраниться: файл унесла
-  // синхронизация или его удалили руками. Прежних файлов этого объекта тогда
-  // тем более нет, и говорить о них нечего.
-  if (own.length === 0) {
-    return autosaveBase ? { base: autosaveBase, name: null, at: 0, stale: [] } : null;
-  }
+  if (!valid()) return null;
+  let base = basesByProject.get(project.id) || saved;
+  if (base) basesByProject.set(project.id,base);
+  autosaveBase = base;
+  if (own.length === 0) return base ? { base, name:null, at:0, stale:[] } : null;
   const current = autosaveSnapshotName(project);
-  let base = autosaveBase;
   let from = null;
   // Что открыли по дороге — сверке пригодится, второй раз файл не читаем.
   const read = new Map();
   for (const item of own) {
-    if (autosaveBase) break;
+    if (base) break;
     let loaded = null;
     try {
       loaded = await unpackProject(await item.entry.getFile());
@@ -799,15 +816,17 @@ export async function autosaveAdoptFolder(project) {
       // Битый снимок — не повод ломать сеанс: просто не с чего брать предка.
       continue;
     }
+    if (!valid()) return null;
     read.set(item.name, loaded);
     if (!autosaveOwnArchive(project, loaded)) continue;
-    base = loaded.project;
+    base = basesByProject.get(project.id) || loaded.project;
     from = item;
     autosaveBase = base;
+    basesByProject.set(project.id,base);
   }
   // Свои файлы в слияние не идут ни при каком времени записи, но отметка
   // всё равно ставится: опрос не станет перечитывать их зря.
-  for (const item of own) autosaveSeen.set(item.name, item.at);
+  for (const item of own) autosaveSeen.set(autosaveFileBaseKey(project,item.name), item.at);
   // Прежние файлы ведут к кнопке «Удалить», поэтому каждый открыт и сверен по
   // объекту внутри. Обычно их нет вовсе, и лишнего чтения не случается.
   const rest = own.filter((item) => item.name !== current);
@@ -854,7 +873,7 @@ export async function autosaveRemoveSnapshots(project, names) {
     }
     try {
       await autosaveHandle.removeEntry(item.name);
-      autosaveSeen.delete(item.name);
+      autosaveSeen.delete(autosaveFileBaseKey(project,item.name));
       result.removed.push(item.name);
     } catch (error) {
       autosaveLastError = error;
@@ -888,12 +907,17 @@ async function autosaveAdoptImages(project, images) {
  */
 export async function autosaveScanExternal(project, options = {}) {
   if (!project || !autosaveReady() || autosaveRunning || autosaveWatchBusy) return null;
+  const epoch = autosaveFolderEpoch;
+  const generation = autosaveGeneration.get(project.id);
+  const liveProject = () => options.getProject ? options.getProject() : project;
+  const active = () => epoch === autosaveFolderEpoch && generation === autosaveGeneration.get(project.id)
+    && liveProject()?.id === project.id && (!options.active || options.active());
   autosaveWatchBusy = true;
   try {
     // Кто мы — до первого решения «своё или чужое»: без участника свой же
     // снимок выглядел бы чужим и поехал бы в слияние.
     await autosaveMemberId();
-    const since = typeof options.since === "number" ? options.since : autosaveSyncSince;
+    const since = typeof options.since === "number" ? options.since : autosaveSyncSince.get(project.id) || 0;
     for (const entry of await autosaveFolderEntries()) {
       // Свой снимок — и сегодняшний, и оставшийся от прежних дней или от
       // прежнего имени объекта. Это не чужая работа, а наша же вчерашняя:
@@ -906,9 +930,10 @@ export async function autosaveScanExternal(project, options = {}) {
       // Файл, который мы уже читали, интересен только если его переписали;
       // незнакомый — только если он новее нашего снимка. Второе и есть защита
       // от протухшего файла: всё, что старше, мы либо писали сами, либо учли.
-      const seenAt = autosaveSeen.get(entry.name);
+      const seenKey = autosaveFileBaseKey(project,entry.name);
+      const seenAt = autosaveSeen.get(seenKey);
       if (seenAt !== undefined ? at <= seenAt : at <= since) continue;
-      autosaveSeen.set(entry.name, at);
+
       let loaded = null;
       try {
         loaded = await unpackProject(file);
@@ -923,14 +948,21 @@ export async function autosaveScanExternal(project, options = {}) {
       // какого из наших объектов файл писан: раз писали мы — не чужая работа.
       if (autosaveWroteArchive(project, loaded, autosaveMember)) continue;
       if (!areRelatedProjects(project, loaded.project)) continue;
-      const merged = mergeProjects(project, loaded.project, autosaveFileBase(project, entry.name));
-      // Прочитанный файл напарника — предок для следующего спора с **ним**
-      // (таск 287). Ставится и тогда, когда слияние ничего не изменило: раз
-      // ничего нового в файле нет, наш объект его уже содержит.
-      autosaveKeepFileBase(project, entry.name, loaded.project);
-      if (!merged.changed) continue;
-      const plans = await autosaveAdoptImages(merged.project, loaded.images);
-      return { ...merged, file: entry.name, at, plans };
+      if (!active()) return null;
+      assertProjectImages(loaded.project,loaded.images);
+      const base = autosaveFileBase(project,entry.name);
+      const plans = await autosaveAdoptImages(loaded.project,loaded.images);
+      if (!active()) return null;
+      // Последнее чтение асинхронно. Между ним, слиянием и выдачей
+      // результата больше нет await, поэтому локальная правка не теряется.
+      const source = liveProject();
+      if (!areRelatedProjects(source,loaded.project)) continue;
+      const merged = mergeProjects(source,loaded.project,base);
+      const result = {...merged,source,file:entry.name,at,plans};
+      if (merged.changed && options.onExternal?.(result) === false) return null;
+      autosaveKeepFileBase(source,entry.name,loaded.project);
+      autosaveSeen.set(seenKey,at);
+      if (merged.changed) return result;
     }
     return null;
   } finally {
@@ -944,6 +976,8 @@ export function autosaveWatch(options = {}) {
   const onExternal = typeof options.onExternal === "function" ? options.onExternal : () => {};
   const delay = typeof options.interval === "number" ? options.interval : AUTOSAVE_WATCH_MS;
   autosaveStopWatch();
+  const generation = watchGeneration;
+  const active = () => generation === watchGeneration;
 
   const tick = async () => {
     autosaveWatchTimer = null;
@@ -951,19 +985,19 @@ export function autosaveWatch(options = {}) {
     const hidden = typeof document !== "undefined" && document.hidden;
     if (!hidden) {
       try {
-        const result = await autosaveScanExternal(getProject());
-        if (result) onExternal(result);
+        await autosaveScanExternal(getProject(),{getProject,onExternal,active});
       } catch (error) {
         autosaveLastError = error;
       }
     }
-    autosaveWatchTimer = setTimeout(tick, delay);
+    if (active()) autosaveWatchTimer = setTimeout(tick, delay);
   };
   autosaveWatchTimer = setTimeout(tick, delay);
   return autosaveStopWatch;
 }
 
 export function autosaveStopWatch() {
+  watchGeneration++;
   if (autosaveWatchTimer) clearTimeout(autosaveWatchTimer);
   autosaveWatchTimer = null;
 }

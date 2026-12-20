@@ -16,10 +16,10 @@ import {
   migrateVacuumShape,
   projectFormatVersion,
 } from "../model.js";
-import { autosaveDropBase } from "../autosave.js";
+import { autosaveCancel, autosaveDropBase } from "../autosave.js";
 import { scenarioLibIndex, scenarioLibRefOf } from "../scenarioLib.js";
 import {
-  deleteImage,
+  scheduleProjectSave, flushProjectSave, projectSavePending,
   deleteProject,
   estimateSpace,
   getSetting,
@@ -176,7 +176,16 @@ function mountProjectsPanel(host, api) {
   // прежним, а непрочитанный — непрочитанным.
   let listFailed = false;
   let listFailReported = false;
-  let saveTimer = null;
+  let previousId = null;
+  let opening = 0;
+  let otherTabs;
+  try {
+    otherTabs = new BroadcastChannel("scheme-markup-projects");
+    otherTabs.onmessage = ({ data }) => {
+      if (data?.id === getState().project?.id) notify(strings.storage.changedElsewhere,"info");
+      refreshList();
+    };
+  } catch { /* при недоступном канале проверка версии всё равно работает */ }
   let lowSpaceReported = false;
 
   const select = uiEl("select", {
@@ -362,7 +371,9 @@ function mountProjectsPanel(host, api) {
   }
 
   async function openProjectById(id) {
+    const token = ++opening;
     const stored = await loadProject(id);
+    if (token !== opening) return;
     if (!stored) {
       await refreshList();
       return;
@@ -379,7 +390,7 @@ function mountProjectsPanel(host, api) {
     // ложится сразу, чтобы ключ не заводился заново при каждом открытии.
     const keyed = ensureProjectKey(migrated);
     const project = keyed.project;
-    if (keyed.changed) await saveProject(project);
+    if (token !== opening) return;
     setState({
       project,
       schemeId: project.schemes.length > 0 ? project.schemes[0].id : null,
@@ -424,10 +435,11 @@ function mountProjectsPanel(host, api) {
       confirmLabel: strings.dialog.confirm,
     });
     if (!agreed) return;
-    for (const scheme of project.schemes) {
-      if (scheme.imageId) await deleteImage(scheme.imageId);
-    }
-    await deleteProject(project.id);
+    if (project !== getState().project) return notify(strings.storage.changed,"error");
+    const result = await deleteProject(project.id);
+    if (!result.ok) return notify(result.conflict ? strings.storage.conflictRefused : strings.storage.writeFailed,"error");
+    autosaveCancel(project.id);
+    otherTabs?.postMessage({id:project.id});
     // Снимок-предок общей папки уходит вместе с объектом (таск 287): без этого
     // копия `project.json` осталась бы лежать в хранилище и рассказывать про
     // объект, которого больше нет.
@@ -494,19 +506,35 @@ function mountProjectsPanel(host, api) {
   }
 
   function scheduleSave(project) {
-    if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(async () => {
-      saveTimer = null;
-      const result = await saveProject(project);
-      if (result.ok) {
-        // Записанный объект из списка не пропадает: правило целиком в
-        // `projectListAfterSave` (таск 268).
-        known = projectListAfterSave(known, project);
-        renderList();
-        await checkSpace();
+    scheduleProjectSave(project, (result, snapshot) => {
+      if (!result.ok) return;
+      const saved = result.project;
+      otherTabs?.postMessage({id:saved.id});
+      if (result.conflict) {
+        autosaveCancel(snapshot.id);
+        const live = getState().project;
+        if (live?.id === snapshot.id) {
+          const copy = live === snapshot ? saved : {...live,id:saved.id,key:saved.key,name:saved.name};
+          setState({project:copy,dirty:true});
+          setSetting(LAST_PROJECT_KEY,saved.id);
+        }
+        notify(text("storage.conflictCopy",{name:saved.name}),"error");
+        refreshList();
       }
-    }, SAVE_DELAY_MS);
+      known = projectListAfterSave(known,saved);
+      renderList();
+      checkSpace();
+    },SAVE_DELAY_MS);
   }
+
+  document.addEventListener("visibilitychange", () => { if (document.hidden) flushProjectSave(); });
+  window.addEventListener("pagehide", () => flushProjectSave());
+  window.addEventListener("beforeunload", event => {
+    if (!projectSavePending()) return;
+    flushProjectSave();
+    event.preventDefault();
+    event.returnValue = "";
+  });
 
   async function checkSpace() {
     if (lowSpaceReported) return;
@@ -526,6 +554,8 @@ function mountProjectsPanel(host, api) {
     renderList();
     refreshIfUnknown(state.project);
     pinLibraryScripts(state.project).catch(() => {});
+    if (previousId && previousId !== state.project?.id) flushProjectSave(previousId);
+    previousId = state.project?.id;
     if (state.project) scheduleSave(state.project);
   });
 

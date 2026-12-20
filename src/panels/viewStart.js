@@ -26,7 +26,7 @@ import { ensureProjectKey, findScheme, schemesInOrder, wallsOnScheme } from "../
 import { unpackProject } from "../projectFile.js";
 import { SIM_STATE_SETTING, simStop } from "../simulation.js";
 import {
-  deleteImage,
+  sweepOrphanImages,
   deleteProject,
   getSetting,
   listProjects,
@@ -433,12 +433,6 @@ function mountViewStart(host, api) {
     }
   }
 
-  async function dropImages(project, keep = new Set()) {
-    for (const scheme of (project && project.schemes) || []) {
-      if (scheme.imageId && !keep.has(scheme.imageId)) await deleteImage(scheme.imageId);
-    }
-  }
-
   async function openLoaded(loaded, options = {}) {
     const state = getState();
     const saved = state.project;
@@ -467,8 +461,9 @@ function mountViewStart(host, api) {
         { mode: verdict === "silent" ? "replace" : "new", currentId: saved ? saved.id : null, imageIds },
       );
       const project = adopted.project;
-      await saveProject(project);
-      const kept = new Set(project.schemes.map((scheme) => scheme.imageId).filter(Boolean));
+      const result = await saveProject(project,{replace:verdict==="silent"});
+      if (result.conflict) throw new Error(strings.storage.conflictRefused);
+      if (!result.ok && storeMode() !== "memory") throw new Error(strings.storage.writeFailed);
       const schemes = schemesInOrder(project);
       const stay = verdict === "silent" && state.schemeId && schemes.some((scheme) => scheme.id === state.schemeId);
       madeAt = viewStartMadeAt({ madeAt: options.madeAt, writtenAt: loaded.writtenAt, project: loaded.project });
@@ -484,13 +479,12 @@ function mountViewStart(host, api) {
       });
       if (!remembered) setScreen("volume");
       await setSetting(LAST_PROJECT_KEY, project.id);
-      if (saved) {
-        await dropImages(saved, kept);
+      if (saved && result.ok) {
         if (saved.id !== project.id) {
-          await deleteProject(saved.id);
-          await forgetSettings(saved);
+          if ((await deleteProject(saved.id)).ok) await forgetSettings(saved);
         }
       }
+      if (result.ok) sweepOrphanImages([project]);
       noteStore();
       render();
       return true;
@@ -518,11 +512,11 @@ function mountViewStart(host, api) {
     // Дом гасится здесь, а не кнопкой полосы: объекта больше нет, и дому
     // незачем идти — а пока он идёт, он дописывал бы своё состояние в память
     // браузера уже после того, как её стёрли.
+    if (!(await deleteProject(project.id)).ok) return notify(strings.storage.conflictRefused,"error");
     simStop();
     madeAt = null;
     setState({ project: null, schemeId: null, selectedMarkIds: [], activeTypeId: null });
-    await deleteProject(project.id);
-    await dropImages(project);
+
     await forgetSettings(project);
     if (project.key) {
       const drafts = await getSetting(REVIEW_DRAFT_SETTING);

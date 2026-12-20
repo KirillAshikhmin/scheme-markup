@@ -160,6 +160,7 @@ const appState = {
   // `setState` со всеми подписчиками.
   measuring: false,
   project: null,
+  documentEpoch: 0,
   schemeId: null,
   selectedMarkIds: [],
   inspectorRoomId: null,

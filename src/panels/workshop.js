@@ -7023,7 +7023,7 @@ function createWorkshop({ api, hosts }) {
     // Схему сменили в списке — чертят её же, не выходя из режима (таск 153).
     // Всё, что относилось к прежней схеме, снимается: черновик, выделение и
     // вписанный кадр — у новой схемы свой масштаб и свой габарит.
-    if (state.schemeId !== schemeId || state.project.id !== workshopProjectId) {
+    if (state.schemeId !== schemeId || state.project.id !== workshopProjectId || "documentEpoch" in changed) {
       // Дочертить начатое здесь некуда: оно принадлежит покинутой схеме, а шаг
       // истории вернул бы её в кадр (`commit` зовёт `canvasCommit` с её
       // `schemeId`) и спорил бы с кликом человека по списку. Поэтому слово, а

@@ -1137,16 +1137,26 @@ export function mergeProjects(ours, theirs, base, options = {}) {
     if (merged[entity].length === 0) delete merged[entity];
   }
 
-  // Имя и настройки вида — те же правила, что и у сущностей.
+  // Дата всего документа нужна только для настоящего конфликта.
+  // Например, новая метка коллеги не должна отменить наше переименование.
+  const sideFor = key => !ancestor ? null
+    : mergeSame(theirs[key],ancestor[key]) ? "ours"
+    : mergeSame(ours[key],ancestor[key]) ? "theirs" : null;
   if (!mergeSame(ours.name, theirs.name)) {
-    const keptName = winner === "theirs" ? theirs.name : ours.name;
-    merged.name = keptName;
-    report.conflicts.push({ code: "bothChanged", entity: "name", id: ours.id, kept: winner, item: { name: keptName }, other: { name: winner === "theirs" ? ours.name : theirs.name } });
+    const changed = sideFor("name");
+    merged.name = (changed || winner) === "theirs" ? theirs.name : ours.name;
+    if (!changed) report.conflicts.push({ code: "bothChanged", entity: "name", id: ours.id, kept: winner,
+      item: { name: merged.name }, other: { name: winner === "theirs" ? ours.name : theirs.name } });
   }
-  if (!mergeSame(ours.view, theirs.view)) merged.view = winner === "theirs" ? theirs.view : ours.view;
-  mergeStamp(merged, ours, theirs, winner);
-  mergeSite(merged, ours, theirs, winner);
-  mergeBuilding(merged, ours, theirs, winner);
+  if (!mergeSame(ours.view, theirs.view)) merged.view = (sideFor("view") || winner) === "theirs" ? theirs.view : ours.view;
+  for (const [key,merge] of [["stamp",mergeStamp],["site",mergeSite],["building",mergeBuilding]]) {
+    const changed = sideFor(key);
+    if (!changed) merge(merged,ours,theirs,winner);
+    else if (changed === "theirs") {
+      if (theirs[key] === undefined) delete merged[key];
+      else merged[key] = theirs[key];
+    }
+  }
   if (ours.routingVersion === 1 || theirs.routingVersion === 1) {
     merged.routingVersion = 1;
     merged.formatVersion = 11;

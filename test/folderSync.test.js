@@ -604,3 +604,34 @@ test("предок другой папки не берётся, даже ког�
   globalThis.window = { showDirectoryPicker: async () => folder };
   autosaveResetSync();
 });
+
+test("папка подтверждает обе редакции при быстрой смене объекта",async () => {
+  const {autosaveSchedule,autosaveFlush,autosavePendingWrite} = await import("../src/autosave.js");
+  await autosavePickFolder();
+  const a = createProject({name:"А"}), b = createProject({name:"Б"});
+  const written = [];
+  const onDone = result => written.push(result.project);
+  autosaveSchedule(a,{onDone});
+  autosaveSchedule(b,{onDone});
+  await autosaveFlush();
+  assert.deepEqual(written,[a,b]);
+  assert.equal(autosavePendingWrite(),false);
+});
+
+test("слияние берёт живую редакцию и не отмечает отвергнутый файл принятым",async () => {
+  const {project,schemeId} = await objectWithPlan("Проект A");
+  await autosavePickFolder();
+  await autosaveWrite(project);
+  const peer = await peerCopy(project,schemeId,"race");
+  folder.put("race.zip",peer.bytes,Date.now()+10000);
+  const edited = {...project,name:"Локальная правка"};
+  let live = project;
+  const scan = autosaveScanExternal(project,{getProject:()=>live,onExternal:()=>false});
+  live = edited;
+  assert.equal(await scan,null);
+  let accepted;
+  await autosaveScanExternal(project,{getProject:()=>live,onExternal:result=>{accepted=result;}});
+  assert.equal(accepted.project.name,edited.name);
+  assert.equal(accepted.project.marks.length,project.marks.length+1);
+  assert.equal(await autosaveScanExternal(accepted.project),null);
+});

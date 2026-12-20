@@ -82,10 +82,9 @@ test("мимо истории — только удаление схемы, и �
   const until = source.indexOf("async function loadSchemeImage(");
   assert.ok(from > 0 && until > from);
   assert.ok(direct[0].index > from && direct[0].index < until, "объект правят напрямую вне удаления схемы");
-  // Объяснение — в коде, чтобы следующий не «починил»: названы и `deleteImage`,
-  // и то, что место это стоит вне отмены нарочно.
-  const why = source.slice(source.lastIndexOf("/**", from), from);
-  assert.match(why, /вне отмены/);
-  assert.match(why, /deleteImage/);
-  assert.ok(bodyOf("async function removeScheme(schemeId, marks) {").includes("deleteImage("));
+  const deletion = bodyOf("async function removeScheme(schemeId, marks) {");
+  assert.doesNotMatch(deletion, /deleteImage\(/);
+  assert.match(deletion, /clearHistory\(\)/);
+  assert.match(deletion, /documentEpoch/);
+
 });

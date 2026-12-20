@@ -1549,7 +1549,10 @@ export function canvasCommitKind(before, after) {
  * сценарии, но не на запущенной «Схеме».
  */
 export function canvasCommitAllowed(state, before, after) {
-  const kind = canvasCommitKind(before, after);
+  return canvasAllowsKind(state, before, after, canvasCommitKind(before, after));
+}
+
+function canvasAllowsKind(state,before,after,kind) {
   if (kind === "invalid") return false;
   if (kind === "routing") return appAllows("editRouting", state);
   if (canvasEditAllowed(state)) return true;
@@ -1576,18 +1579,10 @@ export function canvasCommit(before, after, label, options = {}) {
   // Последняя дверь перед объектом. Выше стоят свои засовы на каждом входе
   // холста, но правка приходит и из панелей, и пропустить её здесь — значит
   // сделать режим просмотра украшением.
-  if (["routing", "invalid"].includes(canvasCommitKind(before, after)) && !canvasCommitAllowed(state, before, after)) {
+  const kind = canvasCommitKind(before, after);
+  if (!canvasAllowsKind(state, before, after, kind)) {
     canvasViewOnly();
     return;
-  }
-  if (!canvasEditAllowed(state)) {
-    // Разметка закрыта, но правка сценариев — не разметка (F2): привязку
-    // логики пускает и запущенный дом, сценарии — планшет, «Активный» —
-    // телефон (`canvasCommitAllowed`).
-    if (!canvasCommitAllowed(state, before, after)) {
-      canvasViewOnly();
-      return;
-    }
   }
   const selectionBefore = state.selectedMarkIds;
   const schemeBefore = state.schemeId;
@@ -1607,7 +1602,7 @@ export function canvasCommit(before, after, label, options = {}) {
   // Правка сценариев разметку не трогает (F2): автоматика мест — только у
   // правки разметки, иначе привязка логики при запущенном доме двигала бы
   // помещения меток.
-  const markup = canvasCommitKind(before, after) === "marks";
+  const markup = kind === "marks";
   const binding = markup && after && Array.isArray(after.marks) ? applyRoomOutlines(after) : { project: after, changed: [] };
   // Вторая автоматика того же места и по той же причине (таск 128): привязка
   // метки к стене обязана быть следствием её места на плане, а не отдельного
@@ -5843,7 +5838,9 @@ function mountCanvas(host, api) {
     if ("project" in changed) {
       const id = state.project ? state.project.id : null;
       // Стек отмены живёт в пределах объекта: сменили объект — история пуста.
-      if (id !== canvasProjectId) {
+      if (id !== canvasProjectId || "documentEpoch" in changed) {
+        canvasCancelDraft();
+        canvasPreview = null;
         canvasProjectId = id;
         clearHistory();
         canvasFitted = null;

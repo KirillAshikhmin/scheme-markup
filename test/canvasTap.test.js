@@ -212,7 +212,10 @@ test("правка в просмотре по-прежнему невозмож�
 
   const commit = source.slice(source.indexOf("export function canvasCommit("));
   const body = withoutComments(commit.slice(0, commit.indexOf("\nfunction ")));
-  const guard = body.indexOf("if (!canvasEditAllowed(state))");
+  const guard = body.indexOf("if (!canvasAllowsKind(state, before, after, kind))");
+  assert.ok(body.indexOf("const kind = canvasCommitKind(before, after)") < guard);
+  assert.match(body, /const kind = canvasCommitKind\(before, after\)/);
+  assert.equal(body.match(/canvasCommitKind\(/g)?.length, 1);
   assert.ok(guard > 0, "из canvasCommit пропала проверка раскладки — просмотр стал украшением");
   for (const gate of ["setState({ project:", "pushCommand("]) {
     const at = body.indexOf(gate);

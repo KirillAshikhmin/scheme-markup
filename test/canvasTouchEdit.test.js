@@ -218,7 +218,10 @@ test("правка объекта по-прежнему идёт одной дв
   // Пальцу открыли жесты, а не объект: всё, что он делает, идёт через те же
   // команды холста, а они — через `canvasCommit` с проверкой умения `editMarks`.
   const body = bodyOf("export function canvasCommit(");
-  const guard = body.indexOf("if (!canvasEditAllowed(state))");
+  const guard = body.indexOf("if (!canvasAllowsKind(state, before, after, kind))");
+  assert.ok(body.indexOf("const kind = canvasCommitKind(before, after)") < guard);
+  assert.match(body, /const kind = canvasCommitKind\(before, after\)/);
+  assert.equal(body.match(/canvasCommitKind\(/g)?.length, 1);
   assert.ok(guard > 0, "из canvasCommit пропала проверка раскладки");
   for (const gate of ["setState({ project:", "pushCommand("]) {
     assert.ok(guard < body.indexOf(gate), "правка объекта идёт раньше проверки раскладки: " + gate);

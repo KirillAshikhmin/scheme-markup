@@ -574,7 +574,7 @@ export const BREAK_RULES = [
     rule: "fileBase",
     said: "предком для спора с напарником берётся прежде прочитанный файл **этого же** напарника, а не наш снимок: иначе одна сущность разъезжается на две, а своя свежая метка читается как удалённая им (таск 287)",
     file: "src/autosave.js",
-    was: `  return autosaveFileBases.get(autosaveFileBaseKey(project, name)) || autosaveBase;`,
+    was: `  return autosaveFileBases.get(autosaveFileBaseKey(project, name)) || basesByProject.get(project.id) || null;`,
     now: `  return autosaveBase;`,
     tests: ["test/folderSync.test.js"],
   },

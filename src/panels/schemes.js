@@ -50,7 +50,7 @@ import {
 } from "../model.js";
 import { canvasCommit, canvasStartScale } from "../canvas.js";
 import { gesturePinchOf, gesturePinchStep, gestureWheel } from "../gestures.js";
-import { canUndo } from "../history.js";
+import { canUndo, clearHistory } from "../history.js";
 import {
   countPointsOutside,
   cropTransform,
@@ -69,7 +69,7 @@ import {
   transformPoint,
   transformSize,
 } from "../imagePrep.js";
-import { deleteImage, getImage, putImage, sweepOrphanImages } from "../store.js";
+import { getImage, putImage, sweepOrphanImages } from "../store.js";
 import { strings, text } from "../strings.js";
 import { uiButton, uiConfirm, uiEl, uiIconButton, uiModal } from "./ui.js";
 import { volumeAllowed } from "./volume.js";
@@ -1641,18 +1641,9 @@ function mountSchemesPanel(host, api) {
    * Удаление схемы — **единственная правка схемы вне отмены, и это нарочно**
    * (таск 172).
    *
-   * Всё остальное в этой панели — завести, переименовать, переставить,
-   * повернуть и заменить подложку, снять масштаб — идёт через `canvasCommit`.
-   * Удаление не идёт: `deleteImage` уносит подложку из IndexedDB
-   * **безвозвратно**, и отмена вернула бы метки в их долях (ADR 002) на план,
-   * которого больше нет, — доли без картинки это не разметка, а числа.
-   * Оставить же картинку в базе нельзя: она копила бы подложки всех удалённых
-   * схем, а это десятки мегабайт на объект.
-   *
-   * Поэтому здесь `setState`, а не шаг истории, и защита у этой правки другая
-   * — вопрос с числом меток, которые уйдут вместе со схемой. «Починить» это
-   * место, обернув в `canvasCommit`, значит сломать отмену, а не исправить:
-   * прежде надо решить, что делать с картинкой, и это решение за заказчиком.
+   * Подложки освобождает sweepOrphanImages после записи объекта и проверки
+   * ссылок. Сразу удалять файл нельзя, он может требоваться другой копии.
+   * Удаление завершает обе ветви истории, иначе старый снимок вернёт схему.
    */
   async function removeScheme(schemeId, marks) {
     const project = getState().project;
@@ -1664,11 +1655,13 @@ function mountSchemesPanel(host, api) {
     });
     if (!agreed) return;
     const fresh = getState().project;
+    if (fresh !== project) return notify(strings.storage.changed,"error");
     const next = deleteScheme(fresh, schemeId).project;
-    if (scheme.imageId) await deleteImage(scheme.imageId);
+    clearHistory();
     const rest = schemesInOrder(next);
     setState({
       project: next,
+      documentEpoch: getState().documentEpoch + 1,
       schemeId: getState().schemeId === schemeId ? (rest[0] ? rest[0].id : null) : getState().schemeId,
       selectedMarkIds: [],
     });
