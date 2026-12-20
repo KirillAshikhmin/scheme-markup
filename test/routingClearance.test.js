@@ -70,3 +70,13 @@ test('пересечение: без диаметров зазор не выду
   assert.equal(issue.evidence.clearanceMm, undefined, 'неизвестный диаметр не заменяется нулём');
   assert.deepEqual(issue.evidence.cableDiametersMm, [null, null], 'место для диаметров названо, но не заполнено догадкой');
 });
+
+test('зазор учитывает фактический старт и переход к полосе на всей сохранённой трассе',async()=>{
+  const { routingEditPatch } = await import('../src/routing/editing.js');
+  const p = lines({source:{x:0,y:800},to:{x:6000,y:800}});
+  const edit = routingEditPatch(p,{kind:'insertBend',segmentId:p.routingCables[0].walk[0].segmentId,position:pos(3000,1000)});
+  const q = model.applyRoutingPatch(p,edit.patch).project;
+  const item = geometry.buildRoutingGeometry(q).problems.find(issue=>issue.code==='systemDistance');
+  assert.equal(item.evidence.distanceMm,200);
+  assert.equal(item.evidence.clearanceMm,189,'начало силовой трассы на оси, у сигнальной +3 мм, радиусы 5 и 3 мм');
+});

@@ -59,7 +59,7 @@ export function routingPlanItems(geometry, cables, schemeId, selectedCableId = n
   if (cablePaths?.size) {
     for (const cable of cables) {
       const path = cablePaths.get(cable.id);
-      if (!path?.laid) continue;
+      if (!path?.laid && !path?.axis) continue;
       const pieces = path.pieces.filter(piece => piece.schemeId === schemeId || piece.toSchemeId === schemeId)
         .map(piece => ({ ...piece, origin, points: piece.points.map(local) }));
       if (pieces.length) laid.push({ cableId: cable.id, systems: cable.systems || [], reserve: cable.status === "reserve", pieces });
@@ -298,13 +298,15 @@ export function drawRoutingPlan(ctx, items, view, { editSelection = null, editin
       if (!segment.selected && !focused && !exceeded && covered && segment.cableIds.every(id => covered.has(id))) continue;
       routingStrokePath(ctx, segment.points.map(screen), { color: exceeded ? "#b42330" : "#94a3b8", width: 1, dash: [3, 3], alpha: .45 });
     }
-    for (const cable of items.cablePaths) {
+    const pickedIds = new Set(items.selectedCableIds || []);
+    const ordered = [...items.cablePaths].sort((a,b) => Number(pickedIds.has(a.cableId)) - Number(pickedIds.has(b.cableId)));
+    for (const cable of ordered) {
       const picked = items.selectedCableIds?.includes(cable.cableId);
       const color = routingSystemPaint(cable.systems?.[0] || "power").ink;
       for (const piece of cable.pieces) {
         const points = piece.points.map(screen);
         if (picked) routingStrokePath(ctx, points, { color: "#f59e0b", width: 9, alpha: .4 });
-        routingStrokePath(ctx, points, { color, width: picked ? 3.4 : 1.8, alpha: .95 });
+        routingStrokePath(ctx, points, { color, width: picked ? 3.4 : 1.8, alpha: !picked && pickedIds.size ? .5 : .95 });
       }
     }
   }
@@ -332,7 +334,7 @@ export function drawRoutingPlan(ctx, items, view, { editSelection = null, editin
         });
         const picked = segment.selectedCableIds?.includes(cableId);
         if (picked) routingStrokePath(ctx, shifted, { color: "#f59e0b", width: 9, alpha: .4 });
-        routingStrokePath(ctx, shifted, { color, width: picked ? 3.4 : 1.8, alpha: .95 });
+        routingStrokePath(ctx, shifted, { color, width: picked ? 3.4 : 1.8, alpha: !picked && pickedIds.size ? .5 : .95 });
       }
       continue;
     }

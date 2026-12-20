@@ -4,7 +4,7 @@ import { routingSeparationBetween, routingSharedSpan } from "./networkData.js";
 import { schemeAnchorOriginMm, findScheme, wallHeightOf, planFractionToMm, markPlace, outlineSlopes, outlineHasCeiling, roomHasFloor, pointInOutline, schemeAnchorOf, outlinesInOrder, openingsInWall } from "../model.js";
 import { slopeProfile, slopesHeightAt, slopePlane } from "../slopes.js";
 import { routingState, routingIssue, routingInputStamp, routingConstraintValid, routingDecisionValid, routingDecisionStamp } from "./model.js";
-import { routingCableLayoutInfo, routingSegmentLayout } from "./layout.js";
+import { routingCableLayoutInfo, routingSegmentLayout, routingLaidCablePaths } from "./layout.js";
 
 const ROUTING_EPS_MM = 0.001;
 const routingXYZDistance = (a, b) => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
@@ -321,13 +321,13 @@ function routingBoundsGap(a, b) {
  * за пределом cap. Если пропущены все пары, ответ Infinity. */
 export function routingPolylineDistance(first, second, cap = Infinity) {
   let value = Infinity;
-  const limited = Number.isFinite(cap);
+  const limited = Number.isFinite(cap) || first.length * second.length > 64;
   const boxes = limited ? second.slice(1).map((b, j) => routingSegmentBounds(second[j], b)) : null;
   for (let i = 1; i < first.length; i++) {
     const a = first[i - 1], b = first[i];
     const box = limited ? routingSegmentBounds(a, b) : null;
     for (let j = 1; j < second.length; j++) {
-      if (limited && routingBoundsGap(box, boxes[j - 1]) > cap) continue;
+      if (limited && routingBoundsGap(box, boxes[j - 1]) > Math.min(value, cap)) continue;
       const nearest = routingSegmentNearest(a, b, second[j - 1], second[j], false);
       value = Math.min(value, nearest.distance);
       if (value === 0) return 0;
@@ -615,20 +615,14 @@ function routingConstraintProblems(project, geometry, changed = null) {
     if (!layoutBySegment.has(id)) layoutBySegment.set(id, routingSegmentLayout(project, id));
     return layoutBySegment.get(id);
   };
-  const laidPoints = (cable, segmentId) => {
-    const span = segmentById.get(segmentId);
-    if (!span?.points.length) return null;
-    const layout = segmentLayout(segmentId);
-    // Без заданной раскладки у кабелей одна общая ось: сдвигать нечего.
-    const place = layout?.configured ? layout.offsets?.get(cable.id) : null;
-    if (!place) return span.points;
-    const side = layout.side === "right" ? -1 : 1;
-    return span.points.map((point, index) => {
-      const before = span.points[Math.max(0, index - 1)], after = span.points[Math.min(span.points.length - 1, index + 1)];
-      const dx = after.x - before.x, dy = after.y - before.y, length = Math.hypot(dx, dy) || 1;
-      const shift = side * place.offsetMm;
-      return { x: point.x - dy / length * shift, y: point.y + dx / length * shift, z: point.z };
-    });
+  // Инженерное правило проверяет расстояние между осями магистралей.
+  // Физический зазор измеряем по тем же принятым путям, что и в журнале,
+  // включая спуски, дуги, стыки и смену места в ряду.
+  let savedPaths;
+  const physical = cable => {
+    savedPaths ||= routingLaidCablePaths(project, geometry);
+    const path = savedPaths.get(cable.id);
+    return path?.laid ? path.points : routingCablePath(project, cable.id, geometry).points;
   };
   // Внутренняя зона щита — только по явной принадлежности линии. Два кабеля,
   // чьи концы привязаны к одному прибору, сами по себе зону не образуют.
@@ -827,9 +821,10 @@ function routingConstraintProblems(project, geometry, changed = null) {
       // Физический зазор: сначала место кабеля в пучке участка, затем минус
       // радиусы. Неизвестный диаметр не выдумывается — зазор не называется.
       const diameters = [cable, other].map(row => routingCableLayoutInfo(row).diameterMm);
-      const laidFirst = nearest?.segmentId ? laidPoints(cable, nearest.segmentId) : null;
-      const laidSecond = nearest?.otherSegmentId ? laidPoints(other, nearest.otherSegmentId) : null;
-      const laidDistanceMm = laidFirst && laidSecond ? routingPolylineDistance(laidFirst, laidSecond) : distance;
+      const laidFirst = physical(cable);
+      const laidSecond = physical(other);
+      const laidDistanceMm = laidFirst?.length > 1 && laidSecond?.length > 1
+        ? routingPolylineDistance(laidFirst, laidSecond) : distance;
       const clearanceMm = diameters.every(Number.isFinite) ? laidDistanceMm - (diameters[0] + diameters[1]) / 2 : null;
       const bundleOffsetMm = [nearest?.segmentId, nearest?.otherSegmentId].map((id, index) => {
         const layout = segmentLayout(id);

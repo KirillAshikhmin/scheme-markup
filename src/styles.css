@@ -1982,3 +1982,16 @@ body {
     max-height:min(44dvh,max(110px,calc(100dvh - var(--workspace-header-inset,160px) - var(--workspace-dock-inset,120px) - var(--workspace-status-height,80px) - 138px)));
   }
 }
+
+/* Сравнение кабелей и быстрые действия в карточке. */
+.routing-quick { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
+.routing-quick .ui-btn { flex:1 1 98px; min-height:38px; white-space:normal; }
+.routing-compare { display:grid; gap:7px; padding:10px; margin:10px 0; border:1px solid var(--panel-line); border-radius:9px; font-size:13px; font-variant-numeric:tabular-nums; }
+.routing-compare .ui-btn, .routing-commands .ui-btn { max-width:100%; white-space:normal; }
+.routing-compare summary { cursor:pointer; padding:6px 0; }
+.routing-length { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px; }
+.routing-length.is-active { color:#93c5fd; }
+.routing-shift { line-height:1.4; color:#fcd39a; }
+.routing-neighbors { max-height:190px; overflow:auto; padding:0 3px 4px; }
+.routing-commands { margin:12px 0; }
+.routing-dock [data-routing-version] { min-height:36px; width:auto; max-width:160px; }

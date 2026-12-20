@@ -201,6 +201,8 @@ export function routingOffsetPolyline(edges, { stepDeg = 10, onBendProblem = nul
     const required = reqLeft + reqRight;
     if (required > length) {
       const factor = length / required;
+      for (const turn of [left, right]) if (turn)
+        turn.deficitMm = Math.max(turn.deficitMm || 0, required - length);
       if (left) left.tangent = reqLeft * factor;
       if (right) right.tangent = reqRight * factor;
     } else {
@@ -218,7 +220,7 @@ export function routingOffsetPolyline(edges, { stepDeg = 10, onBendProblem = nul
     const radius = tangent / Math.max(turn.halfTurn, 1e-6);
     onBend?.({ ...turn, radiusMm: radius });
     if (vertex.bend > radius + 1e-6) onBendProblem?.({ point: { x: vertex.x, y: vertex.y, z: vertex.z },
-      requiredMm: vertex.bend, drawnMm: radius, ...(turn.spatial ? { reason: 'spatialBend' } : {}) });
+      requiredMm: vertex.bend, drawnMm: radius, ...(turn.deficitMm ? { deficitMm: turn.deficitMm } : {}), ...(turn.spatial ? { reason: 'spatialBend' } : {}) });
     if (!(tangent > 0.5) || !(radius > 0.5)) { rounded.push(vertex); continue; }
     if (turn.spatial) {
       // Четверть окружности в базисе входа и выхода, включая высоту.
@@ -546,6 +548,27 @@ export function routingPreviewCabinetExits(project, geometry) {
   return result;
 }
 
+// Точка ввода с жёсткой привязкой остаётся на месте. Для свободного
+// начала прямой учитываем один и тот же заданный ряд по обе стороны стыка.
+function routingStraightStart(project, cable, orientedPoints, layoutOf) {
+  const [first, second] = cable.walk;
+  if (!second || project.routingNodes?.find(n => n.id === cable.from?.nodeId)?.host?.markId) return false;
+  const offset = step => {
+    const layout = layoutOf(step.segmentId);
+    const place = layout?.offsets?.get(cable.id);
+    return layout?.configured && place
+      ? place.offsetMm * (layout.side === "right" ? -1 : 1) * (step.reverse ? -1 : 1) : null;
+  };
+  const x = offset(first), y = offset(second);
+  if (x == null || y == null || Math.abs(x - y) > 1e-6) return false;
+  const a = orientedPoints(first), b = orientedPoints(second);
+  if (a.length !== 2 || b.length < 2) return false;
+  const [p, q] = a, [r, s] = b;
+  if (Math.hypot(q.x - r.x, q.y - r.y) > 1e-6 || [p, q, r, s].some(v => Math.abs(v.z - p.z) > 1e-6)) return false;
+  const dx = q.x - p.x, dy = q.y - p.y, ex = s.x - r.x, ey = s.y - r.y;
+  return dx * ex + dy * ey > 0 && Math.abs(dx * ey - dy * ex) < 1e-6;
+}
+
 const routingLaidCableCache = new WeakMap();
 function routingUnbundledCablePath(project, cableId, geometry, options = {}) {
   const cable = (project.routingCables || []).find(row => row.id === cableId);
@@ -598,6 +621,8 @@ function routingUnbundledCablePath(project, cableId, geometry, options = {}) {
   // Старый расчёт по записанному узлу не меняется; это физический auto-показ.
   const preview = options.auto ? options.exits || routingPreviewCabinetExits(project, geometry) : null;
   const previewExit = preview?.exits.get(cable.id);
+  const startOnRow = cable.layout?.startOnRow ?? Boolean(options.auto && (
+    preview?.explicitRises.has(cable.id) || routingStraightStart(project, cable, orientedPoints, layoutOf)));
   for (let walkIndex = 0; walkIndex < walk.length; walkIndex += 1) {
     const step = walk[walkIndex];
     const segment = segmentById.get(step.segmentId);
@@ -624,7 +649,7 @@ function routingUnbundledCablePath(project, cableId, geometry, options = {}) {
     // него; своё место в пучке кабель занимает на длинном участке.
     if (leadingRiser && options.auto && !layout?.configured) {
       offsetMm = previewExit?.offset ?? 0;
-    } else if (walkIndex === 0 && place && walk.length > 1 && !(preview?.explicitRises.has(cable.id) && layout?.configured)) offsetMm = 0;
+    } else if (walkIndex === 0 && place && walk.length > 1 && !(startOnRow && layout?.configured)) offsetMm = 0;
     if (place) laid = true;
     if (!current) current = { schemeId: step.reverse ? segment.toSchemeId : segment.schemeId, toSchemeId: step.reverse ? segment.schemeId : segment.toSchemeId, edges: [], edgeSegmentIds: [], segmentIds: [] };
     current.segmentIds.push(segment.id);
@@ -668,7 +693,7 @@ function routingUnbundledCablePath(project, cableId, geometry, options = {}) {
   }
   const points = pieces.flatMap(piece => piece.points);
   const lengthMm = points.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - points[index].x, point.y - points[index].y, point.z - points[index].z), 0);
-  return remember({ points, pieces, lengthMm, axisLengthMm, laid, bendProblems });
+  return remember({ points, pieces, lengthMm, axisLengthMm, laid, startOnRow, bendProblems });
 }
 
 const routingLaidPathsCache = new WeakMap();
@@ -694,7 +719,7 @@ export function routingLaidCablePaths(project, geometry, options = {}) {
 // пересчитываем предложение целиком для новой редакции.
 export function routingGesturePaths(project, geometry, changed, next, affected, command, mode) {
   const auto = mode !== "saved";
-  const paths = new Map(routingLaidCablePaths(project, geometry, { auto }));
+  const paths = new Map(routingPlacementView(project, geometry, mode).paths);
   const layouts = auto ? new Map(routingAutoLayoutMap(project, geometry)) : new Map();
   if (auto && command.kind === "insertBend") layouts.set(next.segments.at(-1).id, layouts.get(command.segmentId));
   const options = { auto, draft: true, layouts, segmentById: new Map(next.segments.map(s => [s.id, s])),
@@ -705,7 +730,7 @@ export function routingGesturePaths(project, geometry, changed, next, affected, 
     if (path) moved.set(id, path);
     else paths.delete(id);
   }
-  for (const [id, path] of routingBundlePaths(moved, next)) paths.set(id, path);
+  for (const [id, path] of routingBundlePaths(moved, next)) paths.set(id, routingVisiblePath(path));
   return paths;
 }
 
@@ -814,11 +839,13 @@ function routingBundlePaths(paths, geometry) {
 
 const routingPreviewBendCache = new WeakMap();
 /** Не утверждённые места, где показанный изгиб меньше заданного радиуса. */
-export function routingPreviewBendProblems(project, geometry) {
-  const cached = routingPreviewBendCache.get(project);
+export function routingPreviewBendProblems(project, geometry, auto = true) {
+  const paths = routingLaidCablePaths(project, geometry, { auto });
+  const cached = routingPreviewBendCache.get(paths);
   if (cached?.geometry === geometry) return cached.issues;
   const issues = [];
-  for (const [cableId, path] of routingLaidCablePaths(project, geometry, { auto: true })) {
+  for (const [cableId, path] of paths) {
+    if (!auto && !path.laid) continue;
     for (const [index, problem] of (path.bundleBendProblems || []).entries()) {
       issues.push({ key: "routing:previewBundleBend:" + cableId + ":" + index, code: "previewBundleBend", severity: "incomplete", scope: "routing",
         field: "layout.bendRadiusMm", messageKey: "routing.problems.previewBundleBend", args: {},
@@ -831,10 +858,11 @@ export function routingPreviewBendProblems(project, geometry) {
         field: "layout.bendRadiusMm", messageKey: "routing.problems.previewBend", args: {},
         refs: [{ collection: "routingCables", id: cableId }],
         target: { selection: { kind: "cable", id: cableId }, cableId, schemeId: problem.schemeId, field: "layout.bendRadiusMm" },
-        evidence: { schemeId: problem.schemeId, pointMm: problem.point, requiredMm: problem.requiredMm, drawnMm: problem.drawnMm } });
+        evidence: { schemeId: problem.schemeId, pointMm: problem.point, requiredMm: problem.requiredMm, drawnMm: problem.drawnMm,
+          ...(problem.deficitMm > 0 ? { deficitMm: problem.deficitMm } : {}) } });
     }
   }
-  routingPreviewBendCache.set(project, { geometry, issues });
+  routingPreviewBendCache.set(paths, { geometry, issues });
   return issues;
 }
 
@@ -1292,4 +1320,100 @@ export function routingLayoutProblems(project) {
     }
   }
   return out;
+}
+
+// Автоматический коридор может резервировать места для кабелей, которые
+// уйдут на ответвление. Записываем реальные расстояния, включая такие места.
+export function routingLayoutSettings(layout) {
+  if (!layout?.auto) return layout?.layout || null;
+  const rows = layout.rows.map(row => [...row]);
+  let gapMm = layout.gapMm;
+  const distances = new Map();
+  for (const row of rows) {
+    let edge = 0;
+    for (const [index, id] of row.entries()) {
+      const place = layout.offsets.get(id);
+      const distance = place.offsetMm - place.diameterMm / 2 - edge;
+      if (distance < -1e-6) return null;
+      if (index) gapMm = Math.min(gapMm, Math.max(0, distance));
+      distances.set(id, { distance, index });
+      edge = place.offsetMm + place.diameterMm / 2;
+    }
+  }
+  const extras = [];
+  for (const [id, { distance, index }] of distances) {
+    const extra = distance - (index ? gapMm : 0);
+    if (extra > 1e-6) extras.push([id, extra]);
+  }
+  return { rows, gapMm, side: layout.side, ...(extras.length ? { extraBeforeMm: Object.fromEntries(extras) } : {}) };
+}
+
+const routingCrossingCache = new WeakMap();
+
+// Отдельная диагностика видимых пересечений. Оцениваем внутренние точки
+// прямых, в том числе диагоналей, без общих выводов и стыков дуг.
+export function routingPathCrossings(project, paths) {
+  if (routingCrossingCache.has(paths)) return routingCrossingCache.get(paths);
+  const spans = [], issues = [];
+  for (const cable of project.routingCables || []) {
+    const ends = [cable.from?.nodeId, cable.to?.nodeId].filter(id => id && id !== "0");
+    for (const piece of paths.get(cable.id)?.pieces || []) {
+      if (piece.schemeId !== piece.toSchemeId) continue;
+      for (let i = 1; i < piece.points.length; i++) {
+        const a = piece.points[i - 1], b = piece.points[i];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const length = Math.hypot(dx, dy);
+        if (length < 120 || !Number.isFinite(a.z) || Math.abs(a.z - b.z) > 1e-6) continue;
+        spans.push({ id: cable.id, schemeId: piece.schemeId, ends, a, dx, dy, length,
+          left: Math.min(a.x, b.x), right: Math.max(a.x, b.x) });
+      }
+    }
+  }
+  spans.sort((a, b) => a.left - b.left);
+  for (const [i, p] of spans.entries()) {
+    for (let j = i + 1; j < spans.length && spans[j].left <= p.right; j++) {
+      const q = spans[j];
+      if (p.id === q.id || p.schemeId !== q.schemeId || Math.abs(p.a.z - q.a.z) > .001) continue;
+      const cross = p.dx * q.dy - p.dy * q.dx;
+      if (Math.abs(cross) < 1e-6 || p.ends.some(end => q.ends.includes(end))) continue;
+      const dx = q.a.x - p.a.x, dy = q.a.y - p.a.y;
+      const t = (dx * q.dy - dy * q.dx) / cross, u = (dx * p.dy - dy * p.dx) / cross;
+      if (Math.min(t, 1 - t) * p.length < 50 || Math.min(u, 1 - u) * q.length < 50) continue;
+      const pointMm = { x: p.a.x + p.dx * t, y: p.a.y + p.dy * t, z: p.a.z };
+      issues.push({
+        key: ["routing","layoutCrossing",p.id,q.id,i,j].join(":"), code: "layoutCrossing",
+        severity: "incomplete", scope: "routing", field: "walk", messageKey: "routing.problems.layoutCrossing", args: {},
+        refs: [p.id, q.id].map(id => ({ collection: "routingCables", id })),
+        target: { selection: {kind: "cable", id: p.id}, cableId: p.id, schemeId: p.schemeId, field: "walk" },
+        evidence: { pointMm, schemeId: p.schemeId },
+      });
+    }
+  }
+  routingCrossingCache.set(paths, issues);
+  return issues;
+}
+
+const routingPlacementCache = new WeakMap();
+
+// Вариант показа определяет одновременно линии плана, объёма и диагностики.
+// Без принятой раскладки длина и координаты остаются на исходной оси.
+export function routingPlacementView(project, geometry, mode) {
+  const auto = mode !== "saved";
+  const computed = routingLaidCablePaths(project, geometry, {auto});
+  if (routingPlacementCache.has(computed)) return routingPlacementCache.get(computed);
+  const layouts = auto ? routingAutoLayoutMap(project, geometry)
+    : new Map((project.routingSegments || []).filter(s => s.layout).map(s => [s.id, routingSegmentLayout(project,s.id)]));
+  const paths = new Map();
+  for (const [id, path] of computed) paths.set(id, routingVisiblePath(path));
+  const view = { layouts, paths };
+  routingPlacementCache.set(computed, view);
+  return view;
+}
+
+function routingVisiblePath(path) {
+  if (path.laid) return path;
+  const pieces = path.pieces.map(piece => ({ ...piece,
+    points: piece.edges.length ? [piece.edges[0][0], ...piece.edges.map(e => e[1])] : [],
+  }));
+  return { ...path, pieces, points: pieces.flatMap(p => p.points), lengthMm: path.axisLengthMm, axis: true };
 }

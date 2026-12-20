@@ -240,6 +240,7 @@ export function routingOffsetBendGeometry(edges, { stepDeg = 10 } = {}) {
       if (distance > 1e-6 && Math.abs(along) < 1e-6) problems.push({
         point: { x: last.x, y: last.y, z: last.z }, requiredMm: Math.max(previous.bend || 0, part.bend || 0),
         drawnMm: 0, reason: 'offsetTransition', requiredLengthMm: length,
+        deficitMm: Math.max(0, length - beforeAvailable - afterAvailable),
         availableLengthMm: Math.max(0, beforeAvailable) + Math.max(0, afterAvailable),
       });
     }
@@ -386,7 +387,10 @@ export function routingOffsetBendGeometry(edges, { stepDeg = 10 } = {}) {
     if (!problems.some(problem => problem.reason === 'spatialBend' &&
         xy(problem.point, bend.point) < 1e-6 && Math.abs((problem.point.z ?? 0) - bend.point.z) < 1e-6 &&
         problem.requiredMm >= bend.minimumMm)) {
-      problems.push({ point: { ...bend.point }, requiredMm: bend.minimumMm, drawnMm: 0, reason: 'spatialBend' });
+      const reserve = other => other ? other.minimumMm * other.halfTurn : 0;
+      const deficitMm = Math.max(0, bend.minimumMm + reserve(turns[bend.index - 1]) - bend.beforeMm,
+        bend.minimumMm + reserve(turns[bend.index + 1]) - bend.afterMm);
+      problems.push({ point: { ...bend.point }, requiredMm: bend.minimumMm, drawnMm: 0, reason: 'spatialBend', deficitMm });
     }
   }
   return { straight, turns, problems };

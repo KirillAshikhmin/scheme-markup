@@ -8144,6 +8144,17 @@ column-gap:4px;
 max-height:min(44dvh,max(110px,calc(100dvh - var(--workspace-header-inset,160px) - var(--workspace-dock-inset,120px) - var(--workspace-status-height,80px) - 138px)));
 }
 }
+.routing-quick { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
+.routing-quick .ui-btn { flex:1 1 98px; min-height:38px; white-space:normal; }
+.routing-compare { display:grid; gap:7px; padding:10px; margin:10px 0; border:1px solid var(--panel-line); border-radius:9px; font-size:13px; font-variant-numeric:tabular-nums; }
+.routing-compare .ui-btn, .routing-commands .ui-btn { max-width:100%; white-space:normal; }
+.routing-compare summary { cursor:pointer; padding:6px 0; }
+.routing-length { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px; }
+.routing-length.is-active { color:#93c5fd; }
+.routing-shift { line-height:1.4; color:#fcd39a; }
+.routing-neighbors { max-height:190px; overflow:auto; padding:0 3px 4px; }
+.routing-commands { margin:12px 0; }
+.routing-dock [data-routing-version] { min-height:36px; width:auto; max-width:160px; }
 
     </style>
 </head>
@@ -8235,7 +8246,7 @@ max-height:min(44dvh,max(110px,calc(100dvh - var(--workspace-header-inset,160px)
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5271470;
+    var PAGE_BYTES = 5285566;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -10757,6 +10768,26 @@ routing:{
 "unusedClear":"Убрать прежние отступы",
 "unusedSaved":"Убраны отступы свободного участка",
 "layoutMode":"Раскладка",
+"placementVersion":"Версия раскладки",
+"placementSaved":"По журналу",
+"placementPreview":"Предложение",
+"placementCompare":"Сравнить и принять",
+"placementCompareHint":"В журнал попадёт предложенный путь. Проверьте выходы, повороты и соседние кабели.",
+"placementShift":"Начало пути смещается на {value} мм. Проверьте привязку вывода.",
+"placementDelta":"Разница {value} мм",
+"placementStart":"Начало пути",
+"placementStartAuto":"По исходной схеме",
+"placementStartNode":"В узле",
+"placementStartRow":"На месте в ряду",
+"placementIssues":"Места для проверки · {count}",
+"placementIssue":"{name} · высота {height} мм",
+"placementCross":"Пересечение с {cable}",
+"placementRadius":"Изгиб {actual} из {required} мм",
+"placementBundle":"Поворот пучка",
+"placementDeficit":"Не хватает {value} мм",
+"highlightCircuit":"Вся цепь · {count}",
+"highlightCable":"Только кабель",
+"layoutMatched":"Путь совпадает с журналом",
 "layoutHint":"Показать каждый физический кабель на своём месте. Сохранённая раскладка главнее; остальные участки раскладываются автоматически по типовым диаметрам и порядку от щита.",
 "layoutTitle":"Раскладка полосы",
 "layoutAuto":"Раскладка рассчитана автоматически по типовым диаметрам и порядку от щита. Поправьте и сохраните, чтобы закрепить.",
@@ -10942,6 +10973,8 @@ noRuns:"Совпадающих участков не найдено — реше
 none:"Локальных решений нет.",
 },
 problems:{
+"layoutManual":"Путь нельзя точно закрепить текущими настройками. Проверьте привязку выхода, диаметры и места в рядах.",
+"layoutCrossing":"Пути двух кабелей пересекаются на одной высоте. Проверьте их положение.",
 "previewBend":"Раскладка: изгиб показан круче заданного радиуса.",
 "previewBundleBend":"Раскладка: недостаточно места для одинакового допустимого радиуса пучка. Проверьте соседние повороты и раскладку.",
 "previewRiser":"Раскладка: подъём накладывается на другой кабель. Проверьте проектное решение и диаметры.",
@@ -16301,6 +16334,7 @@ continue;
 if(distance > 1e-6 && Math.abs(along)< 1e-6)problems.push({
 point:{ x:last.x,y:last.y,z:last.z },requiredMm:Math.max(previous.bend || 0,part.bend || 0),
 drawnMm:0,reason:'offsetTransition',requiredLengthMm:length,
+deficitMm:Math.max(0,length - beforeAvailable - afterAvailable),
 availableLengthMm:Math.max(0,beforeAvailable)+ Math.max(0,afterAvailable),
 });
 }
@@ -16428,7 +16462,10 @@ turns[bend.index]= null;
 if(!problems.some(problem => problem.reason === 'spatialBend' &&
 xy(problem.point,bend.point)< 1e-6 && Math.abs((problem.point.z ?? 0)- bend.point.z)< 1e-6 &&
 problem.requiredMm >= bend.minimumMm)){
-problems.push({ point:{ ...bend.point },requiredMm:bend.minimumMm,drawnMm:0,reason:'spatialBend' });
+const reserve = other => other ? other.minimumMm * other.halfTurn:0;
+const deficitMm = Math.max(0,bend.minimumMm + reserve(turns[bend.index - 1])- bend.beforeMm,
+bend.minimumMm + reserve(turns[bend.index + 1])- bend.afterMm);
+problems.push({ point:{ ...bend.point },requiredMm:bend.minimumMm,drawnMm:0,reason:'spatialBend',deficitMm });
 }
 }
 return { straight,turns,problems };
@@ -16695,6 +16732,8 @@ const reqRight = Math.min(second,right?.required || 0);
 const required = reqLeft + reqRight;
 if(required > length){
 const factor = length / required;
+for(const turn of[left,right])if(turn)
+turn.deficitMm = Math.max(turn.deficitMm || 0,required - length);
 if(left)left.tangent = reqLeft * factor;
 if(right)right.tangent = reqRight * factor;
 } else {
@@ -16712,7 +16751,7 @@ const { inDir,outDir,cross,tangent } = turn;
 const radius = tangent / Math.max(turn.halfTurn,1e-6);
 onBend?.({ ...turn,radiusMm:radius });
 if(vertex.bend > radius + 1e-6)onBendProblem?.({ point:{ x:vertex.x,y:vertex.y,z:vertex.z },
-requiredMm:vertex.bend,drawnMm:radius,...(turn.spatial ? { reason:'spatialBend' }:{})});
+requiredMm:vertex.bend,drawnMm:radius,...(turn.deficitMm ? { deficitMm:turn.deficitMm }:{}),...(turn.spatial ? { reason:'spatialBend' }:{})});
 if(!(tangent > 0.5)|| !(radius > 0.5)){ rounded.push(vertex);continue;}
 if(turn.spatial){
 const at =(along,across)=>({
@@ -17014,6 +17053,24 @@ result.problems.push({ code:"transition",nodeId:group.nodeId,label:[...group.lab
 byGeometry.set(geometry,result);
 return result;
 }
+function routingStraightStart(project,cable,orientedPoints,layoutOf){
+const[first,second]= cable.walk;
+if(!second || project.routingNodes?.find(n => n.id === cable.from?.nodeId)?.host?.markId)return false;
+const offset = step => {
+const layout = layoutOf(step.segmentId);
+const place = layout?.offsets?.get(cable.id);
+return layout?.configured && place
+? place.offsetMm *(layout.side === "right" ? -1:1)*(step.reverse ? -1:1):null;
+};
+const x = offset(first),y = offset(second);
+if(x == null || y == null || Math.abs(x - y)> 1e-6)return false;
+const a = orientedPoints(first),b = orientedPoints(second);
+if(a.length !== 2 || b.length < 2)return false;
+const[p,q]= a,[r,s]= b;
+if(Math.hypot(q.x - r.x,q.y - r.y)> 1e-6 ||[p,q,r,s].some(v => Math.abs(v.z - p.z)> 1e-6))return false;
+const dx = q.x - p.x,dy = q.y - p.y,ex = s.x - r.x,ey = s.y - r.y;
+return dx * ex + dy * ey > 0 && Math.abs(dx * ey - dy * ex)< 1e-6;
+}
 const routingLaidCableCache = new WeakMap();
 function routingUnbundledCablePath(project,cableId,geometry,options = {}){
 const cable =(project.routingCables ||[]).find(row => row.id === cableId);
@@ -17059,6 +17116,8 @@ sum + Math.hypot(point.x - points[index].x,point.y - points[index].y),0);
 const firstPlanarIndex = walk.findIndex(step => planarLength(orientedPoints(step))> 1e-6);
 const preview = options.auto ? options.exits || routingPreviewCabinetExits(project,geometry):null;
 const previewExit = preview?.exits.get(cable.id);
+const startOnRow = cable.layout?.startOnRow ?? Boolean(options.auto &&(
+preview?.explicitRises.has(cable.id)|| routingStraightStart(project,cable,orientedPoints,layoutOf)));
 for(let walkIndex = 0;walkIndex < walk.length;walkIndex += 1){
 const step = walk[walkIndex];
 const segment = segmentById.get(step.segmentId);
@@ -17074,7 +17133,7 @@ const side = layout?.side === "right" ? -1:1;
 let offsetMm = place ? side * place.offsetMm *(step.reverse ? -1:1):0;
 if(leadingRiser && options.auto && !layout?.configured){
 offsetMm = previewExit?.offset ?? 0;
-} else if(walkIndex === 0 && place && walk.length > 1 && !(preview?.explicitRises.has(cable.id)&& layout?.configured))offsetMm = 0;
+} else if(walkIndex === 0 && place && walk.length > 1 && !(startOnRow && layout?.configured))offsetMm = 0;
 if(place)laid = true;
 if(!current)current = { schemeId:step.reverse ? segment.toSchemeId:segment.schemeId,toSchemeId:step.reverse ? segment.schemeId:segment.toSchemeId,edges:[],edgeSegmentIds:[],segmentIds:[]};
 current.segmentIds.push(segment.id);
@@ -17110,7 +17169,7 @@ current = null;
 }
 const points = pieces.flatMap(piece => piece.points);
 const lengthMm = points.slice(1).reduce((sum,point,index)=> sum + Math.hypot(point.x - points[index].x,point.y - points[index].y,point.z - points[index].z),0);
-return remember({ points,pieces,lengthMm,axisLengthMm,laid,bendProblems });
+return remember({ points,pieces,lengthMm,axisLengthMm,laid,startOnRow,bendProblems });
 }
 const routingLaidPathsCache = new WeakMap();
 function routingLaidCablePaths(project,geometry,options = {}){
@@ -17130,7 +17189,7 @@ return cached.get(key).paths;
 }
 function routingGesturePaths(project,geometry,changed,next,affected,command,mode){
 const auto = mode !== "saved";
-const paths = new Map(routingLaidCablePaths(project,geometry,{ auto }));
+const paths = new Map(routingPlacementView(project,geometry,mode).paths);
 const layouts = auto ? new Map(routingAutoLayoutMap(project,geometry)):new Map();
 if(auto && command.kind === "insertBend")layouts.set(next.segments.at(-1).id,layouts.get(command.segmentId));
 const options = { auto,draft:true,layouts,segmentById:new Map(next.segments.map(s =>[s.id,s])),
@@ -17141,7 +17200,7 @@ const path = routingUnbundledCablePath(changed,id,next,options);
 if(path)moved.set(id,path);
 else paths.delete(id);
 }
-for(const[id,path]of routingBundlePaths(moved,next))paths.set(id,path);
+for(const[id,path]of routingBundlePaths(moved,next))paths.set(id,routingVisiblePath(path));
 return paths;
 }
 function routingPathSource(piece,point){
@@ -17232,11 +17291,13 @@ groups = groups.filter(group => !failed.has(group));
 return finish(new Map(paths));
 }
 const routingPreviewBendCache = new WeakMap();
-function routingPreviewBendProblems(project,geometry){
-const cached = routingPreviewBendCache.get(project);
+function routingPreviewBendProblems(project,geometry,auto = true){
+const paths = routingLaidCablePaths(project,geometry,{ auto });
+const cached = routingPreviewBendCache.get(paths);
 if(cached?.geometry === geometry)return cached.issues;
 const issues =[];
-for(const[cableId,path]of routingLaidCablePaths(project,geometry,{ auto:true })){
+for(const[cableId,path]of paths){
+if(!auto && !path.laid)continue;
 for(const[index,problem]of(path.bundleBendProblems ||[]).entries()){
 issues.push({ key:"routing:previewBundleBend:" + cableId + ":" + index,code:"previewBundleBend",severity:"incomplete",scope:"routing",
 field:"layout.bendRadiusMm",messageKey:"routing.problems.previewBundleBend",args:{},
@@ -17249,10 +17310,11 @@ issues.push({ key:"routing:previewBend:" + cableId + ":" + index,code:"previewBe
 field:"layout.bendRadiusMm",messageKey:"routing.problems.previewBend",args:{},
 refs:[{ collection:"routingCables",id:cableId }],
 target:{ selection:{ kind:"cable",id:cableId },cableId,schemeId:problem.schemeId,field:"layout.bendRadiusMm" },
-evidence:{ schemeId:problem.schemeId,pointMm:problem.point,requiredMm:problem.requiredMm,drawnMm:problem.drawnMm } });
+evidence:{ schemeId:problem.schemeId,pointMm:problem.point,requiredMm:problem.requiredMm,drawnMm:problem.drawnMm,
+...(problem.deficitMm > 0 ? { deficitMm:problem.deficitMm }:{})} });
 }
 }
-routingPreviewBendCache.set(project,{ geometry,issues });
+routingPreviewBendCache.set(paths,{ geometry,issues });
 return issues;
 }
 const routingPreviewRiserCache = new WeakMap();
@@ -17651,6 +17713,90 @@ out.push({ ...problem,refs:[{ collection:"routingSegments",id:segment.id },...(p
 }
 return out;
 }
+function routingLayoutSettings(layout){
+if(!layout?.auto)return layout?.layout || null;
+const rows = layout.rows.map(row =>[...row]);
+let gapMm = layout.gapMm;
+const distances = new Map();
+for(const row of rows){
+let edge = 0;
+for(const[index,id]of row.entries()){
+const place = layout.offsets.get(id);
+const distance = place.offsetMm - place.diameterMm / 2 - edge;
+if(distance < -1e-6)return null;
+if(index)gapMm = Math.min(gapMm,Math.max(0,distance));
+distances.set(id,{ distance,index });
+edge = place.offsetMm + place.diameterMm / 2;
+}
+}
+const extras =[];
+for(const[id,{ distance,index }]of distances){
+const extra = distance -(index ? gapMm:0);
+if(extra > 1e-6)extras.push([id,extra]);
+}
+return { rows,gapMm,side:layout.side,...(extras.length ? { extraBeforeMm:Object.fromEntries(extras)}:{})};
+}
+const routingCrossingCache = new WeakMap();
+function routingPathCrossings(project,paths){
+if(routingCrossingCache.has(paths))return routingCrossingCache.get(paths);
+const spans =[],issues =[];
+for(const cable of project.routingCables ||[]){
+const ends =[cable.from?.nodeId,cable.to?.nodeId].filter(id => id && id !== "0");
+for(const piece of paths.get(cable.id)?.pieces ||[]){
+if(piece.schemeId !== piece.toSchemeId)continue;
+for(let i = 1;i < piece.points.length;i++){
+const a = piece.points[i - 1],b = piece.points[i];
+const dx = b.x - a.x,dy = b.y - a.y;
+const length = Math.hypot(dx,dy);
+if(length < 120 || !Number.isFinite(a.z)|| Math.abs(a.z - b.z)> 1e-6)continue;
+spans.push({ id:cable.id,schemeId:piece.schemeId,ends,a,dx,dy,length,
+left:Math.min(a.x,b.x),right:Math.max(a.x,b.x)});
+}
+}
+}
+spans.sort((a,b)=> a.left - b.left);
+for(const[i,p]of spans.entries()){
+for(let j = i + 1;j < spans.length && spans[j].left <= p.right;j++){
+const q = spans[j];
+if(p.id === q.id || p.schemeId !== q.schemeId || Math.abs(p.a.z - q.a.z)> .001)continue;
+const cross = p.dx * q.dy - p.dy * q.dx;
+if(Math.abs(cross)< 1e-6 || p.ends.some(end => q.ends.includes(end)))continue;
+const dx = q.a.x - p.a.x,dy = q.a.y - p.a.y;
+const t =(dx * q.dy - dy * q.dx)/ cross,u =(dx * p.dy - dy * p.dx)/ cross;
+if(Math.min(t,1 - t)* p.length < 50 || Math.min(u,1 - u)* q.length < 50)continue;
+const pointMm = { x:p.a.x + p.dx * t,y:p.a.y + p.dy * t,z:p.a.z };
+issues.push({
+key:["routing","layoutCrossing",p.id,q.id,i,j].join(":"),code:"layoutCrossing",
+severity:"incomplete",scope:"routing",field:"walk",messageKey:"routing.problems.layoutCrossing",args:{},
+refs:[p.id,q.id].map(id =>({ collection:"routingCables",id })),
+target:{ selection:{kind:"cable",id:p.id},cableId:p.id,schemeId:p.schemeId,field:"walk" },
+evidence:{ pointMm,schemeId:p.schemeId },
+});
+}
+}
+routingCrossingCache.set(paths,issues);
+return issues;
+}
+const routingPlacementCache = new WeakMap();
+function routingPlacementView(project,geometry,mode){
+const auto = mode !== "saved";
+const computed = routingLaidCablePaths(project,geometry,{auto});
+if(routingPlacementCache.has(computed))return routingPlacementCache.get(computed);
+const layouts = auto ? routingAutoLayoutMap(project,geometry)
+:new Map((project.routingSegments ||[]).filter(s => s.layout).map(s =>[s.id,routingSegmentLayout(project,s.id)]));
+const paths = new Map();
+for(const[id,path]of computed)paths.set(id,routingVisiblePath(path));
+const view = { layouts,paths };
+routingPlacementCache.set(computed,view);
+return view;
+}
+function routingVisiblePath(path){
+if(path.laid)return path;
+const pieces = path.pieces.map(piece =>({ ...piece,
+points:piece.edges.length ?[piece.edges[0][0],...piece.edges.map(e => e[1])]:[],
+}));
+return { ...path,pieces,points:pieces.flatMap(p => p.points),lengthMm:path.axisLengthMm,axis:true };
+}
 
 function slopeContourPatch(slope,handle,pointMm){
 if(!slope || !handle || !Array.isArray(slope.pointsMm))return null;
@@ -17951,7 +18097,7 @@ return item.kind === "port" && typeof item.schemeId === "string" && typeof item.
 if(kind === "routingNodes")return typeof item.schemeId === "string" &&["waypoint","port","junction","ledFeed","powerSupply","controller"].includes(item.kind)&& typeof item.label === "string" && item.position &&[item.position.xMm,item.position.yMm,item.position.offsetMm].every(Number.isFinite)&&["floor","ceiling","absolute"].includes(item.position.zRef)&&(item.position.zRef === "absolute" || item.position.offsetMm >= 0)&&(!item.ports || Array.isArray(item.ports)&& item.ports.every(port => typeof port.label === "string" && typeof port.kind === "string" && Array.isArray(port.signals)&&(!Object.hasOwn(port,"channel")|| Number.isInteger(port.channel)&& port.channel >= 1)));
 if(kind === "routingSegments")return typeof item.fromNodeId === "string" && typeof item.toNodeId === "string" && typeof item.locked === "boolean" && routingSegmentLayoutValid(item.layout);
 if(kind === "routingLines")return ROUTING_SYSTEMS.includes(item.system)&& typeof item.label === "string" && typeof item.topology === "string" && item.source && typeof item.source.portId === "string" && Array.isArray(item.members)&& item.members.every(member => typeof member.portId === "string")&& item.settings && item.review;
-if(kind === "routingCables")return typeof item.label === "string" && item.from && item.to &&["connected","reserve"].includes(item.status)&& Array.isArray(item.walk)&& item.walk.every(step => typeof step.segmentId === "string" && typeof step.reverse === "boolean")&& Array.isArray(item.roles)&& item.roles.every(role => typeof role.lineId === "string" && Array.isArray(role.coreMap))&& item.allowance && item.review && Object.values(item.allowance).every(value => value === null || typeof value === "number" && value >= 0);
+if(kind === "routingCables")return(item.layout?.startOnRow == null || typeof item.layout.startOnRow === "boolean")&& typeof item.label === "string" && item.from && item.to &&["connected","reserve"].includes(item.status)&& Array.isArray(item.walk)&& item.walk.every(step => typeof step.segmentId === "string" && typeof step.reverse === "boolean")&& Array.isArray(item.roles)&& item.roles.every(role => typeof role.lineId === "string" && Array.isArray(role.coreMap))&& item.allowance && item.review && Object.values(item.allowance).every(value => value === null || typeof value === "number" && value >= 0);
 if(kind === "routingConstraints")return routingConstraintValid(item);
 if(kind === "routingProfiles")return typeof item.label === "string" &&["installation","cable","load","led","powerSupply","busInterface","protection"].includes(item.family)&& Number.isInteger(item.revision)&& item.revision >= 1 && item.data;
 if(kind === "routingLedSections")return typeof item.markId === "string" && item.start && item.end && Array.isArray(item.feedNodeIds)&& item.profileSnapshot && item.channelMap;
@@ -38800,13 +38946,13 @@ return Math.hypot(dx,dy,dz);
 }
 function routingPolylineDistance(first,second,cap = Infinity){
 let value = Infinity;
-const limited = Number.isFinite(cap);
+const limited = Number.isFinite(cap)|| first.length * second.length > 64;
 const boxes = limited ? second.slice(1).map((b,j)=> routingSegmentBounds(second[j],b)):null;
 for(let i = 1;i < first.length;i++){
 const a = first[i - 1],b = first[i];
 const box = limited ? routingSegmentBounds(a,b):null;
 for(let j = 1;j < second.length;j++){
-if(limited && routingBoundsGap(box,boxes[j - 1])> cap)continue;
+if(limited && routingBoundsGap(box,boxes[j - 1])> Math.min(value,cap))continue;
 const nearest = routingSegmentNearest(a,b,second[j - 1],second[j],false);
 value = Math.min(value,nearest.distance);
 if(value === 0)return 0;
@@ -39046,19 +39192,11 @@ const segmentLayout = id => {
 if(!layoutBySegment.has(id))layoutBySegment.set(id,routingSegmentLayout(project,id));
 return layoutBySegment.get(id);
 };
-const laidPoints =(cable,segmentId)=> {
-const span = segmentById.get(segmentId);
-if(!span?.points.length)return null;
-const layout = segmentLayout(segmentId);
-const place = layout?.configured ? layout.offsets?.get(cable.id):null;
-if(!place)return span.points;
-const side = layout.side === "right" ? -1:1;
-return span.points.map((point,index)=> {
-const before = span.points[Math.max(0,index - 1)],after = span.points[Math.min(span.points.length - 1,index + 1)];
-const dx = after.x - before.x,dy = after.y - before.y,length = Math.hypot(dx,dy)|| 1;
-const shift = side * place.offsetMm;
-return { x:point.x - dy / length * shift,y:point.y + dx / length * shift,z:point.z };
-});
+let savedPaths;
+const physical = cable => {
+savedPaths ||= routingLaidCablePaths(project,geometry);
+const path = savedPaths.get(cable.id);
+return path?.laid ? path.points:routingCablePath(project,cable.id,geometry).points;
 };
 const cableZone = cable => {
 let internal = null,external = false;
@@ -39227,9 +39365,10 @@ kind = "crossing";
 const explicit = separation.pairs.find(pair => pair.origin === "explicit");
 const appliedScreen = separation.screens.find(pair => pair.screen?.status === "verified" && pair.screen?.source && pair.screen?.scope)?.screen;
 const diameters =[cable,other].map(row => routingCableLayoutInfo(row).diameterMm);
-const laidFirst = nearest?.segmentId ? laidPoints(cable,nearest.segmentId):null;
-const laidSecond = nearest?.otherSegmentId ? laidPoints(other,nearest.otherSegmentId):null;
-const laidDistanceMm = laidFirst && laidSecond ? routingPolylineDistance(laidFirst,laidSecond):distance;
+const laidFirst = physical(cable);
+const laidSecond = physical(other);
+const laidDistanceMm = laidFirst?.length > 1 && laidSecond?.length > 1
+? routingPolylineDistance(laidFirst,laidSecond):distance;
 const clearanceMm = diameters.every(Number.isFinite)? laidDistanceMm -(diameters[0]+ diameters[1])/ 2:null;
 const bundleOffsetMm =[nearest?.segmentId,nearest?.otherSegmentId].map((id,index)=> {
 const layout = segmentLayout(id);
@@ -62052,7 +62191,7 @@ const nodeIds = new Set(nodes.map(node => node.id));
 for(const cable of project.routingCables ||[])if(nodeIds.has(cable.from?.nodeId)|| nodeIds.has(cable.to?.nodeId))cableIds.add(cable.id);
 return[...cableIds];
 }
-const ROUTING_ISSUE_RANK = Object.freeze({ error:0,incomplete:1,warning:2 });const ROUTING_PLACE_CODES = new Set(["systemDistance","distanceCrossing","sharedPathForbidden","sharedPathUnknown","passage","passageStale","forbidden","selfIntersection","previewBend","previewBundleBend","previewRiser","previewSeparation","previewSeparationContext"]);
+const ROUTING_ISSUE_RANK = Object.freeze({ error:0,incomplete:1,warning:2 });const ROUTING_PLACE_CODES = new Set(["systemDistance","distanceCrossing","sharedPathForbidden","sharedPathUnknown","passage","passageStale","forbidden","selfIntersection","layoutCrossing","previewBend","previewBundleBend","previewRiser","previewSeparation","previewSeparationContext"]);
 function routingIssueGroups(issues){
 const groups = new Map();
 const spatial = new Map();
@@ -63085,13 +63224,13 @@ const local = p =>({x:p.x-origin.x,y:p.y-origin.y,z:p.z-baseMm});
 const visible = view.visibleCables || view.cables;
 const highlight = options.highlightCableIds instanceof Set ? options.highlightCableIds:new Set(options.highlightCableIds ||[]);
 const layoutBySegment = options.layoutBySegment || null;
-const laidPaths = layoutBySegment ? routingLaidCablePaths(project,view.geometry,{ auto:true }):null;
+const laidPaths = options.cablePaths ||(layoutBySegment ? routingPlacementView(project,view.geometry,"preview").paths:null);
 const focusRoom = options.focusRoom ?? null;
 const stack = volumeRoutingFloorPlan(project,schemeId,view.geometry);
 const floors = new Set(stack ? stack.floors.map(f=>f.schemeId):[schemeId]);
 const laidSegments = !origin || !Number.isFinite(baseMm)|| !laidPaths ?[]:visible.flatMap(cable => {
 const laid = laidPaths.get(cable.id);
-if(!laid?.laid)return[];
+if(!laid?.laid && !laid?.axis)return[];
 return laid.pieces.filter(piece => floors.has(piece.schemeId)&& floors.has(piece.toSchemeId)).map(piece => {
 const linePoints = piece.points.map(local);
 const room = options.rooms ? volumeRoomKeyAt(options.rooms,routingSegmentMiddle(linePoints)):null;
@@ -63102,11 +63241,10 @@ reserve:cable.status === "reserve",
 cableIds:[cable.id],issues:[],room,foreign:focusRoom != null && room !== focusRoom };
 });
 });
-const segments = !origin || !Number.isFinite(baseMm)?[]:view.geometry.segments.filter(s=>s.points.length && floors.has(s.schemeId)&& floors.has(s.toSchemeId)&& visible.some(c=>c.walk.some(step=>step.segmentId === s.id))).flatMap(s=>{
+const segments = !origin || !Number.isFinite(baseMm)|| laidPaths ?[]:view.geometry.segments.filter(s=>s.points.length && floors.has(s.schemeId)&& floors.has(s.toSchemeId)&& visible.some(c=>c.walk.some(step=>step.segmentId === s.id))).flatMap(s=>{
 const cables = visible.filter(c=>c.walk.some(step=>step.segmentId === s.id));
 const issues =(view.geometry.problems ||[]).filter(issue=>issue.refs.some(ref=>ref.collection==="routingSegments" && ref.id===s.id));
 const points=s.points.map(local);
-const layout=layoutBySegment?.get(s.id);
 const segmentOf =(linePoints,cable)=> {
 const room=options.rooms ? volumeRoomKeyAt(options.rooms,routingSegmentMiddle(linePoints)):null;
 return {id:cable ? s.id+":"+cable.id:s.id,points:linePoints,
@@ -63116,21 +63254,6 @@ reserve:cable ? cable.status === "reserve":cables.every(c=>c.status === "reserve
 cableIds:cable ?[cable.id]:cables.map(c=>c.id),
 issues:issues.map(issue=>issue.severity),room,foreign:focusRoom!=null && room!==focusRoom};
 };
-if(layout?.offsets?.size && !laidPaths){
-const side = layout.side === "right" ? -1:1;
-return cables.flatMap(cable => {
-const place = layout.offsets.get(cable.id);
-if(!place)return[];
-const shifted = points.map((point,index)=> {
-const before = points[Math.max(0,index - 1)],after = points[Math.min(points.length - 1,index + 1)];
-const dx = after.x - before.x,dy = after.y - before.y,length = Math.hypot(dx,dy)|| 1;
-const shift = side * place.offsetMm;
-return { x:point.x - dy / length * shift,y:point.y + dx / length * shift,z:point.z };
-});
-return[segmentOf(shifted,cable)];
-});
-}
-if(laidPaths)return[];
 return[segmentOf(points,null)];
 });
 const nodeKinds=["junction","powerSupply","controller","ledFeed"];
@@ -72267,7 +72390,7 @@ const laid =[];
 if(cablePaths?.size){
 for(const cable of cables){
 const path = cablePaths.get(cable.id);
-if(!path?.laid)continue;
+if(!path?.laid && !path?.axis)continue;
 const pieces = path.pieces.filter(piece => piece.schemeId === schemeId || piece.toSchemeId === schemeId)
 .map(piece =>({ ...piece,origin,points:piece.points.map(local)}));
 if(pieces.length)laid.push({ cableId:cable.id,systems:cable.systems ||[],reserve:cable.status === "reserve",pieces });
@@ -72477,13 +72600,15 @@ const exceeded = segment.layout?.problems?.some(problem => problem.code === "lay
 if(!segment.selected && !focused && !exceeded && covered && segment.cableIds.every(id => covered.has(id)))continue;
 routingStrokePath(ctx,segment.points.map(screen),{ color:exceeded ? "#b42330":"#94a3b8",width:1,dash:[3,3],alpha:.45 });
 }
-for(const cable of items.cablePaths){
+const pickedIds = new Set(items.selectedCableIds ||[]);
+const ordered =[...items.cablePaths].sort((a,b)=> Number(pickedIds.has(a.cableId))- Number(pickedIds.has(b.cableId)));
+for(const cable of ordered){
 const picked = items.selectedCableIds?.includes(cable.cableId);
 const color = routingSystemPaint(cable.systems?.[0]|| "power").ink;
 for(const piece of cable.pieces){
 const points = piece.points.map(screen);
 if(picked)routingStrokePath(ctx,points,{ color:"#f59e0b",width:9,alpha:.4 });
-routingStrokePath(ctx,points,{ color,width:picked ? 3.4:1.8,alpha:.95 });
+routingStrokePath(ctx,points,{ color,width:picked ? 3.4:1.8,alpha:!picked && pickedIds.size ? .5:.95 });
 }
 }
 }
@@ -72509,7 +72634,7 @@ return { x:point.x - dy / length * shift,y:point.y + dx / length * shift };
 });
 const picked = segment.selectedCableIds?.includes(cableId);
 if(picked)routingStrokePath(ctx,shifted,{ color:"#f59e0b",width:9,alpha:.4 });
-routingStrokePath(ctx,shifted,{ color,width:picked ? 3.4:1.8,alpha:.95 });
+routingStrokePath(ctx,shifted,{ color,width:picked ? 3.4:1.8,alpha:!picked && pickedIds.size ? .5:.95 });
 }
 continue;
 }
@@ -105282,6 +105407,39 @@ const affected =[...new Set([...affectedCableIds,...changes.map(c => c.id)])];
 return { patch:problems.length ? null:patch,problems,affectedCableIds:affected,changes,
 selection,sourceStamp:routingInputStamp(project),candidate:problems.length ? null:candidate };
 }
+function routingAcceptLayout(project,geometry,cableId){
+const fail = code =>({ problems:[routingIssue(code,"layout")]});
+const cable = project.routingCables?.find(c => c.id === cableId);
+const target = routingLaidCablePaths(project,geometry,{auto:true}).get(cableId);
+if(!cable || !target?.laid)return fail("layoutManual");
+const segments = new Map(project.routingSegments.map(s =>[s.id,s]));
+const auto = routingAutoLayoutMap(project,geometry);
+const patch = { put:{ routingSegments:[]} };
+for(const id of new Set(cable.walk.map(step => step.segmentId))){
+const s = segments.get(id);
+if(!s || s.layout)continue;
+if(s.locked)return fail("locked");
+const placement = auto.get(id);
+if(!placement || placement.unknown?.length)return fail("layoutManual");
+const layout = routingLayoutSettings(placement);
+if(!layout)return fail("layoutManual");
+patch.put.routingSegments.push({ ...s,layout });
+}
+if(target.startOnRow && !cable.layout?.startOnRow){
+if(segments.get(cable.walk[0]?.segmentId)?.locked)return fail("locked");
+patch.put.routingCables =[{ ...cable,layout:{ ...cable.layout,startOnRow:true } }];
+}
+const candidate = applyRoutingPatch(project,patch);
+if(candidate.problems.length)return candidate;
+if(!candidate.changed)return fail("layoutManual");
+const next = candidate.project;
+const saved = routingLaidCablePaths(next,buildRoutingGeometry(next,{constraints:false})).get(cableId);
+if(!saved?.laid || saved.points.length !== target.points.length || saved.points.some((v,i)=> {
+const p = target.points[i];
+return Math.hypot(v.x-p.x,v.y-p.y,v.z-p.z)> .001;
+}))return fail("layoutManual");
+return { candidate,patch,changes:routingChangedPaths(project,next),problems:[]};
+}
 
 function routingSelectControl(options,value,change){
 const select = uiEl("select",{ class:"ui-select",on:change ? { change }:{} });
@@ -105560,6 +105718,11 @@ root.dataset.display=display;root.dataset.pane="";
 let editSelection = null;
 let routeEditCableId = null;
 let routingLayoutShown = false;
+let placementMode = "preview";
+let highlightedCircuit = null;
+const highlightIds = state => state.routingSelection?.kind === "cable" && state.routingSelection.id !== highlightedCircuit
+?[state.routingSelection.id]:routingSelectionCableIds(state.project,state.routingSelection);
+const placementFor = state => routingLayoutShown ? routingPlacementView(state.project,data.geometry,placementMode):null;
 let previewBendIssues =[];
 let gesture = null;
 let planItems = null;
@@ -105837,9 +106000,9 @@ if(frame && gesture.hit.kind === "insert"){
 const byId = new Map(frame.project.routingCables.map(c =>[c.id,c.walk]));
 shown.cables = data.cables.map(c =>({ ...c,walk:byId.get(c.id)|| c.walk }));
 }
-const layoutBySegment = routingLayoutShown ? routingAutoLayoutMap(state.project,data.geometry):null;
-const cablePaths = routingLayoutShown ? frame?.paths || routingLaidCablePaths(state.project,data.geometry,{ auto:true }):null;
-planItems = routingPlanItems(shown.geometry,filtered(shown),state.schemeId,routingSelectionCableIds(state.project,state.routingSelection),shown.problems,layoutBySegment,cablePaths);
+const placement = placementFor(state);
+planItems = routingPlanItems(shown.geometry,filtered(shown),state.schemeId,highlightIds(state),
+shown.problems,placement?.layouts,frame?.paths || placement?.paths);
 const passageById = new Map((data.passages ||[]).map(passage =>[passage.id,passage]));
 for(const obstacle of planItems.obstacles)if(obstacle.kind === "passage")obstacle.passageConfirmed = passageById.get(obstacle.id)?.confirmed === true;
 const legendItems=routingPlanLegend(planItems);
@@ -105853,7 +106016,11 @@ return[term,uiEl("dd",{text:row.description})];
 legend.hidden=!legendItems.length;
 const area = planArea();
 drawRoutingPlan(ctx,planItems,view,{ editSelection,editing:appAllows("editRouting",state)&& !proposed,bounds:area,occupied:markerBoxes });
-labelItems = showMarkLabels ? labelCache.place(labelEntries,view,{
+const selected = data.selection?.kind === "cable" && data.selected;
+const compactLabels = selected && routingLayoutShown && view.zoom < .12 && labelEntries.length > 50;
+const labels = compactLabels ? labelEntries.filter(entry => entry.kind === "node" ||
+entry.markIds?.some(id => id === selected.fromMarkId || id === selected.toMarkId)):labelEntries;
+labelItems = showMarkLabels ? labelCache.place(labels,view,{
 bounds:area,occupied:markerBoxes,measure:value => ctx.measureText(value).width,
 }):[];
 drawRoutingLabels(ctx,labelItems);
@@ -105941,6 +106108,74 @@ if(markId && routingTraceLinesForMark(project,markId).length)actions.append(uiBu
 if(line)actions.append(uiButton(words.lineCardEdit,{ on:{ click:()=> routingTraceDialog(api,{ lineId:line.id })} }));
 if(actions.children.length)right.append(actions);
 }
+function showCablePlacement(cable){
+const state = getState(),project = state.project;
+const circuit = routingSelectionCableIds(project,state.routingSelection);
+const tools = uiEl("div",{ class:"routing-quick" });
+if(appAllows("editRouting",state))tools.append(planButton(routeEditCableId === cable.id ? words.routeEditClose:words.routeEdit,{
+attrs:{ "data-routing-route-edit":cable.id },on:{ click:()=> {
+routeEditCableId = routeEditCableId === cable.id ? null:cable.id;
+showProperties();paint();
+} },
+}));
+if(circuit.length > 1)tools.append(uiButton(highlightedCircuit === cable.id ? words.highlightCable:
+text("routing.highlightCircuit",{ count:circuit.length }),{attrs:{"data-routing-circuit":"","aria-pressed":String(highlightedCircuit === cable.id)},
+on:{click:()=> {
+highlightedCircuit = highlightedCircuit === cable.id ? null:cable.id;
+showProperties();paint();
+}} }));
+right.append(tools);
+if(!routingLayoutShown)return;
+const saved = routingPlacementView(project,data.geometry,"saved").paths.get(cable.id);
+const proposal = routingPlacementView(project,data.geometry,"preview").paths.get(cable.id);
+if(!saved?.points.length || !proposal?.points.length)return;
+const box = uiEl("div",{class:"routing-compare"});
+const mm = n => new Intl.NumberFormat("ru-RU",{maximumFractionDigits:1}).format(n);
+const delta = proposal.lengthMm - saved.lengthMm;
+const different = saved.points.length !== proposal.points.length || saved.points.some((a,i)=> {
+const b = proposal.points[i];
+return Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)> .001;
+});
+if(different){
+for(const[label,path,mode]of[[words.placementSaved,saved,"saved"],[words.placementPreview,proposal,"preview"]])
+box.append(uiEl("div",{class:"routing-length" +(placementMode === mode ? " is-active":"")},[
+uiEl("span",{text:label}),uiEl("strong",{text:mm(path.lengthMm)+" "+words.mm}),
+]));
+box.append(uiEl("div",{text:text("routing.placementDelta",{value:(delta > 0 ? "+":"")+ mm(delta)})}));
+const a = saved.points[0],b = proposal.points[0];
+const shift = Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+if(shift > .001)box.append(uiEl("div",{class:"routing-shift",text:text("routing.placementShift",{value:mm(shift)})}));
+if(appAllows("editRouting",state)&& placementMode === "preview"){
+const panel = uiEl("div",{attrs:{"aria-live":"polite"}});
+box.append(planButton(words.placementCompare,{attrs:{"data-routing-compare":""},on:{click:()=>{
+const result = routingAcceptLayout(project,data.geometry,cable.id);
+if(!result.candidate){panel.textContent = result.problems.map(issueText).join(" ");return;}
+showPathChanges(panel,project,result,errorNode(),words.placementCompareHint,()=> {
+placementMode = "saved";
+canvasCommit(project,result.candidate.project,words.layoutSave);
+});
+}}}),panel);
+}
+} else box.append(uiEl("div",{text:words.layoutMatched}));
+const problems = previewBendIssues.filter(issue => issue.refs.some(r => r.collection === "routingCables" && r.id === cable.id));
+if(problems.length){
+const list = detailBox(text("routing.placementIssues",{count:problems.length}));
+for(const issue of problems){
+const e = issue.evidence || {};
+const other = issue.refs.find(r => r.collection === "routingCables" && r.id !== cable.id);
+const partner = other && data.cables.find(c => c.id === other.id);
+const label = issue.code === "layoutCrossing" && partner ? text("routing.placementCross",{cable:partner.label})
+:issue.code === "previewBend" ? text("routing.placementRadius",{actual:mm(e.drawnMm),required:mm(e.requiredMm)})
+:issue.code === "previewBundleBend" ? words.placementBundle:issueText(issue);
+const place = Number.isFinite(e.pointMm?.z)? text("routing.placementIssue",{name:label,height:mm(e.pointMm.z)}):label;
+list.append(uiButton(place +(e.deficitMm > 0 ? " · " + text("routing.placementDeficit",{value:mm(e.deficitMm)}):""),{
+class:"ui-btn routing-cable",on:{click:()=>focusIssue({...issue,refs:[{collection:"routingCables",id:cable.id},...issue.refs]})},
+}));
+}
+box.append(list);
+}
+right.append(box);
+}
 function showProperties(){
 if(form)return;
 propertyFormKey=null;
@@ -105955,6 +106190,11 @@ const systemsLabel = routingSystemText(cable.systems?.length ? cable.systems:cab
 const pathLengthMm = cable.laidLengthMm ?? cable.path.lengthMm;
 right.append(uiEl("h3",{ text:cable.label }),uiEl("p",{ text:(cable.fromLabel || words.missing)+ " → " +(cable.toLabel || words.missing)}),uiEl("p",{ text:pathLengthMm === null ? words.missing:text("routing.length",{ value:new Intl.NumberFormat("ru-RU",{ maximumFractionDigits:3 }).format(pathLengthMm / 1000)})}),uiEl("p",{ text:words[cable.status]}));
 if(systemsLabel)right.append(uiEl("p",{ attrs:{ "data-routing-cable-systems":cable.id },text:text("routing.systemLine",{ systems:systemsLabel })}));
+if(routeEditCableId && routeEditCableId !== cable.id)routeEditCableId = null;
+showCablePlacement(cable);
+if(display === "plan" && routeEditCableId === cable.id && appAllows("editRouting",getState())){
+showRouteEditor(getState().project.routingCables.find(c => c.id === cable.id));
+}
 const linkedLines = routingCableLines(data.lines,cable);
 for(const line of linkedLines)right.append(uiButton(text("routing.linkedLine",{line:line.label || line.id}),{
 class:"ui-btn routing-cable",attrs:{ "data-routing-cable-line":line.id },
@@ -105965,7 +106205,9 @@ const owners =(data?.cables ||[]).filter(item => item.id !== cable.id && item.wa
 if(owners.length){
 const box = uiEl("div",{ class:"routing-shared-path",attrs:{ "data-routing-shared-path":cable.id } });
 box.append(uiEl("p",{ text:text("routing.sharedPath",{ count:owners.length + 1 })}));
-for(const item of owners)box.append(uiButton(item.label + " · " + words[item.status],{ class:"ui-btn routing-cable",attrs:{ "data-routing-shared-cable":item.id },on:{ click:event => showSelection({kind:"cable",id:item.id},item.schemeId,event)} }));
+const neighbors = uiEl("div",{class:"routing-neighbors"});
+for(const item of owners)neighbors.append(uiButton(item.label + " · " + words[item.status],{ class:"ui-btn routing-cable",attrs:{ "data-routing-shared-cable":item.id },on:{ click:event => showSelection({kind:"cable",id:item.id},item.schemeId,event)} }));
+box.append(neighbors);
 right.append(box);
 }
 const cableDecisions =(data?.decisions ||[]).filter(decision => decision.cableIds.includes(cable.id));
@@ -106010,13 +106252,10 @@ actions.append(button);
 if(routingTraceLinesForMark(getState().project,markId).length)actions.append(uiButton(strings.routingTerminals.traceTitle+" · "+labelOf(getState().project,markId),{attrs:{"data-routing-trace-mark":markId},on:{click:()=>routingTraceDialog(api,{markId})}}));
 }
 for(const issue of cable.path.problems)right.append(uiEl("p",{ class:"routing-error",text:text(issue.messageKey,issue.args)}));
-if(routeEditCableId && routeEditCableId !== cable.id)routeEditCableId = null;
 if(appAllows("editRouting",getState())){
-actions.append(planButton(routeEditCableId === cable.id ? words.routeEditClose:words.routeEdit,{ attrs:{ "data-routing-route-edit":cable.id },on:{ click:()=> { routeEditCableId = routeEditCableId === cable.id ? null:cable.id;revealProperties();showProperties();paint();} } }));
 actions.append(planButton(words.plannerBuild,{ attrs:{ "data-routing-plan-selected":"" },on:{ click:()=> showPlanner([cable.id])} }));
 actions.append(planButton(strings.electricalProject.split,{attrs:{"data-routing-junction":cable.id},on:{click:()=>showJunctionForm(cable.id,editSelection?.kind==="segment"?editSelection.id:null)}}));
 actions.append(uiButton(strings.routingCalculation.passports,{attrs:{"data-routing-cable-passports":cable.id},on:{click:()=>openRoutingCalculation(api,{cableId:cable.id})}}));
-if(display === "plan" && routeEditCableId === cable.id)showRouteEditor(cable);
 right.append(planButton(words.delete,{ class:"ui-btn ui-btn--danger",on:{ click:()=> {
 const state = getState();
 const result = applyRoutingPatch(state.project,{ remove:{ routingCables:[cable.id]} });
@@ -106065,7 +106304,7 @@ left.replaceChildren();
 syncPaneClose();
 const header = left.querySelector(".routing-pane-head");
 header.prepend(uiEl("h2",{text:words.title}));
-if(routingLayoutShown){
+if(routingLayoutShown && placementMode === "preview"){
 const exits = routingPreviewCabinetExits(state.project,data.geometry);
 for(const issue of exits.problems){
 const node = state.project.routingNodes?.find(item => item.id === issue.nodeId);
@@ -106262,7 +106501,10 @@ const ownedNodes = new Set(project.routingSegments.filter(s => ownedSegments.has
 if(editSelection && !(editSelection.kind === "node" ? ownedNodes:ownedSegments).has(editSelection.id))editSelection = null;
 const segment = editSelection?.kind === "segment" ? project.routingSegments?.find(s => s.id === editSelection.id):null;
 const node = editSelection?.kind === "node" ? project.routingNodes?.find(n => n.id === editSelection.id):null;
-const segments = project.routingSegments.filter(s => cable.walk.some(step => step.segmentId === s.id));
+const index = new Map(project.routingSegments.map(s =>[s.id,s]));
+const segments =[...ownedSegments].map(id => index.get(id)).filter(Boolean);
+const commands = uiEl("div",{class:"routing-commands"});
+right.append(commands);
 const affected = routingAffectedCables(project,node ? { nodeIds:[node.id]}:{ segmentIds:segment ?[segment.id]:segments.map(s => s.id)});
 right.append(uiEl("p",{ text:text("routing.affected",{ labels:project.routingCables.filter(c => affected.includes(c.id)).map(c => c.label).join(", ")}),attrs:{ "data-routing-affected":"" } }));
 const error = errorNode();
@@ -106300,7 +106542,10 @@ const bend = numberInput(cableLayout.bendRadiusMm,"cableBendMm",false);bend.min 
 const bendBasis = routingSelectControl(Object.entries(words.bendBases),cableLayout.bendBasis || "axis");
 bendBasis.name = "cableBendBasis";
 const bendSource = uiEl("input",{ class:"ui-input",value:cableLayout.bendSource || "",attrs:{ name:"cableBendSource" } });
+const start = routingSelectControl([["auto",words.placementStartAuto],["node",words.placementStartNode],["row",words.placementStartRow]],
+cableLayout.startOnRow == null ? "auto":cableLayout.startOnRow ? "row":"node");
 const cableError = errorNode();
+cableForm.append(uiField(words.placementStart,start));
 cableForm.append(uiEl("p",{ text:words.cableDiameterHint }),uiField(words.cableDiameter,diameter),uiField(words.cableDiameterSource,diameterSource),
 uiField(words.bendRadius,bend),uiField(words.bendBasis,bendBasis),uiField(words.bendSource,bendSource),cableError,submitButton());
 cableForm.addEventListener("submit",event => {
@@ -106316,14 +106561,16 @@ const value = input.value.trim();
 if(value)next[key]= value;else delete next[key];
 }
 next.bendBasis = bendBasis.value;
+if(start.value === "auto")delete next.startOnRow;
+else next.startOnRow = start.value === "row";
 commitPatch({ put:{ routingCables:[{ ...cable,layout:next }]} },words.layoutSave,cableError);
 });
 right.append(cableForm);
 }
 const layoutSegment = segment || segments[0];
 if(layoutSegment){
-const layout = layoutSegment.layout || {};
 const auto = layoutSegment.layout ? null:routingAutoLayout(project,layoutSegment.id,buildRoutingGeometry(project,{ constraints:false }));
+const layout = layoutSegment.layout || routingLayoutSettings(auto)|| {};
 const box = uiEl("fieldset",{},[uiEl("legend",{ text:words.layoutTitle })]);
 const info = routingSegmentLayout(project,layoutSegment.id);
 if(auto)box.append(uiEl("p",{ class:"routing-note",text:words.layoutAuto }));
@@ -106425,7 +106672,7 @@ box.append(layoutForm);
 right.append(box);
 }
 const choose = routingSelectControl([["",words.noSelection],...segments.map((s,i)=>[s.id,words.segment + " " +(i + 1)])],segment?.id || "",event => { editSelection = event.target.value ? { kind:"segment",id:event.target.value }:null;showProperties();paint();});
-right.append(uiField(words.segment,choose));
+commands.append(uiField(words.segment,choose));
 if(node?.position){
 const editor = uiEl("form",{ class:"routing-form",attrs:{ "data-routing-node":node.id } });
 const x = numberInput(node.position.xMm,"xMm");const y = numberInput(node.position.yMm,"yMm");
@@ -106437,7 +106684,7 @@ editor.append(uiEl("h3",{ text:node.label || words.node }),uiField(words.floor,s
 editor.addEventListener("submit",event => { event.preventDefault();if(editor.reportValidity())applyEdit({ kind:"movePoint",nodeId:node.id,schemeId:scheme.value,xMm:numberValue(x),yMm:numberValue(y),zRef:ref.value,offsetMm:numberValue(height)},error);});
 editor.append(uiButton(words.pick,{ on:{ click:()=> { pointPicker = p => { x.value = p.x;y.value = p.y;pointPicker = null;height.focus();};note.textContent = words.picking;canvas.focus();} } }));
 if(node.kind === "waypoint")editor.append(uiButton(words.removeBend,{ attrs:{ "data-routing-remove-bend":"" },on:{ click:()=> applyEdit({ kind:"removeBend",nodeId:node.id },error)} }));
-right.append(editor);
+commands.append(editor);
 } else if(segment){
 const editor = uiEl("form",{ class:"routing-form",attrs:{ "data-routing-segment":segment.id } });
 const dx = numberInput(0,"dxMm");const dy = numberInput(0,"dyMm");
@@ -106459,7 +106706,7 @@ const copy = { ...segment };if(event.target.value)copy.passageId = event.target.
 commitPatch({ put:{ routingSegments:[copy]} },words.assignPassage,error);
 });
 editor.append(uiField(words.assignPassage,passage),uiButton(words.constraintKinds.passage,{ on:{ click:()=> showConstraintForm("passage")} }));
-right.append(editor);
+commands.append(editor);
 } else right.append(uiEl("p",{ text:words.editHint }),error);
 }
 function midpointPosition(project,segment){
@@ -106528,7 +106775,7 @@ if(evidence.requiredMethod)push(words.issueRequiredMethod,strings.routingNetwork
 if(issue.code === "previewBend" || issue.code === "previewBundleBend"){
 push(words.issueBendRequired,text("routing.issueDistanceValue",{ value:Math.round(evidence.requiredMm)}));
 if(issue.code === "previewBend")push(words.issueBendDrawn,text("routing.issueDistanceValue",{ value:Math.round(evidence.drawnMm)}));
-if(issue.code === "previewBundleBend"){
+if(issue.code === "previewBundleBend" || evidence.deficitMm > 0){
 const format = value => new Intl.NumberFormat("ru-RU",{ maximumFractionDigits:2 }).format(value);
 for(const[label,value]of[[words.issueBendBefore,evidence.beforeMm],[words.issueBendAfter,evidence.afterMm],[words.issueBendDeficit,evidence.deficitMm]]){
 if(Number.isFinite(value))push(label,text("routing.issueDistanceValue",{ value:format(value)}));
@@ -106673,11 +106920,15 @@ function focusIssueTarget(issue){
 const project = getState().project;
 const target=issue.target || routingIssueTarget(project,issue);
 const evidencePoint=issue.evidence?.pointMm;
-if(["systemDistance","distanceCrossing","previewBend","previewBundleBend","previewRiser","previewSeparation","previewSeparationContext"].includes(issue.code)&& evidencePoint && Number.isFinite(evidencePoint.x)){
+if(["systemDistance","distanceCrossing","layoutCrossing","previewBend","previewBundleBend","previewRiser","previewSeparation","previewSeparationContext"].includes(issue.code)&& evidencePoint && Number.isFinite(evidencePoint.x)){
 const schemeId=target.schemeId || getState().schemeId;
 const origin=schemeAnchorOriginMm(project,schemeId);
 issuePoint={x:evidencePoint.x-origin.x,y:evidencePoint.y-origin.y};issueScheme=schemeId;
 if(getState().schemeId!==schemeId)setState({schemeId});
+if(display === "plan"){
+const zoom = Math.max(.45,view.zoom);
+view = {...view,zoom,offsetX:canvas.clientWidth/2 - issuePoint.x*zoom,offsetY:canvas.clientHeight/2 - issuePoint.y*zoom};
+}
 paint();
 }
 const focusField=()=>{const controls=[...right.querySelectorAll("input,select,textarea")];const input=controls.find(n=>n.name===target.field || n.name===target.field.split(".").at(-1));if(input){input.focus();input.scrollIntoView({block:"center"});}};
@@ -107040,11 +107291,11 @@ volumeProject=state.project;volumeScheme=state.schemeId;
 }
 if(!volumeSceneData)return;
 const focusRoom=volumeRoomKeyAt(volumeSceneData,freeCamera.eye);
-const overlayKey=[state.project.id,state.project.updatedAt,state.schemeId,system,status,group,checkStatus,floorFilter,roomFilter,query,state.routingSelection?.kind||"",state.routingSelection?.id||"",routingLayoutShown,focusRoom].join("|");
+const overlayKey=[state.project.id,state.project.updatedAt,state.schemeId,system,status,group,checkStatus,floorFilter,roomFilter,query,state.routingSelection?.kind||"",state.routingSelection?.id||"",routingLayoutShown,placementMode,highlightedCircuit,focusRoom].join("|");
 if(volumeOverlayKey!==overlayKey){
 volumeOverlayKey=overlayKey;
-const layoutBySegment = routingLayoutShown ? routingAutoLayoutMap(state.project,data.geometry):null;
-volumeOverlayData=volumeRoutingOverlay(state.project,state.schemeId,{view:{...data,visibleCables:filtered()},rooms:volumeSceneData,focusRoom,highlightCableIds:routingSelectionCableIds(state.project,state.routingSelection),layoutBySegment});
+const placement = placementFor(state);
+volumeOverlayData=volumeRoutingOverlay(state.project,state.schemeId,{view:{...data,visibleCables:filtered()},rooms:volumeSceneData,focusRoom,highlightCableIds:highlightIds(state),layoutBySegment:placement?.layouts,cablePaths:placement?.paths});
 }
 const overlay=volumeOverlayData;
 const scene=volumeSceneData;
@@ -107366,7 +107617,13 @@ if(!appAllows("editRouting",state)){ cancelGesture();cancelForm(false);}
 root.classList.toggle("is-compact",compact());
 if(state.layout === "desktop")root.classList.toggle("is-plan-only",panelHidden("left")&& panelHidden("right"));
 data = refreshView(state.project);
-previewBendIssues = routingLayoutShown ?[...routingPreviewBendProblems(state.project,data.geometry),...routingPreviewRiserProblems(state.project,data.geometry)]:[];
+if(state.routingSelection?.kind !== "cable" || state.routingSelection.id !== highlightedCircuit)highlightedCircuit = null;
+const auto = placementMode === "preview";
+previewBendIssues = routingLayoutShown ?[
+...routingPreviewBendProblems(state.project,data.geometry,auto),
+...(auto ? routingPreviewRiserProblems(state.project,data.geometry):[]),
+...routingPathCrossings(state.project,placementFor(state).paths),
+]:[];
 issuePlanMarkers = routingIssuePlanMarkers(visibleRoutingIssues(state.project),data.geometry,state.schemeId);
 const selectionOnly = changed && Object.keys(changed).length === 1 && "routingSelection" in changed;
 if(!selectionOnly || !syncRowSelection(state.routingSelection))showList();
@@ -107380,6 +107637,13 @@ dock.replaceChildren(uiButton(words.fit,{ on:{ click:fit } }),uiIconButton("minu
 if(appAllows("editRouting",state))dock.append(planButton(words.create,{ class:"ui-btn ui-btn--primary",on:{ click:showForm } }),planButton(words.plannerTitle,{ attrs:{ "data-routing-plan":"" },on:{ click:()=> showPlanner()} }));
 dock.prepend(uiButton(words.plan,{attrs:{"data-routing-display":"plan","aria-pressed":String(display==="plan")},on:{click:()=>{if(compact())root.dataset.pane="";switchDisplay("plan");}}}),uiButton("3D",{attrs:{"data-routing-display":"volume","aria-pressed":String(display==="volume")},on:{click:()=>{switchDisplay("volume");fitVolume();}}}));
 dock.append(uiButton(words.layoutMode,{class:"ui-btn"+(routingLayoutShown?" is-on":""),title:words.layoutHint,attrs:{"data-routing-layout-mode":"","aria-pressed":String(routingLayoutShown)},on:{click:()=>{routingLayoutShown=!routingLayoutShown;render();paint();}}}));
+if(routingLayoutShown){
+const mode = routingSelectControl([["saved",words.placementSaved],["preview",words.placementPreview]],placementMode,
+event => { placementMode = event.target.value;issuePoint = null;render();paint();});
+mode.setAttribute("aria-label",words.placementVersion);
+mode.setAttribute("data-routing-version","");
+dock.append(mode);
+}
 if(appAllows("checkRouting",state))dock.append(uiButton(words.check,{attrs:{"data-routing-check":""},on:{click:runChecks}}));
 if(display==="volume"){
 const params=volumeParamsRead();
@@ -107445,7 +107709,7 @@ current.scheduled = null;
 if(current !== gesture || current.project !== getState().project)return;
 const { point,free } = current.pending;
 const command = gestureCommand(current,point,free);
-const frame = routingGestureFrame(current.project,command,data.geometry,routingLayoutShown);
+const frame = routingGestureFrame(current.project,command,data.geometry,routingLayoutShown && placementMode);
 current.frame = frame.project ? frame:null;
 notice = frame.project
 ? text("routing.affected",{ labels:current.project.routingCables.filter(c => frame.affectedCableIds.includes(c.id)).map(c => c.label).join(", ")})

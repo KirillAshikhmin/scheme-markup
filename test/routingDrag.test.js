@@ -111,3 +111,79 @@ test("у сильно смещённого угла выбирается вид�
   const piece={segmentIds:["1","2"],edgeSegmentIds:["1","2"],edges:[[a,b,128,88],[b,c,-143,88]]};
   assert.equal(routingPathSource(piece,{x:72,y:195,z:1000}),"1");
 });
+
+test("одинаковый ряд на начале прямой не получает искусственную ступеньку, ведомость меняется только после принятия",async()=>{
+  const p=fixture();
+  const project={...p,routingSegments:p.routingSegments.map(s=>({...s,layout:{...s.layout,extraBeforeMm:{"1":185}}}))};
+  const geometry=buildRoutingGeometry(project,{constraints:false});
+  const first=routingLaidCablePaths(project,geometry).get("1");
+  const proposed=routingLaidCablePaths(project,geometry,{auto:true}).get("1");
+  assert.equal(first.points[0].y,0);
+  assert.equal(proposed.points[0].y,190);
+  assert.ok(proposed.points.every(point=>point.y===190));
+  assert.equal(proposed.lengthMm,6000);
+  const applied=editing.routingAcceptLayout(project,geometry,"1");
+  assert.ok(applied.candidate?.changed);
+  const saved=applied.candidate.project;
+  assert.equal(saved.routingCables[0].layout.startOnRow,true);
+  assert.deepEqual(routingLaidCablePaths(saved,buildRoutingGeometry(saved)).get("1").points,proposed.points);
+  assert.equal(project.routingCables[0].layout.startOnRow,undefined);
+  assert.deepEqual(project.routingNodes,saved.routingNodes);
+  const locked={...project,routingSegments:project.routingSegments.map(s=>({...s,locked:true}))};
+  assert.ok(!editing.routingAcceptLayout(locked,buildRoutingGeometry(locked),"1").candidate);
+});
+
+test("координаты предложения переносятся в настроенный ряд вместе с просветом",async()=>{
+  const p=fixture(),project={...p,routingSegments:p.routingSegments.map(s=>s.id==="2"?{...s,layout:null}:{...s,layout:{...s.layout,extraBeforeMm:{"1":21}}})};
+  const g=buildRoutingGeometry(project,{constraints:false});
+  const layout=await import("../src/routing/layout.js");
+  const projected=layout.routingAutoLayoutMap(project,g).get("2");
+  assert.equal(projected.offsets.get("1").offsetMm,26);
+  assert.equal(typeof layout.routingLayoutSettings,"function");
+  const settings=layout.routingLayoutSettings(projected);
+  assert.equal(settings.extraBeforeMm["1"],21);
+  assert.deepEqual(settings.rows,[["1"]]);
+});
+
+test("проверка пересечений использует фактическое место, высоту и оба направления",async()=>{
+  const {routingPathCrossings}=await import("../src/routing/layout.js");
+  const segment=(id,a,b,z)=>[id,{pieces:[{schemeId:"1",toSchemeId:"1",points:[{...a,z},{...b,z}]}]}];
+  const paths=new Map([segment("1",{x:400,y:200},{x:0,y:200},1000),
+    segment("2",{x:300,y:0},{x:300,y:500},1000),
+    segment("3",{x:200,y:0},{x:200,y:500},1100)]);
+  const project={routingCables:["1","2","3"].map(id=>({id,from:{nodeId:id},to:{nodeId:"t"+id}}))};
+  assert.equal(typeof routingPathCrossings,"function");
+  const problems=routingPathCrossings(project,paths);
+  assert.equal(problems.length,1);
+  assert.deepEqual(problems[0].evidence.pointMm,{x:300,y:200,z:1000});
+  assert.deepEqual(problems[0].refs.map(r=>r.id).sort(),["1","2"]);
+});
+
+test("мало места между соседними поворотами — показан общий дефицит прямой",async()=>{
+  const {routingOffsetPolyline}=await import("../src/routing/layout.js");
+  const points=[[0,0],[500,0],[500,100],[900,100]].map(([x,y])=>({x,y,z:2500}));
+  const issues=[];
+  routingOffsetPolyline(points.slice(1).map((b,i)=>[points[i],b,0,80]),{onBendProblem:p=>issues.push(p)});
+  assert.equal(issues.length,2);
+  assert.equal(Math.round(issues[0].deficitMm),60);
+});
+
+test("план и 3D используют одну версию, принятый путь остаётся на оси у кабеля без настроек",async()=>{
+  const {volumeRoutingOverlay}=await import("../src/volume/routing.js");
+  const {routingPlacementView}=await import("../src/routing/layout.js");
+  const p=fixture();
+  const project={...p,routingSegments:p.routingSegments.map(s=>({...s,layout:null}))};
+  const geometry=buildRoutingGeometry(project,{constraints:false});
+  assert.equal(typeof routingPlacementView,"function");
+  for (const mode of ["saved","preview"]){
+    const placement=routingPlacementView(project,geometry,mode);
+    const items=routingPlanItems(geometry,project.routingCables,"1",["1"],[],placement.layouts,placement.paths);
+    const view={geometry,nodes:project.routingNodes,cables:project.routingCables,problems:[]};
+    const overlay=volumeRoutingOverlay(project,"1",{view,layoutBySegment:placement.layouts,cablePaths:placement.paths});
+    assert.equal(items.cablePaths.length,1);
+    const points=items.cablePaths[0].pieces[0].points;
+    assert.deepEqual(overlay.segments.flatMap(s=>s.points),points);
+    if(mode==="saved")assert.ok(points.every(p=>p.y===0));
+    else assert.ok(points.some(p=>p.y===5));
+  }
+});

@@ -1,6 +1,6 @@
 import { nextIds, applyRoutingPatch } from "../model.js";
 import { routingIssue, routingInputStamp } from "./model.js";
-import { routingGesturePaths, routingLaidCablePaths, routingSegmentLayout } from "./layout.js";
+import { routingAutoLayoutMap, routingLayoutSettings, routingGesturePaths, routingLaidCablePaths, routingSegmentLayout } from "./layout.js";
 import { buildRoutingGeometry, routingEditProblems } from "./geometry.js";
 
 export function routingAffectedCables(project, { nodeIds = [], segmentIds = [] } = {}) {
@@ -225,4 +225,40 @@ export function routingEditPatch(project, command) {
   const affected = [...new Set([...affectedCableIds, ...changes.map(c => c.id)])];
   return { patch: problems.length ? null : patch, problems, affectedCableIds: affected, changes,
     selection, sourceStamp: routingInputStamp(project), candidate: problems.length ? null : candidate };
+}
+
+// Принять можно лишь представимое настройками предложение. Выходы из
+// корпуса с дополнительным переносом узла требуют ручной привязки.
+export function routingAcceptLayout(project, geometry, cableId) {
+  const fail = code => ({ problems: [routingIssue(code, "layout")] });
+  const cable = project.routingCables?.find(c => c.id === cableId);
+  const target = routingLaidCablePaths(project, geometry, {auto:true}).get(cableId);
+  if (!cable || !target?.laid) return fail("layoutManual");
+  const segments = new Map(project.routingSegments.map(s => [s.id, s]));
+  const auto = routingAutoLayoutMap(project, geometry);
+  const patch = { put: { routingSegments: [] } };
+  for (const id of new Set(cable.walk.map(step => step.segmentId))) {
+    const s = segments.get(id);
+    if (!s || s.layout) continue;
+    if (s.locked) return fail("locked");
+    const placement = auto.get(id);
+    if (!placement || placement.unknown?.length) return fail("layoutManual");
+    const layout = routingLayoutSettings(placement);
+    if (!layout) return fail("layoutManual");
+    patch.put.routingSegments.push({ ...s, layout });
+  }
+  if (target.startOnRow && !cable.layout?.startOnRow) {
+    if (segments.get(cable.walk[0]?.segmentId)?.locked) return fail("locked");
+    patch.put.routingCables = [{ ...cable, layout: { ...cable.layout, startOnRow: true } }];
+  }
+  const candidate = applyRoutingPatch(project, patch);
+  if (candidate.problems.length) return candidate;
+  if (!candidate.changed) return fail("layoutManual");
+  const next = candidate.project;
+  const saved = routingLaidCablePaths(next, buildRoutingGeometry(next, {constraints:false})).get(cableId);
+  if (!saved?.laid || saved.points.length !== target.points.length || saved.points.some((v,i) => {
+    const p = target.points[i];
+    return Math.hypot(v.x-p.x,v.y-p.y,v.z-p.z) > .001;
+  })) return fail("layoutManual");
+  return { candidate, patch, changes: routingChangedPaths(project, next), problems: [] };
 }
