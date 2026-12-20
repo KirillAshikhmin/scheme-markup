@@ -262,8 +262,14 @@ export function volumeSplitFace(face, plane, cuts = null) {
     const b = points[(index + 1) % points.length];
     const sa = volumePointSide(plane, a);
     const sb = volumePointSide(plane, b);
-    if (sa >= 0) front.push(a);
-    if (sa <= 0) back.push(a);
+    // Вершина касается плоскости в пределах допуска, но оба смежных ребра
+    // лежат с одной стороны. В другой половине такая точка исказила бы срез.
+    const tangent = sa === 0 && sb !== 0 && volumePointSide(plane, points[(index + points.length - 1) % points.length]) === sb;
+    if (tangent) (sb > 0 ? front : back).push(a);
+    else {
+      if (sa >= 0) front.push(a);
+      if (sa <= 0) back.push(a);
+    }
     if (sa * sb < 0) {
       const da = plane.x * a.x + plane.y * a.y + plane.z * a.z - plane.d;
       const db = plane.x * b.x + plane.y * b.y + plane.z * b.z - plane.d;
@@ -278,6 +284,51 @@ export function volumeSplitFace(face, plane, cuts = null) {
     front: front.length >= 3 ? { ...face, p: front } : null,
     back: back.length >= 3 ? { ...face, p: back } : null,
   };
+}
+
+// Сечение невыпуклой грани может состоять из нескольких отрезков. У
+// П-образной грани одна половина связная, а у другой две отдельные части.
+// Замкнуть их одним путём можно для заливки, но обводка пройдёт сквозь вырез.
+function volumeOrderAppendHalf(face, plane, out) {
+  if (!face) return;
+  const { p, n } = face;
+  const count = p.length;
+  if (count < 6) { out.push(face); return; } // Для двух контуров нужно хотя бы шесть точек.
+  const ends = [];
+  for (let i = 0; i < count; i += 1) {
+    if (volumePointSide(plane, p[i]) !== 0) continue;
+    const start = volumePointSide(plane, p[(i + count - 1) % count]) === 0;
+    const end = volumePointSide(plane, p[(i + 1) % count]) === 0;
+    if (start !== end) ends.push({ i, start });
+  }
+  if (ends.length < 4) { out.push(face); return; }
+  // Вдоль линии пересечения плоскостей соседние пары ограничивают
+  // заполненные промежутки. Конец дуги соединяем с началом дуги своей пары.
+  const x = n.y * plane.z - n.z * plane.y;
+  const y = n.z * plane.x - n.x * plane.z;
+  const z = n.x * plane.y - n.y * plane.x;
+  const along = i => x * p[i].x + y * p[i].y + z * p[i].z;
+  ends.sort((a, b) => along(a.i) - along(b.i));
+  const links = new Map();
+  for (let k = 0; k < ends.length; k += 2) {
+    const a = ends[k], b = ends[k + 1];
+    if (!b || a.start === b.start) { out.push(face); return; }
+    if (a.start) links.set(b.i, a.i);
+    else links.set(a.i, b.i);
+  }
+  // Исходные точки и точки реза остаются общими с этажом для переноса стопки.
+  while (links.size) {
+    const first = links.values().next().value;
+    const points = [];
+    let i = first;
+    do {
+      points.push(p[i]);
+      const next = links.get(i);
+      if (next !== undefined) links.delete(i);
+      i = next === undefined ? (i + 1) % count : next;
+    } while (i !== first);
+    if (points.length >= 3) out.push({ ...face, p: points });
+  }
 }
 
 /**
@@ -400,8 +451,8 @@ export function volumeOrderInsert(node, faces, cuts = null) {
       else if (side === -1) back.push(face);
       else {
         const cut = volumeSplitFace(face, job.node.plane, cuts);
-        if (cut.front) front.push(cut.front);
-        if (cut.back) back.push(cut.back);
+        volumeOrderAppendHalf(cut.front, job.node.plane, front);
+        volumeOrderAppendHalf(cut.back, job.node.plane, back);
       }
     }
     const next = {
@@ -492,8 +543,8 @@ function volumeOrderSplit(items, cuts) {
       continue;
     }
     const cut = volumeSplitFace(item, plane, cuts);
-    if (cut.front) front.push(cut.front);
-    if (cut.back) back.push(cut.back);
+    volumeOrderAppendHalf(cut.front, plane, front);
+    volumeOrderAppendHalf(cut.back, plane, back);
   }
   return { node: { plane, same, front: null, back: null, count: 0 }, front, back };
 }
