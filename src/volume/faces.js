@@ -24,21 +24,31 @@ import {
 } from "./measures.js";
 
 /**
- * Нормаль грани по трём первым вершинам. Направление задаёт обход: у плановых
+ * Нормаль грани по всему контуру. Направление задаёт обход: у плановых
  * многоугольников, записанных по часовой на экране (ось `y` смотрит вниз),
  * «левая» нормаль ребра смотрит наружу — то же соглашение, что у стены
  * (`wallVectors`), и второго в сборке нет.
  */
 export function volumeFaceNormal(points) {
   if (!points || points.length < 3) return { x: 0, y: 0, z: 1 };
-  const [a, b, c] = points;
-  const ux = b.x - a.x;
-  const uy = b.y - a.y;
-  const uz = b.z - a.z;
-  const vx = c.x - a.x;
-  const vy = c.y - a.y;
-  const vz = c.z - a.z;
-  return volumeNormalize({ x: uy * vz - uz * vy, y: uz * vx - ux * vz, z: ux * vy - uy * vx });
+  // Первые три вершины могут лежать на одном ребре ската. Складываем
+  // ориентированные площади от первой точки, включая вогнутые участки.
+  const a = points[0];
+  let x = 0, y = 0, z = 0;
+  for (let i = 1; i + 1 < points.length; i += 1) {
+    const b = points[i];
+    const c = points[i + 1];
+    const ux = b.x - a.x;
+    const uy = b.y - a.y;
+    const uz = b.z - a.z;
+    const vx = c.x - a.x;
+    const vy = c.y - a.y;
+    const vz = c.z - a.z;
+    x += uy * vz - uz * vy;
+    y += uz * vx - ux * vz;
+    z += ux * vy - uy * vx;
+  }
+  return volumeNormalize({ x, y, z });
 }
 
 /** Светлота грани по её направлению: одна формула, ни текстур, ни света. */

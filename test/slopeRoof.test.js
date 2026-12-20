@@ -29,6 +29,7 @@ import {
   addWall,
   ceilingHeightAt,
   createProject,
+  insertOutlinePoint,
   planMmToFraction,
   schemeObjectCeilingSeat,
   schemeObjectIsCeiling,
@@ -42,7 +43,7 @@ import {
 import { objectCatalogEntry, objectCatalogKeyByName } from "../src/objectCatalog.js";
 import { objectModelByKey, objectModelFaceCount, objectModelLimits } from "../src/objectModels/registry.js";
 import { slopeCeilingPieces, slopeCheeks, slopePieceStray, slopeProfile, slopeProfileAt, slopesHeightAt } from "../src/slopes.js";
-import { volumeCeilingUnderVoid, volumeLampSources, volumeMarkFaces, volumeMarkPlace, volumeObjectFaces, volumeScene } from "../src/volume.js";
+import { volumeCeilingUnderVoid, volumeIsCeiling, volumeLampSources, volumeMarkFaces, volumeMarkPlace, volumeMeshBuild, volumeObjectFaces, volumeScene } from "../src/volume.js";
 
 function attic() {
   let project = createProject();
@@ -146,6 +147,21 @@ test("полоска плоского потолка между скатом и 
   for (const face of ceilings) {
     assert.ok(!face.p.every((point) => Math.abs(point.z - 3000) < 1), "полоска плоского потолка осталась висеть над скатом");
   }
+});
+
+test("добавление вершины на прямое ребро помещения не убирает скат из сетки", () => {
+  const { project, schemeId, outlineId } = attic();
+  const split = insertOutlinePoint(project, outlineId, 0, { x: 0.4, y: 0.11 }).project;
+  const roof = addOutlineSlope(split, outlineId, WHOLE).project;
+  const ceilings = volumeScene(roof, schemeId, { roofOff: true }).faces.filter(face => face.room && volumeIsCeiling(face));
+  const { pos, nor } = volumeMeshBuild(ceilings).solid;
+  let area = 0;
+  for (let i = 0; i < pos.length; i += 9) {
+    const [ax, , az, bx, , bz, cx, , cz] = pos.slice(i, i + 9);
+    area += Math.abs((bx - ax) * (cz - az) - (bz - az) * (cx - ax)) / 2;
+  }
+  near(area, 5.8 * 3.8, "скат закрывает весь контур", 0.00001);
+  assert.ok(nor[1] < 0 && nor[2] < 0, "скат обращён внутрь");
 });
 
 test("сцена: щека — грань потолка своего помещения, двусторонняя; потолок из сошедшихся скатов прежний", () => {

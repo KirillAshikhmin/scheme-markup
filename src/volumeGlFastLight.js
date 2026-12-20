@@ -1,7 +1,9 @@
 // Производная сетка быстрого света. Исходный объект и исходные буферы не
 // меняются. Уплотняются только плоские матовые поверхности; остальные и
 // треугольники сверх бюджета сохраняют точный попиксельный расчёт.
-export function volumeGlFastMesh(mesh, { step = 0.5, extraVertices = 1500000 } = {}) {
+export const VOLUME_GL_FAST_EXTRA_VERTICES = 1500000;
+
+export function volumeGlFastMesh(mesh, { step = 0.5, extraVertices = VOLUME_GL_FAST_EXTRA_VERTICES } = {}) {
   const names = Object.keys(mesh).filter(key => ArrayBuffer.isView(mesh[key]));
   const widths = Object.fromEntries(names.map(key => [key, mesh[key].length / (mesh.pos.length / 3)]));
   const out = Object.fromEntries(names.map(key => [key, []]));

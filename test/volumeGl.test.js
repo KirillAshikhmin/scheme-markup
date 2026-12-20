@@ -40,7 +40,7 @@ test("включение ленты освещает потолок без до�
     assert.ok(unlit.length > 0);
     assert.ok(unlit.every((height) => height === 3));
     const shader = { ...THREE.ShaderLib.standard, uniforms: {} };
-    harness.world().children.find((node) => node.isMesh && node.castShadow).material.onBeforeCompile(shader);
+    harness.world().children.find((node) => node.isMesh && node.visible && node.castShadow).material.onBeforeCompile(shader);
     painter.draw({ ...frame, lamps: [1000, 2000, 3000].map((x) => ({ x, y: 2000, z: 2950, power: 0.4, rgb: [255, 224, 176], room: "a", line: "ribbon" })) });
     assert.deepEqual(surfaces(), unlit, "включение ленты добавило плоскость между глазом и потолком");
     const table = shader.uniforms.roomLights.value.image.data;
@@ -61,12 +61,44 @@ test("сплошные грани двусторонние, как в запас
   const scene = { faces: [{ p: [{ x: 0, y: 0, z: 0 }, { x: 4000, y: 0, z: 0 }, { x: 4000, y: 4000, z: 0 }, { x: 0, y: 4000, z: 0 }], n: { x: 0, y: 0, z: 1 }, rgb: VOLUME_FLOOR_RGB }], boundsMm: { minX: 0, maxX: 4000, minY: 0, maxY: 4000 } };
   try {
     harness.painter.draw({ scene, eye: { at: { x: 2000, y: 2000, z: 1600 }, yaw: 0, pitch: 0.6 }, box: { width: 800, height: 600 }, ratio: 1, lamps: [] });
-    const solids = harness.world().children.filter((node) => node.isMesh && node.material && node.material.isMeshStandardMaterial);
+    const solids = harness.world().children.filter((node) => node.isMesh && node.visible && node.material && node.material.isMeshStandardMaterial);
     assert.ok(solids.length > 0, "сплошных граней нет");
     assert.ok(solids.every((node) => node.material.side === THREE.DoubleSide), "грань пропадёт из-под камеры");
   } finally {
     harness.painter.drop();
   }
+});
+
+test("со снятой крышей сверху виден пол, потолок остаётся виден снизу", () => {
+  const harness = volumeGlTestRenderer();
+  const floor = glQuad({ rgb: VOLUME_FLOOR_RGB, room: "a" });
+  const ceiling = glQuad({ p: floor.p.map(p => ({ ...p, z: 3000 })), n: { x: 0, y: 0, z: -1 }, rgb: VOLUME_CEILING_RGB, room: "a" });
+  try {
+    for (const fastLight of [false, true]) {
+      harness.painter.draw({ scene: { faces: [floor, ceiling] }, eye: { at: { x: 200, y: 600, z: 4000 } }, box: { width: 400, height: 400 }, ratio: 1, lamps: [], fastLight });
+      const meshes = harness.world().children.filter(node => node.isMesh && node.visible);
+      const heights = (from, dy) => new THREE.Raycaster(new THREE.Vector3(0.23, from, 0.61), new THREE.Vector3(0, dy, 0))
+        .intersectObjects(meshes, false).map(hit => hit.point.y);
+      assert.deepEqual(heights(4, -1), [0]);
+      assert.deepEqual(heights(1.6, 1), [3]);
+      assert.deepEqual(heights(-1, 1), [0, 3], "обычная грань пола должна остаться двусторонней");
+    }
+  } finally { harness.painter.drop(); }
+});
+
+test("крашеный потолок и изнанка крыши видны каждый только со своей стороны", () => {
+  const harness = volumeGlTestRenderer();
+  const ceiling = glQuad({ n: { x: 0, y: 0, z: -1 }, both: true, paint: "ceiling", rgb: [255, 0, 0], backRgb: [0, 0, 255], room: "a" });
+  try {
+    harness.painter.draw({ scene: { faces: [ceiling] }, eye: { at: { x: 200, y: 600, z: 1000 } }, box: { width: 400, height: 400 }, ratio: 1, lamps: [] });
+    const colors = from => {
+      const ray = new THREE.Raycaster(new THREE.Vector3(0.23, from, 0.61), new THREE.Vector3(0, -from, 0));
+      const hits = ray.intersectObjects(harness.world().children.filter(node => node.isMesh && node.visible), false);
+      return hits.map(hit => [...hit.object.geometry.getAttribute("color").array.slice(hit.face.a * 3, hit.face.a * 3 + 3)]);
+    };
+    assert.deepEqual(colors(-1), [[1, 0, 0]]);
+    assert.deepEqual(colors(1), [[0, 0, 1]]);
+  } finally { harness.painter.drop(); }
 });
 
 test("свой потолок в стопке этажей виден перед совпавшим низом чужой плиты", () => {
@@ -113,7 +145,7 @@ test("изнанка двери получает свет своего backRoom"
     // Ступень «быстро»: пять точек на шесть настенных — шестая уходит в
     // дополняющий свет, ради чего тест и написан.
     harness.painter.draw({ scene: { faces: [door] }, eye: { at: { x: 0, y: 4000, z: 1600 } }, box: { width: 400, height: 400 }, ratio: 1, shadows: "fast", lamps: Array.from({ length: 6 }, () => ({ x: 0, y: 2000, z: 1500, down: false, wall: true, room: "b", power: 1, rgb: [255, 255, 255] })) });
-    const mesh = harness.world().children.find((node) => node.isMesh && node.castShadow);
+    const mesh = harness.world().children.find((node) => node.isMesh && node.visible && node.castShadow);
     const tags = mesh.geometry.getAttribute("aRoom");
     const normals = mesh.geometry.getAttribute("normal");
     const front = new Set(), back = new Set();
@@ -121,6 +153,11 @@ test("изнанка двери получает свет своего backRoom"
     assert.equal(front.size, 1);
     assert.equal(back.size, 1);
     assert.notEqual([...front][0], [...back][0], "два лица двери ошибочно освещает одна комната");
+    for (const side of [-1, 1]) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(0.2, 1, side), new THREE.Vector3(0, 0, -side));
+      const hits = ray.intersectObjects(harness.world().children.filter(node => node.isMesh && node.visible), false);
+      assert.deepEqual(hits.map(hit => tags.getX(hit.face.a)), [...(side < 0 ? front : back)]);
+    }
     const shader = { ...THREE.ShaderLib.standard, uniforms: {} }; mesh.material.onBeforeCompile(shader);
     assert.equal(shader.uniforms.roomLights.value.image.data[[...back][0] * 16 + 1], 6);
   } finally { harness.painter.drop(); }
@@ -169,6 +206,26 @@ const glQuad = (patch = {}) => ({
   n: { x: 0, y: 0, z: 1 },
   rgb: [180, 180, 180],
   ...patch,
+});
+
+test("непрозрачная рама не отъезжает от стекла при сдвиге вещей", () => {
+  const harness = volumeGlTestRenderer();
+  const panel = x => glQuad({
+    p: [[x, 500], [x + 1000, 500], [x + 1000, 1500], [x, 1500]].map(([x, z]) => ({ x, y: 0, z })),
+    n: { x: 0, y: -1, z: 0 },
+    thing: false,
+    both: true,
+  });
+  const faces = [panel(0), { ...panel(1000), clear: true, alpha: 0.25 }];
+  try {
+    harness.painter.draw({ scene: { faces }, eye: { at: { x: 1000, y: -500, z: 1000 } }, box: { width: 400, height: 400 }, ratio: 1, lamps: [] });
+    const meshes = harness.world().children.filter(node => node.visible && (node.isMesh || node.name === "glass"));
+    // По обе стороны стыка на расстоянии 0,05 мм луч попадает ровно в одну поверхность.
+    for (const x of [0.99995, 1.00005]) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(x, 1, -0.5), new THREE.Vector3(0, 0, 1));
+      assert.deepEqual(ray.intersectObjects(meshes, true).map(hit => hit.point.z), [0]);
+    }
+  } finally { harness.painter.drop(); }
 });
 
 test("прозрачная вещь и штора бросают тень, а стекло — нет", () => {

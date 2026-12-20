@@ -30,6 +30,27 @@ test("отрезка ушей режет невыпуклый контур на 
   assert.equal(area, 6);
 });
 
+for (const [name, outline, area] of [
+  ["Г-образной грани с вершиной на диагонали", [[0, 0], [4, 0], [4, 2], [2, 2], [2, 4], [0, 4]], 12],
+  ["вогнутого четырёхугольника", [[0, 0], [4, 0], [4, 4], [2, 1]], 6],
+]) {
+  test("сетка сохраняет вырез " + name + " при любом начале и направлении обхода", () => {
+    for (const points of [outline, [...outline].reverse()]) {
+      for (let start = 0; start < points.length; start += 1) {
+        const p = points.slice(start).concat(points.slice(0, start)).map(([x, y]) => ({ x: x * 1000, y: y * 1000, z: 3000 }));
+        const { solid } = volumeMeshBuild([{ p, n: { x: 0, y: 0, z: -1 } }]);
+        // Суммируем площади без знака в плоскости XZ, чтобы наложения не сократились.
+        let total = 0;
+        for (let i = 0; i < solid.pos.length; i += 9) {
+          const [ax, , az, bx, , bz, cx, , cz] = solid.pos.slice(i, i + 9);
+          total += Math.abs((bx - ax) * (cz - az) - (bz - az) * (cx - ax)) / 2;
+        }
+        assert.equal(total, area);
+      }
+    }
+  });
+}
+
 test("цвет линии читается из трёх записей", () => {
   assert.deepEqual(volumeMeshColor("#ff8000"), [255, 128, 0]);
   assert.deepEqual(volumeMeshColor("rgba(1, 2, 3, 0.5)"), [1, 2, 3]);
@@ -176,6 +197,7 @@ test("отражённый свет остаётся в каждом помещ�
 test("грани в одной плоскости разводятся выносом: вещи — по номеру, фигуры картинки — по порядку", async () => {
   const { volumeMeshArtLift, volumeMeshThingLift } = await import("../src/volume.js");
   assert.equal(volumeMeshThingLift({}), 0);
+  assert.equal(volumeMeshThingLift({ thing: false }), 0);
   assert.ok(volumeMeshThingLift({ thing: "12" }) > 0);
   assert.notEqual(volumeMeshThingLift({ thing: "12" }), volumeMeshThingLift({ thing: "13" }));
   assert.equal(volumeMeshThingLift({ thing: "12" }), volumeMeshThingLift({ thing: "12" }));

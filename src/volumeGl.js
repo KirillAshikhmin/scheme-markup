@@ -49,7 +49,7 @@ import {
 } from "./volume.js";
 import { volumeGlLampShape, volumeGlLightingMake, VOLUME_GL_SPOT_ANGLE } from "./volumeGlLighting.js";
 import { routingSystemList, routingSystemPaint, routingSystemRgb } from "./routing/systemStyle.js";
-import { volumeGlFastMesh } from "./volumeGlFastLight.js";
+import { VOLUME_GL_FAST_EXTRA_VERTICES, volumeGlFastMesh } from "./volumeGlFastLight.js";
 import { drawFont } from "./render.js";
 
 /** Копия three.js рядом со страницей (`web/vendor/three/`, версия — в README там же). */
@@ -179,6 +179,7 @@ export function volumeGlMake(THREE) {
   const world = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, 1, VOLUME_GL_NEAR, 2500);
 
+  const surface = { vertexColors: true, roughness: 0.95, metalness: 0, shadowSide: THREE.FrontSide };
   const mats = {
     // Тень бросает **лицо** грани (`shadowSide`), а не изнанка, как библиотека
     // делает по умолчанию: у стены в десять сантиметров изнанка — это уже
@@ -189,7 +190,9 @@ export function volumeGlMake(THREE) {
     // подлетает к стене снаружи и проходит сквозь неё, и односторонняя грань
     // оставляла бы за собой небо или пустоту. Тень по-прежнему бросает лицо
     // (`shadowSide`), иначе свет сочился бы через стену в соседнюю комнату.
-    solid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, side: THREE.DoubleSide, shadowSide: THREE.FrontSide }),
+    solid: new THREE.MeshStandardMaterial({ ...surface, side: THREE.DoubleSide }),
+    // Потолок и полотна имеют отдельный треугольник для каждой видимой стороны.
+    oriented: new THREE.MeshStandardMaterial({ ...surface, side: THREE.FrontSide }),
     clear: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, depthWrite: false }),
     line: new THREE.LineBasicMaterial({ vertexColors: true }),
     // Светящееся (тело горящей лампы, диод, экран) и накладки кадра — без света
@@ -220,6 +223,7 @@ export function volumeGlMake(THREE) {
   };
 
   const roomLighting = volumeGlLightingMake(THREE, mats.solid);
+  mats.oriented.onBeforeCompile = mats.solid.onBeforeCompile;
   // **Туман на стекле и тюле** (правка 2026-12-05): прозрачные грани на улице
   // тонут в тумане тем же правилом, что сплошные. Признак `aOutside` несут
   // обе сетки; материал делит uniform'ы тумана с основным (`roomLighting`).
@@ -350,6 +354,9 @@ export function volumeGlMake(THREE) {
   const solid = new THREE.Mesh(empty(), mats.solid);
   solid.castShadow = true;
   solid.receiveShadow = true;
+  const oriented = new THREE.Mesh(empty(), mats.oriented);
+  oriented.castShadow = true;
+  oriented.receiveShadow = true;
   // **Прозрачные грани — по одной сетке на предмет** (правка 2026-12-05):
   // буфер глубины не разводит их порядок, а три.js сортирует прозрачные
   // объекты по дальности. Одна общая сетка смешивала бы два предмета друг за
@@ -435,7 +442,7 @@ export function volumeGlMake(THREE) {
   routingPicked.renderOrder = 8;
   routingPicked.frustumCulled = false;
   routingPicked.visible = false;
-  world.add(solid, fixtures, land, contact, haloGroup, glassGroup, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines, routingLines, routingFadeLines, routingHaloLines, routingPicked);
+  world.add(solid, oriented, fixtures, land, contact, haloGroup, glassGroup, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines, routingLines, routingFadeLines, routingHaloLines, routingPicked);
   // Потолочные распредкоробки — настоящие корпуса с крышкой и подписью,
   // а не крестик узла: по ведомости объекта у каждой есть габарит.
   const routingBoxGroup = new THREE.Group();
@@ -837,10 +844,20 @@ export function volumeGlMake(THREE) {
       if (face.sides.out) return roomNumber(null);
       return face.sides.a !== face.sides.b ? roomNumber(face.sides.b) : -1;
     };
-    const mesh = volumeMeshBuild(scene.faces, {
+    // Для both сетка уже выпускает два встречных треугольника. С DoubleSide
+    // они спорили на одной глубине за цвет крыши и свет по сторонам двери.
+    // У потолка без крыши осталась только нижняя сторона, вид сверху открыт.
+    const regularFaces = [];
+    const orientedFaces = [];
+    for (const face of scene.faces) {
+      if (isLed(face) || isScreen(face) || isLand(face) || isFixture(face)) continue;
+      const ceiling = volumeIsCeiling(face) && (face.roomOwn === undefined ? face.room : face.roomOwn);
+      if ((face.both || ceiling) && !face.line && glassAlpha(face) >= 1) orientedFaces.push(face);
+      else regularFaces.push(face);
+    }
+    const options = {
       tag: roomOf,
       tagOther: roomOther,
-      keep: (face) => !isLed(face) && !isScreen(face) && !isLand(face) && !isFixture(face),
       // Плита земли лежит в одной плоскости с полами (в кадре Canvas 2D их
       // разводил ярус): опускается на 4 мм (дефект заказчика: «у одноэтажных
       // объектов пересекаются фон земли и пола»).
@@ -862,9 +879,19 @@ export function volumeGlMake(THREE) {
       // Туман погоды — только снаружи дома: правило то же, что у запасного
       // рисовальщика (`volume/frame.js`). Внутри дома тумана нет.
       outside: volumeGlOutside,
-    });
-    if (fastLightOn) mesh.solid = volumeGlFastMesh(mesh.solid);
+    };
+    const mesh = volumeMeshBuild(regularFaces, options);
+    const directed = volumeMeshBuild(orientedFaces, options);
+    if (fastLightOn) {
+      let extraVertices = VOLUME_GL_FAST_EXTRA_VERTICES;
+      for (const group of [mesh, directed]) {
+        const before = group.solid.pos.length;
+        group.solid = volumeGlFastMesh(group.solid, { extraVertices });
+        extraVertices -= (group.solid.pos.length - before) / 3;
+      }
+    }
     swap(solid, geometry(mesh.solid, 3));
+    swap(oriented, geometry(directed.solid, 3));
     glassMeshBuild(scene);
     // Прозрачные вещи — в карту теней, но не в цвет: тюль и стекло тени не
     // бросают, и эта сетка берёт только тела вещей.
@@ -885,7 +912,7 @@ export function volumeGlMake(THREE) {
     // Проёмы и границы без стены — раз на сцену: по ним дополнительный свет
     // кладёт клин в соседнюю комнату (`volumeGlLightTable`).
     lampWays = volumeLampOpenings(scene);
-    triangles = (mesh.solid.pos.length + mesh.clear.pos.length) / 9;
+    triangles = (mesh.solid.pos.length + directed.solid.pos.length + mesh.clear.pos.length) / 9;
     contactMesh(scene);
     glowKey = "";
     // Тень солнца — на весь габарит сцены.
@@ -1227,7 +1254,7 @@ export function volumeGlMake(THREE) {
     spots.length = 0;
     points.length = 0;
     shadowLevel = null;
-    for (const node of [solid, fixtures, land, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines]) node.geometry.dispose();
+    for (const node of [solid, oriented, fixtures, land, clearShadow, windowLight, lines, led, glow, overSolid, overClear, overLines]) node.geometry.dispose();
     contact.geometry.dispose();
     if (contactMaterial.map) contactMaterial.map.dispose();
     contactMaterial.dispose();

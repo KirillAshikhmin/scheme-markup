@@ -14,6 +14,7 @@
 // приводится к нормали сцены заново: порядок точек грани её не выдаёт.
 
 import { VOLUME_LAMP_LIGHT_RGB } from "./measures.js";
+import { volumeFaceNormal } from "./faces.js";
 import { volumeLampSourcesOf } from "./lamps.js";
 import { volumeMarkPlace } from "./scene.js";
 
@@ -87,7 +88,8 @@ export function volumeMeshEarcut(xy) {
         const d1 = (bx - ax) * (py - ay) - (by - ay) * (px - ax);
         const d2 = (cx - bx) * (py - by) - (cy - by) * (px - bx);
         const d3 = (ax - cx) * (py - cy) - (ay - cy) * (px - cx);
-        if (d1 > eps && d2 > eps && d3 > eps) free = false;
+        // На диагонали c → a вершина тоже мешает срезу, как в slopeInTriangle.
+        if (d1 > eps && d2 > eps && d3 >= -eps) free = false;
       }
       if (!free) continue;
       out.push(a, b, c);
@@ -201,33 +203,28 @@ export function volumeMeshBuild(faces, options = {}) {
       }
       continue;
     }
-    // Нормаль — у сцены; нет её — по Ньюэллу (у невыпуклого контура первые три
-    // точки могут обмануть).
-    let nx = 0;
-    let ny = 0;
-    let nz = 0;
-    if (face.n) {
-      nx = face.n.x;
-      ny = face.n.y;
-      nz = face.n.z;
-    } else {
-      for (let i = 0; i < P.length; i += 1) {
-        const p = P[i];
-        const q = P[(i + 1) % P.length];
-        nx += (p.y - q.y) * (p.z + q.z);
-        ny += (p.z - q.z) * (p.x + q.x);
-        nz += (p.x - q.x) * (p.y + q.y);
-      }
-    }
+    let { x: nx, y: ny, z: nz } = face.n || volumeFaceNormal(P);
     const nl = Math.hypot(nx, ny, nz);
     if (!(nl > 0)) continue;
     nx /= nl;
     ny /= nl;
     nz /= nl;
+    const triangleDot = (a, b, d) => {
+      const ux = b.x - a.x;
+      const uy = b.y - a.y;
+      const uz = b.z - a.z;
+      const wx = d.x - a.x;
+      const wy = d.y - a.y;
+      const wz = d.z - a.z;
+      return (uy * wz - uz * wy) * nx + (uz * wx - ux * wz) * ny + (ux * wy - uy * wx) * nz;
+    };
     let tri;
     if (P.length === 3) tri = [0, 1, 2];
-    else if (P.length === 4) tri = [0, 1, 2, 0, 2, 3];
-    else {
+    else if (P.length === 4) {
+      // Разный обход половин означает, что диагональ 0–2 вышла за контур.
+      const outside = triangleDot(P[0], P[1], P[2]) * triangleDot(P[0], P[2], P[3]) < 0;
+      tri = outside ? [0, 1, 3, 1, 2, 3] : [0, 1, 2, 0, 2, 3];
+    } else {
       // Плоские оси грани: выбрасывается та ось, вдоль которой нормаль длиннее.
       const ax = Math.abs(nx);
       const ay = Math.abs(ny);
@@ -292,13 +289,7 @@ export function volumeMeshBuild(faces, options = {}) {
       const d = P[tri[i + 2]];
       // Обход в осях сетки: нормаль треугольника (в осях чертежа) против
       // нормали грани. Оси сетки — отражение, поэтому знак обратный.
-      const ux = b.x - a.x;
-      const uy = b.y - a.y;
-      const uz = b.z - a.z;
-      const wx = d.x - a.x;
-      const wy = d.y - a.y;
-      const wz = d.z - a.z;
-      const dot = (uy * wz - uz * wy) * nx + (uz * wx - ux * wz) * ny + (ux * wy - uy * wx) * nz;
+      const dot = triangleDot(a, b, d);
       if (Math.abs(dot) < 1e-9) continue;
       // В осях чертежа обход «по нормали» — dot > 0; после отражения он
       // становится обратным, и лицом к нормали смотрит порядок a, d, b.
@@ -503,7 +494,8 @@ export function volumeMeshLampPick(lamps, eye, limits = { spots: 8, points: 3 })
  * буфере глубины нет. Одна и та же вещь выносится целиком и одинаково.
  */
 export function volumeMeshThingLift(face) {
-  const id = face && face.thing !== undefined && face.thing !== null ? Number(face.thing) : NaN;
+  // У обычной грани volumeFace ставит false. Это отсутствие вещи, не номер 0.
+  const id = face && face.thing != null && face.thing !== false ? Number(face.thing) : NaN;
   return Number.isFinite(id) ? 0.1 + (Math.abs(id) % 7) * 0.12 : 0;
 }
 
@@ -513,10 +505,9 @@ export function volumeMeshThingLift(face) {
  * целой — её грани едут вместе, и щелей на рёбрах нет.
  */
 export function volumeMeshThingShift(face) {
-  const id = face && face.thing !== undefined && face.thing !== null ? Number(face.thing) : NaN;
-  if (!Number.isFinite(id)) return null;
   const size = volumeMeshThingLift(face);
-  const n = Math.abs(Math.trunc(id));
+  if (!size) return null;
+  const n = Math.abs(Math.trunc(Number(face.thing)));
   return { x: n & 1 ? size : -size, y: n & 2 ? size : -size, z: size };
 }
 
