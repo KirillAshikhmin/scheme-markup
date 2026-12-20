@@ -1953,3 +1953,26 @@ body {
   .busy-overlay__card { padding: 16px 18px 18px; }
   .busy-overlay__model { width: 190px; height: 190px; }
 }
+
+/* В полном режиме предупреждения помещаются рядом с файловыми командами.
+   Число предупреждений растёт независимо от ширины селектора. */
+@media (min-width:385px) and (max-width:480px) {
+  #app:not([data-app="view"]):not(.is-mobile):not(.is-field-bare) #app-header {
+    grid-template-columns: auto minmax(0,1fr) repeat(3,auto);
+    column-gap:4px;
+  }
+  #app:not([data-app="view"]):not(.is-mobile) #header-start { display:contents; }
+  #app:not([data-app="view"]):not(.is-mobile) #project-actions { grid-area:1 / 1 / 2 / 3; }
+  #app:not([data-app="view"]):not(.is-mobile) #header-search { grid-area:1 / 3; }
+  #app:not([data-app="view"]):not(.is-mobile) #header-history { grid-area:1 / 4; }
+  #app:not([data-app="view"]):not(.is-mobile) #header-secondary { grid-area:1 / 5; }
+  #app:not([data-app="view"]):not(.is-mobile) #workspace-nav { grid-column:1 / -1; }
+  #app:not([data-app="view"]):not(.is-mobile) #header-warnings { grid-area:3 / 1; }
+  #app:not([data-app="view"]):not(.is-mobile) #header-end { grid-column:2 / -1; gap:3px; }
+  #app:not([data-app="view"]):not(.is-mobile) #header-view-tools { padding-left:3px; }
+}
+@media (max-width:860px) {
+  #app.is-compact-workspace.has-tool-dock #panel-right {
+    max-height:min(44dvh,max(110px,calc(100dvh - var(--workspace-header-inset,160px) - var(--workspace-dock-inset,120px) - var(--workspace-status-height,80px) - 138px)));
+  }
+}
