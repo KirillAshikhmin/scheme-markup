@@ -1024,7 +1024,11 @@ function routingCableTypeOf(profile) {
     counts.set(core.sectionMm2, (counts.get(core.sectionMm2) || 0) + 1);
   }
   const composition = [...counts.entries()].map(([section, count]) => count + "×" + routingCableSectionText(section)).join("+");
-  return { key: [data.execution, composition].join("|"), label: [data.execution, composition].filter(Boolean).join(" ") };
+  const category = data.category && !data.execution.includes(data.category) ? data.category : "";
+  return { key: [category, data.execution, composition, data.material, data.shield, data.ratedVoltageV].join("|"),
+    label: [category, data.execution, data.execution.endsWith(composition) ? "" : composition,
+      data.material && !["Cu","copper"].includes(data.material) ? data.material : "",
+      data.shield, data.ratedVoltageV ? routingCableSectionText(data.ratedVoltageV)+" В" : ""].filter(Boolean).join(" ") };
 }
 
 /** Назначение линии для сводки: короткий ключ, слова — в словаре. */
@@ -1035,6 +1039,8 @@ function routingPurposeKey(line, extra = "") {
   if (line.system === "modbusRtu") return "modbus";
   if (line.system === "ethernet") return "ethernet";
   if (line.system === "signal") {
+    if (line.settings?.contact?.type==="dry" || line.settings?.twistedPairPlan) return "dryContacts";
+    if (line.settings?.leakDetection) return "sensors";
     if (/lan|провайдер|интернет|витая|ethernet/.test(text)) return "ethernet";
     if (/ntc|датчик|геркон|протеч|движ|дым|темп|влаж|di-/.test(text)) return "sensors";
     return "signals";
@@ -1061,10 +1067,7 @@ export function routingCablePurposes(project, cableId) {
   for (const role of cable.roles || []) {
     const line = lines.get(role.lineId);
     if (!line) continue;
-    // Витая пара, объявленная сигнальной линией, всё равно покупается как
-    // витая пара: тип кабеля важнее системы линии.
-    if (line.system === "signal" && /витая|utp|ftp|lan|cat\d/.test(execution)) found.add("ethernet");
-    else found.add(routingPurposeKey(line, extra));
+    found.add(routingPurposeKey(line, extra));
   }
   if (!found.size) found.add("other");
   return [...found];
@@ -1077,6 +1080,7 @@ export function routingCablePurposes(project, cableId) {
 export function routingCableTypeSummary(cables = []) {
   const groups = new Map();
   for (const cable of cables) {
+    if (cable.excluded) continue;
     const type = routingCableTypeOf(cable.profileSnapshot);
     let group = groups.get(type.key);
     if (!group) {
@@ -1088,7 +1092,8 @@ export function routingCableTypeSummary(cables = []) {
     for (const purpose of cable.purposes || []) group.purposeCounts.set(purpose, (group.purposeCounts.get(purpose) || 0) + 1);
     if (cable.status === "reserve") group.reserveCableIds.push(cable.cableId);
     for (const field of ["installedM", "purchaseExtraM", "purchaseM"]) {
-      group[field] = group[field] === null || cable[field] == null ? null : group[field] + cable[field];
+      const meters = field === "installedM" && "orderBaseM" in cable ? cable.orderBaseM : cable[field];
+      group[field] = group[field] === null || meters == null ? null : group[field] + meters;
     }
     group.missing.push(...(cable.missing || []).map(field => ({ cableId: cable.cableId, field })));
   }
@@ -1241,13 +1246,14 @@ function routingQuantityTables(schedule, electricalState) {
       : allowanceFields.map(([key,value])=>routingOutputField(key)+" · "+words.allowanceSource[value.source]);
     const metadata = [row.profileSnapshot?.label,[source?.document,source?.revision || source?.version,source?.page || source?.clause].filter(Boolean).join(" · "),
       ...origins,
+      words.supply[row.supply], row.supply==="extension" ? routingOutputCell(row.includedM)+" м" : "",
       row.missing.length ? w.missing+" · "+row.missing.map(routingOutputField).join(", ") : ""];
     return [row.label||words.unnamed,w[row.status]||row.status,...fmtFields.map(field=>exact(row[field])),metadata.filter(Boolean).join("\n"),words.states[electricalState]];
   });
   const cableLabels=new Map(schedule.cables.map(row=>[row.cableId,row.label]));
   const procurement=schedule.procurement.map(row=>{
     const data=row.profileSnapshot?.data;
-    const name=data?[data.execution,w.choices.material[data.material]||data.material,data.insulation,data.shield,data.firePerformance,Number.isFinite(data.ratedVoltageV)?routingOutputCell(data.ratedVoltageV)+" В":null,(data.cores||[]).map(core=>[routingConductorLabel(core.label),routingOutputCell(core.sectionMm2)+" мм²",core.material&&core.material!==data.material?w.choices.material[core.material]||core.material:null].filter(Boolean).join(" · ")).join("; ")].filter(Boolean).join(" · "):[w.none,...row.cableIds.map(id=>cableLabels.get(id))].filter(Boolean).join(" · ");
+    const name=data?[data.category,data.execution,w.choices.material[data.material]||data.material,data.insulation,data.shield,data.firePerformance,Number.isFinite(data.ratedVoltageV)?routingOutputCell(data.ratedVoltageV)+" В":null,(data.cores||[]).map(core=>[routingConductorLabel(core.label),routingOutputCell(core.sectionMm2)+" мм²",core.material&&core.material!==data.material?w.choices.material[core.material]||core.material:null].filter(Boolean).join(" · ")).join("; ")].filter(Boolean).join(" · "):[w.none,...row.cableIds.map(id=>cableLabels.get(id))].filter(Boolean).join(" · ");
     return [name,row.cableIds.length,row.reserveCableIds.length,...["installedM","purchaseExtraM","purchaseM","roundingM","purchaseRoundedM"].map(field=>exact(row[field])),words.states[electricalState]];
   });
   return [

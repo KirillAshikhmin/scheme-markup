@@ -225,16 +225,22 @@ export function openRoutingCalculation(api,options={}) {
     body.append(uiEl("p",{class:"routing-note",text:w.summaryHint}));
     if(!schedule?.cables?.length){body.append(uiEl("p",{attrs:{"data-cable-summary-empty":""},text:w.emptySummary}));return;}
     const rows=routingCableTypeSummary(schedule.cables);
+    const count=kind=>schedule.cables.filter(c=>c.supply===kind).length;
+    const paths=count("pathOnly");
+    const factory=count("factoryOnly");
+    const extensions=count("extension");
+    if(paths||factory||extensions)body.append(uiEl("p",{class:"routing-note",attrs:{"data-cable-summary-supply":""},
+      text:text("routingCalculation.summarySupply",{paths,factory,extensions})}));
     // Монтаж и запас — точные длины; к закупке округляем вверх до целого
     // метра в самой колонке, отдельная «Округлено» больше не нужна.
-    const purchaseWholeM=row=>row.purchaseM==null?null:Math.ceil(row.purchaseM);
+    const purchaseWholeM=row=>row.purchaseRoundedM==null?null:Math.ceil(row.purchaseRoundedM);
     const head=uiEl("thead",{},[uiEl("tr",{},w.summaryHeaders.map(label=>uiEl("th",{text:label,attrs:{scope:"col"}})))]);
     const tbody=uiEl("tbody");
     for(const row of rows){
       const purposeText=row.purposes?.length?row.purposes.slice(0,4).map(key=>w.purposes[key]||key).join(", ")+(row.purposes.length>4?"…":""):"—";
       const cells=[row.label,purposeText,row.cableIds.length,row.reserveCableIds.length,routingOutputCell(row.installedM),routingOutputCell(row.purchaseExtraM),routingOutputCell(purchaseWholeM(row))];
       const tr=uiEl("tr",{attrs:{"data-cable-type":row.key}});
-      cells.forEach((value,index)=>tr.append(uiEl(index?"td":"th",{text:String(value),attrs:index?{}:{scope:"row"}})));
+      cells.forEach((value,index)=>tr.append(uiEl(index?"td":"th",{text:String(value),attrs:index?{"data-column":w.summaryHeaders[index]}:{scope:"row"}})));
       tbody.append(tr);
     }
     const table=uiEl("table",{class:"routing-led-table routing-output-table routing-procurement-table routing-cable-summary-table"},[head,tbody]);

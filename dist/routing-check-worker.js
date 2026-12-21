@@ -5817,12 +5817,13 @@ ruleNames:{ampacity:"Допустимый ток",installation:"Монтаж",gr
 "journal":"Кабельный журнал",
 "allowances":"Запасы кабеля",
 "summary":"Сколько кабеля",
-"summaryHint":"Итог по типам кабеля: исполнение и состав жил из паспорта, монтажная длина по раскладке, запасы на концы и закупочная надбавка. Резерв входит в монтаж и показан отдельным числом. Кабели без паспорта сведены последней строкой.",
-"summaryHeaders":["Кабель","Назначение","Кабелей, шт.","Из них резерв","Монтаж, м","Запас, м","Закуп."],
-"purposes":{ "sockets":"розетки","lighting":"освещение","dali":"DALI","sensors":"датчики","modbus":"Modbus","led":"LED","ethernet":"витая пара","floors":"тёплые полы","appliances":"техника","power":"силовые","signals":"сигналы","other":"прочее" },
+"summaryHint":"В закупку входят рабочие кабели, физический резерв и удлинители. Пустые пути и комплектные провода остаются в журнале. Запас начисляется только на приобретаемую часть.",
+"summaryHeaders":["Кабель","Назначение","Кабелей, шт.","Из них резерв","Из бухты, м","Запас, м","Купить, м"],
+"purposes":{ "sockets":"розетки","lighting":"освещение","dali":"DALI","sensors":"датчики","modbus":"Modbus","led":"LED","ethernet":"Ethernet","dryContacts":"сухие контакты","floors":"тёплые полы","appliances":"техника","power":"силовые","signals":"сигналы","other":"прочее" },
 "emptySummary":"Типов кабеля пока нет: назначьте паспорта кабелям — сводка соберётся сама.",
+"summarySupply":"Пустых путей вне закупки — {paths}, проводов в комплекте — {factory}. Только удлинение — {extensions}.",
 "summaryStatus":"Типов: {types} · кабелей: {cables} · к закупке: {purchase} м",
-"summaryMethodWhole":"Сумма по точному исполнению. Монтаж и запас показаны точно, к закупке округляется вверх до целого метра.",
+"summaryMethodWhole":"Сумма по точному исполнению. Закупка округляется вверх до целого метра по каждому типу.",
 "method":"Методика",
 "close":"Закрыть",
 "back":"К списку",
@@ -7079,15 +7080,16 @@ states:{ actual:"Актуально",partial:"Частично",stale:"Уста�
 summary:"Состояние проверок",sources:"Источники расчётов",sourceHeaders:["Документ и редакция","Ссылка"],calculations:"Проверки расчёта",values:"Результаты расчётов",
 snapshot:"Снимок выдачи",moscowTime:"МСК",downloadCsv:"Скачать CSV",csvKind:"Таблица Excel (CSV)",
 handedOff:"Файл передан браузеру для скачивания.",staleExcluded:"Подробности устаревшего расчёта доступны в окне расчёта. Для выдачи пересчитайте его.",
-missingPlanImage:"Изображение плана недоступно.",noRows:"Нет данных для выбранной таблицы.",quantityMethod:"Сумма по точному исполнению. Группа округляется вверх до 0,1 м.",
+missingPlanImage:"Изображение плана недоступно.",noRows:"Нет данных для выбранной таблицы.",quantityMethod:"Сумма по точному исполнению. Группа округляется вверх до 0,1 м. Запас начислен на приобретаемую часть.",
 statusHeaders:["Проверка","Область","Состояние","Дата снимка","Методика и правила","Замечания"],
 journalHeaders:["Обозначение","Статус","Путь, м","Начало, м","Конец, м","Прочий запас, м","Монтаж, м","К закупке, %","Запас к закупке, м","До округл., м","Исходные данные","Расчёт"],
-procurementHeaders:["Исполнение кабеля","Кабелей, шт.","Резерв, шт.","Монтаж, м","Запас, м","До округл., м","Округл., м","К закупке, м","Расчёт"],
+procurementHeaders:["Исполнение кабеля","Кабелей, шт.","Резерв, шт.","Из бухты, м","Запас, м","До округл., м","Округл., м","К закупке, м","Расчёт"],
 valueHeaders:["Область","Параметр","Значение","Единица","Состояние","Методика и правила"],
 calculationHeaders:["Область","Проверка и результат","Формула, значение и предел","Исходные данные и источники","Что уточнить","Состояние","Методика и правила"],
 allowanceSource:{project:"Настройки объекта",cable:"Исключение кабеля"},
 method:"Методика",ruleSet:"Пакет правил",
-reason:"Причина",reservesIncluded:"Резерв включён в метраж и закупку.",
+supply:{pathOnly:"Только путь, без закупки",factoryOnly:"В комплекте оборудования",extension:"Вычтен комплектный провод",extensionUnknown:"Проверить длину комплектного провода и выбрать удлинитель"},
+reason:"Причина",reservesIncluded:"В журнале показан весь путь. В закупке учтены кабельный резерв и удлинители. Пути без кабеля и комплектные провода исключены.",
 },
 routingNetwork:{
 "ethernet":"Параметры Ethernet",
@@ -29611,7 +29613,32 @@ if(routingContactMode(project))input.contactNetwork=structuredClone(routingConta
 const stamp=routingInputStamp(input);
 return {input:frozenCopy(input),problems:structuredClone(problems),stamp};
 }
+function cableSupply(cable,lines,installedM){
+const reservation=cable.routingReservation;
+if(cable.status==="reserve" && reservation?.kind==="routeReservation" && reservation.procurement==="none")
+return {supply:"pathOnly",orderBaseM:0};
+const lead=cable.profileSnapshot?.data?.factoryLead;
+if(lead?.suppliedWithSensor===true || lead?.suppliedWithHeater===true){
+const length=lead.nominalLengthMm ?? lead.minimumLengthMm;
+if(lead.requiresExtension ||(Number.isFinite(length)&& installedM!=null && installedM>length/1000))
+return {supply:"extensionUnknown",orderBaseM:null};
+return {supply:"factoryOnly",orderBaseM:0};
+}
+const line=cable.roles?.length===1 && lines.get(cable.roles[0].lineId);
+const plan=line?.settings?.leakDetection,length=plan?.factoryPlanningM;
+if(plan?.planSupply==="extended" && Number.isFinite(length)&& length>0 && line.members?.length===1 &&
+[cable.from,cable.to].some(end=>end?.nodeId===line.members[0].nodeId && end?.portId===line.members[0].portId)){
+const orderBaseM=installedM==null?null:Math.max(0,installedM-length);
+return {supply:orderBaseM===0?"factoryOnly":"extension",includedM:length,orderBaseM};
+}
+return {supply:"stock",orderBaseM:installedM};
+}
+function procurementStamp(data){
+const {coreAssignments,shortCircuitDesign,dcDesignReview,cores,...spec}=data;
+return routingInputStamp({...spec,cores:cores.map(({function:role,...core})=>core)});
+}
 function calculateCableQuantities(input){
+const lines=new Map((input?.lines||[]).map(line=>[line.id,line]));
 const issues=[...(input?.geometryProblems||[])];
 const cables=(input?.cables||[]).map(cable=>{
 const missing=[];
@@ -29623,25 +29650,32 @@ const start=value("startAllowanceMm");const end=value("endAllowanceMm");const ot
 const routeM=Number.isFinite(cable.routeMm)&&cable.routeMm>=0?cable.routeMm/1000:null;
 if(routeM===null)missing.push("routeMm");
 const installedM=routeM!==null&&[start,end,other].every(n=>n!==null)?routeM+(start+end+other)/1000:null;
-const purchaseExtraM=installedM!==null&&percent!==null?installedM*percent/100:null;
-const purchaseM=purchaseExtraM!==null?installedM+purchaseExtraM:null;
+const supply=cableSupply(cable,lines,installedM),base=supply.orderBaseM;
+const excluded=supply.supply==="pathOnly"||supply.supply==="factoryOnly";
+const purchaseExtraM=excluded?0:base!==null&&percent!==null?base*percent/100:null;
+const purchaseM=purchaseExtraM!==null?base+purchaseExtraM:null;
+if(supply.supply==="extensionUnknown")missing.push("extensionUnknown");
 const profile=cable.profileSnapshot;
-if(!profile||profile.family!=="cable"||!profile.data?.execution||!profile.data?.material||!Array.isArray(profile.data.cores)||!profile.data.cores.length||profile.data.cores.some(core=>!Number.isFinite(core.sectionMm2)||core.sectionMm2<=0))missing.push("profileSnapshot");
+if(!excluded &&(!profile||profile.family!=="cable"||!profile.data?.execution||!profile.data?.material||!Array.isArray(profile.data.cores)||!profile.data.cores.length||profile.data.cores.some(core=>!Number.isFinite(core.sectionMm2)||core.sectionMm2<=0)))missing.push("profileSnapshot");
 issues.push(...missing.map(field=>quantityIssue("routingCables",cable.id,field)));
 return {cableId:cable.id,label:cable.label,status:cable.status,profileSnapshot:profile?structuredClone(profile):null,routeM,startAllowanceM:start===null?null:start/1000,endAllowanceM:end===null?null:end/1000,otherInstalledAllowanceM:other===null?null:other/1000,
-installedM,electricalM:installedM,purchasePercent:percent,purchaseExtraM,purchaseM,allowanceSources:structuredClone(cable.allowanceResolved||{}),missing};
+installedM,electricalM:installedM,...supply,excluded,purchasePercent:excluded?0:percent,purchaseExtraM,purchaseM,allowanceSources:structuredClone(cable.allowanceResolved||{}),missing};
 });
 const groups=new Map();
 for(const cable of cables){
+if(cable.excluded)continue;
 const specified=!cable.missing.includes("profileSnapshot");
-const key=specified?routingInputStamp(cable.profileSnapshot.data):"unassigned:"+cable.cableId;
+const key=specified?procurementStamp(cable.profileSnapshot.data):"unassigned:"+cable.cableId;
 let group=groups.get(key);
 if(!group){group={key,profileSnapshot:cable.profileSnapshot,cableIds:[],reserveCableIds:[],installedM:0,purchaseExtraM:0,purchaseM:0,missing:[]};groups.set(key,group);}
 group.cableIds.push(cable.cableId);if(cable.status==="reserve")group.reserveCableIds.push(cable.cableId);
-for(const field of["installedM","purchaseExtraM","purchaseM"])group[field]=group[field]===null||cable[field]===null?null:group[field]+cable[field];
+for(const field of["installedM","purchaseExtraM","purchaseM"]){
+const meters=field==="installedM"?cable.orderBaseM:cable[field];
+group[field]=group[field]===null||meters===null?null:group[field]+meters;
+}
 group.missing.push(...cable.missing.map(field=>({cableId:cable.cableId,field})));
 }
-return {status:issues.length?"partial":"complete",cables,procurement:[...groups.values()],issues,inputStamp:routingInputStamp(input),methodVersion:"quantities-1.0.0",electricalChecked:false};
+return {status:issues.length?"partial":"complete",cables,procurement:[...groups.values()],issues,inputStamp:routingInputStamp(input),methodVersion:"quantities-1.1.0",electricalChecked:false};
 }
 const ROUTING_ELECTRICAL_METHOD = 'electrical-1.0.1';
 const electricalMethod=input=>routingContactMode(input)?'electrical-1.1.0':ROUTING_ELECTRICAL_METHOD;

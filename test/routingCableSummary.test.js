@@ -82,3 +82,12 @@ test("назначение в сводке: частые назначения т
   assert.equal(rows.length, 1);
   assert.deepEqual(rows[0].purposes, ["sockets", "lighting"]);
 });
+
+test("витые пары разных категорий разделены, назначение сухих контактов сохранено",()=>{
+  const pair=category=>({profileSnapshot:{data:{execution:"U/UTP",category,material:"Cu",cores:[{sectionMm2:.205}]}}});
+  const rows=presentation.routingCableTypeSummary([pair("Cat.5e"),pair("Cat.6A")]);
+  assert.equal(rows.length,2);
+  assert.match(rows[0].label,/Cat/);
+  const c={...pair("Cat.5e"),roles:[{lineId:"l"}],id:"1"};
+  assert.deepEqual(presentation.routingCablePurposes({routingCables:[c],routingLines:[{id:"l",system:"signal",label:"DI-1 · кнопка"}]},"1"),["sensors"]);
+});

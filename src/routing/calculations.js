@@ -72,7 +72,40 @@ export function buildCalculationInput(project,selection={}) {
   return {input:frozenCopy(input),problems:structuredClone(problems),stamp};
 }
 
+// Метраж в журнале и сопротивление относятся ко всей трассе. Закупка
+// учитывает только кабель, который не поставлен вместе с оборудованием.
+function cableSupply(cable, lines, installedM) {
+  const reservation=cable.routingReservation;
+  if(cable.status==="reserve" && reservation?.kind==="routeReservation" && reservation.procurement==="none")
+    return {supply:"pathOnly",orderBaseM:0};
+  const lead=cable.profileSnapshot?.data?.factoryLead;
+  if(lead?.suppliedWithSensor===true || lead?.suppliedWithHeater===true) {
+    const length=lead.nominalLengthMm ?? lead.minimumLengthMm;
+    if(lead.requiresExtension || (Number.isFinite(length) && installedM!=null && installedM>length/1000))
+      return {supply:"extensionUnknown",orderBaseM:null};
+    return {supply:"factoryOnly",orderBaseM:0};
+  }
+  // Вычитаем хвост один раз, только у конечного датчика. Участки до
+  // промежуточной коробки и кабели нескольких систем покупаются целиком.
+  const line=cable.roles?.length===1 && lines.get(cable.roles[0].lineId);
+  const plan=line?.settings?.leakDetection, length=plan?.factoryPlanningM;
+  if(plan?.planSupply==="extended" && Number.isFinite(length) && length>0 && line.members?.length===1 &&
+    [cable.from,cable.to].some(end=>end?.nodeId===line.members[0].nodeId && end?.portId===line.members[0].portId)) {
+    const orderBaseM=installedM==null?null:Math.max(0,installedM-length);
+    return {supply:orderBaseM===0?"factoryOnly":"extension",includedM:length,orderBaseM};
+  }
+  return {supply:"stock",orderBaseM:installedM};
+}
+
+// Роли жил и материалы расчёта относятся к конкретной линии. Всё
+// остальное, включая номинал, изоляцию и параметры жил, различает товар.
+function procurementStamp(data) {
+  const {coreAssignments,shortCircuitDesign,dcDesignReview,cores,...spec}=data;
+  return routingInputStamp({...spec,cores:cores.map(({function:role,...core})=>core)});
+}
+
 export function calculateCableQuantities(input) {
+  const lines=new Map((input?.lines||[]).map(line=>[line.id,line]));
   const issues=[...(input?.geometryProblems||[])];
   const cables=(input?.cables||[]).map(cable=>{
     const missing=[];
@@ -84,25 +117,32 @@ export function calculateCableQuantities(input) {
     const routeM=Number.isFinite(cable.routeMm)&&cable.routeMm>=0?cable.routeMm/1000:null;
     if(routeM===null)missing.push("routeMm");
     const installedM=routeM!==null&&[start,end,other].every(n=>n!==null)?routeM+(start+end+other)/1000:null;
-    const purchaseExtraM=installedM!==null&&percent!==null?installedM*percent/100:null;
-    const purchaseM=purchaseExtraM!==null?installedM+purchaseExtraM:null;
+    const supply=cableSupply(cable,lines,installedM), base=supply.orderBaseM;
+    const excluded=supply.supply==="pathOnly"||supply.supply==="factoryOnly";
+    const purchaseExtraM=excluded?0:base!==null&&percent!==null?base*percent/100:null;
+    const purchaseM=purchaseExtraM!==null?base+purchaseExtraM:null;
+    if(supply.supply==="extensionUnknown")missing.push("extensionUnknown");
     const profile=cable.profileSnapshot;
-    if(!profile||profile.family!=="cable"||!profile.data?.execution||!profile.data?.material||!Array.isArray(profile.data.cores)||!profile.data.cores.length||profile.data.cores.some(core=>!Number.isFinite(core.sectionMm2)||core.sectionMm2<=0))missing.push("profileSnapshot");
+    if(!excluded && (!profile||profile.family!=="cable"||!profile.data?.execution||!profile.data?.material||!Array.isArray(profile.data.cores)||!profile.data.cores.length||profile.data.cores.some(core=>!Number.isFinite(core.sectionMm2)||core.sectionMm2<=0)))missing.push("profileSnapshot");
     issues.push(...missing.map(field=>quantityIssue("routingCables",cable.id,field)));
     return {cableId:cable.id,label:cable.label,status:cable.status,profileSnapshot:profile?structuredClone(profile):null,routeM,startAllowanceM:start===null?null:start/1000,endAllowanceM:end===null?null:end/1000,otherInstalledAllowanceM:other===null?null:other/1000,
-      installedM,electricalM:installedM,purchasePercent:percent,purchaseExtraM,purchaseM,allowanceSources:structuredClone(cable.allowanceResolved||{}),missing};
+      installedM,electricalM:installedM,...supply,excluded,purchasePercent:excluded?0:percent,purchaseExtraM,purchaseM,allowanceSources:structuredClone(cable.allowanceResolved||{}),missing};
   });
   const groups=new Map();
   for(const cable of cables){
+    if(cable.excluded)continue;
     const specified=!cable.missing.includes("profileSnapshot");
-    const key=specified?routingInputStamp(cable.profileSnapshot.data):"unassigned:"+cable.cableId;
+    const key=specified?procurementStamp(cable.profileSnapshot.data):"unassigned:"+cable.cableId;
     let group=groups.get(key);
     if(!group){group={key,profileSnapshot:cable.profileSnapshot,cableIds:[],reserveCableIds:[],installedM:0,purchaseExtraM:0,purchaseM:0,missing:[]};groups.set(key,group);}
     group.cableIds.push(cable.cableId);if(cable.status==="reserve")group.reserveCableIds.push(cable.cableId);
-    for(const field of ["installedM","purchaseExtraM","purchaseM"])group[field]=group[field]===null||cable[field]===null?null:group[field]+cable[field];
+    for(const field of ["installedM","purchaseExtraM","purchaseM"]){
+      const meters=field==="installedM"?cable.orderBaseM:cable[field];
+      group[field]=group[field]===null||meters===null?null:group[field]+meters;
+    }
     group.missing.push(...cable.missing.map(field=>({cableId:cable.cableId,field})));
   }
-  return {status:issues.length?"partial":"complete",cables,procurement:[...groups.values()],issues,inputStamp:routingInputStamp(input),methodVersion:"quantities-1.0.0",electricalChecked:false};
+  return {status:issues.length?"partial":"complete",cables,procurement:[...groups.values()],issues,inputStamp:routingInputStamp(input),methodVersion:"quantities-1.1.0",electricalChecked:false};
 }
 
 export const ROUTING_ELECTRICAL_METHOD = 'electrical-1.0.1';
