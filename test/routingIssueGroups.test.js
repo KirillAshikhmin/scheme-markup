@@ -166,3 +166,10 @@ test('неоднозначный этаж по участкам не склеи�
   one.placeScope='segments:a:b'; two.placeScope='segments:c:d';
   assert.equal(routingIssueGroups([one,two]).length,2);
 });
+
+test("В подсказке группы ромбов первым идёт замечание высшей важности", () => {
+  const group = routingPresentation.routingClusterIssueMarkers(["incomplete","error","warning"].map((severity,i) =>
+    ({point:{x:i,y:0},severity,count:1,issues:[{severity,code:String(i)}]})),p=>p)[0];
+  assert.equal(group.sample.code, "1");
+  assert.equal(group.records, 3);
+});

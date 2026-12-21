@@ -25,7 +25,7 @@ import { measureAdd, measureAim, measureEnds, measureDrop, measureKeyOf, measure
 import { buildRoutingInput, planRouting } from "../routing/planner.js";
 import { routingCableContacts, routingConnectionsButton, routingConnectionsPicker, routingBusDialog, routingBusCableDialog } from "./routingConnections.js";
 import { PANEL_IDS, registerPanel, appAllows, panelHidden, setPanelHidden, setScreen } from "../app.js";
-import { createRoutingLine, setRoutingLedFeeds, applyRoutingPatch, applyRoutingProposal, routingInputStamp, findScheme, schemesInOrder, labelOf, markSizes, markPlace, effectiveMarkPlace,effectiveMarkGeometry, planFractionToMm, drawingBoundsMm, schemeAnchorOriginMm, setSchemeAnchor, setSchemeWallHeight, schemeAnchorOf, wallHeightOf, nextIds, wallCornerTargets } from "../model.js";
+import { createRoutingLine, setRoutingLedFeeds, applyRoutingPatch, applyRoutingProposal, routingInputStamp, findScheme, schemesInOrder, labelOf, findType, styleOf, markSizes, markPlace, effectiveMarkPlace,effectiveMarkGeometry, planFractionToMm, drawingBoundsMm, schemeAnchorOriginMm, setSchemeAnchor, setSchemeWallHeight, schemeAnchorOf, wallHeightOf, nextIds, wallCornerTargets } from "../model.js";
 import { ROUTING_SYSTEMS, routingIssue } from "../routing/model.js";
 import { routingAlignCorridor, routingAcceptLayout, routingEditPatch, routingAffectedCables, routingGestureFrame } from "../routing/editing.js";
 import { routingPlanItems, drawRoutingPlan, hitRoutingPlan, routingPlanLegend, routingPlanLabels, layoutRoutingLabels, drawRoutingLabels } from "../routing/render.js";
@@ -36,7 +36,7 @@ import { routingRunChecks } from "./routingJobs.js";
 import { routingCorridorChanges, routingUnusedSegments, routingSegmentLayout, routingLayoutOrderProposal, routingAutoLayout, routingPlacementView, routingLayoutSettings, routingPathCrossings, routingPreviewCabinetExits, routingPreviewBendProblems, routingPreviewRiserProblems } from "../routing/layout.js";
 import { routingOutputCheckState, buildRoutingView, routingIssueTarget, routingNodeLabel, routingIssueGroups, routingPlannerIssueGroups, routingIssueSummary, routingIssuePlanMarkers, routingClusterIssueMarkers, routingIssuePairLabel, routingFilterIssues, routingRoomIndex, routingCableInRoom, routingIssueRooms, routingSelectionCableIds, routingLineMarks } from "../routing/presentation.js";
 import { canvasCommit } from "../canvas.js";
-import { drawDrawing, drawMeasure, drawingUnitBridge, drawFont, DRAWING_ACTIVE, drawDraftGuides, drawSnapCorner } from "../render.js";
+import { drawShape, drawDrawing, drawMeasure, drawingUnitBridge, drawFont, DRAWING_ACTIVE, drawDraftGuides, drawSnapCorner } from "../render.js";
 import { createPlanNav } from "../planNav.js";
 import { getImage } from "../store.js";
 import { strings, text } from "../strings.js";
@@ -301,6 +301,23 @@ function routingProfileChart(profile, label) {
   return chart;
 }
 
+// Точки блока имеют общую подпись, у каждой иконки свой адрес и область попадания.
+export function routingMarkIcons(entries, view) {
+  const { toScreen } = drawingUnitBridge(view);
+  return entries.flatMap(entry => (entry.markIds || []).map((id, i) => ({
+    kind: "mark", markIds: [id], point: toScreen(entry.points[i]),
+  })));
+}
+
+export function routingNearestIcon(icons, point, reach = 9) {
+  let nearest = null;
+  for (const icon of icons) {
+    const distance = Math.hypot(point.x - icon.point.x, point.y - icon.point.y);
+    if (distance <= reach) { nearest = icon; reach = distance; }
+  }
+  return nearest;
+}
+
 export function routingLabelHit(labels, point) {
   return labels.find(entry => {
     const box = entry.drawnBox || entry.box;
@@ -413,7 +430,7 @@ function mountRouting(host, api) {
   let previewBendIssues = [];
   let gesture = null;
   let planItems = null;
-  let labelItems = [];
+  let labelItems = [], markIcons = [], issueIcons = [];
   let issuePlanMarkers = [];
   let issueMarkersShown = true;
   const labelCache = routingLabelCache();
@@ -438,7 +455,24 @@ function mountRouting(host, api) {
   function hideHoverTip() { if (!hoverTip.hidden) { hoverTip.hidden = true; hoverTip.textContent = ""; } }
   function showHoverTip(point) {
     if (!planItems || !data) { hideHoverTip(); return; }
+    const marker = routingNearestIcon(issueIcons, point);
+    if (marker?.sample) {
+      const pair = routingIssuePairLabel(marker.sample, data.cables);
+      const gap = marker.sample.evidence?.clearanceMm;
+      return placeTip(point, [words.issueSeverities[marker.severity], text(marker.sample.messageKey, marker.sample.args), pair,
+        Number.isFinite(gap) && text("routing.hoverGap", { value: Number(gap.toFixed(1)).toLocaleString("ru-RU") }),
+        marker.records > 1 && text("routing.hoverCluster", { places: marker.places, count: marker.records })].filter(Boolean).join("\n"));
+    }
     const hit = hitRoutingPlan(planItems, point, view, { handles: false });
+    if (hit?.obstacleKind === "passage") {
+      const passage = planItems.obstacles.find(row => row.id === hit.id);
+      return placeTip(point, [words.hoverPassage, passage.label, passage.passageConfirmed ? words.hoverConfirmed : words.hoverProjected].filter(Boolean).join("\n"));
+    }
+    const icon = routingNearestIcon(markIcons, point);
+    if (icon) {
+      const project = getState().project, mark = project.marks.find(row => row.id === icon.markIds[0]);
+      if (mark) return placeTip(point, [labelOf(project, mark.id), findType(project, mark.typeId)?.name].filter(Boolean).join(" · "));
+    }
     if (!hit || hit.kind !== "segment" || !hit.cableIds?.length) { hideHoverTip(); return; }
     const cables = hit.cableIds.map(id => data.cables.find(cable => cable.id === id)).filter(Boolean);
     if (!cables.length) { hideHoverTip(); return; }
@@ -446,7 +480,10 @@ function mountRouting(host, api) {
     const systems = routingSystemText([...new Set(cables.flatMap(cable => cable.systems || (cable.system ? [cable.system] : [])))], words.systems);
     const lengths = cables.map(cable => cable.path?.lengthMm).filter(value => Number.isFinite(value));
     const length = lengths.length ? text("routing.hoverLength", { value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(lengths.reduce((sum, value) => sum + value, 0) / 1000) }) : null;
-    hoverTip.textContent = [labels, systems, length, [...new Set(cables.map(cable => words[cable.status]))].join(" / ")].filter(Boolean).join(" · ");
+    placeTip(point, [labels, systems, length, [...new Set(cables.map(cable => words[cable.status]))].join(" / ")].filter(Boolean).join(" · "));
+  }
+  function placeTip(point, message) {
+    hoverTip.textContent = message;
     hoverTip.hidden = false;
     const box = middle.getBoundingClientRect();
     const x = Math.max(8, Math.min(point.x + 16, box.width - hoverTip.offsetWidth - 8));
@@ -679,19 +716,12 @@ function mountRouting(host, api) {
     const labelEntries = labelCache.world(frame?.project || state.project, state.schemeId, frame?.project.routingNodes || data.nodes);
     const showMarkLabels = state.markLabelsShown !== false;
     for (const entry of labelEntries) {
-      for (const worldPoint of entry.points || [entry.point]) {
-        const point = bridge.toScreen(worldPoint);
-        if (entry.kind === "node") {
-          const selected = state.routingSelection?.kind === "node" && state.routingSelection.id === entry.key.slice(5);
-          ctx.fillStyle = selected ? "#ea580c" : "#9d247a";
-          ctx.fillRect(point.x - 7, point.y - 7, 14, 14);
-          markerBoxes.push({ x: point.x - 8, y: point.y - 8, width: 16, height: 16 });
-        } else {
-          ctx.fillStyle = "#64748b";
-          ctx.beginPath(); ctx.arc(point.x, point.y, entry.kind === "block" ? 2 : 3, 0, Math.PI * 2); ctx.fill();
-          markerBoxes.push({ x: point.x - 4, y: point.y - 4, width: 8, height: 8 });
-        }
-      }
+      if (entry.kind !== "node") continue;
+      const point = bridge.toScreen(entry.point);
+      const selected = state.routingSelection?.kind === "node" && state.routingSelection.id === entry.key.slice(5);
+      ctx.fillStyle = selected ? "#ea580c" : "#9d247a";
+      ctx.fillRect(point.x - 7, point.y - 7, 14, 14);
+      markerBoxes.push({ x: point.x - 8, y: point.y - 8, width: 16, height: 16 });
     }
     for(const section of data.ledSections) if(state.project.marks.find(m=>m.id===section.markId)?.schemeId===state.schemeId && section.geometry.points.length){
       const origin=schemeAnchorOriginMm(state.project,state.schemeId);ctx.strokeStyle="#9333ea";ctx.lineWidth=4;ctx.beginPath();
@@ -723,6 +753,15 @@ function mountRouting(host, api) {
     legend.hidden=!legendItems.length;
     const area = planArea();
     drawRoutingPlan(ctx, planItems, view, { editSelection, editing: appAllows("editRouting", state) && !proposed, bounds:area, occupied:markerBoxes });
+    const radius = Math.max(3, Math.min(7, 26 * view.zoom));
+    const marks = new Map(state.project.marks.map(mark => [mark.id, mark]));
+    markIcons = routingMarkIcons(labelEntries, view).filter(({ point }) =>
+      point.x >= -radius && point.x <= width + radius && point.y >= -radius && point.y <= height + radius);
+    for (const { point, markIds: [id] } of markIcons) {
+      const style = styleOf(state.project, marks.get(id).typeId);
+      drawShape(ctx, style.shape, point.x, point.y, radius, style.color);
+      markerBoxes.push({ x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2 });
+    }
     if (corridorPreview?.panel.isConnected && corridorPreview.project === state.project && !gesture) {
       ctx.save();
       ctx.strokeStyle = "#006b59";
@@ -750,7 +789,8 @@ function mountRouting(host, api) {
     }) : [];
     drawRoutingLabels(ctx, labelItems);
     // Маркеры не перехватывают мышь: выбор и перенос кабелей остаются на месте.
-    for (const marker of issueMarkersShown ? routingClusterIssueMarkers(issuePlanMarkers, point => bridge.toScreen(point)) : []) {
+    issueIcons = issueMarkersShown ? routingClusterIssueMarkers(issuePlanMarkers, bridge.toScreen) : [];
+    for (const marker of issueIcons) {
       const at = marker.point;
       if (at.x < -10 || at.y < -10 || at.x > width + 10 || at.y > height + 10) continue;
       ctx.save(); ctx.fillStyle = marker.severity === "error" ? "#b42330" : "#b45309"; ctx.strokeStyle = "#fff";
@@ -853,7 +893,15 @@ function mountRouting(host, api) {
     const markId = selection.kind === "mark" ? selection.id : node?.host?.markId || null;
     const line = selection.kind === "line" ? project.routingLines?.find(row => row.id === selection.id) : null;
     const title = markId ? labelOf(project, markId) : line ? line.label : node ? routingNodeLabel(project, node) : words.lineCard;
-    right.append(uiEl("h3", { text: title }), uiEl("p", { text: words.lineCard }));
+    right.append(uiEl("h3", { text: title }));
+    if (selection.kind === "mark") {
+      const mark = project.marks.find(row => row.id === markId);
+      const height = markSizes(project, mark).heightAboveFloor;
+      const room = project.rooms?.find(row => row.id === mark.roomId);
+      right.append(uiEl("p", { attrs: { "data-routing-mark-info": markId }, text: [
+        findType(project, mark.typeId)?.name, room?.name, Number.isFinite(height) && text("routing.markElevation", {value:height}),
+      ].filter(Boolean).join(" · ") }));
+    } else right.append(uiEl("p", { text: words.lineCard }));
     const lines = line ? [line] : (project.routingLines || []).filter(row => markId ? routingLineMarks(project, row).includes(markId) : false);
     if (lines.length) {
       const box = uiEl("div", { class: "routing-line-card", attrs: { "data-routing-line-card": markId || line?.id || node?.id || "" } });
@@ -2803,6 +2851,10 @@ function mountRouting(host, api) {
       return;
     }
     const mm = snappedPoint(getState().project, { kind: "pick" }, { x: (point.x - view.offsetX) / view.zoom, y: (point.y - view.offsetY) / view.zoom }, gestureMeasureFree(event));
+    if (!form && !pointPicker && !pickEndpoint && !event.shiftKey && !panHeld && event.button === 0) {
+      const icon = routingNearestIcon(markIcons, point);
+      if (icon) { showSelection({ kind:"mark", id:icon.markIds[0] }); return; }
+    }
     if(!form && !pointPicker && !pickEndpoint){const node=data.nodes.find(n=>n.schemeId===getState().schemeId && ["junction","powerSupply","controller","ledFeed"].includes(n.kind) && Math.hypot((n.position.xMm-mm.x)*view.zoom,(n.position.yMm-mm.y)*view.zoom)<13);if(node){setState({routingSelection:{kind:"node",id:node.id}});return;}}
     if (pointPicker) { if (event.button===0 && !event.shiftKey && !panHeld) pointPicker(mm); paint(); return; }
     if (pickEndpoint) {
@@ -2812,16 +2864,17 @@ function mountRouting(host, api) {
     const hit = planItems && hitRoutingPlan(planItems, point, view, { handles: appAllows("editRouting", getState()) });
     const label = !hit || hit.kind === "segment" ? routingLabelAt(point) : null;
     if (label?.kind === "node") setState({ routingSelection: { kind: "node", id: label.key.slice(5) } });
-    else if (label?.kind === "mark" && label.markIds?.length) setState({ routingSelection: { kind: "mark", id: label.markIds[0] } });
+    else if (label?.kind === "mark" && label.markIds?.length) showSelection({ kind: "mark", id: label.markIds[0] });
     else if (hit?.kind === "segment") { editSelection = { kind: "segment", id: hit.id }; setState({ routingSelection: { kind: "cable", id: hit.cableIds.includes(getState().routingSelection?.id) ? getState().routingSelection.id : hit.cableIds[0] } }); }
     else if (!hit) { editSelection = null; issuePoint = null; issueScheme = null; setState({ routingSelection: null }); }
   });
   function routingLabelAt(point) {
-    return routingLabelHit(labelItems, point);
+    return routingNearestIcon(markIcons, point) || routingLabelHit(labelItems, point);
   }
   canvas.addEventListener("dblclick", event => {
     if (measuring() || !appAllows("editRouting", getState()) || form || display!=="plan") return;
     const point = pointOf(event);
+    if (routingNearestIcon(markIcons, point)) return;
     const hit = planItems && hitRoutingPlan(planItems, point, view);
     if (hit?.kind === "segment" && hit.cableIds?.length) {
       const state = getState();

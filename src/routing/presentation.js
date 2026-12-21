@@ -432,11 +432,14 @@ export function routingClusterIssueMarkers(markers, toScreen, cellPx = 24) {
     const key = Math.floor(point.x / cellPx) + ":" + Math.floor(point.y / cellPx);
     let cluster = clusters.get(key);
     if (!cluster) {
-      cluster = { point, severity: marker.severity, places: 0, records: 0 };
+      cluster = { point, severity: marker.severity, places: 0, records: 0, sample: null };
       clusters.set(key, cluster);
     }
+    if (cluster.places === 0 || (ROUTING_ISSUE_RANK[marker.severity] ?? 3) < (ROUTING_ISSUE_RANK[cluster.severity] ?? 3)) {
+      cluster.severity = marker.severity;
+      cluster.sample = marker.issues?.find(issue => issue.severity === marker.severity) || marker.issues?.[0] || null;
+    }
     cluster.places += 1; cluster.records += marker.count || 0;
-    if ((ROUTING_ISSUE_RANK[marker.severity] ?? 3) < (ROUTING_ISSUE_RANK[cluster.severity] ?? 3)) cluster.severity = marker.severity;
   }
   return [...clusters.values()];
 }

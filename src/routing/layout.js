@@ -1039,14 +1039,13 @@ function routingBandCompare(cables, lineSystems, saved = null) {
  * стороне ухода с участка: уходящие направо — справа, налево — слева,
  * продолжающие прямо и заканчивающиеся на оси — по центру. Так отвод не
  * пересекает соседей, а пучок у щита уже стоит в порядке будущих поворотов.
- * Внутри стороны порядок — по остатку пути. Предложение можно править. */
+ * Первым с края уходит ближайший отвод, независимо от длины за поворотом. */
 export function routingLayoutOrderProposal(project, segmentId, geometry = null) {
   const segment = (project.routingSegments || []).find(row => row.id === segmentId);
   if (!segment) return null;
   const cables = (project.routingCables || []).filter(cable => (cable.walk || []).some(step => step.segmentId === segmentId));
   if (!cables.length) return null;
   const segmentById = new Map((geometry?.segments || []).map(row => [row.id, row]));
-  const nodesById = new Map((project.routingNodes || []).map(row => [row.id, row]));
   const lengthOf = id => {
     const known = segmentById.get(id)?.lengthMm;
     return Number.isFinite(known) ? known : 0;
@@ -1062,12 +1061,8 @@ export function routingLayoutOrderProposal(project, segmentId, geometry = null) 
     const dirIn = a && b ? { x: b.x - a.x, y: b.y - a.y } : null;
     const remainingMm = walk.slice(index + 1).reduce((sum, step) => sum + lengthOf(step.segmentId), 0);
     let dirOut = null;
-    if (index === walk.length - 1) {
-      // Кабель заканчивается на участке: сторона — по его конечной точке.
-      const end = nodesById.get(cable.to?.nodeId);
-      const endPoint = end?.position;
-      if (endPoint && b) dirOut = { x: endPoint.xMm - b.x, y: endPoint.yMm - b.y };
-    } else {
+    let exitDistanceMm = 0;
+    if (index < walk.length - 1) {
       // Общая прямая может состоять из нескольких участков. Место у края
       // нужно занять до ответвления. Через смену высоты порядок не переносим.
       for (let i = index + 1; dirIn && i < walk.length; i++) {
@@ -1079,6 +1074,7 @@ export function routingLayoutOrderProposal(project, segmentId, geometry = null) 
         const dot = dirIn.x * dirOut.x + dirIn.y * dirOut.y;
         const cross = dirIn.x * dirOut.y - dirIn.y * dirOut.x;
         if (dot <= 0 || Math.abs(cross) > 1e-6 * dot || start.z !== end.z) break;
+        exitDistanceMm += Math.hypot(dirOut.x, dirOut.y);
       }
     }
     if (!dirIn || !dirOut) return { turn: "straight", remainingMm };
@@ -1089,7 +1085,7 @@ export function routingLayoutOrderProposal(project, segmentId, geometry = null) 
     const sine = lenIn && lenOut ? sign * (dirIn.x * dirOut.y - dirIn.y * dirOut.x) / (lenIn * lenOut) : 0;
     // Порог 10°: меньшие изломы — та же сторона, пучок от них не пересекается.
     const turn = sine > 0.17 ? "left" : sine < -0.17 ? "right" : "straight";
-    return { turn, remainingMm };
+    return { turn, remainingMm, exitDistanceMm };
   };
   const exits = cables.map(cable => ({
     cableId: cable.id,
@@ -1102,6 +1098,8 @@ export function routingLayoutOrderProposal(project, segmentId, geometry = null) 
   const compare = routingBandCompare(cables, new Map((project.routingLines || []).map(line => [line.id, line.system])));
   exits.sort((left, right) => compare(left.cableId, right.cableId)
     || rank(left.turn) - rank(right.turn)
+    || (left.turn === "right" ? left.exitDistanceMm - right.exitDistanceMm :
+        left.turn === "left" ? right.exitDistanceMm - left.exitDistanceMm : 0)
     || right.remainingMm - left.remainingMm
     || left.label.localeCompare(right.label, "ru")
     || left.cableId.localeCompare(right.cableId, "ru", { numeric: true }));

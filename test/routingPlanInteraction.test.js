@@ -124,3 +124,12 @@ test("у кабеля те же углы, направляющие и приор
     }
   }
 });
+
+test("Иконки блока выбираются по отдельности даже при скрытых подписях", () => {
+  const block = {kind:"block", markIds:["4","9"], points:[{x:0,y:0},{x:7,y:0}]};
+  const icons = panel.routingMarkIcons([block], {zoom:2,offsetX:1,offsetY:3});
+  assert.equal(icons.length, 2);
+  assert.equal(panel.routingNearestIcon(icons, {x:11,y:3}).markIds[0], "9");
+  assert.equal(panel.routingNearestIcon(icons, {x:1,y:3}).markIds[0], "4");
+  assert.equal(panel.routingNearestIcon(icons, {x:66,y:3}), null);
+});

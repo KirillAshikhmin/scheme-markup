@@ -7689,7 +7689,7 @@ background:var(--panel-bg); border-bottom:1px solid var(--panel-line);
 .routing-system-chip { position:relative; padding-left:18px; }
 .routing-system-chip::before { content:""; position:absolute; left:6px; top:50%; width:8px; height:8px; margin-top:-4px; border-radius:2px; background:var(--routing-system-color,#334155); }
 .routing-system-chip.is-on { border-color:var(--routing-system-color,#334155); box-shadow:inset 0 0 0 1px var(--routing-system-color,#334155); font-weight:650; }
-.routing-hover { position:absolute; z-index:5; max-width:calc(100% - 16px); padding:4px 8px; border:1px solid #cbd5e1; border-radius:5px; background:#fffffff2; color:#25374f; font-size:12px; pointer-events:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.routing-hover { position:absolute; z-index:5; max-width:min(360px, calc(100% - 16px)); padding:4px 8px; border:1px solid #cbd5e1; border-radius:5px; background:#fffffff2; color:#25374f; font-size:12px; line-height:1.45; pointer-events:none; white-space:pre-line; overflow-wrap:anywhere; }
 .routing-led-output { min-width:0; margin-top:12px; }
 .routing-led-status { margin:8px 0 12px; padding:8px 12px; border:1px solid var(--panel-line); border-radius:6px; font-weight:600; }
 .routing-led-status[data-led-status="complete"] { border-left:3px solid var(--ok); }
@@ -8265,7 +8265,7 @@ max-height:min(44dvh,max(110px,calc(100dvh - var(--workspace-header-inset,160px)
     var label = document.getElementById("splash-step");
     var canvas = document.getElementById("splash-model");
     var STEPS = ["Расставляем розетки…","Проектируем щит…","Настраиваем сценарии…","Подбираем оборудование…","Чертим стены…","Развешиваем люстры…","Тянем кабель…","Маркируем линии…","Считаем длину ленты…","Калибруем масштаб…","Проверяем автоматы…","Вешаем шторы на карнизы…","Ищем, где спрятать кондиционер…","Учим выключатели проходить…","Уговариваем датчик движения не реагировать на кота…","Объясняем люстре, что она не главная…","Прячем провода за плинтус…","Ищем фазу. Нашли. Больше не ищем…","Считаем розетки. Опять не хватает…","Мирим тёплый пол с ковром…","Договариваемся с роботом-пылесосом о маршруте…","Убеждаем щит, что места в нём достаточно…","Учим шторы просыпаться вовремя…","Проверяем, что лампочка действительно горит…","Напоминаем термостату, что зима кончилась…","Вспоминаем, от чего этот автомат…","Считаем метраж кабеля…","Сверяем раскладку в двери…","Ищем свободное место в щите…","Раскладываем кабели по полкам…","Сверяем коробки на потолке…","Пересчитываем запас на повороты…","Уточняем у линии, куда она шла…","Разнимаем спорящие пучки…","Проверяем, что DALI не обиделся…","Записываем каждого в ведомость…","Считаем, сколько меди просят…","Напоминаем кабелю, что он не змея…","Округляем до десятых метра…","Ищем конец, который только что был…"];
-    var PAGE_BYTES = 5319092;
+    var PAGE_BYTES = 5322330;
     var calm = false;
     try {
     calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -10976,6 +10976,12 @@ legendPassage:"Ромб с крестом — проход через стену
 legendForbidden:"Красный контур — запретная зона прокладки.",
 legendEquipment:"Синий контур — допустимое место оборудования.",
 legendRequired:"Синяя точка — обязательная точка трассы.",
+hoverGap:"Зазор между оболочками по сохранённой раскладке {value} мм",
+hoverCluster:"Мест на плане — {places}, записей — {count}",
+hoverPassage:"Проход через стену или перекрытие",
+hoverProjected:"Проектный, требуется проверка на месте",
+hoverConfirmed:"Подтверждён",
+markElevation:"Высота над полом {value} мм",
 hoverMany:"{label} · ещё {count}",hoverLength:"длина {value} м",
 systemLine:"Системы: {systems}",
 sharedPath:"Общий путь с другими физическими кабелями ({count}). Выберите нужный:",
@@ -17543,7 +17549,6 @@ if(!segment)return null;
 const cables =(project.routingCables ||[]).filter(cable =>(cable.walk ||[]).some(step => step.segmentId === segmentId));
 if(!cables.length)return null;
 const segmentById = new Map((geometry?.segments ||[]).map(row =>[row.id,row]));
-const nodesById = new Map((project.routingNodes ||[]).map(row =>[row.id,row]));
 const lengthOf = id => {
 const known = segmentById.get(id)?.lengthMm;
 return Number.isFinite(known)? known:0;
@@ -17559,11 +17564,8 @@ const b = currentPoints.at(-1);
 const dirIn = a && b ? { x:b.x - a.x,y:b.y - a.y }:null;
 const remainingMm = walk.slice(index + 1).reduce((sum,step)=> sum + lengthOf(step.segmentId),0);
 let dirOut = null;
-if(index === walk.length - 1){
-const end = nodesById.get(cable.to?.nodeId);
-const endPoint = end?.position;
-if(endPoint && b)dirOut = { x:endPoint.xMm - b.x,y:endPoint.yMm - b.y };
-} else {
+let exitDistanceMm = 0;
+if(index < walk.length - 1){
 for(let i = index + 1;dirIn && i < walk.length;i++){
 const points = segmentById.get(walk[i].segmentId)?.points;
 if(!points || points.length < 2)break;
@@ -17573,6 +17575,7 @@ dirOut = { x:end.x - start.x,y:end.y - start.y };
 const dot = dirIn.x * dirOut.x + dirIn.y * dirOut.y;
 const cross = dirIn.x * dirOut.y - dirIn.y * dirOut.x;
 if(dot <= 0 || Math.abs(cross)> 1e-6 * dot || start.z !== end.z)break;
+exitDistanceMm += Math.hypot(dirOut.x,dirOut.y);
 }
 }
 if(!dirIn || !dirOut)return { turn:"straight",remainingMm };
@@ -17581,7 +17584,7 @@ const lenOut = Math.hypot(dirOut.x,dirOut.y);
 const sign = walk[index].reverse ? -1:1;
 const sine = lenIn && lenOut ? sign *(dirIn.x * dirOut.y - dirIn.y * dirOut.x)/(lenIn * lenOut):0;
 const turn = sine > 0.17 ? "left":sine < -0.17 ? "right":"straight";
-return { turn,remainingMm };
+return { turn,remainingMm,exitDistanceMm };
 };
 const exits = cables.map(cable =>({
 cableId:cable.id,
@@ -17593,6 +17596,8 @@ const rank = turn => turn === "straight" ? 1:turn === "right" ? 0:2;
 const compare = routingBandCompare(cables,new Map((project.routingLines ||[]).map(line =>[line.id,line.system])));
 exits.sort((left,right)=> compare(left.cableId,right.cableId)
 || rank(left.turn)- rank(right.turn)
+||(left.turn === "right" ? left.exitDistanceMm - right.exitDistanceMm:
+left.turn === "left" ? right.exitDistanceMm - left.exitDistanceMm:0)
 || right.remainingMm - left.remainingMm
 || left.label.localeCompare(right.label,"ru")
 || left.cableId.localeCompare(right.cableId,"ru",{ numeric:true }));
@@ -62610,11 +62615,14 @@ if(!point || !Number.isFinite(point.x)|| !Number.isFinite(point.y))continue;
 const key = Math.floor(point.x / cellPx)+ ":" + Math.floor(point.y / cellPx);
 let cluster = clusters.get(key);
 if(!cluster){
-cluster = { point,severity:marker.severity,places:0,records:0 };
+cluster = { point,severity:marker.severity,places:0,records:0,sample:null };
 clusters.set(key,cluster);
 }
+if(cluster.places === 0 ||(ROUTING_ISSUE_RANK[marker.severity]?? 3)<(ROUTING_ISSUE_RANK[cluster.severity]?? 3)){
+cluster.severity = marker.severity;
+cluster.sample = marker.issues?.find(issue => issue.severity === marker.severity)|| marker.issues?.[0]|| null;
+}
 cluster.places += 1;cluster.records += marker.count || 0;
-if((ROUTING_ISSUE_RANK[marker.severity]?? 3)<(ROUTING_ISSUE_RANK[cluster.severity]?? 3))cluster.severity = marker.severity;
 }
 return[...clusters.values()];
 }
@@ -72744,13 +72752,13 @@ const mm = effectiveMarkPlace(project,mark).atMm;
 if(!mm)continue;
 if(mark.groupId && project.groups?.some(group => group.id === mark.groupId)){
 let entry = blocks.get(mark.groupId);
-if(!entry){ entry = { key:"block:" + mark.groupId,kind:"block",point:{ x:0,y:0 },points:[],count:0 };blocks.set(mark.groupId,entry);}
-entry.point.x += mm.x;entry.point.y += mm.y;entry.count += 1;entry.points.push(mm);
+if(!entry){ entry = { key:"block:" + mark.groupId,kind:"block",point:{ x:0,y:0 },points:[],markIds:[],count:0 };blocks.set(mark.groupId,entry);}
+entry.point.x += mm.x;entry.point.y += mm.y;entry.count += 1;entry.points.push(mm);entry.markIds.push(mark.id);
 continue;
 }
 entries.push({ key:"mark:" + mark.id,kind:"mark",text:labelOf(project,mark.id),point:{ x:mm.x,y:mm.y },points:[mm],markIds:[mark.id]});
 }
-for(const[groupId,entry]of blocks)entries.push({ key:entry.key,kind:"block",text:blockLabelOf(project,groupId),point:{ x:entry.point.x / entry.count,y:entry.point.y / entry.count },points:entry.points });
+for(const[groupId,entry]of blocks)entries.push({ key:entry.key,kind:"block",text:blockLabelOf(project,groupId),point:{ x:entry.point.x / entry.count,y:entry.point.y / entry.count },points:entry.points,markIds:entry.markIds });
 for(const node of nodes){
 if(node.schemeId !== schemeId || !node.position)continue;
 if(!["junction","powerSupply","controller","ledFeed"].includes(node.kind))continue;
@@ -110482,6 +110490,20 @@ ctx.arc(x(profile.atMm),y(profile.zMm),8,0,Math.PI*2);ctx.fill();
 }
 return chart;
 }
+function routingMarkIcons(entries,view){
+const { toScreen } = drawingUnitBridge(view);
+return entries.flatMap(entry =>(entry.markIds ||[]).map((id,i)=>({
+kind:"mark",markIds:[id],point:toScreen(entry.points[i]),
+})));
+}
+function routingNearestIcon(icons,point,reach = 9){
+let nearest = null;
+for(const icon of icons){
+const distance = Math.hypot(point.x - icon.point.x,point.y - icon.point.y);
+if(distance <= reach){ nearest = icon;reach = distance;}
+}
+return nearest;
+}
 function routingLabelHit(labels,point){
 return labels.find(entry => {
 const box = entry.drawnBox || entry.box;
@@ -110587,7 +110609,7 @@ const placementFor = state => routingLayoutShown ? routingPlacementView(state.pr
 let previewBendIssues =[];
 let gesture = null;
 let planItems = null;
-let labelItems =[];
+let labelItems =[],markIcons =[],issueIcons =[];
 let issuePlanMarkers =[];
 let issueMarkersShown = true;
 const labelCache = routingLabelCache();
@@ -110612,7 +110634,24 @@ const pointOf = event => { const box = canvas.getBoundingClientRect();return { x
 function hideHoverTip(){ if(!hoverTip.hidden){ hoverTip.hidden = true;hoverTip.textContent = "";} }
 function showHoverTip(point){
 if(!planItems || !data){ hideHoverTip();return;}
+const marker = routingNearestIcon(issueIcons,point);
+if(marker?.sample){
+const pair = routingIssuePairLabel(marker.sample,data.cables);
+const gap = marker.sample.evidence?.clearanceMm;
+return placeTip(point,[words.issueSeverities[marker.severity],text(marker.sample.messageKey,marker.sample.args),pair,
+Number.isFinite(gap)&& text("routing.hoverGap",{ value:Number(gap.toFixed(1)).toLocaleString("ru-RU")}),
+marker.records > 1 && text("routing.hoverCluster",{ places:marker.places,count:marker.records })].filter(Boolean).join("\n"));
+}
 const hit = hitRoutingPlan(planItems,point,view,{ handles:false });
+if(hit?.obstacleKind === "passage"){
+const passage = planItems.obstacles.find(row => row.id === hit.id);
+return placeTip(point,[words.hoverPassage,passage.label,passage.passageConfirmed ? words.hoverConfirmed:words.hoverProjected].filter(Boolean).join("\n"));
+}
+const icon = routingNearestIcon(markIcons,point);
+if(icon){
+const project = getState().project,mark = project.marks.find(row => row.id === icon.markIds[0]);
+if(mark)return placeTip(point,[labelOf(project,mark.id),findType(project,mark.typeId)?.name].filter(Boolean).join(" · "));
+}
 if(!hit || hit.kind !== "segment" || !hit.cableIds?.length){ hideHoverTip();return;}
 const cables = hit.cableIds.map(id => data.cables.find(cable => cable.id === id)).filter(Boolean);
 if(!cables.length){ hideHoverTip();return;}
@@ -110620,7 +110659,10 @@ const labels = cables.length === 1 ? cables[0].label:text("routing.hoverMany",{ 
 const systems = routingSystemText([...new Set(cables.flatMap(cable => cable.systems ||(cable.system ?[cable.system]:[])))],words.systems);
 const lengths = cables.map(cable => cable.path?.lengthMm).filter(value => Number.isFinite(value));
 const length = lengths.length ? text("routing.hoverLength",{ value:new Intl.NumberFormat("ru-RU",{ maximumFractionDigits:2 }).format(lengths.reduce((sum,value)=> sum + value,0)/ 1000)}):null;
-hoverTip.textContent =[labels,systems,length,[...new Set(cables.map(cable => words[cable.status]))].join(" / ")].filter(Boolean).join(" · ");
+placeTip(point,[labels,systems,length,[...new Set(cables.map(cable => words[cable.status]))].join(" / ")].filter(Boolean).join(" · "));
+}
+function placeTip(point,message){
+hoverTip.textContent = message;
 hoverTip.hidden = false;
 const box = middle.getBoundingClientRect();
 const x = Math.max(8,Math.min(point.x + 16,box.width - hoverTip.offsetWidth - 8));
@@ -110840,19 +110882,12 @@ const frame = gesture?.frame;
 const labelEntries = labelCache.world(frame?.project || state.project,state.schemeId,frame?.project.routingNodes || data.nodes);
 const showMarkLabels = state.markLabelsShown !== false;
 for(const entry of labelEntries){
-for(const worldPoint of entry.points ||[entry.point]){
-const point = bridge.toScreen(worldPoint);
-if(entry.kind === "node"){
+if(entry.kind !== "node")continue;
+const point = bridge.toScreen(entry.point);
 const selected = state.routingSelection?.kind === "node" && state.routingSelection.id === entry.key.slice(5);
 ctx.fillStyle = selected ? "#ea580c":"#9d247a";
 ctx.fillRect(point.x - 7,point.y - 7,14,14);
 markerBoxes.push({ x:point.x - 8,y:point.y - 8,width:16,height:16 });
-} else {
-ctx.fillStyle = "#64748b";
-ctx.beginPath();ctx.arc(point.x,point.y,entry.kind === "block" ? 2:3,0,Math.PI * 2);ctx.fill();
-markerBoxes.push({ x:point.x - 4,y:point.y - 4,width:8,height:8 });
-}
-}
 }
 for(const section of data.ledSections)if(state.project.marks.find(m=>m.id===section.markId)?.schemeId===state.schemeId && section.geometry.points.length){
 const origin=schemeAnchorOriginMm(state.project,state.schemeId);ctx.strokeStyle="#9333ea";ctx.lineWidth=4;ctx.beginPath();
@@ -110881,6 +110916,15 @@ return[term,uiEl("dd",{text:row.description})];
 legend.hidden=!legendItems.length;
 const area = planArea();
 drawRoutingPlan(ctx,planItems,view,{ editSelection,editing:appAllows("editRouting",state)&& !proposed,bounds:area,occupied:markerBoxes });
+const radius = Math.max(3,Math.min(7,26 * view.zoom));
+const marks = new Map(state.project.marks.map(mark =>[mark.id,mark]));
+markIcons = routingMarkIcons(labelEntries,view).filter(({ point })=>
+point.x >= -radius && point.x <= width + radius && point.y >= -radius && point.y <= height + radius);
+for(const { point,markIds:[id]} of markIcons){
+const style = styleOf(state.project,marks.get(id).typeId);
+drawShape(ctx,style.shape,point.x,point.y,radius,style.color);
+markerBoxes.push({ x:point.x - radius,y:point.y - radius,width:radius * 2,height:radius * 2 });
+}
 if(corridorPreview?.panel.isConnected && corridorPreview.project === state.project && !gesture){
 ctx.save();
 ctx.strokeStyle = "#006b59";
@@ -110905,7 +110949,8 @@ entry.markIds?.some(id => id === selected.fromMarkId || id === selected.toMarkId
 bounds:area,occupied:markerBoxes,measure:value => ctx.measureText(value).width,
 }):[];
 drawRoutingLabels(ctx,labelItems);
-for(const marker of issueMarkersShown ? routingClusterIssueMarkers(issuePlanMarkers,point => bridge.toScreen(point)):[]){
+issueIcons = issueMarkersShown ? routingClusterIssueMarkers(issuePlanMarkers,bridge.toScreen):[];
+for(const marker of issueIcons){
 const at = marker.point;
 if(at.x < -10 || at.y < -10 || at.x > width + 10 || at.y > height + 10)continue;
 ctx.save();ctx.fillStyle = marker.severity === "error" ? "#b42330":"#b45309";ctx.strokeStyle = "#fff";
@@ -111002,7 +111047,15 @@ const node = selection.kind === "node" ? project.routingNodes?.find(row => row.i
 const markId = selection.kind === "mark" ? selection.id:node?.host?.markId || null;
 const line = selection.kind === "line" ? project.routingLines?.find(row => row.id === selection.id):null;
 const title = markId ? labelOf(project,markId):line ? line.label:node ? routingNodeLabel(project,node):words.lineCard;
-right.append(uiEl("h3",{ text:title }),uiEl("p",{ text:words.lineCard }));
+right.append(uiEl("h3",{ text:title }));
+if(selection.kind === "mark"){
+const mark = project.marks.find(row => row.id === markId);
+const height = markSizes(project,mark).heightAboveFloor;
+const room = project.rooms?.find(row => row.id === mark.roomId);
+right.append(uiEl("p",{ attrs:{ "data-routing-mark-info":markId },text:[
+findType(project,mark.typeId)?.name,room?.name,Number.isFinite(height)&& text("routing.markElevation",{value:height}),
+].filter(Boolean).join(" · ")}));
+} else right.append(uiEl("p",{ text:words.lineCard }));
 const lines = line ?[line]:(project.routingLines ||[]).filter(row => markId ? routingLineMarks(project,row).includes(markId):false);
 if(lines.length){
 const box = uiEl("div",{ class:"routing-line-card",attrs:{ "data-routing-line-card":markId || line?.id || node?.id || "" } });
@@ -112847,6 +112900,10 @@ paint();
 return;
 }
 const mm = snappedPoint(getState().project,{ kind:"pick" },{ x:(point.x - view.offsetX)/ view.zoom,y:(point.y - view.offsetY)/ view.zoom },gestureMeasureFree(event));
+if(!form && !pointPicker && !pickEndpoint && !event.shiftKey && !panHeld && event.button === 0){
+const icon = routingNearestIcon(markIcons,point);
+if(icon){ showSelection({ kind:"mark",id:icon.markIds[0]});return;}
+}
 if(!form && !pointPicker && !pickEndpoint){const node=data.nodes.find(n=>n.schemeId===getState().schemeId &&["junction","powerSupply","controller","ledFeed"].includes(n.kind)&& Math.hypot((n.position.xMm-mm.x)*view.zoom,(n.position.yMm-mm.y)*view.zoom)<13);if(node){setState({routingSelection:{kind:"node",id:node.id}});return;}}
 if(pointPicker){ if(event.button===0 && !event.shiftKey && !panHeld)pointPicker(mm);paint();return;}
 if(pickEndpoint){
@@ -112856,16 +112913,17 @@ pickEndpoint.select.value = "";pickEndpoint.fields.height.focus();pickEndpoint =
 const hit = planItems && hitRoutingPlan(planItems,point,view,{ handles:appAllows("editRouting",getState())});
 const label = !hit || hit.kind === "segment" ? routingLabelAt(point):null;
 if(label?.kind === "node")setState({ routingSelection:{ kind:"node",id:label.key.slice(5)} });
-else if(label?.kind === "mark" && label.markIds?.length)setState({ routingSelection:{ kind:"mark",id:label.markIds[0]} });
+else if(label?.kind === "mark" && label.markIds?.length)showSelection({ kind:"mark",id:label.markIds[0]});
 else if(hit?.kind === "segment"){ editSelection = { kind:"segment",id:hit.id };setState({ routingSelection:{ kind:"cable",id:hit.cableIds.includes(getState().routingSelection?.id)? getState().routingSelection.id:hit.cableIds[0]} });}
 else if(!hit){ editSelection = null;issuePoint = null;issueScheme = null;setState({ routingSelection:null });}
 });
 function routingLabelAt(point){
-return routingLabelHit(labelItems,point);
+return routingNearestIcon(markIcons,point)|| routingLabelHit(labelItems,point);
 }
 canvas.addEventListener("dblclick",event => {
 if(measuring()|| !appAllows("editRouting",getState())|| form || display!=="plan")return;
 const point = pointOf(event);
+if(routingNearestIcon(markIcons,point))return;
 const hit = planItems && hitRoutingPlan(planItems,point,view);
 if(hit?.kind === "segment" && hit.cableIds?.length){
 const state = getState();

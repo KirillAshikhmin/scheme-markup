@@ -137,13 +137,13 @@ export function routingPlanLabels(project, schemeId, nodes = []) {
     if (!mm) continue;
     if (mark.groupId && project.groups?.some(group => group.id === mark.groupId)) {
       let entry = blocks.get(mark.groupId);
-      if (!entry) { entry = { key: "block:" + mark.groupId, kind: "block", point: { x: 0, y: 0 }, points: [], count: 0 }; blocks.set(mark.groupId, entry); }
-      entry.point.x += mm.x; entry.point.y += mm.y; entry.count += 1; entry.points.push(mm);
+      if (!entry) { entry = { key: "block:" + mark.groupId, kind: "block", point: { x: 0, y: 0 }, points: [], markIds: [], count: 0 }; blocks.set(mark.groupId, entry); }
+      entry.point.x += mm.x; entry.point.y += mm.y; entry.count += 1; entry.points.push(mm); entry.markIds.push(mark.id);
       continue;
     }
     entries.push({ key: "mark:" + mark.id, kind: "mark", text: labelOf(project, mark.id), point: { x: mm.x, y: mm.y }, points: [mm], markIds: [mark.id] });
   }
-  for (const [groupId, entry] of blocks) entries.push({ key: entry.key, kind: "block", text: blockLabelOf(project, groupId), point: { x: entry.point.x / entry.count, y: entry.point.y / entry.count }, points: entry.points });
+  for (const [groupId, entry] of blocks) entries.push({ key: entry.key, kind: "block", text: blockLabelOf(project, groupId), point: { x: entry.point.x / entry.count, y: entry.point.y / entry.count }, points: entry.points, markIds: entry.markIds });
   for (const node of nodes) {
     if (node.schemeId !== schemeId || !node.position) continue;
     if (!["junction", "powerSupply", "controller", "ledFeed"].includes(node.kind)) continue;

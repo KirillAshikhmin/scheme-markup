@@ -207,3 +207,21 @@ test('два независимых пучка в одном коридоре п
   assert.ok(order.indexOf('2') < order.indexOf('1'));
   assert.ok(order.indexOf('4') < order.indexOf('3'));
 });
+
+test('ранний отвод уходит с края своей полосы независимо от длины за поворотом', () => {
+  const edge = (id, x, y, x1, y1) => ({ id, points: [{x,y,z:0},{x:x1,y:y1,z:0}], lengthMm: Math.hypot(x1-x,y1-y) });
+  const segments = [edge('a',0,0,500,0), edge('b',500,0,900,0),
+    edge('earlyR',500,0,500,-60), edge('lateR',900,0,900,-900),
+    edge('earlyL',500,0,500,1600), edge('lateL',900,0,900,90)];
+  const cables = ['lateL','earlyR','earlyL','lateR'].map(id => ({
+    id, from:{nodeId:'board'}, roles:[{lineId:'l1'}],
+    walk: (id.startsWith('early') ? ['a',id] : ['a','b',id]).map(segmentId=>({segmentId})),
+  }));
+  const p = { routingSegments:segments, routingLines:project.routingLines, routingCables:cables };
+  const expected = ['earlyR','lateR','lateL','earlyL'];
+  assert.deepEqual(routingLayoutOrderProposal(p,'a',{segments}).order, expected);
+  assert.deepEqual(routingAutoLayout(p,'a',{segments}).rows, [expected]);
+  const reversed = [{...segments[0],points:segments[0].points.slice().reverse()}, ...segments.slice(1)];
+  const backwards = cables.map(c=>({...c,walk:[{segmentId:'a',reverse:true},...c.walk.slice(1)]}));
+  assert.deepEqual(routingLayoutOrderProposal({...p,routingCables:backwards},'a',{segments:reversed}).order, expected.slice().reverse());
+});

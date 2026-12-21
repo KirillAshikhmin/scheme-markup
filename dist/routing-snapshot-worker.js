@@ -2239,7 +2239,6 @@ if(!segment)return null;
 const cables =(project.routingCables ||[]).filter(cable =>(cable.walk ||[]).some(step => step.segmentId === segmentId));
 if(!cables.length)return null;
 const segmentById = new Map((geometry?.segments ||[]).map(row =>[row.id,row]));
-const nodesById = new Map((project.routingNodes ||[]).map(row =>[row.id,row]));
 const lengthOf = id => {
 const known = segmentById.get(id)?.lengthMm;
 return Number.isFinite(known)? known:0;
@@ -2255,11 +2254,8 @@ const b = currentPoints.at(-1);
 const dirIn = a && b ? { x:b.x - a.x,y:b.y - a.y }:null;
 const remainingMm = walk.slice(index + 1).reduce((sum,step)=> sum + lengthOf(step.segmentId),0);
 let dirOut = null;
-if(index === walk.length - 1){
-const end = nodesById.get(cable.to?.nodeId);
-const endPoint = end?.position;
-if(endPoint && b)dirOut = { x:endPoint.xMm - b.x,y:endPoint.yMm - b.y };
-} else {
+let exitDistanceMm = 0;
+if(index < walk.length - 1){
 for(let i = index + 1;dirIn && i < walk.length;i++){
 const points = segmentById.get(walk[i].segmentId)?.points;
 if(!points || points.length < 2)break;
@@ -2269,6 +2265,7 @@ dirOut = { x:end.x - start.x,y:end.y - start.y };
 const dot = dirIn.x * dirOut.x + dirIn.y * dirOut.y;
 const cross = dirIn.x * dirOut.y - dirIn.y * dirOut.x;
 if(dot <= 0 || Math.abs(cross)> 1e-6 * dot || start.z !== end.z)break;
+exitDistanceMm += Math.hypot(dirOut.x,dirOut.y);
 }
 }
 if(!dirIn || !dirOut)return { turn:"straight",remainingMm };
@@ -2277,7 +2274,7 @@ const lenOut = Math.hypot(dirOut.x,dirOut.y);
 const sign = walk[index].reverse ? -1:1;
 const sine = lenIn && lenOut ? sign *(dirIn.x * dirOut.y - dirIn.y * dirOut.x)/(lenIn * lenOut):0;
 const turn = sine > 0.17 ? "left":sine < -0.17 ? "right":"straight";
-return { turn,remainingMm };
+return { turn,remainingMm,exitDistanceMm };
 };
 const exits = cables.map(cable =>({
 cableId:cable.id,
@@ -2289,6 +2286,8 @@ const rank = turn => turn === "straight" ? 1:turn === "right" ? 0:2;
 const compare = routingBandCompare(cables,new Map((project.routingLines ||[]).map(line =>[line.id,line.system])));
 exits.sort((left,right)=> compare(left.cableId,right.cableId)
 || rank(left.turn)- rank(right.turn)
+||(left.turn === "right" ? left.exitDistanceMm - right.exitDistanceMm:
+left.turn === "left" ? right.exitDistanceMm - left.exitDistanceMm:0)
 || right.remainingMm - left.remainingMm
 || left.label.localeCompare(right.label,"ru")
 || left.cableId.localeCompare(right.cableId,"ru",{ numeric:true }));
@@ -7417,6 +7416,12 @@ legendPassage:"Ромб с крестом — проход через стену
 legendForbidden:"Красный контур — запретная зона прокладки.",
 legendEquipment:"Синий контур — допустимое место оборудования.",
 legendRequired:"Синяя точка — обязательная точка трассы.",
+hoverGap:"Зазор между оболочками по сохранённой раскладке {value} мм",
+hoverCluster:"Мест на плане — {places}, записей — {count}",
+hoverPassage:"Проход через стену или перекрытие",
+hoverProjected:"Проектный, требуется проверка на месте",
+hoverConfirmed:"Подтверждён",
+markElevation:"Высота над полом {value} мм",
 hoverMany:"{label} · ещё {count}",hoverLength:"длина {value} м",
 systemLine:"Системы: {systems}",
 sharedPath:"Общий путь с другими физическими кабелями ({count}). Выберите нужный:",
@@ -38327,11 +38332,14 @@ if(!point || !Number.isFinite(point.x)|| !Number.isFinite(point.y))continue;
 const key = Math.floor(point.x / cellPx)+ ":" + Math.floor(point.y / cellPx);
 let cluster = clusters.get(key);
 if(!cluster){
-cluster = { point,severity:marker.severity,places:0,records:0 };
+cluster = { point,severity:marker.severity,places:0,records:0,sample:null };
 clusters.set(key,cluster);
 }
+if(cluster.places === 0 ||(ROUTING_ISSUE_RANK[marker.severity]?? 3)<(ROUTING_ISSUE_RANK[cluster.severity]?? 3)){
+cluster.severity = marker.severity;
+cluster.sample = marker.issues?.find(issue => issue.severity === marker.severity)|| marker.issues?.[0]|| null;
+}
 cluster.places += 1;cluster.records += marker.count || 0;
-if((ROUTING_ISSUE_RANK[marker.severity]?? 3)<(ROUTING_ISSUE_RANK[cluster.severity]?? 3))cluster.severity = marker.severity;
 }
 return[...clusters.values()];
 }
