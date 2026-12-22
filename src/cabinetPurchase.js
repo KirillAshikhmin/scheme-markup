@@ -52,7 +52,8 @@ function cabInternalWires(draft,runs,add,journal,warn){
     const issue=lead?w.purchaseSupply:!type&&!section?w.purchaseSpec:!type?w.purchaseVendor:!section?w.purchaseSize:"";
     const note=cabPart(issue,!ends.from||!ends.to||type.includes(" / ")||section.includes(" / ")?w.purchaseCheck:"");
     const pin=key=>cabPart(tags.get(wire[key]),bundle.map(c=>assignments.get(c)[key]?.name).filter(Boolean).join("/"));
-    const cut=[board.label,signal,pin("from"),pin("to"),type||w.purchaseUnknown,section||w.purchaseUnknown,cabMetres(length),note];
+    const cutNote=wire.from===wire.to?cabPart(note,w.purchaseJumper,wire.label):note;
+    const cut=[board.label,signal,pin("from"),pin("to"),type||w.purchaseUnknown,section||w.purchaseUnknown,cabMetres(length),cutNote];
     add({kind:"wire",name,spec:cabPart(chain,section&&section+" "+w.mm+"²"),unit:w.m,base:Math.round(length),note,cut,
       ref:board.label,variant:!group&&(!type||!section)?board.design.kind:""});
   }

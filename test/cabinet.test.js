@@ -332,3 +332,29 @@ test("Разъёмные ТТ сидят на фазе без расхода DIN
  assert.ok(cabinetClamp(d,ct[0],wires.find(w=>w.clampId===ct[0].unitId),map,2));
  assert.deepEqual(d,before);
 });
+test("Перемычка двух общих клемм реле сохраняет разные выводы и исключает второй подвод",async()=>{
+ const d=cabinetNew("power","Щ"),relay=cabinetAdd(d,"WB-MR3LV/S").unitId;
+ const a=cabinetAdd(d,"rcbo").unitId,b=cabinetAdd(d,"rcbo").unitId;
+ const w={from:relay,to:relay,fromPin:"↑5 K2_C",toPin:"↑8 K3_C",signal:"L1",start:"L1",end:"L1",auto:false};
+ const feed={from:a,to:relay,end:"K2 L-in",signal:"L1",lineId:"1",auto:false};
+ d.board.design.wires.push(feed,{...feed,from:b,end:"K1_C"});
+ for(const patch of [{toPin:w.fromPin},{fromPin:"↑1 K1_NO"},{toPin:""},{signal:"N"},{toPin:"↑2 K1_C"}])
+   assert.ok(cabinetWireIssue(d,{...w,...patch}));
+ assert.equal(cabinetWireIssue(d,w),"");
+ d.board.design.wires.push(w);
+ assert.equal(cabinetWireIssue(d,w,2),"");
+ assert.equal(cabinetWireIssue(d,{...feed,from:b,end:"K3_C"}),"incompatible");
+ assert.equal(cabinetWireIssue(d,{...feed,signal:"L2"},0),"incompatible");
+ const load={from:relay,to:null,start:"K3",end:"X",signal:"switchedPhase",lineId:"3"};
+ assert.equal(cabinetWireIssue(d,load),"incompatible");
+ assert.equal(cabinetWireIssue(d,{...load,lineId:"1"}),"");
+ delete feed.lineId;
+ assert.ok(cabinetWireIssue(d,{...w,fromPin:w.toPin,toPin:w.fromPin}));
+ const {project}=await unpackProject(await packProject(applyCabinetDesign(createProject(),d).project,new Map()));
+ const restored=cabinetRead(project,project.equipmentBoards[0].id);
+ cabinetGenerate(project,restored);
+ const jumper=restored.board.design.wires.find(c=>c.from===c.to);
+ const pins=cabinetConnections(restored).assignments.get(jumper);
+ assert.equal(pins.from.key,w.fromPin);
+ assert.equal(pins.to.key,w.toPin);
+});

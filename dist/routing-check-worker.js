@@ -5122,6 +5122,7 @@ cabinet:{
 "purchaseTwin":"2 пары",
 "purchaseJournalKind":"Из журнала",
 "purchaseCheck":"Сверить выводы",
+"purchaseJumper":"Перемычка, проверить зажим и наконечник",
 "purchaseReserve":"Запас провода",
 "purchaseLengths":"отр.",
 "purchaseLimit":"Для клеммных групп указано число контактов сверху и снизу. Для готовых шнуров и ТТ сверьте комплект поставки.",

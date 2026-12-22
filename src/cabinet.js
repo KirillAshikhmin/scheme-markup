@@ -2,7 +2,7 @@ import {equipmentBoardPreviewSpace} from "./equipmentBoards.js";
 import {strings} from "./strings.js";
 import {cabinetProduct} from "./cabinetCatalog.js";
 
-import {cabinetPorts} from "./cabinetPorts.js";
+import {cabinetPorts,cabinetConnections} from "./cabinetPorts.js";
 
 const cabWords=strings.cabinet;
 export function cabinetNew(kind,label,rows=4,width=24,phases=1,reserve=25){
@@ -247,17 +247,41 @@ export function cabinetSummary(draft){
   const short=reserve.status==="fail"||spacing>free||reserve.rows.some(r=>r.scope==="board"&&r.unit==="modules"&&r.required>available);
   return {capacity,used,free,unknown,spacing,available,percent:capacity?Math.floor(available/capacity*100):0,short,rules:reserve.rows};
 }
+// Keep each pair of relay common contacts on one feed, regardless of
+// drawing direction, wire order or a later edit to the source.
+function cabinetRelayIssue(draft,wire,skip,id){
+  if(!id||wire.from!==wire.to&&!draft.board.design.wires.some((w,i)=>i!==skip&&w.from===id&&w.to===id))return "";
+  if(cabinetProduct(draft.items.find(i=>i.unitId===id)?.device.code).style!=="relay")return "invalid";
+  const wires=draft.board.design.wires.filter((w,i)=>i!==skip&&(w.from===id||w.to===id));
+  wires.push(wire);
+  const {assignments}=cabinetConnections({...draft,board:{design:{wires}}});
+  const links=wires.filter(w=>w.from===w.to);
+  const pins=new Set();
+  for(const w of links){
+    const {from,to}=assignments.get(w);
+    if(!/^L[123]$/.test(w.signal)||!w.fromPin||!w.toPin||from===to||![from,to].every(p=>/^K\d+_C$/.test(p?.name)))return "invalid";
+    if(pins.has(from)||pins.has(to))return "incompatible";
+    pins.add(from);
+    pins.add(to);
+    const feeds=wires.filter(c=>c.from!==c.to&&[from,to].includes(assignments.get(c)[c.from===id?"from":"to"]));
+    const outputs=[from,to].map(p=>p.name.replace(/_C$/,"_NO"));
+    const loads=wires.filter(c=>outputs.includes(assignments.get(c)[c.from===id?"from":"to"]?.name));
+    const groups=new Set([w,...feeds,...loads].map(c=>c.lineId).filter(Boolean));
+    if(feeds.length>1||feeds.some(c=>c.signal!==w.signal)||groups.size>1)return "incompatible";
+  }
+  return "";
+}
+
 export function cabinetWireIssue(draft,wire,skip=-1){
   const find=id=>draft.items.find(i=>i.unitId===id);
-  if(wire.from===wire.to||wire.from&&!find(wire.from)||wire.to&&!find(wire.to)||!wire.from&&!wire.start||!wire.to&&!wire.end)return "invalid";
+  if(!wire.from&&!wire.to||wire.from&&!find(wire.from)||wire.to&&!find(wire.to)||!wire.from&&!wire.start||!wire.to&&!wire.end)return "invalid";
   const phase=wire.signal.match(/^L([123])$/);
   if(wire.clampId&&(!phase||cabinetProduct(find(wire.clampId)?.device.code).style!=="clamp"))return "ctConflict";
   if(phase&&Number(phase[1])>draft.board.design.phases)return "incompatible";
-  for(const [id,pin] of [[wire.from,wire.start],[wire.to,wire.end]]){
+  for(const [id,pin,field] of [[wire.from,wire.start,"fromPin"],[wire.to,wire.end,"toPin"]]){
     const item=find(id);
     const style=cabinetProduct(item?.device.code).style;
     if(style==="clamp"&&(wire.signal!=="CT"||id!==wire.from||!["S1","S2"].includes(wire.start)))return "incompatible";
-    const field=id===wire.from?"fromPin":"toPin";
     const physical=wire[field]&&item?cabinetPorts(item,draft.rails.find(r=>r.id===item.railId)?.busMount).find(p=>p.key===wire[field]):null;
     if(wire[field]&&!physical)return "incompatible";
     const port=(physical?.name||pin||"").trim().toUpperCase().replace(/^\d+:/,"");
@@ -272,5 +296,5 @@ export function cabinetWireIssue(draft,wire,skip=-1){
   const same=(a,b)=>a.from===b.from&&a.to===b.to&&a.start===b.start&&a.end===b.end&&a.fromPin===b.fromPin&&a.toPin===b.toPin;
   if(draft.board.design.wires.some((w,i)=>skip!==i&&w.signal===wire.signal&&(w.cableId||null)===(wire.cableId||null)&&
     (same(w,wire)||same(w,{from:wire.to,to:wire.from,start:wire.end,end:wire.start,fromPin:wire.toPin,toPin:wire.fromPin}))))return "duplicated";
-  return "";
+  return cabinetRelayIssue(draft,wire,skip,wire.from)||(wire.from===wire.to?"":cabinetRelayIssue(draft,wire,skip,wire.to));
 }

@@ -129,3 +129,14 @@ test("XLSX содержит числовые значения, явные фор
   assert.equal(old.cuts.length,0);
   assert.ok(!(await readZip(await cabinetWorkbook("Test",old,10))).has("xl/worksheets/sheet2.xml"));
 });
+test("Раскрой считает перемычку один раз и показывает её клеммы и пометку о наконечнике",()=>{
+  const d=cabinetNew("power","Щ"),relay=cabinetAdd(d,"WB-MR3LV/S").unitId;
+  d.board.design.wires.push({from:relay,to:relay,fromPin:"↑5 K2_C",toPin:"↑8 K3_C",signal:"L1",type:"ПуГВ",section:"1.5",label:"НШВИ-2"});
+  const {cuts,rows}=cabinetPurchase(project(d),["1"]);
+  assert.equal(cuts.length,1);
+  assert.match(cuts[0][2],/K2_C/);
+  assert.match(cuts[0][3],/K3_C/);
+  assert.match(cuts[0][7],/НШВИ-2/);
+  assert.ok(cuts[0][6]>0);
+  assert.equal(cuts[0][6],rows.find(r=>r.kind==="wire").base);
+});
