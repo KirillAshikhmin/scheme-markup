@@ -2227,6 +2227,10 @@ return true;
 }
 
 // src/routing/model.js
+function routingPathOnly(cable){
+const reservation=cable.routingReservation;
+return cable.status==="reserve" && reservation?.kind==="routeReservation" && reservation.procurement==="none";
+}
 const ROUTING_COLLECTIONS = Object.freeze(["routingNodes","routingSegments","routingLines","routingCables","routingConstraints","routingProfiles","routingLedSections","routingReports","routingTerminals","routingDecisions"]);
 const ROUTING_FIELDS = Object.freeze([...ROUTING_COLLECTIONS,"routingSettings","routingVersion"]);
 const ROUTING_SYSTEMS = ROUTING_NETWORK_SYSTEMS;
@@ -30160,8 +30164,7 @@ const stamp=routingInputStamp(input);
 return {input:frozenCopy(input),problems:structuredClone(problems),stamp};
 }
 function cableSupply(cable,lines,installedM){
-const reservation=cable.routingReservation;
-if(cable.status==="reserve" && reservation?.kind==="routeReservation" && reservation.procurement==="none")
+if(routingPathOnly(cable))
 return {supply:"pathOnly",orderBaseM:0};
 const lead=cable.profileSnapshot?.data?.factoryLead;
 if(lead?.suppliedWithSensor===true || lead?.suppliedWithHeater===true){

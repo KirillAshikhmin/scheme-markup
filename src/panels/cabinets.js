@@ -5,7 +5,8 @@ import {applyCabinetDesign} from "../model.js";
 import {strings} from "../strings.js";
 import {cabinetCatalog,cabinetProduct} from "../cabinetCatalog.js";
 import {cabinetRead,cabinetSummary,cabinetAdd,cabinetMove,cabinetDrop,cabinetCombDrop,cabinetPosition,cabinetWireIssue} from "../cabinet.js";
-import {cabinetCableData,cabinetClamp,cabinetConnectSpd,cabinetSpdStatus} from "../cabinetWires.js";
+import {routingPathOnly} from "../routing/model.js";
+import {cabinetProjectLines,cabinetCableData,cabinetClamp,cabinetConnectSpd,cabinetSpdStatus} from "../cabinetWires.js";
 import {cabinetDrawing,cabinetColor} from "./cabinetDrawing.js";
 import {uiEl,uiConfirm,uiDialogDepth} from "./ui.js";
 import {equipmentUiInput,equipmentUiSelect,equipmentUiIssues} from "./equipmentForm.js";
@@ -509,7 +510,8 @@ function mountCabinets(host,api){
         field.closest("label").hidden=true;
       }
       const bus=p.rtu||device.bus?cabField(form,w.bus,"bus",device.bus):null;
-      const bind=cabField(form,w.line,"line",device.lineId||"",[["",w.none],...(project.routingLines||[]).map(l=>[l.id,l.label])]);
+      const lines=cabinetProjectLines(project,routingPathOnly,[device.lineId,...(device.extraLineIds||[])]);
+      const bind=cabField(form,w.line,"line",device.lineId||"",[["",w.none],...lines.map(l=>[l.id,l.label])]);
       const extra=cabField(form,w.extraLines,"extraLines",(device.extraLineIds||[]).join(", "),{placeholder:"12, 14"});
       extra.closest("label").hidden=device.code!=="terminal";
       const code=cabField(form,w.code,"model",device.code,cabinetCatalog.filter(prod=>(prod.style==="clamp")===clamp&&(rail?.busMount?prod.barMm||prod.code===device.code:!prod.barMm)).map(prod=>[prod.code,prod.label]));
@@ -544,7 +546,7 @@ function mountCabinets(host,api){
         if(!pins.some(Boolean)||device.code!==code.value)target.device.pins=null;
         else if(pins.some((v,i)=>v!==rows[i]))target.device.pins=pins;
         const ids=extra.value.split(/[,\s]+/).filter(Boolean);
-        if(code.value==="terminal"&&ids.some(id=>!project.routingLines?.some(l=>l.id===id))){tell(w.missing);return;}
+        if(code.value==="terminal"&&ids.some(id=>!lines.some(l=>l.id===id))){tell(w.missing);return;}
         target.device.extraLineIds=code.value==="terminal"?[...new Set(ids)]:[];
         if(clamp){
           if([primary,meter,channel].some(field=>field.value!==field.dataset.original)){

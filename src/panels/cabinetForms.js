@@ -2,7 +2,8 @@ import {strings} from "../strings.js";
 import {uiEl,uiButton,uiField,uiModal} from "./ui.js";
 import {equipmentUiInput,equipmentUiSelect} from "./equipmentForm.js";
 import {cabinetNew,cabinetAddRow,cabinetSummary,cabinetWireIssue} from "../cabinet.js";
-import {cabinetPreview,cabinetSignals,cabinetSpdStatus} from "../cabinetWires.js";
+import {routingPathOnly} from "../routing/model.js";
+import {cabinetPreview,cabinetSignals,cabinetSpdStatus,cabinetProjectLines} from "../cabinetWires.js";
 import {cabinetOptimize} from "../cabinetOptimize.js";
 import {cabinetDrawing} from "./cabinetDrawing.js";
 
@@ -109,7 +110,7 @@ export function cabAutoDialog(project,source,commit){
     const supply=!power?cabCheck(form,w.busSupply,source.board.design.busSupply??true):null;
     if(supply)form.append(uiEl("p",{text:w.busCaution}));
     const comb=power?cabCheck(form,w.useComb,true):null;
-    const lines=project.routingLines?.length?cabCheck(form,w.fromLines,false):null;
+    const lines=cabinetProjectLines(project).length?cabCheck(form,w.fromLines,false):null;
     const result=uiEl("div",{class:"cab-preview"});
     form.append(uiEl("p",{text:w.keepManual}),result);
     let next;
@@ -247,7 +248,7 @@ export function cabWireDialog(project,source,unit,index,commit){
     form.append(uiEl("datalist",{attrs:{id:"cab-wire-types"}},w.wireTypes.map(value=>uiEl("option",{value}))));
     const section=cabField(form,w.section,"section",existing?.section,{type:"number",step:"any",min:"0.001"});
     const label=cabField(form,w.label,"label",existing?.label);
-    const cable=cabField(form,w.cable,"cable",existing?.cableId||"",[["",w.none],...(project.routingCables||[]).map(c=>[c.id,c.label||c.id])]);
+    const cable=cabField(form,w.cable,"cable",existing?.cableId||"",[["",w.none],...(project.routingCables||[]).filter(c=>!routingPathOnly(c)||c.id===existing?.cableId).map(c=>[c.id,c.label||c.id])]);
     form.append(uiEl("p",{text:w.linkHint}));
     return ()=>{
       signal.value=signal.value.trim();

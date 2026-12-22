@@ -5,7 +5,8 @@ import {packProject,unpackProject} from "../src/projectFile.js";
 import {viewLinkStrip} from "../src/viewLink.js";
 import {cabinetNew,cabinetAdd,cabinetBuiltInBars,cabinetRead,cabinetMove,cabinetArrange,cabinetSummary,cabinetWireIssue} from "../src/cabinet.js";
 import {cabinetCatalog,cabinetParse} from "../src/cabinetCatalog.js";
-import {cabinetPreview,cabinetGenerate,cabinetCableData} from "../src/cabinetWires.js";
+import {routingPathOnly} from "../src/routing/model.js";
+import {cabinetPreview,cabinetGenerate,cabinetCableData,cabinetProjectLines} from "../src/cabinetWires.js";
 import {strings} from "../src/strings.js";
 import {cabinetEdges,cabinetPathPoints,cabBusPath,cabBusExits,cabinetLayout} from "../src/cabinetLayout.js";
 const words=strings.cabinet;
@@ -119,6 +120,54 @@ test("Щит не принимает чужие ветви той же груп�
  assert.ok(links.every(w=>w.cableId==="1"&&w.from===null));
  assert.ok(links.some(w=>w.signal==="L1"&&w.to===relay.unitId&&w.end==="K3"));
  assert.equal(links.filter(w=>w.to===terminal.unitId).length,2);
+});
+function cabinetReserveFixture(){
+ const route=(id,lineId,status)=>({id,status,from:{nodeId:"1"},to:{nodeId:"2"},
+   roles:[{lineId,coreMap:[{function:"IN",core:"1"}]}]});
+ const reservation={kind:"routeReservation",procurement:"none"};
+ const p={
+   routingNodes:[{id:"1",data:{equipmentUnitId:"10"}},{id:"2",label:"Точка"}],
+   routingCables:[{...route("1","11","reserve"),routingReservation:reservation},
+     route("2","12","connected"),route("3","12","reserve"),route("4","13","reserve")],
+   routingLines:["11","12","13","14"].map(id=>({id,label:id,system:"signal",source:{nodeId:"1"}}))
+ };
+ const d=cabinetNew("low","A");
+ d.board.enclosureUnitId="10";
+ const block=cabinetAdd(d,"distributor",{unitId:"21"});
+ return {p,d,block};
+}
+test("Пустые пути не получают аппаратов или связей, рабочие ветви и линии без трассы сохраняются",()=>{
+ const {p,d}=cabinetReserveFixture();
+ const {draft}=cabinetPreview(p,d,{lines:true,wires:true});
+ assert.deepEqual(draft.items.slice(1).map(i=>i.device.lineId),["12","14"]);
+ assert.deepEqual(draft.board.design.wires.map(w=>[w.cableId,w.signal]),[["2","IN"]]);
+ const xt=cabinetAdd(d,"terminal",{lineId:"11"});
+ p.routingNodes[0].data.equipmentUnitId=xt.unitId;
+ [p.routingCables[0].from,p.routingCables[0].to]=[p.routingCables[0].to,p.routingCables[0].from];
+ cabinetGenerate(p,d);
+ assert.deepEqual(d.board.design.wires.filter(w=>w.cableId).map(w=>w.cableId),["2"]);
+});
+test("При ручной привязке доступен физический запас кабеля, а пустые пути не предлагаются",()=>{
+ const {p}=cabinetReserveFixture();
+ const ids=keep=>cabinetProjectLines(p,routingPathOnly,keep).map(l=>l.id);
+ assert.deepEqual(ids(),["12","13","14"]);
+ assert.deepEqual(ids(["11"]),["11","12","13","14"]);
+ p.routingCables[0].status="connected";
+ assert.deepEqual(ids(),["11","12","13","14"]);
+ assert.deepEqual(cabinetProjectLines(p).map(l=>l.id),["11","12","14"]);
+});
+test("Старые автоматические PATH резерва не появляются в щите при открытии. Ручные и рабочие связи остаются",()=>{
+ const {p,d,block}=cabinetReserveFixture();
+ d.board.id="1";
+ const path={from:block.unitId,to:null,signal:"PATH",start:words.reservePath,end:"A",cableId:"1",auto:true};
+ const keep=[{...path,auto:false},{...path,cableId:"2"},{...path,signal:"A",cableId:"4",auto:false},
+   {...path,signal:"GND",cableId:"2"},{...path,cableId:null,auto:false}];
+ d.board.design.wires=[path,...keep,{...path,from:null,to:block.unitId,cableId:"3"}];
+ p.equipmentBoards=[d.board];
+ const initial=structuredClone(p);
+ const draft=cabinetRead(p,"1");
+ assert.deepEqual(draft.board.design.wires,keep);
+ assert.deepEqual(p,initial);
 });
 test("Внешние кабели и ручные соединения остаются различимы, сечение берётся с нужной жилы",()=>{
  const p={routingCables:[{id:"2",profileSnapshot:{label:"Cu",data:{cores:[{label:"1",sectionMm2:1.5},{label:"2",sectionMm2:2.5}]}}}]};

@@ -171,6 +171,16 @@ function cabinetAutomation(draft,link){
   }
   return busEnds;
 }
+// Lines can mix active branches and reserves. Keep active branches and
+// lines awaiting their first cable, even if a sibling path is reserved.
+export function cabinetProjectLines(project,exclude=c=>c.status==="reserve",keep=[]){
+  const skipped=new Set(),used=new Set(keep);
+  for(const cable of project.routingCables||[]){
+    const ids=exclude(cable)?skipped:used;
+    for(const role of cable.roles||[])ids.add(role.lineId);
+  }
+  return (project.routingLines||[]).filter(l=>!skipped.has(l.id)||used.has(l.id));
+}
 // Read the actual cores at a cabinet boundary, not just the first cable of
 // the line. The same cable can have multiple roles and either orientation.
 function cabinetProjectWires(project,draft,link,busEnds){
@@ -188,6 +198,7 @@ function cabinetProjectWires(project,draft,link,busEnds){
     for(const id of [item.device.lineId,...(item.device.extraLineIds||[])])if(id)terminals.set(id,item);
   }
   for(const cable of project.routingCables||[]){
+    if(cable.status==="reserve")continue;
     const ends=[cable.from,cable.to].map(e=>nodes.get(e?.nodeId));
     for(const role of cable.roles||[]){
       const line=lines.get(role.lineId);
@@ -204,8 +215,7 @@ function cabinetProjectWires(project,draft,link,busEnds){
       const rtu=line.system==="modbusRtu";
       const network=line.system==="ethernet";
       const functions=(project.equipmentFunctions||[]).filter(f=>f.unitId===direct?.unitId&&f.endpoints.some(e=>e.nodeId===node?.id&&e.portId===(k?cable.to:cable.from).portId));
-      const reserved=cable.status==="reserve";
-      const cores=reserved?[{function:"PATH"}]:network?[{function:"LAN"}]:role.coreMap?.length?role.coreMap:[{function:"PATH"}];
+      const cores=network?[{function:"LAN"}]:role.coreMap?.length?role.coreMap:[{function:"PATH"}];
       for(const core of cores){
         let signal=core.function||"PATH";
         if(signal==="L")signal=owner?.device.phase==="3L"?"L1":owner?.device.phase||"L1";
@@ -223,10 +233,7 @@ function cabinetProjectWires(project,draft,link,busEnds){
           return matches.length?matches.map(f=>f.channelKey||name).join(" / ")+(line.system==="dali"?" "+name:""):name;
         };
         let target=to?pin(1-k,to):end;
-        if(reserved){
-          from=terminal||items.find(i=>i.device.code==="distributor");
-          start=cabWireWords.reservePath;
-        }else if(line.system==="power"){
+        if(line.system==="power"){
           const relay=direct||next;
           if(low){
             // Switched mains routed to automation: through conductors are
@@ -399,7 +406,7 @@ export function cabinetPreview(project,source,options){
   if(options.lines){
     const allocated=new Set((project.equipmentBoardAllocations||[]).map(i=>i.unitId));
     const nodes=new Map((project.routingNodes||[]).map(n=>[n.id,n]));
-    for(const line of project.routingLines||[]){
+    for(const line of cabinetProjectLines(project)){
       const node=nodes.get(line.source?.nodeId);
       const owner=power?line.settings?.protectionUnitId:node?.data?.equipmentUnitId;
       const existing=draft.items.find(i=>i.unitId===owner||i.device.lineId===line.id);

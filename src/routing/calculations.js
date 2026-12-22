@@ -7,7 +7,7 @@ import { electricalNodeLoad } from "./electricalProject.js";
 import { pointInOutline } from "../model.js";
 import { buildRoutingGeometry, routingCablePath, routingLedGeometry, routingPointWorld } from "./geometry.js";
 import { routingLaidCablePath } from "./layout.js";
-import { routingInputStamp, routingIssue, ROUTING_PROFILE_FIELDS, ROUTING_ELECTRICAL_FIELDS, routingConstraintValid, registerRoutingPlacementValidator } from "./model.js";
+import { routingPathOnly, routingInputStamp, routingIssue, ROUTING_PROFILE_FIELDS, ROUTING_ELECTRICAL_FIELDS, routingConstraintValid, registerRoutingPlacementValidator } from "./model.js";
 import { routingRuleSet, lookupRoutingTable, routingCalculationCheck } from "./rules.js";
 
 export const ROUTING_ALLOWANCE_FIELDS = Object.freeze(["startAllowanceMm", "endAllowanceMm", "otherInstalledAllowanceMm", "purchasePercent"]);
@@ -88,8 +88,7 @@ export function buildCalculationInput(project,selection={}) {
 // Метраж в журнале и сопротивление относятся ко всей трассе. Закупка
 // учитывает только кабель, который не поставлен вместе с оборудованием.
 function cableSupply(cable, lines, installedM) {
-  const reservation=cable.routingReservation;
-  if(cable.status==="reserve" && reservation?.kind==="routeReservation" && reservation.procurement==="none")
+  if(routingPathOnly(cable))
     return {supply:"pathOnly",orderBaseM:0};
   const lead=cable.profileSnapshot?.data?.factoryLead;
   if(lead?.suppliedWithSensor===true || lead?.suppliedWithHeater===true) {

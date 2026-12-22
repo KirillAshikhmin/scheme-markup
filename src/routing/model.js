@@ -5,6 +5,11 @@ import { routingSegmentLayoutValid } from "./layout.js";
 import { slopeContourSimple } from "../slopeEditing.js";
 // Монтажный граф не зависит от имитации дома, DOM и файлов. Касса ID и
 // запись снимка остаются в model.js; этот модуль готовит и проверяет данные.
+// Резерв длины кабеля и пустой путь для будущей прокладки различаются.
+export function routingPathOnly(cable) {
+  const reservation=cable.routingReservation;
+  return cable.status==="reserve" && reservation?.kind==="routeReservation" && reservation.procurement==="none";
+}
 export const ROUTING_COLLECTIONS = Object.freeze(["routingNodes", "routingSegments", "routingLines", "routingCables", "routingConstraints", "routingProfiles", "routingLedSections", "routingReports", "routingTerminals", "routingDecisions"]);
 export const ROUTING_FIELDS = Object.freeze([...ROUTING_COLLECTIONS, "routingSettings", "routingVersion"]);
 export const ROUTING_SYSTEMS = ROUTING_NETWORK_SYSTEMS;

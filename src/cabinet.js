@@ -42,7 +42,15 @@ export function cabinetRead(project,boardId){
   });
   // New mount records are appended to the project even for header bars.
   const rails=rows("equipmentBoardRails").sort((a,b)=>Number(!!b.busMount)-Number(!!a.busMount));
-  return structuredClone({board,rails,items});
+  const draft=structuredClone({board,rails,items});
+  // Old auto builds attached reserve routes to the first distributor.
+  // Ignore only these placeholders in the draft. Keep manual connections.
+  const design=draft.board.design;
+  if(design?.wires.some(w=>w.auto&&w.signal==="PATH")){
+    const reserved=new Set((project.routingCables||[]).filter(c=>c.status==="reserve").map(c=>c.id));
+    design.wires=design.wires.filter(w=>!(w.auto&&w.signal==="PATH"&&reserved.has(w.cableId)));
+  }
+  return draft;
 }
 export function cabinetSize(rail){
   return rail?.capacityModules??((rail?.usableLengthMm||0)/(rail?.modulePitchMm||18));
