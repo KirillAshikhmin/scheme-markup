@@ -245,3 +245,52 @@ test("вторичный потребитель за устройством уз
   assert.equal(secondary.supply?.fromMarkId, f.ids[1], "питание названо через устройство");
   assert.equal(row.consumers.filter(consumer => consumer.markId === f.ids[3]).length, 1, "нагрузка учитывается один раз");
 });
+
+function secondaryFixture(system) {
+  const { project: seed, ids, endpoint } = fixture();
+  let project = model.createRoutingLine(seed, { label: "QF", system: "power", source: endpoint(0), recipients: [endpoint(1)] }).project;
+  project = model.applyRoutingPatch(project, electrical.electricalGroupPatch(project, {
+    lineId: "1", designation: "QF1", sourceMarkId: ids[0], consumerMarkIds: [ids[1], ids[3]]
+  }).patch).project;
+  project = model.createRoutingLine(project, { label: "Выход", system, source: endpoint(1), recipients: [endpoint(3)] }).project;
+  const device = project.marks.find(mark => mark.id === ids[1]);
+  device.electrical = { controlledMarkIds: [ids[3]] };
+  project.equipmentUnits = [{ id: "1", kind: "device", location: { markId: device.id } }];
+  for (const [i, line] of project.routingLines.entries()) {
+    const dc = line.system === "ledDc";
+    const requiredSignals = dc ? ["+24V", "WW-", "CW-"] : ["L", "N", "PE"];
+    const signals = requiredSignals.map(signal => ({ signal }));
+    for (const end of [line.source, line.members[0]]) {
+      const node = project.routingNodes.find(n => n.id === end.nodeId);
+      if (node.host.markId === device.id) node.data = { equipmentUnitId: "1" };
+      node.ports = [{ id: end.portId, kind: dc ? (end === line.source ? "dcOutput" : "dcInput") : "power", signals, requiredSignals }];
+    }
+    const cable = project.routingCables[i];
+    cable.status = "connected";
+    cable.roles = [{ lineId: line.id, coreMap: requiredSignals.map((signal, j) => ({
+      core: String(j + 1), function: signal, from: { ...line.source, signal }, to: { ...line.members[0], signal }
+    })) }];
+    if (dc) project.equipmentFunctions = [{ id: "1", kind: "output", unitId: "1", markIds: [ids[3]],
+      endpoints: requiredSignals.map(signal => ({ ...line.source, signal })) }];
+  }
+  return project;
+}
+
+for (const system of ["ledDc", "power"]) test("Проверка вторичной цепи по всем жилам до и после устройства " + system, () => {
+  const open = project => electrical.electricalProjectIssues(project).some(issue => issue.code === "consumerThroughDevice");
+  const project = secondaryFixture(system);
+  assert.equal(open(project), false);
+  assert.ok(electrical.electricalProjectIssues(project).some(issue => issue.code === "consumerUnverified"));
+  for (const i of [0, 1]) {
+    const broken = structuredClone(project);
+    broken.routingCables[i].roles[0].coreMap.pop();
+    assert.equal(open(broken), true);
+  }
+  const changed = structuredClone(project);
+  const output = changed.routingLines[1].source;
+  changed.routingNodes.find(node => node.id === output.nodeId).data.equipmentUnitId = "2";
+  assert.equal(open(changed), true);
+  const draft = structuredClone(project);
+  draft.routingCables[1].status = "draft";
+  assert.equal(open(draft), true);
+});

@@ -29762,6 +29762,47 @@ function electricalConsumerDevice(project,markId,groupMarkIds = null){
 return(project.equipmentFunctions ||[]).some(fn =>["output","bus"].includes(fn.kind)&& Array.isArray(fn.markIds)&& fn.markIds.includes(markId))
 || !!electricalConsumerSupply(project,markId,groupMarkIds);
 }
+function electricalSecondaryConnected(context,nodes,marks,row,markId){
+const { project,line,graph } = context;
+const host = end => nodes.get(end?.nodeId)?.host?.markId;
+const candidates = project.routingLines.filter(child => child !== line &&
+["power","ledDc"].includes(child.system)&& child.members?.some(end => host(end)=== markId));
+if(candidates.length !== 1)return false;
+const child = candidates[0];
+const output = child.source;
+const deviceId = host(output);
+if(!deviceId || deviceId === markId || !row.consumerMarkIds.includes(deviceId)||
+!marks.get(deviceId)?.electrical?.controlledMarkIds?.includes(markId))return false;
+const inputs =(line.members ||[]).filter(end => host(end)=== deviceId);
+const loads = child.members.filter(end => host(end)=== markId);
+if(inputs.length !== 1 || loads.length !== 1)return false;
+const input = inputs[0],load = loads[0];
+const unitId = nodes.get(input.nodeId)?.data?.equipmentUnitId;
+if(!unitId || unitId !== nodes.get(output.nodeId)?.data?.equipmentUnitId ||
+!project.equipmentUnits?.some(unit => unit.id === unitId && unit.location?.markId === deviceId)||
+input.nodeId === output.nodeId && input.portId === output.portId)return false;
+const port = end => nodes.get(end?.nodeId)?.ports?.find(p => p.id === end.portId);
+const connected =(branch,start,end)=> {
+const signals = port(end)?.requiredSignals;
+const sourceSignals = port(start)?.requiredSignals;
+if(!Array.isArray(signals)|| !signals.length || !Array.isArray(sourceSignals))return false;
+if(branch.system === "power" && !["L","N"].every(signal => signals.includes(signal)))return false;
+if(branch.system === "ledDc" &&(signals.length < 2 || sourceSignals.some(signal => !signals.includes(signal))))return false;
+return signals.every(signal => {
+if(!sourceSignals.includes(signal))return false;
+const path = routingContactPath(graph,{ ...start,signal },{ ...end,signal },branch.id);
+return path.status === "complete" && path.wires.length > 0 &&
+path.wires.every(wire => wire.from.signal === signal && wire.to.signal === signal);
+});
+};
+if(child.system === "ledDc"){
+if(port(output)?.kind !== "dcOutput" || port(load)?.kind !== "dcInput" ||
+!project.equipmentFunctions?.some(fn => fn.unitId === unitId && fn.kind === "output" &&
+fn.markIds?.includes(markId)&& port(load).requiredSignals?.every(signal =>
+fn.endpoints?.some(end => end.nodeId === output.nodeId && end.portId === output.portId && end.signal === signal))))return false;
+} else if(port(output)?.kind !== "power" || port(load)?.kind !== "power")return false;
+return connected(line,line.source,input)&& connected(child,output,load);
+}
 function electricalNodeLoad(project,node,line=null){
 return equipmentNodeLoad(project,node,line);
 }
@@ -29925,7 +29966,9 @@ const assigned=(line.members||[]).filter(m=>nodes.get(m.nodeId)?.host?.markId===
 const endpoints=[...new Set(assigned.map(key).filter(Boolean))];
 if(endpoints.length>1)add("consumerPortAmbiguous",cr,"port");
 if(endpoints.length===0){
+if(!sourceValid || !context || !electricalSecondaryConnected(context,nodes,marks,row,consumer.markId)){
 add(electricalConsumerDevice(project,consumer.markId,row.consumerMarkIds)?"consumerThroughDevice":"consumerPortMissing",cr,"connection","incomplete");
+}
 }else if(context){
 const endpoint=assigned.find(end=>key(end)===endpoints[0])|| assigned[0];
 const supply=electricalContactSupply(context,endpoint);
