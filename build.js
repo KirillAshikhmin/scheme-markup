@@ -660,9 +660,11 @@ function workerBundleFrom(sources) {
   const modules = files.map((file) => ({ name: relativeName(file), source: sources.get(file).source }));
   assertWorkerPure(modules);
   assertWorkerStrings(modules);
+  // Код потока попадает в HTML строкой. Уплотняем до экранирования,
+  // сохраняя перенос между модулями и отдельный вызов точки входа.
   const body = files
-    .map((file) => "// " + relativeName(file) + "\n" + (file === stringsFile ? workerStringsSource() : moduleCode(sources.get(file).source, file)))
-    .join("\n\n");
+    .map((file) => file === stringsFile ? workerStringsSource() : stripModuleSyntax(stripComments(sources.get(file).source, true), file))
+    .join("\n");
   const source = "(function () {\n" + body + "\n" + WORKER_BUNDLE_CALL + "\n})();\n";
   assertParses(source, "бандл потока имитации");
   return { source, modules: files.map(relativeName) };

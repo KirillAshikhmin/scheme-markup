@@ -183,6 +183,8 @@ test("собранная страница и поток: без коммента
   assert.ok(compressedPageBytes < 1.30 * 1024 * 1024 - 2048, "нет запаса для разных реализаций gzip: " + compressedPageBytes);
   const { source } = await workerBundle();
   assert.equal(source, worker.source);
+  assert.ok(!/^\s*\/\/ src\//m.test(source), "поток не должен дублировать заголовки модулей");
+  assert.doesNotThrow(()=>new vm.Script(source));
   assert.ok(Buffer.byteLength(source) < 450 * 1024, "поток снова везёт лишнее: " + Buffer.byteLength(source));
   assert.ok(!source.includes(strings.errors.codeTaken), "поток везёт словарь ошибок модели");
 });
