@@ -3,6 +3,7 @@ import {uiEl,uiButton,uiField,uiModal} from "./ui.js";
 import {equipmentUiInput,equipmentUiSelect} from "./equipmentForm.js";
 import {cabinetNew,cabinetAddRow,cabinetSummary,cabinetWireIssue} from "../cabinet.js";
 import {cabinetPreview,cabinetSignals} from "../cabinetWires.js";
+import {cabinetOptimize} from "../cabinetOptimize.js";
 import {cabinetDrawing} from "./cabinetDrawing.js";
 
 import {cabinetCombs,cabinetSetComb} from "../cabinetCombs.js";
@@ -127,6 +128,55 @@ export function cabAutoDialog(project,source,commit){
       return "";
     };
   },w.preview);
+}
+export function cabOptimizeDialog(source,commit){
+  const w=cabForms;
+  cabForm(w.optimization,(form,submit)=>{
+    const thermal=cabinetSummary(source).spacing>0;
+    const keep=cabCheck(form,w.keepGaps,thermal);
+    const result=uiEl("div",{class:"cab-preview"});
+    form.append(result);
+    let proposal;
+    function preview(){
+      const {before,after,next,moved}=cabinetOptimize(source,keep.checked);
+      proposal=next;
+      submit.disabled=!next;
+      result.replaceChildren();
+      const metric=(label,a,b)=>result.append(uiEl("div",{class:"cab-fact"},[
+        uiEl("span",{text:label}),uiEl("strong",{text:a+" → "+b})]));
+      const meters=v=>(v/1000).toFixed(2).replace(".",",");
+      metric(w.insideLength,meters(before.length),meters(after.length));
+      if(source.board.design.kind==="power"){
+        metric(w.combs,before.combs,after.combs);
+        metric(w.onCombs,before.covered,after.covered);
+      }
+      result.append(uiEl("p",{text:w.optimizeHint}));
+      const summary=cabinetSummary(next||source);
+      if(summary.short){
+        const limits=[];
+        for(const rule of summary.rules){
+          const free=rule.scope==="rail"?rule.free:summary.available;
+          if(free==null||rule.unit!=="modules"||free>=rule.required)continue;
+          const name=source.rails.find(r=>r.id===rule.railId)?.label||w.available;
+          limits.push(name+" · "+free+" / "+rule.required+" "+w.module);
+        }
+        result.append(uiEl("p",{text:[w.notEnough,...limits].join(" · "),class:"cab-warn"}));
+      }
+      if(!next){result.append(uiEl("p",{text:w.optimizeNone,class:"cab-warn"}));return;}
+      if(thermal)result.append(uiEl("p",{text:w.optimizeCooling,class:"cab-warn"}));
+      const bars=cabinetCombs(next).runs.filter(r=>r.kind&&r.wires.some(wire=>!source.board.design.wires[next.board.design.wires.indexOf(wire)].comb));
+      if(bars.length)result.append(uiEl("p",{text:w.optimizedBars+" · "+bars.map(r=>r.items.map(i=>i.device.tag).join(", ")).join(" / ")}),uiEl("p",{text:w.combCheck,class:"cab-warn"}));
+      if(moved.length){
+        const address=i=>next.rails.find(r=>r.id===i.railId).label+" · "+(i.startModule+1);
+        result.append(uiEl("details",{},[uiEl("summary",{text:w.moved+" · "+moved.length}),
+          ...moved.map(i=>uiEl("p",{text:i.device.tag+"   "+address(source.items[next.items.indexOf(i)])+" → "+address(i)}))]));
+      }
+      result.append(cabinetDrawing(next,{devices:true,wires:true}).svg);
+    }
+    keep.addEventListener("change",preview);
+    preview();
+    return ()=>proposal?commit(proposal):w.optimizeNone;
+  },w.accept);
 }
 export function cabCombDialog(source,commit){
   const w=cabForms,draft=structuredClone(source);

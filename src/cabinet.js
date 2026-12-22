@@ -77,6 +77,115 @@ export function cabinetMove(draft,item,rail,x,group=false){
   }
   return true;
 }
+// A manual drag can exchange places. Catalogue insertion, form edits and
+// automatic packing still use the strict, vacant-only cabinetMove.
+export function cabinetDrop(draft,item,rail,x,selection=[],group=false,hit=x){
+  const origin=draft.rails.find(r=>r.id===item.railId);
+  const at=(i,r=origin)=>cabinetPosition(i,r);
+  const named=group&&item.device.group;
+  const multi=!named&&selection.length>1&&selection.includes(item.unitId);
+  const members=named?[item,...draft.items.filter(i=>i!==item&&i.device.group===named)]:
+    multi?draft.items.filter(i=>selection.includes(i.unitId)):[item];
+  let cursor=x;
+  const moves=members.map(i=>{
+    const start=named?cursor:x+at(i).x-at(item).x;
+    cursor+=at(i,rail).width;
+    return {item:i,rail,x:start};
+  });
+  const blocked={moves,swap:false,next:null};
+  const compatible=(i,r)=>r&&(i.spanMm!=null)===(r.capacityModules==null)&&at(i,r).width>0;
+  if(!origin||!rail||!Number.isFinite(x)||hit<0||hit>=cabinetSize(rail)||
+    members.some(i=>!compatible(i,rail))||multi&&(members.length!==selection.length||members.some(i=>i.railId!==origin.id)))return blocked;
+  if(item.spanMm!=null&&(!!origin.busMount!==!!rail.busMount||origin.modulePitchMm!==rail.modulePitchMm))return blocked;
+  const same=members.every(i=>i.railId===origin.id);
+  const others=draft.items.filter(i=>i.railId===rail.id&&!members.includes(i));
+  const overlap=(left,width,b)=>left<b.x+b.width-1e-6&&left+width>b.x+1e-6;
+  const targets=others.filter(i=>moves.some(m=>overlap(m.x,at(m.item,rail).width,at(i,rail))));
+  const attempts=[x];
+  if(members.length===1&&targets.length){
+    // When grabbing a wide part off-centre, snap to the part under the
+    // pointer. Neither of its neighbours may be pushed out of the way.
+    const target=targets.find(i=>hit>=at(i,rail).x&&hit<at(i,rail).x+at(i,rail).width)||
+      (targets.length===1?targets[0]:null);
+    if(!target)return blocked;
+    targets.splice(0,targets.length,target);
+    const pos=at(target,rail),delta=pos.width-at(item,rail).width;
+    const step=rail.capacityModules?1:1/(rail.modulePitchMm||18);
+    if(!Number.isFinite(delta)||Math.abs(delta)>cabinetSize(rail)||Math.abs(delta)/step>10000)return blocked;
+    attempts.length=0;
+    for(let n=0;n<=Math.abs(delta)+1e-6;n+=step)attempts.push(pos.x+Math.sign(delta)*n);
+    attempts.sort((a,b)=>Math.abs(a-x)-Math.abs(b-x));
+  }
+  if(targets.length&&(!same||targets.some(t=>!compatible(t,origin))))return blocked;
+  const ignore=[...members,...targets];
+  for(const start of attempts){
+    const forward=moves.map(m=>({...m,x:m.x+(start-x)}));
+    if(!forward.every(m=>cabinetFits(draft,m.item,rail,m.x,ignore)))continue;
+    const back=targets.length?cabinetReturn(draft,origin,forward,targets,ignore):[];
+    if(!back)continue;
+    const plan=[...forward,...back];
+    const changes=new Map(plan.map(m=>[m.item,m]));
+    const items=draft.items.map(i=>{
+      const m=changes.get(i);
+      if(!m)return i;
+      const place=i.spanMm==null?{startModule:m.x}:{positionMm:Math.round(m.x*(m.rail.modulePitchMm||18))};
+      return {...i,...place,railId:m.rail.id};
+    });
+    return {moves:plan,swap:!!back.length,next:{...draft,items}};
+  }
+  return blocked;
+}
+
+// The return sites must overlap vacated places. Build their allowed ranges
+// in physical order, leaving room for every subsequent part before choosing
+// the closest start. This also handles a shift partly over its own source.
+function cabinetReturn(draft,origin,forward,targets,ignore){
+  const rail=forward[0].rail;
+  const scale=origin.capacityModules?1:origin.modulePitchMm||18;
+  const old=forward.map(m=>cabinetPosition(m.item,origin));
+  const blocks=cabinetBlocked(origin);
+  for(const i of draft.items)if(i.railId===origin.id&&!ignore.includes(i))blocks.push(cabinetPosition(i,origin));
+  if(origin.id===rail.id)for(const m of forward)blocks.push({x:m.x,width:cabinetPosition(m.item,origin).width});
+  const free=[];
+  let edge=0;
+  for(const b of blocks.sort((a,b)=>a.x-b.x)){
+    if(edge<b.x)free.push([edge,b.x]);
+    edge=Math.max(edge,b.x+b.width);
+  }
+  free.push([edge,cabinetSize(origin)]);
+  const rows=targets.map(item=>{
+    const pos=cabinetPosition(item,rail);
+    const width=Math.round(cabinetPosition(item,origin).width*scale);
+    const ranges=[];
+    for(const [a,b] of free)for(const spot of old){
+      const lo=Math.max(Math.ceil(a*scale-1e-6),Math.round(spot.x*scale)-width+1);
+      const hi=Math.min(Math.floor(b*scale+1e-6)-width,Math.round((spot.x+spot.width)*scale)-1);
+      if(lo<=hi)ranges.push([lo,hi]);
+    }
+    const ideal=Math.round((old[0].x+pos.x-forward[0].x)*scale);
+    return {item,width,ranges,ideal};
+  }).sort((a,b)=>a.ideal-b.ideal);
+  let right=Infinity;
+  for(let i=rows.length-1;i>=0;i--){
+    const row=rows[i];
+    let last=-Infinity;
+    for(const [lo,hi] of row.ranges)if(lo+row.width<=right)last=Math.max(last,Math.min(hi,right-row.width));
+    if(last<0)return null;
+    right=row.last=last;
+  }
+  let left=0;
+  return rows.map(({item,width,ranges,ideal,last})=>{
+    let x=Infinity;
+    for(const [lo,hi] of ranges){
+      const start=Math.max(left,lo),end=Math.min(last,hi);
+      if(start>end)continue;
+      const near=Math.max(start,Math.min(end,ideal));
+      if(Math.abs(near-ideal)<Math.abs(x-ideal))x=near;
+    }
+    left=x+width;
+    return {item,rail:origin,x:x/scale,back:true};
+  });
+}
 function cabinetPlace(draft,item){
   for(const rail of draft.rails){
     if(!rail.capacityModules)continue;

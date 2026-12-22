@@ -56,10 +56,11 @@
 .cab-form>:not(.ui-field),.cab-form>.ui-field:has(textarea,[name="line"],[name="model"],[name="note"],[name="deviceName"],[name="cable"]) {grid-column:1/-1;}
 .cab-form textarea.ui-input {height:auto;resize:vertical;}
 .cab-form p {margin:0;}
-.cab-root .cab-warn {color:#ffd58b;}
+.cab-root .cab-warn,.cab-form p.cab-warn {color:#ffd58b;}
 .cab-form .cab-error,.cab-error {color:#ffaaa3;}
 .cab-check {display:flex;align-items:center;min-height:31px;gap:5px;cursor:pointer;white-space:nowrap;}
-.cab-check input {width:16px;height:16px;accent-color:var(--accent);margin:0;}
+.cab-form .cab-check {white-space:normal;}
+.cab-check input {flex-shrink:0;width:16px;height:16px;accent-color:var(--accent);margin:0;}
 .cab-stage {grid-area:stage;position:relative;display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0;}
 .cab-tools,.cab-foot {padding:6px 10px;gap:10px;}
 .cab-tools .ui-select {width:auto;max-width:145px;}
@@ -69,7 +70,7 @@
 .cab-legend {gap:3px;}
 .cab-root .cab-legend .ui-btn {border-bottom:4px solid var(--wire);padding:2px 6px;font-size:12px;min-height:28px;min-width:28px;}
 .cab-notice,.cab-ghost {position:absolute;bottom:60px;left:8px;right:8px;z-index:4;padding:10px 12px;border-radius:6px;color:#ffe4b2;background:#523d22;pointer-events:none;}
-.cab-ghost {right:auto; bottom:auto; background:#165fb2; color:white;}
+.cab-ghost {right:auto; bottom:auto; max-width:calc(100% - 12px); overflow-wrap:anywhere; background:#165fb2; color:white;}
 .cab-notice:empty,.cab-root .cab-hide,.cab-compact {display:none;}
 .cab-ghost.cab-blocked {background:#a51d35;}
 .cab-world {box-sizing:content-box;width:max-content;}

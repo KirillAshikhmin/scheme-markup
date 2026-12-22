@@ -4,7 +4,7 @@ import {canvasCommit,canvasEditAllowed} from "../canvas.js";
 import {applyCabinetDesign} from "../model.js";
 import {strings} from "../strings.js";
 import {cabinetCatalog,cabinetProduct} from "../cabinetCatalog.js";
-import {cabinetRead,cabinetSummary,cabinetAdd,cabinetMove,cabinetWireIssue} from "../cabinet.js";
+import {cabinetRead,cabinetSummary,cabinetAdd,cabinetMove,cabinetDrop,cabinetPosition,cabinetWireIssue} from "../cabinet.js";
 import {cabinetCableData,cabinetClamp} from "../cabinetWires.js";
 import {cabinetDrawing,cabinetColor} from "./cabinetDrawing.js";
 import {uiEl,uiConfirm,uiDialogDepth} from "./ui.js";
@@ -12,7 +12,7 @@ import {equipmentUiInput,equipmentUiSelect,equipmentUiIssues} from "./equipmentF
 import {openEquipmentBoardsWindow,openEquipmentMounting} from "./equipmentBoards.js";
 import {cabButton,cabField,cabNumber,cabCheck,cabSettings,cabAutoDialog,cabWireDialog} from "./cabinetForms.js";
 
-import {cabCombDialog} from "./cabinetForms.js";
+import {cabCombDialog,cabOptimizeDialog} from "./cabinetForms.js";
 import {cabinetPairs,cabinetConnections,cabinetPinRows,cabinetPinTemplate} from "../cabinetPorts.js";
 import {cabinetCombs} from "../cabinetCombs.js";
 
@@ -40,7 +40,7 @@ function mountCabinets(host,api){
   host.append(root);
   let project,draft,editable,boardId,kind="power",tab="list",scene,drag,lastKey;
   let family="",make="",query="",group="",zoom=0,mode="width";
-  const view={unit:null,wire:-1,devices:true,wires:true,pairs:true,filter:""};
+  const view={unit:null,units:[],wire:-1,devices:true,wires:true,pairs:true,filter:""};
   const tabNames=()=>editable?[["list",w.list],["catalog",w.catalog],["wires",w.wires]]:[["list",w.list],["wires",w.wires]];
   const design=()=>draft?.board.design;
   const wires=()=>design()?.wires||[];
@@ -50,6 +50,7 @@ function mountCabinets(host,api){
   const tell=message=>{notice.textContent=message||"";};
   function clear(){
     view.unit=null;
+    view.units=[];
     view.wire=-1;
     root.dataset.pane="";
     tell("");
@@ -62,7 +63,7 @@ function mountCabinets(host,api){
     clear();
     render();
   }
-  function save(next,index=-1,unit=null,expected=project){
+  function save(next,index=-1,unit=null,expected=project,units=[]){
     if(!editable||api.getState().project!==expected||!canvasEditAllowed(api.getState()))return w.missing;
     const r=applyCabinetDesign(project,next);
     if(!r.changed)return equipmentUiIssues(r.problems)||w[r.code]||w.error;
@@ -72,6 +73,7 @@ function mountCabinets(host,api){
     boardId=r.boardId;
     kind=next.board.design.kind;
     view.unit=r.ids.get(unit)||unit;
+    view.units=units;
     view.wire=index;
     canvasCommit(project,r.project,w.undo);
     return true;
@@ -92,20 +94,29 @@ function mountCabinets(host,api){
     const initial=project;
     cabWireDialog(project,draft,view.unit,index,(next,i)=>save(next,i,null,initial));
   }
-  function select(unit,index=-1,reveal=false){
+  const chosen=id=>view.unit===id||view.units.includes(id);
+  function pickUnit(event,id,reveal=false){
+    if(!(event.ctrlKey||event.metaKey)||!byId(id)?.railId)return select(id,-1,reveal);
+    const same=view.unit&&byId(view.unit)?.railId===byId(id).railId;
+    const ids=same?(view.units.length?view.units:[view.unit]):[];
+    const units=ids.includes(id)?ids.filter(i=>i!==id):[...ids,id];
+    select(units.at(-1)||null,-1,reveal,units);
+  }
+  function select(unit,index=-1,reveal=false,units=null){
     clear();
+    if(units?.length>1)view.units=units;
     view.unit=unit;
     view.wire=index;
     if(index>=0){
       view.wires=true;
       view.filter="";
     }
-    root.dataset.pane=unit||index>=0?"inspect":"";
+    root.dataset.pane=units?reveal?"side":"":unit||index>=0?"inspect":"";
     renderTools();
     draw();
     inspector();
     right.scrollTop=0;
-    for(const node of left.querySelectorAll("[data-ref]"))node.classList.toggle("is-on",node.dataset.ref===(unit?"u"+unit:"w"+index));
+    for(const node of left.querySelectorAll("[data-ref]"))node.classList.toggle("is-on",node.dataset.ref.startsWith("u")?chosen(node.dataset.ref.slice(1)):node.dataset.ref==="w"+index);
     if(reveal&&scene){
       const target=scene.svg.querySelector(unit?'[data-unit="'+unit+'"]':'[data-wire="'+index+'"]');
       target?.scrollIntoView({block:"nearest",inline:"nearest"});
@@ -138,6 +149,7 @@ function mountCabinets(host,api){
     draft=current?cabinetRead(project,boardId):null;
     const canEdit=editable&&design();
     if(!draft||view.unit&&!byId(view.unit)||view.wire>=wires().length)clear();
+    if(view.units.some(id=>!byId(id)||byId(id).railId!==byId(view.unit)?.railId))view.units=[];
     if(view.filter&&!wires().some(wire=>filterOf(wire.signal)===view.filter))view.filter="";
     if(!canEdit&&tab==="catalog")tab="list";
     if(!draft?.items.length&&tab==="list"&&canEdit)tab="catalog";
@@ -161,6 +173,10 @@ function mountCabinets(host,api){
           cabAutoDialog(initial,draft,next=>save(next,-1,null,initial));
         },"ui-btn--primary"),cabButton(w.connect,()=>wireDialog()));
         if(kind==="power")head.append(cabButton(w.combs,combDialog));
+        if(draft.items.length)head.append(cabButton(w.optimize,()=>{
+          const initial=project;
+          cabOptimizeDialog(draft,next=>save(next,-1,null,initial));
+        }));
       }
       const small=cabBox("compact");
       for(const [id,title] of tabNames())if(id!=="catalog"||canEdit)small.append(cabButton(title,()=>showTab(id)));
@@ -313,7 +329,7 @@ function mountCabinets(host,api){
           if(!rows.length)continue;
           list.append(cabHeading(rail?.label||(rows.every(i=>cabinetProduct(i.device.code).style==="clamp")?w.onWire:w.unmounted)));
           for(const item of rows.sort((a,b)=>(a.startModule??a.positionMm)-(b.startModule??b.positionMm))){
-            const row=cabButton("",()=>select(item.unitId,-1,true),"cab-row"+(view.unit===item.unitId?" is-on":""),item.title);
+            const row=cabButton("",event=>pickUnit(event,item.unitId,true),"cab-row"+(chosen(item.unitId)?" is-on":""),item.title+" · "+w.multiHint);
             row.dataset.ref="u"+item.unitId;
             const label=project.routingLines?.find(l=>l.id===item.device.lineId)?.label||item.title;
             row.append(uiEl("b",{text:item.device.tag}),uiEl("span",{text:label.replace(item.device.tag+" · ","")}));
@@ -350,10 +366,15 @@ function mountCabinets(host,api){
   function inspector(){
     right.replaceChildren();
     const item=byId(view.unit),wire=wires()[view.wire];
-    const heading=cabBox("title",cabHeading(item?item.device.tag:wire?w.wire+" · "+wire.signal:w.body),
+    const heading=cabBox("title",cabHeading(view.units.length?w.multi+" · "+view.units.length:item?item.device.tag:wire?w.wire+" · "+wire.signal:w.body),
       cabButton("×",()=>select(null),item||wire?"":"cab-hide",w.close));
     right.append(heading);
-    if(item)deviceCard(item);
+    if(view.units.length){
+      right.append(cabParagraph(w.multiHint));
+      const items=view.units.map(byId).sort((a,b)=>(a.startModule??a.positionMm)-(b.startModule??b.positionMm));
+      for(const i of items)right.append(cabButton(i.device.tag+" · "+i.title.replace(i.device.tag+" · ",""),event=>pickUnit(event,i.unitId,true),"cab-row"));
+      if(editable&&design())right.append(cabButton(w.remove,()=>removeDevice(item,project),"ui-btn--danger"));
+    }else if(item)deviceCard(item);
     else if(wire)wireCard(wire);
     else overview();
   }
@@ -414,12 +435,14 @@ function mountCabinets(host,api){
   }
   async function removeDevice(item,initial){
     if(!item||!editable||!design()||!canvasEditAllowed(api.getState()))return;
-    if(!await uiConfirm({title:w.remove+" · "+item.device.tag,message:w.removeHint,confirmLabel:w.remove,cancelLabel:w.cancel}))return;
+    const ids=view.units.length?view.units:[item.unitId];
+    const tags=ids.map(titleOf).join(", ");
+    if(!await uiConfirm({title:w.remove+" · "+(ids.length>1?ids.length:tags),message:ids.length>1?tags+" — "+w.removeMany:w.removeHint,confirmLabel:w.remove,cancelLabel:w.cancel}))return;
     if(initial!==project||api.getState().screen!=="boards"||draft?.board.id!==item.boardId)return;
     const next=structuredClone(draft);
-    next.items=next.items.filter(i=>i.unitId!==item.unitId);
-    for(const wire of next.board.design.wires)if(wire.clampId===item.unitId)delete wire.clampId;
-    next.board.design.wires=next.board.design.wires.filter(r=>r.from!==item.unitId&&r.to!==item.unitId);
+    next.items=next.items.filter(i=>!ids.includes(i.unitId));
+    for(const wire of next.board.design.wires)if(ids.includes(wire.clampId))delete wire.clampId;
+    next.board.design.wires=next.board.design.wires.filter(r=>!ids.includes(r.from)&&!ids.includes(r.to));
     commitNow(next);
   }
   function deviceCard(item){
@@ -629,6 +652,18 @@ function mountCabinets(host,api){
     drag?.face?.remove();
     drag=null;
   }
+  // macOS may replace a primary Ctrl-click with contextmenu at mouse-down.
+  // Wait for release on the drawing so a drag still uses the original set.
+  root.addEventListener("contextmenu",event=>{
+    if(!event.ctrlKey||event.button!==0)return;
+    const row=event.target.closest('.cab-side [data-ref^="u"]');
+    const unit=event.target.closest("[data-unit]")?.dataset.unit;
+    if(!unit&&!row)return;
+    event.preventDefault();
+    if(row)pickUnit(event,row.dataset.ref.slice(1),true);
+    else if(drag)drag.ctrlClick=event;
+    else if(!hand)pickUnit(event,unit);
+  });
   scroll.addEventListener("pointerdown",event=>{
     if(!draft||!scene||![0,1].includes(event.button))return;
     if(event.target===scroll&&(event.offsetX>=scroll.clientWidth||event.offsetY>=scroll.clientHeight))return;
@@ -655,29 +690,33 @@ function mountCabinets(host,api){
       return;
     }
     const pt=point(event);
-    const offset=item.startModule!=null?scene.locate(pt.x,pt.y).x-item.startModule:0;
+    const origin=draft.rails.find(r=>r.id===item.railId);
+    const offset=scene.locate(pt.x,pt.y).x-cabinetPosition(item,origin).x;
     drag={unit,offset,initial:project,x:event.clientX,y:event.clientY,id:event.pointerId};
   });
   function previewMove(event){
     const p=point(event),{rail,x}=scene.locate(p.x,p.y);
     const start=x-drag.offset;
-    const next={...draft,items:draft.items.map(item=>({...item}))};
-    const item=next.items.find(i=>i.unitId===drag.unit);
-    const together=event.shiftKey&&item.device.group;
-    const members=together?[item,...next.items.filter(i=>i!==item&&i.device.group===item.device.group)]:[item];
-    const valid=!!rail&&cabinetMove(next,item,rail,start,!!together);
-    const key=[rail?.id,start,!!together,valid].join("/");
+    const item=byId(drag.unit);
+    const together=!!(event.shiftKey&&item.device.group);
+    const key=[rail?.id,start,together].join("/");
     if(drag.key!==key){
       drag.face?.remove();
-      drag.face=scene.preview(members,rail,start,valid);
+      drag.units=!together&&view.units.includes(drag.unit)?view.units:[];
+      drag.plan=cabinetDrop(draft,item,rail,start,drag.units,together,x);
+      drag.face=scene.preview(drag.plan);
       drag.key=key;
     }
+    const {moves,swap,next}=drag.plan;
     const bounds=stage.getBoundingClientRect();
-    drag.ghost.textContent=valid?rail.label+" · "+(start+1):w.conflict;
-    drag.ghost.classList.toggle("cab-blocked",!valid);
+    const first=Math.min(...moves.filter(m=>!m.back).map(m=>m.x));
+    const at=rail?.capacityModules?first+1:Math.round(first*(rail?.modulePitchMm||18))+" "+w.mm;
+    const label=swap?w.swap+" ↔ "+moves.filter(m=>m.back).map(m=>m.item.device.tag).join(", ")+" · ":"";
+    drag.ghost.textContent=next?label+rail.label+" · "+at:w.conflict;
+    drag.ghost.classList.toggle("cab-blocked",!next);
     drag.ghost.style.left=Math.max(0,Math.min(event.clientX-bounds.left+14,bounds.width-drag.ghost.offsetWidth))+"px";
     drag.ghost.style.top=Math.max(0,Math.min(event.clientY-bounds.top-drag.ghost.offsetHeight-23,bounds.height-drag.ghost.offsetHeight))+"px";
-    return valid?next:null;
+    return next;
   }
   scroll.addEventListener("pointermove",event=>{
     if(touches.has(event.pointerId)){
@@ -695,6 +734,7 @@ function mountCabinets(host,api){
     if(!drag||drag.id!==event.pointerId||!(event.buttons&1))return;
     if(!drag.active&&Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<5)return;
     if(!drag.active){
+      tell("");
       drag.active=suppress=true;
       scroll.setPointerCapture(event.pointerId);
       drag.ghost=uiEl("div",{class:"cab-ghost"});
@@ -712,19 +752,28 @@ function mountCabinets(host,api){
       return;
     }
     if(!drag||drag.id!==event.pointerId)return;
-    const {unit,initial,active}=drag;
+    const {unit,initial,active,ctrlClick}=drag;
     const next=active&&initial===project?previewMove(event):null;
+    const units=drag.units;
     drop();
-    if(!active||project!==initial)return;
-    if(next)commitNow(next,-1,unit);
-    else tell(w.conflict);
+    if(project!==initial)return;
+    if(!active){
+      if(ctrlClick){suppress=true;pickUnit(ctrlClick,unit);}
+      return;
+    }
+    if(!next)return tell(w.conflict);
+    if(!next.items.some((i,k)=>i.railId!==draft.items[k].railId||i.startModule!==draft.items[k].startModule||i.positionMm!==draft.items[k].positionMm))return;
+    const prior=cabinetCombs(draft).invalid.length;
+    const status=save(next,-1,unit,initial,units);
+    if(status!==true)tell(status);
+    else if(cabinetCombs(next).invalid.length>prior)tell(w.combLost);
   });
   function pick(event){
     if(!draft)return;
     const target=event.target.closest("[data-unit],[data-wire]");
-    if(target?.dataset.unit)select(target.dataset.unit);
+    if(target?.dataset.unit)pickUnit(event,target.dataset.unit);
     else if(target?.dataset.wire)select(null,Number(target.dataset.wire));
-    else if(event.target.closest("svg"))select(null);
+    else select(null);
   }
   scroll.addEventListener("click",event=>{
     if(suppress&&event.detail){suppress=false;return;}
@@ -737,8 +786,9 @@ function mountCabinets(host,api){
     if(event.defaultPrevented||!draft||api.getState().screen!=="boards"||uiDialogDepth()||event.isComposing)return;
     if(event.target.isContentEditable||event.target.closest?.("input,textarea,select,[role=textbox]"))return;
     if(event.key==="Escape"){
+      const moving=drag?.active;
       reset();
-      select(null);
+      if(!moving)select(null);
       event.stopPropagation();
       return;
     }
