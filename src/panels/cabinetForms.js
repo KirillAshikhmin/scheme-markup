@@ -212,11 +212,11 @@ export function cabCombDialog(source,commit){
     };
   });
 }
-export function cabWireDialog(project,source,unit,index,commit){
+export function cabWireDialog(project,source,unit,index,commit,seed){
   const w=cabForms,draft=structuredClone(source);
-  const wires=draft.board.design.wires,existing=wires[index];
+  const wires=draft.board.design.wires,existing=wires[index]||seed;
   const choices=[["",w.external],...draft.items.map(i=>[i.unitId,i.device.tag+" · "+i.title])];
-  cabForm(existing?w.change:w.connect,form=>{
+  cabForm(index>=0?w.change:w.connect,form=>{
     const ports=cabinetConnections(draft).data;
     function pinSelect(control,field){
       const choice=cabField(form,w.pinChoice,field,"",[["",w.pinAuto]]);
@@ -237,7 +237,8 @@ export function cabWireDialog(project,source,unit,index,commit){
     const toPin=pinSelect(to,"toPin");
     const end=cabField(form,w.address,"end",existing?.end);
     const signals=[...new Set([...cabinetSignals,existing?.signal].filter(Boolean))];
-    const signal=cabField(form,w.signal,"signal",existing?.signal||(draft.board.design.kind==="low"?"A":"L1"),{list:"cab-signals",required:""});
+    const signal=cabField(form,w.signal,"signal",seed?"":existing?.signal||(draft.board.design.kind==="low"?"A":"L1"),{list:"cab-signals",required:""});
+    if(seed)signal.placeholder=w.pinTarget;
     form.append(uiEl("datalist",{attrs:{id:"cab-signals"}},signals.filter(s=>!/^L[123]$/.test(s)||Number(s[1])<=draft.board.design.phases).map(value=>uiEl("option",{value}))));
     const route=cabField(form,w.routing,"route",existing?.route||"",[["",w.routesDefault],...Object.entries(w.routes)]);
     const edge=cabField(form,w.edge,"edge",existing?.edge||"",[["",w.routesDefault],...Object.entries(w.edges)]);
@@ -256,7 +257,7 @@ export function cabWireDialog(project,source,unit,index,commit){
       const canonical=signals.find(s=>s.toLowerCase()===signal.value.toLowerCase());
       if(canonical)signal.value=canonical;
       const cableId=cable.value||null;
-      const lineId=existing&&cableId===(existing.cableId||null)?existing.lineId:project.routingCables?.find(c=>c.id===cableId)?.roles?.[0]?.lineId||null;
+      const lineId=existing&&cableId===(existing.cableId||null)?existing.lineId??null:project.routingCables?.find(c=>c.id===cableId)?.roles?.[0]?.lineId||null;
       const wire={from:from.value||null,to:to.value||null,start:start.value.trim()||(!from.value?"":signal.value),end:end.value.trim()||(!to.value?"":signal.value),signal:signal.value,type:type.value,section:section.value,label:label.value,route:route.value,cableId,lineId,auto:false};
       if((!wire.from||!wire.to)&&edge.value)wire.edge=edge.value;
       if(existing?.clampId)wire.clampId=existing.clampId;
@@ -270,9 +271,9 @@ export function cabWireDialog(project,source,unit,index,commit){
         if(wire.edge)other.edge=wire.edge;
         else delete other.edge;
       }
-      if(existing)wires[index]=wire;
+      if(index>=0)wires[index]=wire;
       else wires.push(wire);
-      return commit(draft,existing?index:wires.length-1);
+      return commit(draft,index>=0?index:wires.length-1);
     };
   });
 }

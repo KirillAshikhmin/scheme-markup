@@ -81,6 +81,7 @@
 .cab-facade {display:block;margin:auto;user-select:none;}
 .cab-world .cab-facade {margin:0;}
 .cab-facade [data-unit],.cab-facade [data-wire] {cursor:pointer;}
+.cab-world .cab-facade.cab-pin,.cab-world .cab-facade.cab-pin * {cursor:crosshair;}
 .cab-world .cab-facade [data-comb],.cab-world .cab-facade [data-comb] [data-wire] {cursor:grab;}
 .cab-facade [data-unit]:is(:hover,:focus-visible) {filter:drop-shadow(0 0 4px #05539e);opacity:1;}
 .cab-facade [data-wire]:is(:hover,:focus-visible) {filter:drop-shadow(0 1px 2px #092548);opacity:1;}

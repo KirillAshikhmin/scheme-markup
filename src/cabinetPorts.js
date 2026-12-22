@@ -1,8 +1,10 @@
+import {strings} from "./strings.js";
 import {cabinetCombs} from "./cabinetCombs.js";
 import {cabinetProduct} from "./cabinetCatalog.js";
 
 // Rows are read from the front, from left to right. A dot leaves the
 // manufacturer's empty position. It is never a landing point.
+export const cabTwistedWire=strings.cabinet.wireTypes[5];
 const cabRtu="V+ GND A B";
 const cabInputs=" IN0 iGND IN1 iGND IN2 iGND IN3 iGND";
 const cabSix=" IN0 IN1 IN2 IN3 IN4 IN5 IN6 iGND";
@@ -218,12 +220,18 @@ export function cabinetConnections(draft){
 export function cabinetPairs(draft,connections=cabinetConnections(draft)){
   const groups=new Map();
   const bundles=new Map();
+  function bank(id,pin){
+    if(!pin)return 0;
+    const channel=pin.name.match(/^(?:A|B|GND|V\+)(\d+)$/i);
+    if(channel)return Number(channel[1]);
+    return connections.data.get(id).ports.filter(p=>p.side===pin.side&&p.name===pin.name&&p.index<=pin.index).length;
+  }
   const design=draft.board.design;
   for(const w of design?.wires||[]){
     if(!["A","B","DC","+24V","+12V","GND"].includes(w.signal))continue;
     const {from,to}=connections.assignments.get(w);
     if(w.from&&!from||w.to&&!to||(!w.from||!w.to)&&!w.cableId)continue;
-    const key=JSON.stringify([w.from,w.to,w.cableId,w.route||design.route,from?.side,to?.side]);
+    const key=JSON.stringify([w.from,w.to,w.cableId,w.route||design.route,from?.side,to?.side,bank(w.from,from),bank(w.to,to)]);
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(w);
   }
@@ -234,8 +242,10 @@ export function cabinetPairs(draft,connections=cabinetConnections(draft)){
     };
     const a=single(["A"]),b=single(["B"]),dc=single(["+24V","+12V","DC"]);
     const gnd=single(["GND"]);
-    if(!a||!b)continue;
-    const group=dc&&gnd?[a,b,dc,gnd]:[a,b];
+    const power=dc&&gnd;
+    const group=a&&b?(power?[a,b,dc,gnd]:[a,b]):
+      power&&dc.type===cabTwistedWire&&dc.type===gnd.type?[dc,gnd]:[];
+    if(!group.length)continue;
     for(const wire of group)bundles.set(wire,group);
   }
   return bundles;

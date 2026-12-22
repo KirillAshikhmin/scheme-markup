@@ -7,6 +7,7 @@ import {cabinetCatalog,cabinetProduct} from "../cabinetCatalog.js";
 import {cabinetRead,cabinetSummary,cabinetAdd,cabinetMove,cabinetDrop,cabinetCombDrop,cabinetPosition,cabinetWireIssue} from "../cabinet.js";
 import {routingPathOnly} from "../routing/model.js";
 import {cabinetProjectLines,cabinetCableData,cabinetClamp,cabinetConnectSpd,cabinetSpdStatus} from "../cabinetWires.js";
+import {cabinetLink} from "../cabinetLink.js";
 import {cabinetDrawing,cabinetColor} from "./cabinetDrawing.js";
 import {uiEl,uiConfirm,uiDialogDepth} from "./ui.js";
 import {equipmentUiInput,equipmentUiSelect,equipmentUiIssues} from "./equipmentForm.js";
@@ -15,7 +16,7 @@ import {cabButton,cabField,cabNumber,cabCheck,cabSettings,cabAutoDialog,cabWireD
 
 import {cabOrderDialog} from "./cabinetOrder.js";
 import {cabCombDialog,cabOptimizeDialog} from "./cabinetForms.js";
-import {cabinetPairs,cabinetConnections,cabinetPinRows,cabinetPinTemplate} from "../cabinetPorts.js";
+import {cabTwistedWire,cabinetPairs,cabinetConnections,cabinetPinRows,cabinetPinTemplate} from "../cabinetPorts.js";
 import {cabinetCombs} from "../cabinetCombs.js";
 
 const cabUi=strings.cabinet;
@@ -92,9 +93,9 @@ function mountCabinets(host,api){
     const initial=project;
     cabCombDialog(draft,next=>save(next,-1,null,initial));
   }
-  function wireDialog(index=-1){
+  function wireDialog(index=-1,seed){
     const initial=project;
-    cabWireDialog(project,draft,view.unit,index,(next,i)=>save(next,i,null,initial));
+    cabWireDialog(project,draft,view.unit,index,(next,i)=>save(next,i,null,initial),seed);
   }
   const chosen=id=>view.unit===id||view.units.includes(id);
   function pickUnit(event,id,reveal=false){
@@ -173,7 +174,7 @@ function mountCabinets(host,api){
         head.append(cabButton(w.automate,()=>{
           const initial=project;
           cabAutoDialog(initial,draft,next=>save(next,-1,null,initial));
-        },"ui-btn--primary"),cabButton(w.connect,()=>wireDialog()));
+        },"ui-btn--primary"),cabButton(w.connect,()=>wireDialog(),"",w.pinDrag));
         if(kind==="power")head.append(cabButton(w.combs,combDialog));
         if(draft.items.length)head.append(cabButton(w.optimize,()=>{
           const initial=project;
@@ -212,7 +213,7 @@ function mountCabinets(host,api){
         renderTools();draw();inspector();
       });
     }
-    if(wires().some(wire=>wire.signal==="A"))cabCheck(tools,w.pairs,view.pairs,value=>{
+    if(wires().some(wire=>wire.signal==="A"||wire.type===cabTwistedWire))cabCheck(tools,w.pairs,view.pairs,value=>{
       view.pairs=value;view.wires=true;view.filter="";renderTools();draw();inspector();
     });
     if(wires().length)tools.append(cabSelect("filter",w.signal,[["",w.viewAll],...[...new Set(wires().map(r=>filterOf(r.signal)))].sort().map(v=>[v,v])],view.filter,v=>{
@@ -531,7 +532,7 @@ function mountCabinets(host,api){
       const off=["main","breaker","rcbo","rcd","master"].includes(p.style)?cabCheck(form,w.off,Boolean(device.off)):null;
       const fixed=clamp?null:cabCheck(form,w.pin,device.pin||false);
       const together=clamp?null:cabCheck(form,w.moveGroup,false);
-      const actions=cabBox("actions",cabButton(w.save,()=>form.requestSubmit(),"ui-btn--primary"),cabButton(w.connect,()=>wireDialog()));
+      const actions=cabBox("actions",cabButton(w.save,()=>form.requestSubmit(),"ui-btn--primary"),cabButton(w.connect,()=>wireDialog(),"",w.pinDrag));
       form.append(actions);
       form.addEventListener("submit",event=>{
         event.preventDefault();
@@ -620,10 +621,11 @@ function mountCabinets(host,api){
     const resolved=cabinetConnections(draft),{assignments,uses}=resolved;
     const bundle=cabinetPairs(draft,resolved).get(wire);
     if(bundle){
-      right.append(cabHeading("Modbus RTU · RS-485"));
-      cabFact(right,w.sheath,bundle.length===4?"A/B + "+bundle[2].signal+"/GND":"A/B");
+      const data=bundle[0].signal==="A";
+      right.append(cabHeading(data?"Modbus RTU · RS-485":w.purchaseData));
+      cabFact(right,w.sheath,bundle.length===4?"A/B + "+bundle[2].signal+"/GND":data?"A/B":bundle[0].signal+"/GND");
       for(const other of bundle)if(wire!==other)right.append(wireButton(other,wires().indexOf(other)));
-      right.append(cabParagraph(w.busCaution));
+      if(data)right.append(cabParagraph(w.busCaution));
     }
     for(const [id,pin,label,key] of [[wire.from,wire.start,w.source,"from"],[wire.to,wire.end,w.target,"to"]]){
       const item=byId(id);
@@ -684,6 +686,7 @@ function mountCabinets(host,api){
     scroll.classList.remove("cab-panning");
   }
   function drop(){
+    scene?.highlight(null);
     drag?.ghost?.remove();
     drag?.face?.remove();
     drag=null;
@@ -717,6 +720,13 @@ function mountCabinets(host,api){
         return;
       }
     }
+    const pt=point(event);
+    const pin=!hand&&event.button===0&&!event.ctrlKey&&!event.metaKey&&design()&&editable&&scene.contact(pt);
+    if(pin){
+      scene.highlight(null);
+      drag={pin,unit:pin.unitId,initial:project,x:event.clientX,y:event.clientY,id:event.pointerId};
+      return;
+    }
     const bar=event.target.closest("[data-comb]");
     const comb=bar&&scene.comb(Number(bar.dataset.wire));
     const unit=comb?.items[0].unitId||event.target.closest("[data-unit]")?.dataset.unit;
@@ -727,13 +737,26 @@ function mountCabinets(host,api){
       nav.dragStart(p,{touch});
       return;
     }
-    const pt=point(event);
     const origin=draft.rails.find(r=>r.id===item.railId);
     const offset=scene.locate(pt.x,pt.y).x-cabinetPosition(item,origin).x;
     drag={unit,offset,bar,comb,initial:project,x:event.clientX,y:event.clientY,id:event.pointerId};
   });
+  function previewLead(event,p){
+    const start=drag.pin,target=scene.contact(p,true);
+    const plan=target?cabinetLink(draft,start,target,event.shiftKey,scene.connections):null;
+    drag.face?.remove();
+    drag.face=scene.lead(start,target||p,plan);
+    const describe=t=>titleOf(t.unitId)+" "+t.pin.key;
+    const hint=!plan?w.pinDrag:plan.error?plan.error==="incompatible"?w.pinBlocked:w[plan.error]:
+      plan.manual?w.pinTarget:plan.extra.map(wire=>wire.signal).join(" / ")+" · "+plan.extra[0].type;
+    drag.ghost.textContent=describe(start)+(target?" → "+describe(target):"")+" · "+hint;
+    positionGhost(event,!!plan?.error);
+    return plan;
+  }
   function previewMove(event){
-    const p=point(event),{rail,x}=scene.locate(p.x,p.y);
+    const p=point(event);
+    if(drag.pin)return previewLead(event,p);
+    const {rail,x}=scene.locate(p.x,p.y);
     const start=x-drag.offset;
     const item=byId(drag.unit);
     const together=!!(!drag.comb&&event.shiftKey&&item.device.group);
@@ -747,17 +770,24 @@ function mountCabinets(host,api){
       drag.key=key;
     }
     const {moves,swap,next}=drag.plan;
-    const bounds=stage.getBoundingClientRect();
     const first=Math.min(...moves.filter(m=>!m.back).map(m=>m.x));
     const at=rail?.capacityModules?first+1:Math.round(first*(rail?.modulePitchMm||18))+" "+w.mm;
     const label=next&&swap?w.swap+" ↔ "+moves.filter(m=>m.back).map(m=>m.item.device.tag).join(", ")+" · ":"";
     drag.ghost.textContent=next?label+rail.label+" · "+at:w.conflict;
-    drag.ghost.classList.toggle("cab-blocked",!next);
-    drag.ghost.style.left=Math.max(0,Math.min(event.clientX-bounds.left+14,bounds.width-drag.ghost.offsetWidth))+"px";
-    drag.ghost.style.top=Math.max(0,Math.min(event.clientY-bounds.top-drag.ghost.offsetHeight-23,bounds.height-drag.ghost.offsetHeight))+"px";
+    positionGhost(event,!next);
     return next;
   }
+  function positionGhost(event,blocked){
+    const bounds=stage.getBoundingClientRect();
+    drag.ghost.classList.toggle("cab-blocked",blocked);
+    drag.ghost.style.left=Math.max(0,Math.min(event.clientX-bounds.left+14,bounds.width-drag.ghost.offsetWidth))+"px";
+    drag.ghost.style.top=Math.max(0,Math.min(event.clientY-bounds.top-drag.ghost.offsetHeight-23,bounds.height-drag.ghost.offsetHeight))+"px";
+  }
+  scroll.addEventListener("pointerleave",()=>scene?.highlight(null));
   scroll.addEventListener("pointermove",event=>{
+    if(!drag&&!event.buttons&&scene&&draft&&editable&&design()){
+      scene.highlight(!hand&&scene.contact(point(event)));
+    }
     if(touches.has(event.pointerId)){
       touches.set(event.pointerId,local(event));
       if(nav.pinchMove(touches.values()))return;
@@ -791,13 +821,23 @@ function mountCabinets(host,api){
       return;
     }
     if(!drag||drag.id!==event.pointerId)return;
-    const {unit,initial,active,ctrlClick}=drag;
+    const {unit,initial,active,ctrlClick,pin}=drag;
     const next=active&&initial===project?previewMove(event):null;
     const units=drag.units;
     drop();
     if(project!==initial)return;
     if(!active){
       if(ctrlClick){suppress=true;pickUnit(ctrlClick,unit);}
+      return;
+    }
+    if(pin){
+      if(!next)return;
+      if(next.error)return tell(next.error==="incompatible"?w.pinBlocked:w[next.error]);
+      if(next.manual)return wireDialog(-1,next.manual);
+      const copy=structuredClone(draft);
+      copy.board.design.wires.push(...next.extra);
+      right.scrollTop=0;
+      commitNow(copy,wires().length,null,initial);
       return;
     }
     if(!next)return tell(w.conflict);

@@ -283,7 +283,7 @@ function cabStroke(g,d,stroke,size,options={}){
 function cabDrawBus(parent,group,ctx){
   const {wires,index,active,dim,on}=ctx;
   const twin=group.length===4;
-  const title="RS-485 · "+group.map(w=>w.signal).join(" / ");
+  const title=(group[0].signal==="A"?"RS-485 · ":"")+group.map(w=>w.signal).join(" / ");
   const bus=cabSvg(parent,"g",{"data-bus":group.length,opacity:dim&&!on ? .16 : 1});
   cabAction(bus,"wire",index,title);
   const {a,b,pts}=cabBusPath(group,ctx);
@@ -300,7 +300,7 @@ function cabDrawBus(parent,group,ctx){
     const y0=y+sign*4,turns=Math.abs(joint[1]-y0)>20?3:2;
     const step=(joint[1]-y0)/turns;
     for(let i=0;i<group.length;i+=2){
-      const pair=cabSvg(bus,"g",{"data-pair":i===0?"AB":"DC"});
+      const pair=cabSvg(bus,"g",{"data-pair":group[i].signal==="A"?"AB":"DC"});
       const side=twin?(i?-1:1)*order:0;
       const direction=pins[i][0]<pins[i+1][0]?1:-1;
       const origin=(pins[i][0]+pins[i+1][0])/2;
@@ -308,7 +308,7 @@ function cabDrawBus(parent,group,ctx){
       const x1=center+side*3.1;
       const path=(j,d,g)=>{
         const w=group[i+j],lit=active===w;
-        const color=[cabinetColors.A,cabinetColors.B,"#ee616a","#b9c9d4"][i+j];
+        const color=group[i].signal==="A"?cabinetColor(w.signal):j?"#b9c9d4":"#ee616a";
         const width=gauge(w)+(lit ? .8 : 0);
         cabStroke(g,d,lit?"#1761bf":"#384452",width+(lit?1.5:.75));
         cabStroke(g,d,color,width);
@@ -417,7 +417,7 @@ export function cabinetDrawing(draft,view,project={}){
     pairs.get(w)?.includes(active)||lit(links.get(w))||chosen(w.from)||chosen(w.to)||
     active&&w.cableId&&w.cableId===active.cableId);
   const matches=w=>!view.filter||w.signal===view.filter||view.filter==="RS-485"&&
-    (w.signal==="A"||w.signal==="B"||busLines.has(w));
+    (w.signal==="A"||w.signal==="B"||busLines.get(w)?.[0].signal==="A");
   const dim=Boolean(selected||active);
   const visible=wires.map((w,index)=>({w,index})).filter(({w})=>matches(w)&&view.wires);
   const edges=cabinetEdges(design,width),outputs=new Map();
@@ -602,7 +602,69 @@ export function cabinetDrawing(draft,view,project={}){
     }
     return ghost;
   }
-  return {svg,width,height,preview,comb:index=>links.get(wires[index]),locate(x,y){
+  // Geometry is shared with the terminations. Existing leads and comb
+  // overlays must not steal a drag started on the screw below them.
+  const contacts=[];
+  for(const [unitId,{ports,item}] of data){
+    const slot=slots.get(unitId);
+    if(!slot)continue;
+    for(const pin of ports){
+      const x=slot.x+pin.x*slot.w,y=slot.y+cabPinY(slot,pin);
+      const r=Math.min(10,slot.w*pin.pitch*.49);
+      contacts.push({unitId,pin,x,y,r});
+      if(slot.bus&&view.devices){
+        const pass=item.device.code==="passNP";
+        contacts.push({unitId,pin,x:pass?x+slot.w*pin.pitch*.26:x,y:pass?y:slot.y+8,r:Math.min(r,7)});
+      }
+    }
+  }
+  function contact(point,snap=false){
+    let best,distance=Infinity;
+    for(const p of contacts){
+      const d=Math.hypot(p.x-point.x,p.y-point.y);
+      if(d<distance&&d<=p.r+(snap?7:1)){best=p;distance=d;}
+    }
+    return best;
+  }
+  function mark(g,p,color){
+    const ring=cabDot(g,p.x,p.y,p.r+1,"none",color);
+    ring.setAttribute("stroke-width",3);
+    ring.setAttribute("vector-effect","non-scaling-stroke");
+  }
+  const hover=cabSvg(svg,"g",{"pointer-events":"none"});
+  let last;
+  function highlight(pin){
+    if(last===pin)return;
+    last=pin;
+    hover.replaceChildren();
+    if(pin)mark(hover,pin,"#14b865");
+    svg.classList.toggle("cab-pin",!!pin);
+  }
+  function lead(start,end,plan){
+    const g=cabSvg(svg,"g",{"pointer-events":"none","data-preview":"link"});
+    const color=plan?.error?"#db2845":plan?.manual?"#d47d12":"#11a15b";
+    const draw=(pts,signal)=>{
+      const d=cabPath(pts);
+      cabStroke(g,d,"#203044",8);
+      cabStroke(g,d,signal?cabinetColor(signal):color,5,{"stroke-dasharray":"10 4"});
+    };
+    if(plan?.extra){
+      plan.extra.forEach((w,i)=>{
+        const find=key=>data.get(w[key]).ports.find(p=>p.key===w[key+"Pin"]);
+        const from=find("from"),to=find("to");
+        const {pts}=cabinetPathPoints({a:slots.get(w.from),b:slots.get(w.to),w,route:design.route,
+          index:wires.length+i,width,height,from,to,rows:rails.length});
+        draw(pts,w.signal);
+        for(const pin of [from,to])mark(g,contacts.find(p=>p.pin===pin),color);
+      });
+    }else{
+      draw([[start.x,start.y],[end.x,end.y]]);
+      mark(g,start,"#11a15b");
+      if(end.pin)mark(g,end,color);
+    }
+    return g;
+  }
+  return {svg,width,height,preview,connections,contact,highlight,lead,comb:index=>links.get(wires[index]),locate(x,y){
     const row=tops.findIndex((t,i)=>y>=t-42&&y<t+(rails[i].busMount?62:232));
     return {rail:rails[row],x:Math.floor((x-cabLeft)/cabPitch)};
   }};

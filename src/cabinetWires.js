@@ -343,6 +343,19 @@ export function cabinetGenerate(project,draft){
   if(design.kind==="power")cabinetSupply(draft,link);
   const busEnds=cabinetAutomation(draft,link);
   cabinetProjectWires(project,draft,link,busEnds);
+  // A hand-drawn conductor already on those screws takes precedence
+  // over the same inferred link, even when drawn in reverse.
+  const fixed=design.wires.filter(w=>!w.auto&&!w.cableId&&w.fromPin&&w.toPin);
+  if(fixed.length){
+    const generated=design.wires.filter(w=>w.auto);
+    const {assignments}=cabinetConnections({...draft,board:{design:{wires:generated}}});
+    design.wires=design.wires.filter(w=>{
+      if(!w.auto||w.cableId||!w.from||!w.to)return true;
+      const {from,to}=assignments.get(w);
+      return !fixed.some(m=>m.from===w.from&&m.to===w.to&&m.fromPin===from?.key&&m.toPin===to?.key||
+        m.from===w.to&&m.to===w.from&&m.fromPin===to?.key&&m.toPin===from?.key);
+    });
+  }
   if(design.kind==="power")cabinetAutoClamps(draft,old);
   for(const item of draft.items)if(item.device.spdAuto)cabinetConnectSpd(draft,item);
   const edges=new Map(old.filter(w=>w.cableId&&w.edge).map(w=>[w.cableId,w.edge]));
