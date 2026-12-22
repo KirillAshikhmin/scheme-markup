@@ -18,6 +18,7 @@ function cabMap(codes,top,bottom=""){
 }
 cabMap("phaseBlock","L",cabSequence(8).split(" ").map(i=>i+":L").join(" "));
 cabMap("passNP","1.N 2.N 3.N 1.PE 2.PE 3.PE","1.N 2.N 3.N 1.PE 2.PE 3.PE");
+cabMap("split3","1:L 2:L 3:L 1:N 2:N 3:N 1:PE 2:PE 3:PE","L N PE");
 cabMap("Welrok D2W-63","1:L 3:N","2:L .");
 cabMap("WB-MAP6S","PE N L . 1− 1+ 2− 2+ 3− 3+",cabRtu+" . 6+ 6− 5+ 5− 4+ 4−");
 cabMap("WB-MAP3E",cabMains,cabRtu+" . 1+ 1− 2+ 2− 3+ 3−");
@@ -169,7 +170,7 @@ export function cabinetPinChoices(item,ports,wire,end){
   if(!found.length&&alias==="LAN")found=ports.filter(p=>p.name.startsWith("LAN"));
   if(!found.length&&wire.signal==="NO")found=match(end==="from"?"NO":"A1");
   if(!found.length&&item.device.code==="terminal")found=match(wire.signal);
-  const side=Number((end==="from")!==(item.device.code==="passNP"));
+  const side=Number((end==="from")!==["passNP","split3"].includes(item.device.code));
   const preferred=found.filter(p=>p.side===side);
   if(preferred.length)found=preferred;
   return found;

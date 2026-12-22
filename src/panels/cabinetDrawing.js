@@ -2,7 +2,7 @@ import {strings} from "../strings.js";
 import {cabinetSize,cabinetBlocked} from "../cabinet.js";
 import {cabinetProduct} from "../cabinetCatalog.js";
 
-import {cabinetCableData,cabinetWireWidth,cabinetSpdStatus} from "../cabinetWires.js";
+import {cabinetCableData,cabinetCableCaption,cabinetWireWidth,cabinetSpdStatus} from "../cabinetWires.js";
 import {cabinetCombs,cabinetCombPoles,cabinetCombTag} from "../cabinetCombs.js";
 
 import {cabinetConnections,cabinetPairs,cabinetPorts} from "../cabinetPorts.js";
@@ -49,7 +49,7 @@ function cabFacePorts(g,item,slot,ports,visible){
     if(!visible){cabDot(group,x,y,3.8,"#f9fafb","#718597");continue;}
     if(slot.bus){
       const size=Math.max(1,Math.min(6,step*.32));
-      const through=code==="passNP";
+      const through=code==="passNP"||code==="split3";
       if(!through)cabScrew(group,x,8,size*.85);
       else cabScrew(group,x+step*.26,y,size*.8);
       cabDot(group,x,y,size+1,"#eac98a","#815327");
@@ -118,12 +118,12 @@ function cabDeviceFace(g,item,w,bus,ports){
     return;
   }
   if(bus){
-    const split=product.code==="passNP";
+    const split=product.code==="passNP"||product.code==="split3";
     const columns=split?ports.filter(p=>p.side):[null];
     for(const pin of columns){
-      const pe=pin?pin.name.endsWith(".PE"):style==="earth";
+      const pe=pin?pin.name.endsWith("PE"):style==="earth";
       const size=pin?w*pin.pitch:w,x=pin?w*pin.x-size/2:0;
-      cabRect(g,x,0,size-1,40,pe?"#217850":"#2464a7",3,"#445364");
+      cabRect(g,x,0,size-1,40,pe?"#217850":pin?.name==="L"?"#914e2b":"#2464a7",3,"#445364");
       if(pe)cabRect(g,x+2,35,size-5,4,"#fadd33",1);
       cabRect(g,x+2,2,size-5,31,"url(#cab-brass)",2,"#87581c");
       if(pin)cabText(g,x+size*.28,23,pin.name,10,"#332410");
@@ -354,7 +354,12 @@ function cabDrawClamp(svg,anchor,view,selected){
 export function cabinetDrawing(draft,view,project={}){
   const {items,rails,board}=draft,design=board.design;
   const {width,height,tops,slots}=cabinetLayout(draft);
-  const svg=cabSvg(null,"svg",{viewBox:"0 0 "+width+" "+height,class:"cab-facade",xmlns:"http://www.w3.org/2000/svg"});
+  const edges=cabinetEdges(design,width),outputs=new Map();
+  // Keep the enclosure origin, wire lengths and hit coordinates unchanged.
+  const sides=new Set([...edges.values()].map(e=>e.top));
+  const margin=182;
+  const fullHeight=height+sides.size*margin;
+  const svg=cabSvg(null,"svg",{viewBox:[0,sides.has(true)?-margin:0,width,fullHeight].join(" "),class:"cab-facade",xmlns:"http://www.w3.org/2000/svg"});
   const defs=cabSvg(svg,"defs");
   for(const [id,palette] of Object.entries({brass:["#f6d291","#c28a3e","#ffdf98","#ac7129","#e1b45c"],metal:["#8a99a6","#fafbfd","#b0bcc6","#7a8997"],plastic:["#e3e5e3","#ffffff","#e5e8e6","#c0c6c9"],case:["#f8f9fa","#dfe5e8","#b8c2ca"]})){
     const gradient=cabSvg(defs,"linearGradient",{id:"cab-"+id,x2:0,y2:1});
@@ -425,10 +430,9 @@ export function cabinetDrawing(draft,view,project={}){
   const connected=new Set([...marked].flatMap(w=>[w?.from,w?.to]));
   const dim=Boolean(selected||active||marked.size||view.marked?.length);
   const visible=wires.map((w,index)=>({w,index})).filter(({w})=>matches(w)&&view.wires);
-  const edges=cabinetEdges(design,width),outputs=new Map();
   for(const {w,index} of visible){
     const edge=edges.get(w);
-    if(edge&&(w.from||w.cableId)&&!outputs.has(edge))outputs.set(edge,index);
+    if(edge&&(!outputs.has(edge)||w===active||marked.has(w)&&!related(wires[outputs.get(edge)])))outputs.set(edge,index);
   }
   const drawWire=({w,index})=>{
     const gauge=widths.get(w);
@@ -570,14 +574,24 @@ export function cabinetDrawing(draft,view,project={}){
   }
   // Numbered outgoing sleeves give even a dense harness a separate target
   // for every cable. Its card lists the individual cores.
+  const captions=new Map(),counts=new Map();
+  for(const [w,edge] of edges){
+    if(captions.has(edge))continue;
+    const text=cabinetCableCaption(project,w);
+    captions.set(edge,text);
+    counts.set(text,(counts.get(text)||0)+1);
+  }
   for(const [{key:label,edgeX:x,step,top},index] of outputs){
     const y=top?3:height-36;
     const w=wires[index],on=related(w);
-    const g=cabSvg(svg,"g");
-    cabAction(g,"wire",index,label+" · "+(w.label||w.end));
-    const size=Math.max(14,Math.min(step-1,36));
+    const title=captions.get(edges.get(w)),point=(w.from?w.end:w.start)?.split(" · ")[0];
+    const branch=counts.get(title)>1&&point&&!title.includes(point);
+    const caption=branch?(title.length+point.length>16?point+" · "+title:title+" · "+point):title;
+    const g=cabSvg(svg,"g",{"data-sleeve":label});
+    cabAction(g,"wire",index,[...new Set([w.cableId?label:"",caption,w.from?w.end:w.start].filter(Boolean))].join(" · "));
+    const size=Math.min(step*.96,36);
     cabRect(g,x-size/2,y,size,28,on?"#1761bf":"#f5f8fa",3,"#81919e");
-    const number=w.cableId||label.split(" ")[0];
+    const number=w.cableId||(w.from?label.split(" ")[0]:w.signal);
     const limit=step<22?24:size-1;
     const compact=String(number).length>3&&String(number).length<=6&&String(number).length*7>limit;
     const text=cabText(g,x,y+18,number,compact?10:11,on?"white":cabInk,compact?40:Math.max(23,size));
@@ -586,6 +600,19 @@ export function cabinetDrawing(draft,view,project={}){
       text.setAttribute("lengthAdjust","spacingAndGlyphs");
     }
     if(step<22)text.setAttribute("transform","rotate(-90 "+x+" "+(y+14)+")");
+    const stripe=on?"#1260bd":w.from?"#1b7c73":"#a35718";
+    const ink=on?"white":"#18283c";
+    const h=Math.min(23,step*.86),font=Math.min(15,h*.73);
+    const length=Math.min(178,Math.max(58,caption.length*font*.61+20));
+    const base=top?-10:height+10;
+    cabStroke(g,"M"+x+" "+(top?y:y+28)+"V"+base,stripe,2);
+    const tag=cabSvg(g,"g",{transform:"translate("+x+" "+base+") rotate(-65)"});
+    const left=top?0:-length;
+    cabRect(tag,left,-h/2,length,h,on?stripe:"#f8fafc",h*.17,stripe);
+    cabRect(tag,top?0:-5,-h/2,5,h,stripe,2);
+    const name=cabText(tag,left+length/2+(top?2:-2),font*.35,caption,font,ink,(length-12)*1.13);
+    name.setAttribute("textLength",Math.min(length-13,name.textContent.length*font*.595));
+    name.setAttribute("lengthAdjust","spacingAndGlyphs");
   }
   // Clone the actual faces. Strip interactive attributes so the preview
   // never becomes a second selection or a second hit target.
@@ -643,7 +670,7 @@ export function cabinetDrawing(draft,view,project={}){
       const r=Math.min(10,slot.w*pin.pitch*.49);
       contacts.push({unitId,pin,x,y,r});
       if(slot.bus&&view.devices){
-        const pass=item.device.code==="passNP";
+        const pass=["passNP","split3"].includes(item.device.code);
         contacts.push({unitId,pin,x:pass?x+slot.w*pin.pitch*.26:x,y:pass?y:slot.y+8,r:Math.min(r,7)});
       }
     }
@@ -778,7 +805,7 @@ export function cabinetDrawing(draft,view,project={}){
     const units=[...slots].filter(([,s])=>s.x<x2&&s.x+s.w>x&&s.y<y2&&s.y+s.h>y).map(([id])=>id);
     return {face,units};
   }
-  return {svg,width,height,preview,connections,contact,highlight,lead,rangeItem,previewComb,slots,paths,previewPath,frame,busLines,contacts,comb:index=>links.get(wires[index]),locate(x,y){
+  return {svg,width,height:fullHeight,caseHeight:height,preview,connections,contact,highlight,lead,rangeItem,previewComb,slots,paths,previewPath,frame,busLines,contacts,comb:index=>links.get(wires[index]),locate(x,y){
     const row=tops.findIndex((t,i)=>y>=t-42&&y<t+(rails[i].busMount?62:232));
     return {rail:rails[row],x:Math.floor((x-cabLeft)/cabPitch)};
   }};

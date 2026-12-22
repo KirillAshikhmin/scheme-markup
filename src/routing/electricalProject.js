@@ -34,7 +34,7 @@ function electricalContactReach(graph, keys, lineId) {
 }
 
 /** Управляемый контакт: достижимые от источника и от потребителя проводники
- * встречаются на одном устройстве (не коробке). Это не постоянная перемычка
+ * встречаются на одном устройстве. Это не постоянная перемычка
  * и не разрыв. Состояние «включено/выключено» проверяется отдельно по
  * объявленному контакту NO/NC/условие, а не по одному лишь узлу. */
 function electricalSwitchAt(context, node) {
@@ -78,6 +78,17 @@ function electricalSwitchedAt(context, sourceReach, consumerReach) {
     if (!entry.source || !entry.consumer) continue;
     const node = context.project.routingNodes?.find(row => row.id === nodeId);
     if (node && node.kind !== "junction") return electricalSwitchAt(context, node);
+    // В узле с распределительными клеммами может стоять реле. Совпадения
+    // узла недостаточно: проверить обе стороны одного указанного контакта.
+    const unitId = node?.data?.equipmentUnitId;
+    if (!unitId) continue;
+    const onSide = (id, reachable) => (context.project.equipmentFunctions || []).some(fn =>
+      fn.id === id && fn.unitId === unitId && fn.endpoints?.some(end =>
+        end.nodeId === nodeId && end.signal && reachable.has(context.graph.representatives.get(routingContactKey(end)))));
+    const switches = electricalSwitchAt(context, node).switches.filter(sw =>
+      !sw.problems.length && onSide(sw.functionId, consumerReach) &&
+      onSide(sw.inputFunctionId, sourceReach) && onSide(sw.outputFunctionId, consumerReach));
+    if (switches.length) return { found: true, proven: true, switches, problems: [] };
   }
   return { found: false, proven: false, switches: [], problems: [] };
 }

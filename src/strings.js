@@ -380,6 +380,7 @@ export const strings = {
       "busbar": "Шины L / N / PE",
       "phaseBlock": "Распределительный блок L",
       "passNP": "Колодка N и PE · 6 изолированных секций",
+      "split3": "Распределительная колодка L, N, PE · 1 вход на 3 выхода",
       "terminal": "Клеммник",
       "earth": "Шина PE",
       "neutral": "Шина N",

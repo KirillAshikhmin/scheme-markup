@@ -349,6 +349,7 @@ export function cabinetWireIssue(draft,wire,skip=-1){
       (w.from===id&&w.fromPin===physical.key||w.to===id&&w.toPin===physical.key)))return "incompatible";
     const port=(physical?.name||pin||"").trim().toUpperCase().replace(/^\d+[:.]/,"");
     if(item?.device.code==="passNP"&&!["PE","N"].includes(wire.signal))return "incompatible";
+    if(item?.device.code==="split3"&&port!==(phase?"L":wire.signal))return "incompatible";
     if(style==="phaseBlock"&&wire.signal!=="L1")return "incompatible";
     if(physical&&phase&&/^L[123]$/.test(port)&&port!==wire.signal)return "incompatible";
     if(phase&&item?.device.phase&&item.device.phase!=="3L"&&item.device.phase!==wire.signal&&

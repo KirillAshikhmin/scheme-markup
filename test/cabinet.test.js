@@ -589,3 +589,47 @@ test("Резерв УЗИП, неоднозначный ввод, отсутст
  assert.equal(connected().length,3);
  assert.equal(connected()[0],manual);
 });
+
+import {cabinetCableCaption} from "../src/cabinetWires.js";
+test("Подпись на границе берёт назначение ветви, а на вводе показывает источник",()=>{
+ const p={routingLines:[{id:"8",label:"QF-04 · Потребители"}],routingCables:[{id:"7",label:"К-007 · QF-04 · Духовой шкаф"},{id:"9",label:"К-009 · QF-04 · Автоматика"}]};
+ const w={from:"1",to:null,lineId:"8",cableId:"7",end:"Р1"};
+ assert.equal(cabinetCableCaption(p,w),"Духовой шкаф");
+ assert.equal(cabinetCableCaption(p,{...w,cableId:"9",from:null,to:"1",start:"Щ1"}),"Щ1 → Автоматика");
+ assert.equal(cabinetCableCaption(p,{...w,cableId:"12"}),"Потребители");
+ assert.equal(cabinetCableCaption(p,{from:null,to:"1",start:"Ввод L1"}),"Ввод L1");
+ assert.equal(cabinetCableCaption(p,{from:"1",to:null,end:"КУП-1",label:"Длинное примечание"}),"КУП-1");
+});
+test("Общий подвод к трём каналам реле даёт три перемычки, независимые NO и отдельные зажимы N и PE",()=>{
+ const d=cabinetNew("low","A",2,24);
+ const relay=cabinetAdd(d,"WB-MR3LV/S"),xt=cabinetAdd(d,"split3",{lineId:"1"});
+ const node={id:"1",kind:"junction",label:"XT",data:{equipmentUnitId:relay.unitId},ports:["0","1","2","3"].map(id=>({id}))};
+ const p={routingNodes:[node],routingCables:[],routingLines:[{id:"1",system:"power",label:"Q"}],routingTerminals:[],equipmentFunctions:[]};
+ for(const signal of ["L","N","PE"]){
+   p.routingTerminals.push({nodeId:"1",contacts:node.ports.map(({id})=>({portId:id,signal:signal==="L"&&id!=="0"?"Lin":signal})).reverse()});
+ }
+ for(const {id} of node.ports){
+   const here={nodeId:"1",portId:id},there={nodeId:"9"+id};
+   const input=id==="0",side=input?"to":"from";
+   p.routingNodes.push({id:there.nodeId,label:"X"+id});
+   if(!input)for(const [kind,signal,key] of [["input","Lin"," L-in"],["control","Lout",""]]){
+     p.equipmentFunctions.push({unitId:relay.unitId,kind,channelKey:"K"+id+key,endpoints:[{...here,signal}]});
+   }
+   const coreMap=["L","N","PE"].map((signal,i)=>({core:String(i+1),function:!input&&!i?"switchedPhase":signal,[side]:{...here,signal:!input&&!i?"Lout":signal}}));
+   p.routingCables.push({id,from:input?there:here,to:input?here:there,status:"connected",roles:[{lineId:"1",coreMap}]});
+ }
+ cabinetGenerate(p,d);
+ const {assignments,uses}=cabinetConnections(d),wires=d.board.design.wires;
+ assert.equal(wires.length,15);
+ assert.ok([...uses.values()].every(count=>count===1));
+ assert.equal(uses.size,18);
+ assert.ok(wires.filter(w=>!w.from).every(w=>w.to===xt.unitId));
+ for(const [w,pins] of assignments){
+   if(!w.cableId)assert.equal(pins.to.name,"K"+w.start[0]+"_C");
+   if(w.signal==="switchedPhase")assert.equal(pins.from.name,"K"+w.cableId+"_NO");
+   if(w.from&&["N","PE"].includes(w.signal))assert.equal(pins.from.name,w.cableId+":"+w.signal);
+ }
+ p.routingTerminals.shift();
+ cabinetGenerate(p,d);
+ assert.ok(!d.board.design.wires.some(w=>w.to===relay.unitId),"без записанного распределения фазы перемычек нет");
+});

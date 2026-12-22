@@ -18,6 +18,21 @@ export function cabinetCableData(project,wire){
   const nodes=[cable?.from,cable?.to].map(end=>end&&project.routingNodes?.find(n=>n.id===end.nodeId));
   return {cable,line,type,section,cores,nodes};
 }
+// A branch can have a more specific name than the common protective group.
+// Keep bare identifiers (e.g. DALI-2) and add the destination where useful.
+export function cabinetCableCaption(project,wire){
+  const {cable,line}=cabinetCableData(project,wire);
+  const end=(wire.from?wire.end:wire.start)||"";
+  const clean=s=>String(s||"").replace(/^[КK][-\s]?\d+\s*(?:[·:–—-]\s*|$)/i,"")
+    .replace(/^(?:QF|QD|QFD|АВДТ|DI)[- ]?\d+\s*[·:–—-]\s*/i,"").trim();
+  if(!wire.cableId&&!wire.lineId)return end||wire.label||wire.signal;
+  const title=clean(cable?.label)||clean(line?.label)||clean(wire.label);
+  const point=end.split(" · ")[0];
+  if(!title)return end||wire.signal;
+  if(!wire.from&&point&&point!==title)return point+" → "+title;
+  if(point&&/^(?:DALI|RS-?485|LAN)\b/i.test(title)&&!title.includes(point))return title.split(" · ")[0]+" · "+point;
+  return title;
+}
 // Relative stroke for a conductor, not the outside diameter of the cable.
 export function cabinetWireWidth(section){
   const area=Number(String(section??"").trim().replace(",",".").replace(/\s*(мм|mm)[²2]$/i,""));
@@ -191,7 +206,7 @@ function cabinetProjectWires(project,draft,link,busEnds){
   const nodes=new Map((project.routingNodes||[]).map(n=>[n.id,n]));
   const lines=new Map((project.routingLines||[]).map(l=>[l.id,l]));
   const enclosure=board.enclosureUnitId;
-  const through=i=>["terminal","passNP"].includes(i.device.code);
+  const through=i=>["terminal","passNP","split3"].includes(i.device.code);
   const assigned=new Map(items.filter(i=>i.device.lineId&&!through(i)).map(i=>[i.device.lineId,i]));
   const terminals=new Map();
   for(const item of items.filter(through)){
@@ -215,6 +230,13 @@ function cabinetProjectWires(project,draft,link,busEnds){
       const rtu=line.system==="modbusRtu";
       const network=line.system==="ethernet";
       const functions=(project.equipmentFunctions||[]).filter(f=>f.unitId===direct?.unitId&&f.endpoints.some(e=>e.nodeId===node?.id&&e.portId===(k?cable.to:cable.from).portId));
+      // Only a recorded terminal group joins a common feeder to the relay.
+      // Never infer that contact inputs share a supply just from the bus or line.
+      const split=terminal?.device.code==="split3"&&low&&direct&&line.system==="power"&&node?.kind==="junction";
+      const groups=split?(project.routingTerminals||[]).filter(t=>t.nodeId===node.id):[];
+      const feeds=split?(project.routingCables||[]).filter(c=>c.to?.nodeId===node.id&&c.status==="connected"&&
+        c.roles?.some(r=>r.lineId===line.id)):[];
+      const inlet=feeds.length===1?feeds[0].to.portId:null;
       const cores=network?[{function:"LAN"}]:role.coreMap?.length?role.coreMap:[{function:"PATH"}];
       for(const core of cores){
         let signal=core.function||"PATH";
@@ -234,6 +256,28 @@ function cabinetProjectWires(project,draft,link,busEnds){
         };
         let target=to?pin(1-k,to):end;
         if(line.system==="power"){
+          if(split&&(k===1||signal==="N"||signal==="PE")){
+            const contact=k?core.to:core.from;
+            const phase=/^L[123]$/.test(signal);
+            const group=groups.find(t=>t.contacts.some(c=>c.portId===contact?.portId&&c.signal===contact.signal)&&
+              t.contacts.some(c=>c.portId===inlet&&c.signal===(phase?"L":signal)));
+            if(!group||group.contacts.length>4)continue;
+            const branches=group.contacts.filter(c=>c.portId!==inlet)
+              .sort((a,b)=>node.ports.findIndex(p=>p.id===a.portId)-node.ports.findIndex(p=>p.id===b.portId));
+            const data={lineId:line.id,cableId:cable.id,core:core.core||"",label};
+            if(k===1&&contact.portId===inlet&&(phase||signal==="N"||signal==="PE")){
+              link(null,terminal,signal,{...data,start:end,end:phase?"L":signal});
+              if(phase)for(const [i,c] of branches.entries()){
+                const inputs=(project.equipmentFunctions||[]).filter(f=>f.unitId===direct.unitId&&f.kind==="input"&&
+                  f.endpoints.some(e=>e.nodeId===node.id&&e.portId===c.portId&&e.signal===c.signal));
+                if(inputs.length===1&&inputs[0].channelKey)link(terminal,direct,signal,{start:(i+1)+":L",end:inputs[0].channelKey,label,lineId:line.id});
+              }
+            }else if(k===0){
+              const branch=branches.findIndex(c=>c.portId===contact.portId);
+              if(branch>=0)link(terminal,null,signal,{...data,start:(branch+1)+":"+signal,end});
+            }
+            continue;
+          }
           const relay=direct||next;
           if(low){
             // Switched mains routed to automation: through conductors are

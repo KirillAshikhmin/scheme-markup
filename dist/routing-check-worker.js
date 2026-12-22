@@ -5474,6 +5474,7 @@ cabinet:{
 "busbar":"Шины L / N / PE",
 "phaseBlock":"Распределительный блок L",
 "passNP":"Колодка N и PE · 6 изолированных секций",
+"split3":"Распределительная колодка L, N, PE · 1 вход на 3 выхода",
 "terminal":"Клеммник",
 "earth":"Шина PE",
 "neutral":"Шина N",
@@ -29851,6 +29852,15 @@ for(const[nodeId,entry]of nodes){
 if(!entry.source || !entry.consumer)continue;
 const node = context.project.routingNodes?.find(row => row.id === nodeId);
 if(node && node.kind !== "junction")return electricalSwitchAt(context,node);
+const unitId = node?.data?.equipmentUnitId;
+if(!unitId)continue;
+const onSide =(id,reachable)=>(context.project.equipmentFunctions ||[]).some(fn =>
+fn.id === id && fn.unitId === unitId && fn.endpoints?.some(end =>
+end.nodeId === nodeId && end.signal && reachable.has(context.graph.representatives.get(routingContactKey(end)))));
+const switches = electricalSwitchAt(context,node).switches.filter(sw =>
+!sw.problems.length && onSide(sw.functionId,consumerReach)&&
+onSide(sw.inputFunctionId,sourceReach)&& onSide(sw.outputFunctionId,consumerReach));
+if(switches.length)return { found:true,proven:true,switches,problems:[]};
 }
 return { found:false,proven:false,switches:[],problems:[]};
 }

@@ -73,6 +73,25 @@ test('QF: устройство на пути без данных о контак
   assert.ok(issues.some(issue => issue.code === 'switchingUnknown'), 'нет данных о типе контакта и входе/выходе');
 });
 
+test('узел с клеммами и реле проводит через точно назначенную пару, соседние контакты не соединяются', () => {
+  const p = relayOnly({ contactType: 'NO', inputFunctionId: '1', outputFunctionId: '2' });
+  p.routingNodes[1].kind = 'junction';
+  const [input, output] = p.equipmentFunctions;
+  const broken = () => codes(p).some(issue => issue.code === 'groupDisconnected');
+  assert.ok(broken());
+  input.endpoints[0].signal = 'Lin';
+  output.endpoints[0].signal = 'Lout';
+  assert.equal(broken(), false);
+  output.endpoints[0].signal = 'N';
+  assert.ok(broken());
+  output.endpoints[0].signal = 'Lout';
+  input.endpoints[0].signal = 'PE';
+  assert.ok(broken());
+  input.endpoints[0].signal = 'Lin';
+  p.routingCables[1].roles[0].coreMap[1].from.signal = 'unconnected';
+  assert.ok(broken());
+});
+
 test('QF: потерянная ссылка контакта не считается доказанным замыканием', () => {
   const issues = codes(relayOnly({ contactType: 'NO', inputFunctionId: '99', outputFunctionId: '2' }));
   assert.ok(issues.some(issue => issue.code === 'switchingReferenceMissing'));

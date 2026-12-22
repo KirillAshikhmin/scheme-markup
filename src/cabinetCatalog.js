@@ -38,6 +38,7 @@ function cabinetBuildCatalog(){
   add("earth","terminal","earth",3,"XPE","PE");
   add("phaseBlock","terminal","phaseBlock",4,"X","L");
   add("passNP","terminal","terminal",8,"XT","3 × N · 3 × PE",undefined,undefined,{barMm:144});
+  add("split3","terminal","terminal",8,"XT","L · N · PE  1 → 3",undefined,undefined,{barMm:144});
   for(const signal of ["PE","N"])for(const count of [6,10,12,16,24]){
     const barMm=count===24?168:count*8+10;
     add("bar"+signal+count,"terminal",signal==="PE"?"earth":"neutral",Math.ceil(barMm/18),"X"+signal,signal,

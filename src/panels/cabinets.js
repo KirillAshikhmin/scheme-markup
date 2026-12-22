@@ -169,6 +169,8 @@ function mountCabinets(host,api){
     for(const i of view.trace||selectedWires()){
       const c=wires()[i];
       if(c)points.push(...(scene.paths.get(c)||[]));
+      const sleeve=scene.svg.querySelector('[data-sleeve][data-wire="'+i+'"]')?.getBBox();
+      if(sleeve)points.push([sleeve.x,sleeve.y],[sleeve.x+sleeve.width,sleeve.y+sleeve.height]);
       for(const id of [c?.from,c?.to]){
         const s=scene.slots.get(id);
         if(s)points.push([s.x,s.y],[s.x+s.w,s.y+s.h]);
@@ -183,7 +185,7 @@ function mountCabinets(host,api){
     const [x,x2]=bounds(0),[y,y2]=bounds(1);
     zoom=Math.max(.04,Math.min(2.4,(box.width-44)/(x2-x+30),(box.height-44)/(y2-y+30)));
     layout(zoom);
-    position({offsetX:(box.width-zoom*(x+x2))/2,offsetY:(box.height-zoom*(y+y2))/2});
+    position({offsetX:(box.width-zoom*(x+x2))/2,offsetY:(box.height-zoom*(y+y2-2*scene.svg.viewBox.baseVal.y))/2});
   }
   function closeMenu(){menu?.remove();menu=null;}
   function popup(event,actions){
@@ -1320,7 +1322,7 @@ function mountCabinets(host,api){
       drag.face=scene.previewPath(pts,!plan.error);
       if(target)plan.label=titleOf(target.unitId)+" · "+target.pin.key+(plan.moved?.length>1?" × "+plan.moved.length:"");
     }else{
-      const bends=cabinetBend(drag.path,drag.seg,[Math.min(scene.width,Math.max(0,p.x)),Math.min(scene.height,Math.max(0,p.y))]);
+      const bends=cabinetBend(drag.path,drag.seg,[Math.min(scene.width,Math.max(0,p.x)),Math.min(scene.caseHeight,Math.max(0,p.y))]);
       if(bends)drag.face=scene.previewPath([drag.path[0],...bends,drag.path.at(-1)]);
       plan=bends?{bends,label:w.manualPath}:{error:"invalid"};
     }
