@@ -2,6 +2,7 @@ import {strings} from "./strings.js";
 import {cabinetProduct,cabinetParse} from "./cabinetCatalog.js";
 import {cabinetAdd,cabinetArrange,cabinetWireIssue,cabinetAddRow} from "./cabinet.js";
 
+import {cabinetConnections,cabinetPorts} from "./cabinetPorts.js";
 import {cabinetAutoComb} from "./cabinetCombs.js";
 
 const cabWireWords=strings.cabinet;
@@ -77,6 +78,11 @@ function cabinetSupply(draft,link){
     if(style==="master"&&first("contactor"))link(feeder[lines[0]],item,lines[0],{end:"COM",label:cabWireWords.control});
     if(style==="contactor"&&first("master")){
       link(first("master"),item,"NO",{start:"NO",end:"A1",label:cabWireWords.control});
+    }
+    if(item.device.code==="WB-MAP6S"){
+      link(feeder[lines[0]],item,lines[0]);
+      link(feeder.N,item,"N");
+      link(earth,item,"PE");
     }
     if(style==="ct"&&items.find(i=>i.device.code.startsWith("WB-MAP"))){
       const meter=items.find(i=>i.device.code.startsWith("WB-MAP"));
@@ -228,8 +234,52 @@ function cabinetProjectWires(project,draft,link,busEnds){
     }
   }
 }
+// The primary remains one uninterrupted wire. Only the two secondary
+// leads terminate on the clamp. Validate both before changing either.
+export function cabinetClamp(draft,item,primary,meter,channel,auto=false){
+  const {wires}=draft.board.design;
+  const id=item.unitId,fail="ctConflict";
+  if(!draft.items.includes(item)||cabinetStyle(item)!=="clamp")return fail;
+  if(primary&&(!wires.includes(primary)||!/^L[123]$/.test(primary.signal)||primary.comb||
+    primary.clampId&&primary.clampId!==id||[primary.from,primary.to].includes(id)))return fail;
+  const leads=[];
+  if(meter){
+    if(!draft.items.includes(meter)||meter.device.code!=="WB-MAP6S"||!Number.isInteger(channel)||channel<1||channel>6||
+      primary&&primary.signal!==(meter.device.phase||"L1"))return fail;
+    const pins=cabinetPorts(meter);
+    const {assignments}=cabinetConnections(draft);
+    for(const start of ["S1","S2"]){
+      const pin=pins.find(p=>p.name===channel+(start==="S1"?"+":"−"));
+      if(!pin||wires.some(w=>w.from!==id&&w.to!==id&&["from","to"].some(k=>w[k]===meter.unitId&&assignments.get(w)[k]?.key===pin.key)))return fail;
+      const prior=wires.find(w=>w.from===id&&w.start===start&&w.signal==="CT");
+      const next={...prior,from:id,to:meter.unitId,start,end:"CT"+channel+" "+start,signal:"CT",auto};
+      if(prior?.to!==next.to||prior.end!==next.end)delete next.toPin;
+      leads.push(next);
+    }
+  }
+  for(const w of wires)if(w.clampId===id)delete w.clampId;
+  if(primary)primary.clampId=id;
+  draft.board.design.wires=[...wires.filter(w=>w.from!==id&&w.to!==id),...leads];
+  return "";
+}
+function cabinetAutoClamps(draft,old){
+  const {design}=draft.board;
+  for(const item of draft.items.filter(i=>cabinetStyle(i)==="clamp")){
+    const id=item.unitId;
+    const prev=old.find(w=>w.clampId===id);
+    const primary=prev?design.wires.find(w=>["from","to","signal","cableId","start","end"].every(k=>prev[k]===w[k])):
+      design.wires.find(w=>!w.clampId&&w.signal===(item.device.phase||"L1")&&(!w.from||!w.to)&&
+        draft.items.some(i=>i.unitId===(w.from||w.to)&&["main","breaker","rcbo"].includes(cabinetStyle(i))));
+    if(prev&&primary&&!primary.clampId)primary.clampId=id;
+    if(design.wires.some(w=>w.from===id||w.to===id))continue;
+    const meter=draft.items.find(i=>i.device.code==="WB-MAP6S"&&(i.device.phase||"L1")===primary?.signal);
+    if(!meter)continue;
+    for(let n=1;n<=6;n++)if(!cabinetClamp(draft,item,primary,meter,n,true))break;
+  }
+}
 export function cabinetGenerate(project,draft){
   const {design}=draft.board;
+  const old=design.wires;
   design.wires=design.wires.filter(w=>!w.auto);
   function link(from,to,signal,options={}){
     if(from===undefined||to===undefined||!from&&!options.start||!to&&!options.end||from===to||!from&&!to)return;
@@ -239,6 +289,7 @@ export function cabinetGenerate(project,draft){
   if(design.kind==="power")cabinetSupply(draft,link);
   const busEnds=cabinetAutomation(draft,link);
   cabinetProjectWires(project,draft,link,busEnds);
+  if(design.kind==="power")cabinetAutoClamps(draft,old);
 }
 export function cabinetPreview(project,source,options){
   const draft=structuredClone(source),design=draft.board.design;

@@ -27,6 +27,10 @@ function cabinetBuildCatalog(){
   add("thermostat","switching","monitor",2,"RT","NTC · NO");
   add("meter","meters","meter",4,"PI",ac);
   add("ct","meters","ct",2,"TA","S1 · S2");
+  for(const code of ["splitCT","KCT-6","KCT-24","ZEMCTK04-13"]){
+    add(code,"meters","clamp",0,"TA","S1 + · S2 −",code==="splitCT"?cabLabels.brand:"Wiren Board",cabLabels.models[code]||code,
+      {url:"https://wiki.wirenboard.com/wiki/WB-MAP6S_Modbus_Power_Meter"});
+  }
   add("busbar","terminal","busbar",6,"X","L · N · PE");
   add("cross","terminal","cross",4,"X","L1 · L2 · L3 · N");
   add("neutral","terminal","neutral",3,"XN","N");

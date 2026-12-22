@@ -137,7 +137,7 @@ function equipmentBoardSpace(project,board,structure) {
   const problems=[];const rows=[];const allocations=[];
   const add=(code,kind,id,field,area,refs=[],failed=false,args={})=>problems.push(equipmentBoardIssue(code,kind,id,field,refs,failed?'error':'incomplete',area,args));
   const assigned=equipmentBoardRows(project,'equipmentBoardAllocations').filter(row=>row?.boardId===board.id);
-  for(const allocation of assigned)if(allocation.railId==null)add('allocationUnplaced','equipmentBoardAllocations',allocation.id,'railId','continuousFit');
+  for(const allocation of assigned)if(allocation.railId==null&&!board.design?.wires?.some(w=>w.clampId===allocation.unitId))add('allocationUnplaced','equipmentBoardAllocations',allocation.id,'railId','continuousFit');
   for(const rail of equipmentBoardRows(project,'equipmentBoardRails').filter(row=>row?.boardId===board.id)){
     const unit=equipmentBoardFinite(rail.capacityModules)?'modules':equipmentBoardFinite(rail.usableLengthMm)?'mm':null;
     const capacity=unit==='modules'?rail.capacityModules:unit==='mm'?rail.usableLengthMm:null;

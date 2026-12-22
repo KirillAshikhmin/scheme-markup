@@ -71,8 +71,14 @@
 .cab-notice,.cab-ghost {position:absolute;bottom:60px;left:8px;right:8px;z-index:4;padding:10px 12px;border-radius:6px;color:#ffe4b2;background:#523d22;pointer-events:none;}
 .cab-ghost {right:auto; bottom:auto; background:#165fb2; color:white;}
 .cab-notice:empty,.cab-root .cab-hide,.cab-compact {display:none;}
-.cab-scroll {padding:12px; background-color:#ebf0f5; background-image:radial-gradient(#bac7d6 0.8px,transparent 1px);background-size:16px 16px; }
-.cab-facade {display:block;margin:auto;user-select:none;filter:drop-shadow(0 3px 4px #1a304329);}
+.cab-ghost.cab-blocked {background:#a51d35;}
+.cab-world {box-sizing:content-box;width:max-content;}
+.cab-scroll.cab-panning,.cab-scroll.cab-panning * {cursor:grabbing;}
+.cab-scroll:focus-visible {outline:2px solid #78b7ff;outline-offset:-2px;}
+.cab-inspect a {color:#93caff;}
+.cab-scroll {touch-action:none;cursor:grab;padding:0; background-color:#ebf0f5; background-image:radial-gradient(#bac7d6 0.8px,transparent 1px);background-size:16px 16px; }
+.cab-facade {display:block;margin:auto;user-select:none;}
+.cab-world .cab-facade {margin:0;}
 .cab-facade [data-unit],.cab-facade [data-wire] {cursor:pointer;}
 .cab-facade [data-unit]:is(:hover,:focus-visible) {filter:drop-shadow(0 0 4px #05539e);opacity:1;}
 .cab-facade [data-wire]:is(:hover,:focus-visible) {filter:drop-shadow(0 1px 2px #092548);opacity:1;}
@@ -103,5 +109,5 @@
   .cab-head .ui-select {flex:1; min-width:95px;}
   .cab-zoom {margin-left:0;}
   .cab-head,.cab-tools,.cab-foot {max-height:23vh; overflow:auto;}
-  .cab-scroll {padding:5px;}
+  .cab-scroll {padding:0;}
 }

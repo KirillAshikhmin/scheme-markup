@@ -258,3 +258,77 @@ test("Две пары Modbus группируются только по совп
  assert.ok([...cabinetPairs(split).values()].every(g=>g.length===2));
  assert.equal(split.board.design.wires.filter(w=>w.signal==="DC"&&w.from===split.items[1].unitId).length,3);
 });
+
+test("Цельная фазная гребёнка через АВДТ пропускает N и сохраняет шаг до последнего автомата",async()=>{
+ const d=cabinetNew("power","Test",1,12);
+ const src=cabinetAdd(d,"Welrok D2W-63"),n=cabinetAdd(d,"neutral");
+ const links=d.board.design.wires;
+ for(const code of ["EKF ВА47-63N","EKF ВА47-63N","EKF ВА47-63N","EKF АВДТ-63N","IEK ВА47-29"]){
+   const item=cabinetAdd(d,code);
+   links.push({from:src.unitId,to:item.unitId,start:"L1",end:"L1",signal:"L1"});
+   if(code.includes("АВДТ"))links.push({from:n.unitId,to:item.unitId,start:"N",end:"N",signal:"N"});
+ }
+ const original=cabinetCombs(d).runs[0];
+ cabinetSetComb(d,original,"PIN");
+ const mixed=cabinetCombs(d).extensions[0];
+ assert.deepEqual(mixed.teeth,[0,1,2,3,5]);
+ cabinetSetComb(d,mixed,"PIN");
+ assert.ok(!links[4].comb);
+ const result=applyCabinetDesign(createProject(),d);
+ assert.ok(result.changed);
+ const {project}=await unpackProject(await packProject(result.project,new Map()));
+ const next=cabinetRead(project,result.boardId);
+ const {runs,invalid}=cabinetCombs(next);
+ assert.equal(runs.length,1);
+ assert.equal(invalid.length,0);
+ assert.equal(runs[0].kind,"PIN");
+ assert.deepEqual(runs[0].teeth,[0,1,2,3,5]);
+ const {uses,assignments}=cabinetConnections(next);
+ const feeds=runs[0].wires.map(w=>assignments.get(w).from);
+ assert.equal(new Set(feeds).size,1);
+ assert.equal(uses.get(feeds[0]),1);
+ assert.equal(assignments.get(next.board.design.wires[4]).to.name,"N");
+ cabinetSetComb(d,mixed,"");
+ links.pop();
+ const old=cabinetCombs(d).extensions[0];
+ assert.deepEqual(old.teeth,[0,1,2,3]);
+ cabinetSetComb(d,old,"FORK");
+ assert.equal(cabinetCombs(d).runs[0].kind,"FORK");
+ for(const patch of [{from:n.unitId},{signal:"L2"},{toPin:"↑2 N"},{end:"N"}]){
+   const broken=structuredClone(next);
+   Object.assign(broken.board.design.wires[3],patch);
+   assert.equal(cabinetCombs(broken).invalid.length,5);
+ }
+});
+
+import {cabinetClamp} from "../src/cabinetWires.js";
+test("Разъёмные ТТ сидят на фазе без расхода DIN и адресуют разные пары WB-MAP6S",async()=>{
+ const {draft:d}=cabinetPreview({},cabinetNew("power","Test",2,18),{description:"WB-MAP6S, 5 автоматов, 6 разъёмных ТТ",base:true,wires:true});
+ const ct=d.items.filter(i=>i.device.code==="splitCT");
+ assert.equal(ct.length,6);
+ const map=d.items.find(i=>i.device.code==="WB-MAP6S");
+ const wires=d.board.design.wires;
+ assert.deepEqual(wires.filter(w=>w.to===map.unitId&&w.signal!=="CT").map(w=>w.signal).sort(),["L1","N","PE"]);
+ assert.equal(cabinetSummary(d).used,d.items.reduce((n,i)=>n+(i.spanModules||0),0));
+ const {assignments}=cabinetConnections(d);
+ for(const [index,item] of ct.entries()){
+   assert.ok(item.railId==null&&item.spanModules==null);
+   const primary=wires.filter(w=>w.clampId===item.unitId);
+   assert.equal(primary.length,1);
+   assert.equal(primary[0].signal,"L1");
+   const leads=wires.filter(w=>w.from===item.unitId);
+   assert.deepEqual(leads.map(w=>assignments.get(w).to.name),[index+1+"+",index+1+"−"]);
+   assert.ok(leads.every(w=>assignments.get(w).to.side===(index<3?0:1)));
+ }
+ const result=applyCabinetDesign(createProject(),d);
+ assert.ok(result.changed);
+ const {project}=await unpackProject(await packProject(result.project,new Map()));
+ const id=result.ids.get(ct[0].unitId);
+ const shifted=idsReplace(project,{equipmentUnits:{[id]:"91"}}).project;
+ const next=cabinetRead(shifted,result.boardId);
+ assert.ok(next.board.design.wires.some(w=>w.clampId==="91"));
+ const before=structuredClone(d);
+ assert.equal(cabinetClamp(d,ct[0],wires.find(w=>w.signal==="N"),map,1),"ctConflict");
+ assert.ok(cabinetClamp(d,ct[0],wires.find(w=>w.clampId===ct[0].unitId),map,2));
+ assert.deepEqual(d,before);
+});

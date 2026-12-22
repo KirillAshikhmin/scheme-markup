@@ -62,7 +62,7 @@ export function cabinetFits(draft,item,rail,x,ignore=[]){
 // All editing operations work on a detached draft. A failed operation never
 // changes the project, even when several rows are moving together.
 export function cabinetMove(draft,item,rail,x,group=false){
-  if(!rail||item.spanMm!=null&&rail.capacityModules!=null||item.spanMm==null&&rail.capacityModules==null)return false;
+  if(!rail||cabinetProduct(item.device.code).style==="clamp"||item.spanMm!=null&&rail.capacityModules!=null||item.spanMm==null&&rail.capacityModules==null)return false;
   const members=group&&item.device.group?[item,...draft.items.filter(r=>r!==item&&r.device.group===item.device.group)]:[item];
   let at=x;
   for(const member of members){
@@ -105,7 +105,10 @@ export function cabinetAdd(draft,code,options={}){
   const phase=product.multi?"3L":(["main","rcbo","breaker","rcd","contactor","monitor","master","psu"].includes(product.style)?"L1":"");
   const device={code,tag,phase,group:options.group||"",rating:options.rating||"",lineId:options.lineId||null,bus:product.rtu?"1":""};
   const item={unitId:options.unitId||"~"+(draft.items.length+1),title:options.title||product.label,device,spanModules:width,orientation:"horizontal"};
-  if(product.external&&!options.unitId){
+  if(product.style==="clamp"){
+    delete item.spanModules;
+    item.railId=null;
+  }else if(product.external&&!options.unitId){
     const slots=Math.max(12,width,draft.rails.find(r=>r.capacityModules)?.capacityModules||0);
     item.spanMm=width*18;
     delete item.spanModules;
@@ -139,10 +142,12 @@ export function cabinetWireIssue(draft,wire,skip=-1){
   const find=id=>draft.items.find(i=>i.unitId===id);
   if(wire.from===wire.to||wire.from&&!find(wire.from)||wire.to&&!find(wire.to)||!wire.from&&!wire.start||!wire.to&&!wire.end)return "invalid";
   const phase=wire.signal.match(/^L([123])$/);
+  if(wire.clampId&&(!phase||cabinetProduct(find(wire.clampId)?.device.code).style!=="clamp"))return "ctConflict";
   if(phase&&Number(phase[1])>draft.board.design.phases)return "incompatible";
   for(const [id,pin] of [[wire.from,wire.start],[wire.to,wire.end]]){
     const item=find(id);
     const style=cabinetProduct(item?.device.code).style;
+    if(style==="clamp"&&(wire.signal!=="CT"||id!==wire.from||!["S1","S2"].includes(wire.start)))return "incompatible";
     const field=id===wire.from?"fromPin":"toPin";
     const physical=wire[field]&&item?cabinetPorts(item,draft.rails.find(r=>r.id===item.railId)?.busMount).find(p=>p.key===wire[field]):null;
     if(wire[field]&&!physical)return "incompatible";

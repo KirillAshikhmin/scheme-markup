@@ -1,3 +1,4 @@
+import {cabinetCombs} from "./cabinetCombs.js";
 import {cabinetProduct} from "./cabinetCatalog.js";
 
 // Rows are read from the front, from left to right. A dot leaves the
@@ -90,6 +91,7 @@ export function cabinetPinRows(item,bus=false){
   if(style==="contactor")return [poles+" A1",poles+" A2"];
   if(style==="master")return ["COM","NO"];
   if(style==="spd")return ["L N","PE"];
+  if(style==="clamp")return ["","S1 S2"];
   if(style==="ct")return ["","S1 S2"];
   if(style==="lan"||style==="router")return ["AC",cabSequence(style==="lan"?8:5,1,"LAN")];
   if(style==="ups")return ["L N PE","L N PE AC AC"];
@@ -159,12 +161,25 @@ export function cabinetConnections(draft){
     const bus=draft.rails.find(r=>r.id===item.railId)?.busMount;
     data.set(item.unitId,{item,ports:cabinetPorts(item,bus),bus});
   }
+  // A comb has one physical feed per signal, shared by its logical branches.
+  const taps=new Map();
+  if(draft.board.design?.wires?.some(w=>w.comb)){
+    for(const run of cabinetCombs(draft).runs)if(run.kind){
+      const signals=new Map();
+      for(const wire of run.wires){
+        if(!signals.has(wire.signal))signals.set(wire.signal,{});
+        taps.set(wire,signals.get(wire.signal));
+      }
+    }
+  }
   for(const wire of draft.board.design?.wires||[]){
     const ends={};
     for(const end of ["from","to"]){
       const entry=data.get(wire[end]);
       if(!entry||wire.signal==="PATH")continue;
       const {item,ports}=entry,explicit=wire[end+"Pin"];
+      const tap=end==="from"&&taps.get(wire);
+      if(tap?.pin){ends.from=tap.pin;continue;}
       const alias=cabPinAlias(item,wire,end),addr=wire[end==="from"?"start":"end"];
       const match=name=>ports.filter(p=>p.name===name||p.name.endsWith(":"+name));
       let found=match(addr);
@@ -180,6 +195,7 @@ export function cabinetConnections(draft){
       const pin=found.sort((a,b)=>(uses.get(a)||0)-(uses.get(b)||0))[0];
       if(pin)uses.set(pin,(uses.get(pin)||0)+1);
       ends[end]=pin||null;
+      if(tap)tap.pin=pin;
     }
     assignments.set(wire,ends);
   }

@@ -130,20 +130,30 @@ export function cabAutoDialog(project,source,commit){
 }
 export function cabCombDialog(source,commit){
   const w=cabForms,draft=structuredClone(source);
-  const {runs,invalid}=cabinetCombs(draft);
+  const {runs,extensions,invalid}=cabinetCombs(draft);
   cabForm(w.combs,(form,submit)=>{
-    if(!runs.length)form.append(uiEl("p",{text:w.combNone}));
+    if(!runs.length&&!extensions.length)form.append(uiEl("p",{text:w.combNone}));
     if(invalid.length)form.append(uiEl("p",{text:w.combLost,class:"cab-warn"}));
-    submit.disabled=!runs.length&&!invalid.length;
+    submit.disabled=!runs.length&&!extensions.length&&!invalid.length;
     const options=[["",w.noComb],...Object.entries(w.combTypes)];
     const fields=runs.map((r,i)=>{
-      const label=[r.rail.label,r.items.map(item=>item.device.tag).join(" / "),r.pattern,r.wires.length+" × "+(r.rail.modulePitchMm||18)+" "+w.mm].join(" · ");
+      const label=[r.teeth?w.combPhase:r.rail.label,r.items.map(item=>item.device.tag).join(" / "),r.pattern,(r.teeth?r.teeth.at(-1)+1:r.wires.length)+" × "+(r.rail.modulePitchMm||18)+" "+w.mm].join(" · ");
       return cabField(form,label,"comb"+i,r.kind||"",options);
     });
+    const combined=extensions.map((r,i)=>{
+      const label=[w.combPhase,r.items.map(item=>item.device.tag).join(" / "),r.pattern].join(" · ");
+      const control=cabField(form,label,"phaseComb"+i,"",[["",w.combSeparate],...Object.entries(w.combTypes)]);
+      control.addEventListener("change",()=>runs.forEach((partial,j)=>{
+        if(partial.wires.some(wire=>r.wires.includes(wire)))fields[j].disabled=!!control.value;
+      }));
+      return control;
+    });
+    if([...runs,...extensions].some(r=>r.teeth&&r.items.some(item=>item.spanModules===2)))form.append(uiEl("p",{text:w.combNeutral}));
     form.append(uiEl("p",{text:w.combCheck}));
     return ()=>{
       cabinetSetComb(draft,{wires:invalid},"");
       runs.forEach((r,i)=>{if((r.kind||"")!==fields[i].value)cabinetSetComb(draft,r,fields[i].value);});
+      extensions.forEach((r,i)=>{if(combined[i].value)cabinetSetComb(draft,r,combined[i].value);});
       return commit(draft);
     };
   });
@@ -190,6 +200,7 @@ export function cabWireDialog(project,source,unit,index,commit){
       const cableId=cable.value||null;
       const lineId=existing&&cableId===(existing.cableId||null)?existing.lineId:project.routingCables?.find(c=>c.id===cableId)?.roles?.[0]?.lineId||null;
       const wire={from:from.value||null,to:to.value||null,start:start.value.trim()||(!from.value?"":signal.value),end:end.value.trim()||(!to.value?"":signal.value),signal:signal.value,type:type.value,section:section.value,label:label.value,route:route.value,cableId,lineId,auto:false};
+      if(existing?.clampId)wire.clampId=existing.clampId;
       if(fromPin.value)wire.fromPin=fromPin.value;
       if(toPin.value)wire.toPin=toPin.value;
       if(existing?.core&&existing.cableId===cableId)wire.core=existing.core;

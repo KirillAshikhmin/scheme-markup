@@ -81,7 +81,7 @@ return fields.every(key=>key==='channel'?equipmentWireDataText(target[key]):equi
 const EQUIPMENT_BOARD_COLLECTIONS = Object.freeze(['equipmentBoards','equipmentBoardRails','equipmentBoardAllocations']);
 const EQUIPMENT_BOARD_ID_OWNERS = Object.freeze([
 {key:'equipmentBoards',refs:{enclosureUnitId:'equipmentUnits'},paths:{'reserve.*.railId':'equipmentBoardRails',
-'design.wires.*.from':'equipmentUnits','design.wires.*.to':'equipmentUnits',
+'design.wires.*.from':'equipmentUnits','design.wires.*.to':'equipmentUnits','design.wires.*.clampId':'equipmentUnits',
 'design.wires.*.lineId':'routingLines','design.wires.*.cableId':'routingCables'}},
 {key:'equipmentBoardRails',refs:{boardId:'equipmentBoards'}},
 {key:'equipmentBoardAllocations',refs:{boardId:'equipmentBoards',unitId:'equipmentUnits',railId:'equipmentBoardRails'},paths:{'device.lineId':'routingLines','device.extraLineIds.*':'routingLines'}},
@@ -129,7 +129,7 @@ if(design==null)return true;
 return equipmentBoardDataObject(design)&&['power','low'].includes(design.kind)&&[1,2,3].includes(design.phases)&&
 ['duct','left','right','direct'].includes(design.route)&&['note','inlet'].every(k=>design[k]==null||typeof design[k]==='string')&&
 (design.busSupply==null||typeof design.busSupply==="boolean")&&(design.cooling==null||Number.isInteger(design.cooling)&&design.cooling>=0)&&Array.isArray(design.wires)&&design.wires.every(w=>equipmentBoardDataObject(w)&&equipmentBoardDataText(w.signal)&&(w.comb==null||['PIN','FORK'].includes(w.comb)&&Number.isSafeInteger(w.combSet)&&w.combSet>0)&&
-['from','to','lineId','cableId'].every(k=>equipmentBoardDataOptionalRef(w[k]))&&(w.from!=null||w.to!=null)&&
+['from','to','clampId','lineId','cableId'].every(k=>equipmentBoardDataOptionalRef(w[k]))&&(w.from!=null||w.to!=null)&&
 ['start','end','type','section','label','route','fromPin','toPin'].every(k=>w[k]==null||typeof w[k]==='string'));
 }
 
@@ -3877,7 +3877,7 @@ function equipmentBoardSpace(project,board,structure){
 const problems=[];const rows=[];const allocations=[];
 const add=(code,kind,id,field,area,refs=[],failed=false,args={})=>problems.push(equipmentBoardIssue(code,kind,id,field,refs,failed?'error':'incomplete',area,args));
 const assigned=equipmentBoardRows(project,'equipmentBoardAllocations').filter(row=>row?.boardId===board.id);
-for(const allocation of assigned)if(allocation.railId==null)add('allocationUnplaced','equipmentBoardAllocations',allocation.id,'railId','continuousFit');
+for(const allocation of assigned)if(allocation.railId==null&&!board.design?.wires?.some(w=>w.clampId===allocation.unitId))add('allocationUnplaced','equipmentBoardAllocations',allocation.id,'railId','continuousFit');
 for(const rail of equipmentBoardRows(project,'equipmentBoardRails').filter(row=>row?.boardId===board.id)){
 const unit=equipmentBoardFinite(rail.capacityModules)?'modules':equipmentBoardFinite(rail.usableLengthMm)?'mm':null;
 const capacity=unit==='modules'?rail.capacityModules:unit==='mm'?rail.usableLengthMm:null;
@@ -5088,11 +5088,22 @@ return JSON.stringify(savedViewCamera(before))!== JSON.stringify(savedViewCamera
 // src/strings.js
 const strings = {
 cabinet:{
+"onWire":"На проводе",
+"ctPrimary":"Фазный провод",
+"ctMeter":"Измеритель",
+"ctChannel":"Токовый канал",
+"ctConflict":"Проверьте фазу, свободный канал и оба вывода ТТ.",
+"ctHelp":"Разъёмный ТТ охватывает одну фазную жилу. Стрелка указывает к нагрузке. Пара S1 (+) и S2 (−) идёт на выбранный канал. Сверьте полярность и параметры конкретного ТТ по паспорту.",
+"ctCheck":"Не выбран провод или отсутствует пара к измерителю",
 "comb":"Гребёнка",
 "combs":"Гребёнки",
 "noComb":"Отдельные провода",
 "useComb":"Гребёнки для соседних аппаратов",
-"combNone":"Поставьте рядом два одинаковых автомата или АВДТ и соедините их входы с общим источником вручную или через автосборку.",
+"combNone":"Поставьте автоматы или АВДТ рядом и соедините их входы с общим источником.",
+"combPhase":"Цельная фазная гребёнка",
+"combSeparate":"Сохранить отдельные участки",
+"combNeutral":"У АВДТ фаза идёт на L. Нейтраль N подключена отдельно. Сверьте исполнение шины и совместимость аппаратов.",
+"combSpan":"Длина по рейке",
 "combCheck":"Эскиз общей шины. Сверьте тип зажима, шаг, порядок L и N, допустимый ток, ввод и торцевые заглушки по паспортам.",
 "combLost":"Ряд изменился. Вместо неподходящей гребёнки показаны отдельные проводники. Проверьте подключения.",
 "combTypes":{"PIN":"PIN · штырь","FORK":"FORK · вилка"},
@@ -5320,6 +5331,7 @@ cabinet:{
 "selector":"Переключатель ввода",
 "meter":"Счётчик",
 "ct":"Трансформатор тока",
+"splitCT":"Разъёмный трансформатор тока",
 "busbar":"Шины L / N / PE",
 "terminal":"Клеммник",
 "earth":"Шина PE",
@@ -5341,6 +5353,7 @@ cabinet:{
 "thermostat":"Терморегулятор"
 },
 "aliases":{
+"splitCT":["разъёмный тт","разъёмных тт","разъёмных трансформатора тока","разъёмных трансформаторов тока","разъемный тт"],
 "main":[
 "ввод",
 "вводной"
@@ -27136,10 +27149,15 @@ if(item.label===unit.label)item.label=title;
 }
 allocations.push(item);
 }
+const clamped=new Set();
 for(const wire of board.design.wires){
-for(const key of["from","to"]){
+for(const key of["from","to","clampId"]){
 if(ids.has(wire[key]))wire[key]=ids.get(wire[key]);
 if(wire[key]!=null&&!allocations.some(item=>item.unitId===wire[key]))return fail("missing");
+}
+if(wire.clampId){
+if(!/^L[123]$/.test(wire.signal)||clamped.has(wire.clampId)||!allocations.some(i=>i.unitId===wire.clampId&&i.railId==null))return fail("invalid");
+clamped.add(wire.clampId);
 }
 }
 let base=project;

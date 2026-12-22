@@ -16561,10 +16561,15 @@ export function applyCabinetDesign(project,input) {
     }
     allocations.push(item);
   }
+  const clamped=new Set();
   for(const wire of board.design.wires){
-    for(const key of ["from","to"]){
+    for(const key of ["from","to","clampId"]){
       if(ids.has(wire[key]))wire[key]=ids.get(wire[key]);
       if(wire[key]!=null&&!allocations.some(item=>item.unitId===wire[key]))return fail("missing");
+    }
+    if(wire.clampId){
+      if(!/^L[123]$/.test(wire.signal)||clamped.has(wire.clampId)||!allocations.some(i=>i.unitId===wire.clampId&&i.railId==null))return fail("invalid");
+      clamped.add(wire.clampId);
     }
   }
   let base=project;
