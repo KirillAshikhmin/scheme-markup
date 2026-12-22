@@ -666,7 +666,9 @@ export function pageStringsSource(dictionary = strings) {
     return "";
   });
   const pattern = /[а-яА-ЯёЁ]{2,}/g;
-  const json = JSON.stringify([shape, values]).replace(/[\ue000-\uf8ff]/g, c => "\\u" + c.charCodeAt(0).toString(16));
+  // Вкладываем готовый JSON структуры как объект. Повторное экранирование
+  // кавычек всех ключей раздувало страницу и требовало второго JSON.parse.
+  const json = ("[" + shape + "," + JSON.stringify(values) + "]").replace(/[\ue000-\uf8ff]/g, c => "\\u" + c.charCodeAt(0).toString(16));
   const counts = new Map();
   for (const [word] of json.matchAll(pattern)) counts.set(word, (counts.get(word) || 0) + 1);
   const gain = word => (counts.get(word) - 1) * (word.length - 1);
@@ -679,7 +681,8 @@ export function pageStringsSource(dictionary = strings) {
     .replace(/(src|href)(\s*)=/gi, "$1$2\\x3d").replace(/(url)(\s*)\(/gi, "$1$2\\x28");
   return "const strings=(()=>{const words='" + words.join(" ") + "'.split(' ');" +
     "const [shape,values]=JSON.parse('" + data + "'.replace(/[\\ue000-\\uf8ff]/g,c=>words[c.charCodeAt(0)-0xe000]));" +
-    "let i=0;return JSON.parse(shape,(k,v)=>v===''?values[i++]:v);})();\n" +
+    "let i=0;function fill(v){if(v==='')return values[i++];" +
+    "if(v&&typeof v==='object')for(const k of Object.keys(v))v[k]=fill(v[k]);return v}return fill(shape);})();\n" +
     text.toString() + "\n";
 }
 
