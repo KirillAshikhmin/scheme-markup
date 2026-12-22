@@ -653,6 +653,26 @@ export function workerStringsSource() {
   return "const strings = " + JSON.stringify(picked) + ";\n" + text.toString() + "\n";
 }
 
+// Словарь страницы больше окна gzip. Повторяющиеся слова заменяем кодами
+// из области частного использования Unicode только внутри JSON. Исходные
+// символы из этой области оставляем в виде JSON-экрана до распаковки.
+export function pageStringsSource(dictionary = strings) {
+  const pattern = /[а-яА-ЯёЁ]{3,}/g;
+  const json = JSON.stringify(dictionary).replace(/[\ue000-\uf8ff]/g, c => "\\u" + c.charCodeAt(0).toString(16));
+  const counts = new Map();
+  for (const [word] of json.matchAll(pattern)) counts.set(word, (counts.get(word) || 0) + 1);
+  const gain = word => (counts.get(word) - 1) * (word.length - 1);
+  const words = [...counts.keys()].filter(w => counts.get(w) >= 3)
+    .sort((a, b) => gain(b) - gain(a)).slice(0, 0x1900);
+  const codes = new Map(words.map((w, i) => [w, String.fromCharCode(0xe000 + i)]));
+  const data = json.replace(pattern, w => codes.get(w) || w)
+    .replaceAll("\\", "\\\\").replaceAll("'", "\\'").replaceAll("<", "\\x3c")
+    .replace(/(src|href)(\s*)=/gi, "$1$2\\x3d").replace(/(url)(\s*)\(/gi, "$1$2\\x28");
+  return "const strings=(()=>{const words='" + words.join(" ") + "'.split(' ');" +
+    "return JSON.parse('" + data + "'.replace(/[\\ue000-\\uf8ff]/g,c=>words[c.charCodeAt(0)-0xe000]));})();\n" +
+    text.toString() + "\n";
+}
+
 // Бандл потока: `worker.js` и всё, что он импортирует, — тем же разбором, что
 // страница, в той же одной области видимости, плюс вызов входа в конце.
 function workerBundleFrom(sources) {
@@ -1071,6 +1091,7 @@ export async function buildPage() {
   const snapshotWorker = snapshotWorkerBundleFrom(sources);
   const script = orderModules(sources)
     .map((file) => {
+      if (file === stringsFile) return pageStringsSource();
       const own = stripComments(sources.get(file).source, file !== workerSourceFile);
       const source = file === workerSourceFile ? withWorkerSource(own, worker.source) : own;
       // Имена модулей нужны сборщику для ошибок, но не исполняемому бандлу.

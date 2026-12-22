@@ -6,7 +6,7 @@ import {cabinetCombs} from "../cabinetCombs.js";
 
 import {cabinetConnections,cabinetPairs} from "../cabinetPorts.js";
 
-import {cabPitch,cabLeft,cabHeight,cabPinY,cabinetLayout,cabinetPathPoints,cabinetCTTrace} from "../cabinetLayout.js";
+import {cabBusExits,cabBusPath,cabPitch,cabLeft,cabHeight,cabPinY,cabinetLayout,cabinetPathPoints,cabinetCTTrace} from "../cabinetLayout.js";
 const cabInk="#18283c";
 export const cabinetColors={L1:"#8f4927",L2:"#22252e",L3:"#68747d",N:"#1872d5",PE:"#168245","+24V":"#dc4539","+12V":"#c3252e",DC:"#c3252e",GND:"#37465a",A:"#f2b825",B:"#fffef6",COM:"#65778b",IN:"#a13d81",DA1:"#6e49c6",DA2:"#ab6dce",LAN:"#087fa9",CT:"#287373",switchedPhase:"#b55a34"};
 export function cabinetColor(signal){
@@ -254,58 +254,16 @@ function cabAction(g,key,value,title){
   cabSvg(g,"title",{},title);
 }
 // A shared A/B terminal may carry both the incoming and outgoing cable.
-// Give each jacket an exit ordered by the opposite end of the run.
-function cabBusExits(pairs,assignments,slots){
-  const pins=new Map(),offsets=new Map();
-  for(const group of new Set(pairs.values())){
-    const w=group[0],ends=assignments.get(w);
-    const offset={from:0,to:0};
-    offsets.set(w,offset);
-    for(const key of ["from","to"]){
-      const pin=ends[key],opposite=key==="from"?"to":"from";
-      if(!pin)continue;
-      const slot=slots.get(w[opposite]);
-      const x=slot?slot.x+ends[opposite].x*slot.w:Infinity;
-      if(!pins.has(pin))pins.set(pin,[]);
-      pins.get(pin).push({x,key,offset});
-    }
-  }
-  for(const ends of pins.values()){
-    ends.sort((a,b)=>a.x-b.x);
-    ends.forEach(({offset,key},i)=>{offset[key]=(i-(ends.length-1)/2)*20;});
-  }
-  return offsets;
-}
 function cabStroke(g,d,stroke,size,options={}){
   return cabSvg(g,"path",{d,stroke,fill:"none","stroke-width":size,"stroke-linecap":"round","stroke-linejoin":"round",...options});
 }
 function cabDrawBus(parent,group,ctx){
-  const {wires,assignments,slots,edgeX,index,width,height,route,active,dim,on,exits}=ctx;
-  const first=group[0],ends=assignments.get(first),twin=group.length===4;
+  const {wires,index,active,dim,on}=ctx;
+  const twin=group.length===4;
   const title="RS-485 · "+group.map(w=>w.signal).join(" / ");
   const bus=cabSvg(parent,"g",{"data-bus":group.length,opacity:dim&&!on ? .16 : 1});
   cabAction(bus,"wire",index,title);
-  const lead=(key,edge)=>{
-    const slot=slots.get(first[key]),side=slot?ends[key].side:key==="from"?1:0;
-    const sign=side?1:-1;
-    const pins=group.map((wire,i)=>{
-      const pin=assignments.get(wire)[key];
-      return slot?[slot.x+pin.x*slot.w,slot.y+cabPinY(slot,pin)]:[edgeX+(i-(group.length-1)/2)*5,edge];
-    });
-    const center=pins.reduce((sum,p)=>sum+p[0],0)/pins.length+exits.get(first)[key];
-    const y=slot?slot.y+(side?slot.h:0):edge;
-    const base=slot?31:21;
-    const joint=[center,y+sign*base];
-    const bend=[center,y+sign*(base+(twin?18:8))];
-    return {pins,sign,center,y,joint,bend,gap:slot?slot.row+side:key==="from"?0:Infinity};
-  };
-  const a=lead("from",23),b=lead("to",height-32);
-  const left=route==="left"||route==="duct"&&a.center+b.center<width;
-  const guide=left?41+index%5*7:width-41-index%5*7;
-  const level=Math.abs(a.bend[1]-b.bend[1])<8||a.gap===b.gap;
-  const pts=route==="direct"?[a.joint,b.joint]:level&&route==="duct"?
-    [a.joint,a.bend,[b.center,a.bend[1]],b.joint]:
-    [a.joint,a.bend,[guide,a.bend[1]],[guide,b.bend[1]],b.bend,b.joint];
+  const {a,b,pts}=cabBusPath(group,ctx);
   const jacket=cabPath(pts),diameter=twin?12:7;
   const shell=cabSvg(bus,"g",{"data-sheath":twin?2:1});
   cabStroke(shell,jacket,on?"#fff":"#243544",diameter+(on?4:1.6));

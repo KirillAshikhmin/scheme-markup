@@ -61,3 +61,51 @@ export function cabinetCTTrace({clip,b,port,w,route,width}){
   const pts=route==="direct"?[inlet,[x,y]]:[inlet,[trunk,inlet[1]],[trunk,lane],[x,lane],[x,y]];
   return {x,y,sign,plus,pts};
 }
+
+// Give each jacket an exit ordered by the opposite end of the run.
+export function cabBusExits(pairs,assignments,slots){
+  const pins=new Map(),offsets=new Map();
+  for(const group of new Set(pairs.values())){
+    const w=group[0],ends=assignments.get(w);
+    const offset={from:0,to:0};
+    offsets.set(w,offset);
+    for(const key of ["from","to"]){
+      const pin=ends[key],opposite=key==="from"?"to":"from";
+      if(!pin)continue;
+      const slot=slots.get(w[opposite]);
+      const x=slot?slot.x+ends[opposite].x*slot.w:Infinity;
+      if(!pins.has(pin))pins.set(pin,[]);
+      pins.get(pin).push({x,key,offset});
+    }
+  }
+  for(const ends of pins.values()){
+    ends.sort((a,b)=>a.x-b.x);
+    ends.forEach(({offset,key},i)=>{offset[key]=(i-(ends.length-1)/2)*20;});
+  }
+  return offsets;
+}
+export function cabBusPath(group,{assignments,slots,edgeX,index,width,height,route,exits}){
+  const first=group[0],ends=assignments.get(first),twin=group.length===4;
+  const lead=(key,edge)=>{
+    const slot=slots.get(first[key]),side=slot?ends[key].side:key==="from"?1:0;
+    const sign=side?1:-1;
+    const pins=group.map((wire,i)=>{
+      const pin=assignments.get(wire)[key];
+      return slot?[slot.x+pin.x*slot.w,slot.y+cabPinY(slot,pin)]:[edgeX+(i-(group.length-1)/2)*5,edge];
+    });
+    const center=pins.reduce((sum,p)=>sum+p[0],0)/pins.length+exits.get(first)[key];
+    const y=slot?slot.y+(side?slot.h:0):edge;
+    const base=slot?31:21;
+    const joint=[center,y+sign*base];
+    const bend=[center,y+sign*(base+(twin?18:8))];
+    return {pins,sign,center,y,joint,bend,gap:slot?slot.row+side:key==="from"?0:Infinity};
+  };
+  const a=lead("from",23),b=lead("to",height-32);
+  const left=route==="left"||route==="duct"&&a.center+b.center<width;
+  const guide=left?41+index%5*7:width-41-index%5*7;
+  const level=Math.abs(a.bend[1]-b.bend[1])<8||a.gap===b.gap;
+  const pts=route==="direct"?[a.joint,b.joint]:level&&route==="duct"?
+    [a.joint,a.bend,[b.center,a.bend[1]],b.joint]:
+    [a.joint,a.bend,[guide,a.bend[1]],[guide,b.bend[1]],b.bend,b.joint];
+  return {a,b,pts};
+}

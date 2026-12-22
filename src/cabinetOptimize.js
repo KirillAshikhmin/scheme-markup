@@ -5,7 +5,7 @@ import {cabinetLayout,cabinetPathPoints,cabinetCTTrace,cabPitch,cabLeft} from ".
 
 // Compare unfiltered drawings in one scale. Count one physical feed per
 // signal on a comb and individual cores up to the edge of the enclosure.
-function cabinetLength(draft,runs,assignments){
+export function cabinetLength(draft,runs,assignments,segments){
   const {slots,width,height}=cabinetLayout(draft);
   const {wires,route:common}=draft.board.design;
   const skip=new Set(),edges=new Map(),clamps=new Map();
@@ -36,10 +36,17 @@ function cabinetLength(draft,runs,assignments){
     else if((a||b)&&(!w.from||a)&&(!w.to||b)){
       path=cabinetPathPoints({a,b,w,route,index,width,height,edgeX,from,to,rows:draft.rails.length,clamp:clamps.get(w.clampId)});
     }else continue;
-    const pts=path.pts;
-    for(let i=1;i<pts.length;i++)length+=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);
+    const span=cabPathLength(path.pts);
+    length+=span;
+    segments?.set(w,span*18/cabPitch);
   }
   return {length:Math.round(length*18/cabPitch),combs:runs.length,saved:skip.size,covered:runs.reduce((n,r)=>n+r.items.length,0)};
+}
+
+export function cabPathLength(pts){
+  let length=0;
+  for(let i=1;i<pts.length;i++)length+=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);
+  return length;
 }
 
 export function cabinetEstimate(draft){

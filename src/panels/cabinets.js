@@ -12,6 +12,7 @@ import {equipmentUiInput,equipmentUiSelect,equipmentUiIssues} from "./equipmentF
 import {openEquipmentBoardsWindow,openEquipmentMounting} from "./equipmentBoards.js";
 import {cabButton,cabField,cabNumber,cabCheck,cabSettings,cabAutoDialog,cabWireDialog} from "./cabinetForms.js";
 
+import {cabOrderDialog} from "./cabinetOrder.js";
 import {cabCombDialog,cabOptimizeDialog} from "./cabinetForms.js";
 import {cabinetPairs,cabinetConnections,cabinetPinRows,cabinetPinTemplate} from "../cabinetPorts.js";
 import {cabinetCombs} from "../cabinetCombs.js";
@@ -178,6 +179,7 @@ function mountCabinets(host,api){
           cabOptimizeDialog(draft,next=>save(next,-1,null,initial));
         }));
       }
+      head.append(cabButton(w.purchase,()=>cabOrderDialog(project,boardId)));
       const small=cabBox("compact");
       for(const [id,title] of tabNames())if(id!=="catalog"||canEdit)small.append(cabButton(title,()=>showTab(id)));
       small.append(cabButton(w.inspect,()=>{root.dataset.pane="inspect";}));

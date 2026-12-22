@@ -5088,6 +5088,47 @@ return JSON.stringify(savedViewCamera(before))!== JSON.stringify(savedViewCamera
 // src/strings.js
 const strings = {
 cabinet:{
+"purchase":"Закупка",
+"purchaseTitle":"Закупка для щитов",
+"purchaseAll":"Все щиты",
+"purchaseScope":"Какие щиты включить",
+"purchaseExtra":"Запас на провод, %",
+"purchaseExcel":"Скачать Excel",
+"purchaseSheet":"Закупка",
+"purchaseCuts":"Соединения",
+"purchaseHint":"Только внутри щитов. Метраж по эскизу с шагом 18 мм. Запас добавлен к сумме по каждой позиции с округлением вверх до 0,1 м.",
+"purchaseJournal":"Строки «Из журнала» уже учтены в «Кабелях» со своим запасом. Повторно не заказывайте.",
+"purchaseWarn":"Проверьте корпус и резерв DIN",
+"purchaseSkip":"Часть соединений без координат или клемм. Уточните метраж.",
+"purchaseUnknown":"Уточнить",
+"purchaseChoose":"Подобрать модель",
+"purchaseSupply":"Сверить комплект",
+"purchaseIncluded":"В комплекте",
+"purchaseNone":"Не требуется",
+"purchaseVendor":"Уточнить марку",
+"purchaseSize":"Уточнить сечение",
+"purchaseSpec":"Уточнить марку и сечение",
+"purchaseLength":"Уточнить длину",
+"purchaseEnds":"Сверить шаг, ток и заглушки",
+"purchaseKit":"компл.",
+"purchaseLoading":"Считаем длины соединений…",
+"purchasePanel":"Монтажная панель",
+"purchaseScopeHint":"Включайте только щиты, которые собираете одновременно.",
+"purchaseContacts":"конт.",
+"purchaseBlocks":"Клеммы и шины",
+"purchaseWire":"Провод",
+"purchaseData":"Витая пара",
+"purchasePair":"1 пара",
+"purchaseTwin":"2 пары",
+"purchaseJournalKind":"Из журнала",
+"purchaseCheck":"Сверить выводы",
+"purchaseReserve":"Запас провода",
+"purchaseLengths":"отр.",
+"purchaseLimit":"Для клеммных групп указано число контактов сверху и снизу. Для готовых шнуров и ТТ сверьте комплект поставки.",
+"purchaseHeader":["Группа","Позиция","Исполнение","Ед.","По схеме","К закупке","Щит и обозначения","Проверить","Партия"],
+"purchaseCutHeader":["Щит","Цепь","Откуда","Куда","Марка","Сечение, мм²","Длина, м","Проверить","Партия"],
+"purchaseCutsNote":"Длины до клемм без запаса. Общая оболочка RS-485 считается один раз. Номер партии связывает отрезки с закупкой.",
+"purchaseFail":"Не удалось собрать ведомость.",
 "onWire":"На проводе",
 "ctPrimary":"Фазный провод",
 "ctMeter":"Измеритель",
@@ -36172,15 +36213,25 @@ else missing.push("nodes."+resolved.nodeId+".loadSnapshot");
 } else missing.push("loadSource");
 return {source,entries,missing};
 }
-function buildCalculationInput(project,selection={}){
-const chosen=selection || {},geometry=buildRoutingGeometry(project),problems=[];
-const selected=c=>(!chosen.cableIds?.length||chosen.cableIds.includes(c.id))&&(!chosen.lineIds?.length||c.roles.some(r=>chosen.lineIds.includes(r.lineId)));
-const cables=(project.routingCables||[]).filter(selected).map(cable=>{
+function calculationPaths(project,selected,geometry,problems){
+return(project.routingCables||[]).filter(selected).map(cable=>{
 const path=routingCablePath(project,cable.id,geometry);problems.push(...path.problems);
 const laid=project.routingSegments?.some(segment=>segment.layout&&cable.walk.some(step=>step.segmentId===segment.id))
 ? routingLaidCablePath(project,cable.id,geometry):null;
 return {...structuredClone(cable),routeMm:laid?.laid?laid.lengthMm:path.lengthMm,path:structuredClone(path),laidPath:laid?{lengthMm:laid.lengthMm,axisLengthMm:laid.axisLengthMm,laid:laid.laid}:null,allowanceResolved:allowanceFor(project,cable)};
 });
+}
+function selectedCableQuantities(project,ids){
+const geometryProblems=[];
+const cables=calculationPaths(project,c=>ids.has(c.id),buildRoutingGeometry(project),geometryProblems);
+const links=new Set(cables.flatMap(c=>c.roles.map(r=>r.lineId)));
+const lines=(project.routingLines||[]).filter(l=>links.has(l.id));
+return calculateCableQuantities({cables,lines,geometryProblems}).cables;
+}
+function buildCalculationInput(project,selection={}){
+const chosen=selection || {},geometry=buildRoutingGeometry(project),problems=[];
+const selected=c=>(!chosen.cableIds?.length||chosen.cableIds.includes(c.id))&&(!chosen.lineIds?.length||c.roles.some(r=>chosen.lineIds.includes(r.lineId)));
+const cables=calculationPaths(project,selected,geometry,problems);
 const lineIds=new Set(cables.flatMap(c=>c.roles.map(r=>r.lineId)));
 const lines=(project.routingLines||[]).filter(line=>!chosen.cableIds?.length&&!chosen.lineIds?.length||lineIds.has(line.id)||chosen.lineIds?.includes(line.id)).map(line=>({...structuredClone(line),load:calculationLoad(project,line)}));
 const input={version:1,selection:structuredClone(chosen),cables,lines,...(project.routingTerminals?.length?{terminals:structuredClone(project.routingTerminals)}:{}),nodes:structuredClone(project.routingNodes||[]),segments:structuredClone(project.routingSegments||[]),

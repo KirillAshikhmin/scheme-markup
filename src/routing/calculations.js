@@ -50,12 +50,8 @@ function calculationLoad(project,line) {
   return {source,entries,missing};
 }
 
-// Отдельный неизменяемый вход: только назначенные паспорта и физическая модель.
-// Библиотечная редакция и состояние имитации не переписывают расчёт.
-export function buildCalculationInput(project,selection={}) {
-  const chosen=selection || {},geometry=buildRoutingGeometry(project),problems=[];
-  const selected=c=>(!chosen.cableIds?.length||chosen.cableIds.includes(c.id))&&(!chosen.lineIds?.length||c.roles.some(r=>chosen.lineIds.includes(r.lineId)));
-  const cables=(project.routingCables||[]).filter(selected).map(cable=>{
+function calculationPaths(project,selected,geometry,problems){
+  return (project.routingCables||[]).filter(selected).map(cable=>{
     const path=routingCablePath(project,cable.id,geometry);problems.push(...path.problems);
     // Заданная раскладка даёт каждому кабелю свою ось: на поворотах она
     // длиннее общей оси. Старый проект без раскладки остаётся на оси.
@@ -63,6 +59,23 @@ export function buildCalculationInput(project,selection={}) {
       ? routingLaidCablePath(project,cable.id,geometry):null;
     return {...structuredClone(cable),routeMm:laid?.laid?laid.lengthMm:path.lengthMm,path:structuredClone(path),laidPath:laid?{lengthMm:laid.lengthMm,axisLengthMm:laid.axisLengthMm,laid:laid.laid}:null,allowanceResolved:allowanceFor(project,cable)};
   });
+}
+// Quantities for an explicit list need the same paths and allowances as the
+// cable journal, but no LED geometry, network checks or load snapshots.
+export function selectedCableQuantities(project,ids){
+  const geometryProblems=[];
+  const cables=calculationPaths(project,c=>ids.has(c.id),buildRoutingGeometry(project),geometryProblems);
+  const links=new Set(cables.flatMap(c=>c.roles.map(r=>r.lineId)));
+  const lines=(project.routingLines||[]).filter(l=>links.has(l.id));
+  return calculateCableQuantities({cables,lines,geometryProblems}).cables;
+}
+
+// Отдельный неизменяемый вход: только назначенные паспорта и физическая модель.
+// Библиотечная редакция и состояние имитации не переписывают расчёт.
+export function buildCalculationInput(project,selection={}) {
+  const chosen=selection || {},geometry=buildRoutingGeometry(project),problems=[];
+  const selected=c=>(!chosen.cableIds?.length||chosen.cableIds.includes(c.id))&&(!chosen.lineIds?.length||c.roles.some(r=>chosen.lineIds.includes(r.lineId)));
+  const cables=calculationPaths(project,selected,geometry,problems);
   const lineIds=new Set(cables.flatMap(c=>c.roles.map(r=>r.lineId)));
   const lines=(project.routingLines||[]).filter(line=>!chosen.cableIds?.length&&!chosen.lineIds?.length||lineIds.has(line.id)||chosen.lineIds?.includes(line.id)).map(line=>({...structuredClone(line),load:calculationLoad(project,line)}));
   const input={version:1,selection:structuredClone(chosen),cables,lines,...(project.routingTerminals?.length?{terminals:structuredClone(project.routingTerminals)}:{}),nodes:structuredClone(project.routingNodes||[]),segments:structuredClone(project.routingSegments||[]),

@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import {gzipSync} from "node:zlib";
 
-import { WORKER_STRINGS, assertWorkerStrings, blankLiterals, buildPage, stripComments, stripCssComments, workerBundle, workerStringsSource } from "../build.js";
+import { WORKER_STRINGS, assertWorkerStrings, pageStringsSource, blankLiterals, buildPage, stripComments, stripCssComments, workerBundle, workerStringsSource } from "../build.js";
 import { strings, text } from "../src/strings.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -157,6 +157,14 @@ test("словарь потока — выжимка: разделы WORKER_STRI
   // Модуль потока, читающий строку вне выжимки, роняет сборку.
   assert.throws(() => assertWorkerStrings([{ name: "src/sim/x.js", source: 'text("errors.codeTaken")' }]), /errors\.codeTaken/);
   assert.doesNotThrow(() => assertWorkerStrings([{ name: "src/sim/x.js", source: 'text("sim.journal." + code); strings.sim.units; text("rooms.none")' }]));
+});
+
+test("словарь страницы восстанавливается полностью, текст не становится кодом",()=>{
+  for (const dict of [strings, {test:["слово слово слово", "\ue000", "\uf8ff", "x'\\y", "</script>", "href=url("]}]) {
+    const source=pageStringsSource(dict);
+    assert.ok(!/<\/script|href=|url\(/i.test(source));
+    assert.deepEqual(JSON.parse(vm.runInNewContext(source+";JSON.stringify(strings)")),dict);
+  }
 });
 
 test("собранная страница и поток: без комментариев, разбираются, поток без второй копии словаря", async () => {
