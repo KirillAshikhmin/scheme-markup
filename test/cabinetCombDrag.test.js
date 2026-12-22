@@ -6,7 +6,7 @@ import {cabinetEdges} from "../src/cabinetLayout.js";
 import {cabinetEstimate} from "../src/cabinetOptimize.js";
 import {cabinetPurchase} from "../src/cabinetPurchase.js";
 import {cabinetLink} from "../src/cabinetLink.js";
-import {cabinetPorts} from "../src/cabinetPorts.js";
+import {cabinetPorts,cabinetConnections} from "../src/cabinetPorts.js";
 import {cabinetGenerate} from "../src/cabinetWires.js";
 import {applyCabinetDesign,createProject} from "../src/model.js";
 import {packProject,unpackProject} from "../src/projectFile.js";
@@ -99,6 +99,57 @@ test("От EKF к IEK через АВДТ. Отдельная нейтраль �
   const c=draw(b.next,1,2,b.run);
   assert.deepEqual(c.run.open,["L1"]);
   assert.deepEqual(c.next.board.design.wires.filter(w=>!w.combTap),[{...feed,auto:false},n]);
+});
+
+test("Расширение PIN с QF5 до L на QD4 распознаёт один выход KV при явном и автоматическом адресе",async()=>{
+  const d=cabinetNew("power","Test",1,12);
+  const kv=cabinetAdd(d,"Welrok D2W-63"),xn=cabinetAdd(d,"neutral");
+  for(const tag of ["QF1","QF2","QF3","QF5"])cabinetAdd(d,tag==="QF5"?"IEK ВА47-29":"EKF ВА47-63N",{tag});
+  const qd=cabinetAdd(d,"EKF АВДТ-63N",{tag:"QD4"});
+  const phase=wire(d,0,6),n=wire(d,1,6,"N");
+  for(const item of d.items.slice(2,6)){
+    const plan=cabinetLink(d,contact(kv,1,"2:L"),contact(item,0));
+    d.board.design.wires.push(...plan.extra);
+  }
+  const a=draw(d,2,5);
+  assert.equal(a.run.wires.length,4);
+  const b=draw(a.next,2,6,a.run);
+  assert.ok(b.run,b.error);
+  assert.deepEqual(b.run.teeth,[0,1,2,3,4]);
+  assert.equal(b.run.wires.at(-1).to,qd.unitId);
+  assert.equal(b.run.wires.at(-1).signal,"L1");
+  assert.deepEqual(b.next.board.design.wires[1],n);
+  const {assignments,uses}=cabinetConnections(b.next);
+  const output=assignments.get(b.run.wires[0]).from;
+  assert.equal(output.key,"↓1 2:L");
+  assert.equal(uses.get(output),1);
+  assert.equal(assignments.get(b.run.wires.at(-1)).to.key,"↑1 L");
+  assert.equal(assignments.get(b.next.board.design.wires[1]).to.key,"↑2 N");
+  const saved=applyCabinetDesign(createProject(),b.next);
+  const {project}=await unpackProject(await packProject(saved.project,new Map()));
+  const after=cabinetRead(project,saved.boardId);
+  assert.deepEqual(installed(after)[0].teeth,b.run.teeth);
+  const order=cabinetPurchase(project,[saved.boardId]);
+  assert.equal(order.cuts.length,2);
+  assert.match(order.rows.find(r=>r.kind==="comb").spec,/90 мм/);
+  const c=draw(b.next,2,5,b.run);
+  assert.deepEqual(c.next.board.design.wires[0],{...phase,auto:false});
+  assert.equal(c.next.board.design.wires[1].from,xn.unitId);
+  for(const change of [{fromPin:"↑1 1:L"},{from:xn.unitId},{start:"1:L"}]){
+    const bad=structuredClone(a.next);
+    Object.assign(bad.board.design.wires[0],change);
+    assert.equal(draw(bad,2,6,installed(bad)[0]).error,"combConflict");
+  }
+});
+
+test("Неоднозначный выход распределителя нельзя автоматически приравнять к выбранному винту",()=>{
+  const d=cabinetNew("power","Test",1,18);
+  cabinetAdd(d,"busbar");
+  cabinetAdd(d,"breaker");
+  cabinetAdd(d,"rcbo");
+  wire(d,0,1).fromPin="↓1 L";
+  wire(d,0,2);
+  assert.equal(draw(d,1,2).error,"combConflict");
 });
 
 test("Две совместимые гребёнки объединяются целиком. FORK и PIN вместе запрещены",()=>{

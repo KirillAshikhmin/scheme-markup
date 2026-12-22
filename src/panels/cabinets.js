@@ -17,7 +17,7 @@ import {cabButton,cabField,cabNumber,cabCheck,cabSettings,cabAutoDialog,cabWireD
 import {cabOrderDialog} from "./cabinetOrder.js";
 import {cabCombDialog,cabOptimizeDialog} from "./cabinetForms.js";
 import {cabTwistedWire,cabinetPairs,cabinetConnections,cabinetPinRows,cabinetPinTemplate} from "../cabinetPorts.js";
-import {cabinetCombs,cabinetCombPoles,cabinetCombPlan,cabinetSetComb,cabinetCombTap} from "../cabinetCombs.js";
+import {cabinetCombs,cabinetCombPoles,cabinetCombTag,cabinetCombPlan,cabinetSetComb,cabinetCombTap} from "../cabinetCombs.js";
 
 const cabUi=strings.cabinet;
 function cabBox(name,...children){return uiEl("div",{class:"cab-"+name},children);}
@@ -642,7 +642,7 @@ function mountCabinets(host,api){
         if(run.open.length)right.append(cabParagraph(w.combOpen+" · "+run.open.join("/")+". "+w.combFeed,"cab-warn"));
         if(editable)right.append(cabParagraph(w.combResize),cabBox("actions",...Object.keys(w.combTypes).map(k=>cabButton(k,()=>changeComb(run,k),k===run.kind?"is-on":"",w.combTypes[k])),cabButton(w.combRemove,()=>changeComb(run,""),"ui-btn--danger")));
         if(run.teeth&&run.items.some(i=>i.spanModules===2))right.append(cabParagraph(w.combNeutral));
-        right.append(cabParagraph(run.items.map(i=>i.device.tag).join(" · ")),cabParagraph(w.combCheck));
+        right.append(cabParagraph(run.items.map(i=>cabinetCombTag(run,i)).join(" · ")),cabParagraph(w.combCheck));
         for(const other of [...run.wires].sort((a,b)=>+!!a.combTap-+!!b.combTap))if(wire!==other)right.append(wireButton(other,wires().indexOf(other)));
       }else right.append(cabParagraph(w.combLost,"cab-warn"));
       if(editable)right.append(cabButton(w.combs,combDialog));
@@ -794,8 +794,8 @@ function mountCabinets(host,api){
       const plan=drag.plan=cabinetCombPlan(draft,anchor,beyond?null:target,comb);
       if(comb)drag.bar.classList.toggle("cab-trimming",!plan.error);
       drag.face=scene.previewComb(plan);
-      const tags=plan.items.map(i=>i.device.tag);
       const r=plan.run;
+      const tags=plan.items.map(i=>cabinetCombTag(r,i));
       const info=r?[r.kind,tags[0]+" → "+tags.at(-1),r.pattern,r.open.length?w.combOpen:""].filter(Boolean).join(" · "):w.combRemove;
       drag.ghost.textContent=plan.error?w[plan.error]:info;
     }

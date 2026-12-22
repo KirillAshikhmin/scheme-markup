@@ -1,10 +1,14 @@
 import {cabinetProduct} from "./cabinetCatalog.js";
+import {cabinetPinChoices,cabinetPorts} from "./cabinetPins.js";
 
 export function cabinetCombPoles(item){
   if(item?.startModule==null||item.device.pins||item.device.phase==="3L")return 0;
   const style=cabinetProduct(item.device.code).style;
   const n=style==="breaker"?1:style==="rcbo"?2:0;
   return item.spanModules===n?n:0;
+}
+export function cabinetCombTag(run,item){
+  return item.device.tag+(run?.teeth&&item.spanModules===2?" (L)":"");
 }
 // The electrical net is always stored per conductor. A comb is its physical
 // realization. Revalidate it against terminals and geometry on every redraw.
@@ -17,9 +21,28 @@ export function cabinetCombs(draft){
     if(!feeds.has(w.to))feeds.set(w.to,[]);
     feeds.get(w.to).push(w);
   }
+  // A named screw and a legacy signal-only address can denote the same
+  // output. Never infer that equivalence from an arbitrary free bus terminal.
+  const ports=new Map(),keys=new Map();
   function key(w){
     const src=w.combTap?sources.get(w.combSet+"/"+w.signal)||w:w;
-    return [src.from,src.fromPin,src.start===src.signal?"":src.start];
+    if(keys.has(src))return keys.get(src);
+    const {from,fromPin,start,signal}=src;
+    const result=[from,fromPin,start&&start!==signal?start:""];
+    if(from&&(fromPin||result[2])){
+      const item=draft.items.find(i=>i.unitId===from);
+      if(item){
+        if(!ports.has(item))ports.set(item,cabinetPorts(item,draft.rails.find(r=>r.id===item.railId)?.busMount));
+        const choices=wire=>cabinetPinChoices(item,ports.get(item),wire,"from");
+        const actual=choices(src),implicit=choices({signal,start:signal});
+        if(actual.length===1&&implicit.length===1&&actual[0]===implicit[0]){
+          result[1]=undefined;
+          result[2]="";
+        }
+      }
+    }
+    keys.set(src,result);
+    return result;
   }
   function contact(item,phaseOnly=false){
     const n=cabinetCombPoles(item);

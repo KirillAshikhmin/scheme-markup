@@ -3,7 +3,7 @@ import {cabinetSize,cabinetBlocked} from "../cabinet.js";
 import {cabinetProduct} from "../cabinetCatalog.js";
 
 import {cabinetCableData,cabinetWireWidth,cabinetSpdStatus} from "../cabinetWires.js";
-import {cabinetCombs,cabinetCombPoles} from "../cabinetCombs.js";
+import {cabinetCombs,cabinetCombPoles,cabinetCombTag} from "../cabinetCombs.js";
 
 import {cabinetConnections,cabinetPairs} from "../cabinetPorts.js";
 
@@ -686,18 +686,19 @@ export function cabinetDrawing(draft,view,project={}){
   }
   function previewComb(plan){
     const g=cabSvg(svg,"g",{"pointer-events":"none","data-preview":"comb"});
-    const color=plan.error?"#de2540":"#008c62";
+    const color=plan.error?"#de2540":"#008c62",r=plan.run;
     for(const i of plan.items){
       const s=slots.get(i.unitId);
       if(!s)continue;
-      const frame=cabRect(g,s.x+1,s.y,s.w-2,s.h,color,4,color);
+      // In a phase-only row the second module is the independent N terminal.
+      const phaseOnly=r?.teeth&&i.spanModules===2;
+      const frame=cabRect(g,s.x+1,s.y,(phaseOnly?cabPitch:s.w)-2,s.h,color,4,color);
       frame.setAttribute("fill-opacity",.14);
       frame.setAttribute("stroke-width",3);
     }
-    const r=plan.run;
     if(r){
       for(const item of r.items){
-        const {x,y,w}=slots.get(item.unitId),tag=item.device.tag;
+        const {x,y,w}=slots.get(item.unitId),tag=cabinetCombTag(r,item);
         cabRect(g,x+1,y-48,w-2,24,"#086147",3,"white");
         cabText(g,x+w/2,y-31,tag,Math.max(10,Math.min(16,(w-5)/(.65*tag.length))),"white",w-4);
       }
