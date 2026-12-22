@@ -1,9 +1,9 @@
 import {strings} from "./strings.js";
-import {cabinetOrder} from "./cabinetPurchase.js";
+import {cabinetOrder,cabinetTotals} from "./cabinetPurchase.js";
 import {writeZip} from "./projectFile.js";
 
 // Minimal SpreadsheetML. All project values are inline text or numbers.
-// Only the two fixed formulas below can become worksheet expressions.
+// All expressions are fixed templates. User strings stay in cells.
 const cabNS="http://schemas.openxmlformats.org/";
 const cabSheetNS=cabNS+"spreadsheetml/2006/main";
 const cabOffice=cabNS+"officeDocument/2006/relationships";
@@ -58,15 +58,33 @@ function cabWorksheet(title,report,extra,detail){
       const last=5+report.cuts.length,sheet="'"+w.purchaseCuts+"'!";
       const ids=sheet+"$I$6:$I$"+last,lengths=sheet+"$G$6:$G$"+last;
       formula[4]='IF(COUNTIFS('+ids+',I'+n+','+lengths+',">0")='+item.count+',SUMIF('+ids+',I'+n+','+lengths+'),"'+w.purchaseUnknown+'")';
-      formula[5]='IF(AND(ISNUMBER(E'+n+'),ISNUMBER($B$4),$B$4>=0,$B$4<=1),ROUNDUP(ROUND(E'+n+'*(1+$B$4),6),1),"'+w.purchaseUnknown+'")';
+      if(item.kind==="wire")formula[5]='IF(AND(ISNUMBER(E'+n+'),ISNUMBER($B$4),$B$4>=0,$B$4<=1),ROUNDUP(ROUND(E'+n+'*(1+$B$4),6),1),"'+w.purchaseUnknown+'")';
     }
-    const metres=item.kind==="wire"||item.kind==="journal";
+    const metres=item.part||item.kind==="journal";
     row(values,[6,0,0,0,metres?7:9,metres?8:4,0,5,9],height(values),formula);
+  }
+  const last=rows.length+1;
+  if(detail){
+    const sum=report.cuts.reduce((n,c)=>n+Math.round(c[6]*1000),0)/1000;
+    const range="G6:G"+last;
+    row([w.purchaseTotal,"","","","","",sum],[2,2,2,2,2,2,8],27,{6:'IF(COUNT('+range+')='+report.cuts.length+',SUM('+range+'),"'+w.purchaseUnknown+'")'});
+  }else{
+    const totals=cabinetTotals(report,extra);
+    if(totals.length)row([w.purchaseTotal,w.purchaseHeader[1],"",w.purchaseHeader[3],w.purchaseHeader[4],w.purchaseHeader[5]],Array(6).fill(2),30);
+    for(const g of totals){
+      const n=rows.length+2;
+      const range=col=>col+(header+1)+":"+col+last;
+      const match=col=>"--("+range(col)+"="+col+n+")";
+      const terms=match("A")+","+(g.material?match("B")+",":"");
+      const total=col=>'IF(SUMPRODUCT('+terms+'--ISNUMBER('+range(col)+'))='+g.count+',SUMPRODUCT('+terms+range(col)+'),"'+w.purchaseUnknown+'")';
+      const values=[g.label,g.name,"",g.unit,g.base,g.buy];
+      row(values,[6,0,0,0,g.material||g.kind==="wire"?7:9,g.kind==="wire"?8:4],height(values),{4:total("E"),5:total("F")});
+    }
   }
   const cols=widths.map((width,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+width+'" customWidth="1"/>');
   return '<worksheet xmlns="'+cabSheetNS+'"><sheetPr><tabColor rgb="'+(detail?"FF6496AC":"FF203F5E")+'"/></sheetPr>'+
     '<sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane xSplit="2" ySplit="'+header+'" topLeftCell="C'+(header+1)+'" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>'+
-    '<cols>'+cols.join("")+'</cols><sheetData>'+rows.join("")+'</sheetData><autoFilter ref="A'+header+':I'+(rows.length+1)+'"/>'+
+    '<cols>'+cols.join("")+'</cols><sheetData>'+rows.join("")+'</sheetData><autoFilter ref="A'+header+':I'+last+'"/>'+
     (detail?"":'<dataValidations count="1"><dataValidation type="decimal" operator="between" showErrorMessage="1" sqref="B4"><formula1>0</formula1><formula2>1</formula2></dataValidation></dataValidations>')+'</worksheet>';
 }
 

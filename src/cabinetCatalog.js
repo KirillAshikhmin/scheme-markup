@@ -36,6 +36,7 @@ function cabinetBuildCatalog(){
   add("neutral","terminal","neutral",3,"XN","N");
   add("earth","terminal","earth",3,"XPE","PE");
   add("terminal","terminal","terminal",1,"XT","1–2");
+  add("divider","terminal","divider",1,"P","");
   add("distributor","terminal","terminal",4,"X",modbus);
   add("psu","supply","psu",4,"G","AC / 24 V DC");
   add("ups","supply","ups",8,"UPS","AC");

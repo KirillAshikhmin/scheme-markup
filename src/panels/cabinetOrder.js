@@ -1,7 +1,7 @@
 import {strings} from "../strings.js";
 import {uiEl,uiModal} from "./ui.js";
 import {cabButton,cabCheck,cabNumber} from "./cabinetForms.js";
-import {cabinetPurchase,cabinetOrder} from "../cabinetPurchase.js";
+import {cabinetPurchase,cabinetOrder,cabinetTotals} from "../cabinetPurchase.js";
 import {cabinetWorkbook} from "../cabinetWorkbook.js";
 import {projectFileBase} from "../projectFile.js";
 import {exportDownload} from "../exporter.js";
@@ -71,7 +71,14 @@ export function cabOrderDialog(project,boardId){
       body.append(uiEl("tr",{},[name,cell("td",amount(row.base??w.purchaseUnknown)),
         cell("td",valid||last!=="wire"?amount(cells[5]):"—"),cell("td",row.ref)]));
     }
-    table.append(head,body);
+    const totals=uiEl("tbody",{class:"cab-totals"});
+    totals.append(uiEl("tr",{},[uiEl("th",{text:w.purchaseTotal,attrs:{colspan:4}})]));
+    for(const g of cabinetTotals(report,Number(extra.value))){
+      const amount=n=>n.toLocaleString("ru-RU")+" "+g.unit;
+      totals.append(uiEl("tr",{},[cell("td",g.name),cell("td",amount(g.base)),
+        cell("td",valid||g.kind!=="wire"?amount(g.buy):"—"),cell("td","")]));
+    }
+    table.append(head,body,totals);
     list.replaceChildren(table);
   }
   function cabTitle(row){return [row.name,row.spec].filter(Boolean).join(" · ");}

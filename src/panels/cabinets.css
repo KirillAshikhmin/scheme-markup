@@ -125,6 +125,8 @@
 .cab-orders tr>:is(:nth-child(2),:nth-child(3)) {text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;}
 .cab-orders td:nth-child(3) {font-weight:700;background:#668de41a;}
 .cab-orders td:last-child {white-space:pre-line;overflow-wrap:anywhere;color:var(--panel-muted);}
+.cab-totals td {background:var(--panel-bg-deep);}
+.cab-totals tr:last-child {font-weight:700;}
 .cab-orders small {display:block;color:#eeae57;font-size:12px;}
 @media (max-width:640px) {
   .cab-order .cab-form {grid-template-columns:1fr;}

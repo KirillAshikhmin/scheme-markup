@@ -28,20 +28,41 @@ export function cabinetLayout({items,rails}){
   return {width,height,tops,slots};
 }
 
-export function cabinetPathPoints({a,b,w,route,index,width,height,edgeX,from,to,rows,clamp}){
+// A sleeve belongs to one physical cable, independently of core count.
+// Preserve the same coordinates when a layer or a signal is hidden.
+export function cabinetEdges(design,width){
+  const ends=new Map(),groups=[new Map(),new Map()];
+  for(const w of design?.wires||[]){
+    if(w.from&&w.to)continue;
+    const top=(w.edge||(w.from?design.outEdge:design.inEdge)||(!w.from?"top":"bottom"))==="top";
+    const side=groups[+top],key=w.cableId?"K"+w.cableId:w.from?w.end:w.start;
+    if(!side.has(key))side.set(key,{top,key,order:side.size});
+    ends.set(w,side.get(key));
+  }
+  for(const side of groups)for(const edge of side.values()){
+    edge.step=(width-2*cabLeft)/side.size;
+    edge.edgeX=cabLeft+(edge.order+.5)*edge.step;
+  }
+  return ends;
+}
+
+export function cabinetPathPoints({a,b,w,route,index,width,height,edgeX,top=!a,from,to,rows,clamp}){
   const order=["L1","L2","L3","N","PE","A","B","DC","GND","COM","IN"].indexOf(w.signal);
   const offset=order<0?(index%5-2)*5:[-9,0,9,10,15,-9,9,-14,14,-7,7][order];
   const pin=(slot,port)=>slot.x+(port?port.x*slot.w:8+(index%4)*4);
   const x1=a?pin(a,from):edgeX+offset*.32,x2=b?pin(b,to):edgeX+offset*.32;
   const portY=(slot,p,side)=>slot.y+(p?cabPinY(slot,p):side?slot.h+5:-5);
-  const y1=a?portY(a,from,1):25,y2=b?portY(b,to,0):height-34;
+  const edgeY=top?25:height-34;
+  const y1=a?portY(a,from,1):edgeY,y2=b?portY(b,to,0):edgeY;
   const outA=from?.side??1,outB=to?.side??0;
   const channel=(slot,side)=>side?slot.y+slot.h+19+index%8*4:slot.y-38-index%8*4;
-  const yA=a?channel(a,outA):45;
-  const yB=b?channel(b,outB):height-50;
+  const lane=top?45:height-50;
+  const yA=a?channel(a,outA):lane;
+  const yB=b?channel(b,outB):lane;
   const left=route==="left"||route==="duct"&&(x1+x2<width);
   const side=left?37+index%11*4:width-37-index%11*4;
-  const sameGap=(a?a.row+outA:0)===(b?b.row+outB:rows);
+  const gap=top?0:rows;
+  const sameGap=(a?a.row+outA:gap)===(b?b.row+outB:gap);
   const pts=clamp&&!a?[[x1,y1],[x1,clamp.cy-19],[x2,clamp.cy-19],[x2,y2]]:
     clamp&&a?[[x1,y1],[x1,clamp.cy+(outA?24:-24)],[side,clamp.cy+(outA?24:-24)],[side,yB],[x2,yB],[x2,y2]]:
     route==="direct"?[[x1,y1],[x2,y2]]:sameGap&&route==="duct"?[[x1,y1],[x1,yA],[x2,yA],[x2,y2]]:[[x1,y1],[x1,yA],[side,yA],[side,yB],[x2,yB],[x2,y2]];
@@ -84,10 +105,11 @@ export function cabBusExits(pairs,assignments,slots){
   }
   return offsets;
 }
-export function cabBusPath(group,{assignments,slots,edgeX,index,width,height,route,exits}){
+export function cabBusPath(group,{assignments,slots,edgeX,index,width,height,route,exits,top=!group[0].from,rows=Infinity}){
   const first=group[0],ends=assignments.get(first),twin=group.length===4;
-  const lead=(key,edge)=>{
-    const slot=slots.get(first[key]),side=slot?ends[key].side:key==="from"?1:0;
+  const edge=top?23:height-32;
+  const lead=key=>{
+    const slot=slots.get(first[key]),side=slot?ends[key].side:top?1:0;
     const sign=side?1:-1;
     const pins=group.map((wire,i)=>{
       const pin=assignments.get(wire)[key];
@@ -98,9 +120,9 @@ export function cabBusPath(group,{assignments,slots,edgeX,index,width,height,rou
     const base=slot?31:21;
     const joint=[center,y+sign*base];
     const bend=[center,y+sign*(base+(twin?18:8))];
-    return {pins,sign,center,y,joint,bend,gap:slot?slot.row+side:key==="from"?0:Infinity};
+    return {pins,sign,center,y,joint,bend,gap:slot?slot.row+side:top?0:rows};
   };
-  const a=lead("from",23),b=lead("to",height-32);
+  const a=lead("from"),b=lead("to");
   const left=route==="left"||route==="duct"&&a.center+b.center<width;
   const guide=left?41+index%5*7:width-41-index%5*7;
   const level=Math.abs(a.bend[1]-b.bend[1])<8||a.gap===b.gap;

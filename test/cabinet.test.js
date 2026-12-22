@@ -7,6 +7,7 @@ import {cabinetNew,cabinetAdd,cabinetBuiltInBars,cabinetRead,cabinetMove,cabinet
 import {cabinetCatalog,cabinetParse} from "../src/cabinetCatalog.js";
 import {cabinetPreview,cabinetGenerate,cabinetCableData} from "../src/cabinetWires.js";
 import {strings} from "../src/strings.js";
+import {cabinetEdges,cabinetPathPoints,cabBusPath,cabBusExits,cabinetLayout} from "../src/cabinetLayout.js";
 const words=strings.cabinet;
 test("Старое размещение без модели сохраняет координаты, архив и публичная ссылка не получают догадок",async()=>{
  const p=createProject("Test");
@@ -357,4 +358,42 @@ test("Перемычка двух общих клемм реле сохраня�
  const pins=cabinetConnections(restored).assignments.get(jumper);
  assert.equal(pins.from.key,w.fromPin);
  assert.equal(pins.to.key,w.toPin);
+});
+test("Перегородка — обычный аппарат без клемм. Монтажные провода сохраняют сечения при повторной сборке",()=>{
+ const d=cabinetNew("power","A",2,12);
+ const part=cabinetAdd(d,"divider");
+ assert.deepEqual(cabinetParse("перегородка").items,["divider"]);
+ assert.equal(part.spanModules,1);
+ assert.deepEqual(cabinetPorts(part),[]);
+ assert.ok(cabinetMove(d,part,d.rails[1],6));
+ cabinetAdd(d,"busbar");cabinetAdd(d,"rcbo");
+ cabinetGenerate({},d);
+ const wire=d.board.design.wires.find(w=>w.from&&w.to);
+ Object.assign(wire,{type:"Cu",section:"10",sectionNote:"test"});
+ cabinetGenerate({},d);
+ assert.deepEqual(d.board.design.wires.find(w=>w.from===wire.from&&w.to===wire.to&&w.signal===wire.signal),wire);
+ assert.ok(!d.board.design.wires.some(w=>w.from===part.unitId||w.to===part.unitId));
+});
+test("Верхние выходы, нижний ввод и одна общая бирка у пар RS-485",()=>{
+ const d=cabinetNew("low","A",2,12),part=cabinetAdd(d,"WB-MCM8").unitId;
+ const {design}=d.board;
+ design.inEdge="bottom";design.outEdge="top";
+ const bus=["A","B"].map(signal=>({from:part,to:null,signal,start:signal,end:"X",cableId:"8",edge:"bottom"}));
+ const input={from:null,to:part,start:"feed",end:"V+",signal:"DC"};
+ const output={from:part,to:null,start:"IN1",end:"room",signal:"IN"};
+ design.wires=[input,output,...bus];
+ const ctx=cabinetLayout(d),edges=cabinetEdges(design,ctx.width);
+ assert.equal(edges.get(bus[0]),edges.get(bus[1]));
+ assert.equal(edges.get(bus[0]).step*2,edges.get(output).step);
+ assert.equal(cabinetEdges({wires:[input,output]},500).get(output).top,false);
+ const {assignments}=cabinetConnections(d);
+ for(const w of [input,output]){
+   const {pts}=cabinetPathPoints({...ctx,...edges.get(w),...assignments.get(w),a:ctx.slots.get(w.from),b:ctx.slots.get(w.to),w,rows:2,route:"duct",index:0});
+   if(w===input)assert.equal(pts[0][1],ctx.height-34);
+   else assert.equal(pts.at(-1)[1],25);
+ }
+ const exits=cabBusExits(new Map(bus.map(w=>[w,bus])),assignments,ctx.slots);
+ const path=cabBusPath(bus,{...ctx,...edges.get(bus[0]),exits,assignments,route:"duct",index:0});
+ assert.equal(path.b.y,ctx.height-32);
+ assert.ok(path.b.joint[1]<path.b.y);
 });

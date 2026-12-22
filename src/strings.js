@@ -2,6 +2,10 @@
 export const strings = {
   cabinet: {
     "purchase": "Закупка",
+    "purchaseTotal": "Итого",
+    "purchaseMetres": "Итого проводов",
+    "purchaseLeads": "Шнуры и выводы",
+    "purchaseFactory": "По паспорту",
     "purchaseTitle": "Закупка для щитов",
     "purchaseAll": "Все щиты",
     "purchaseScope": "Какие щиты включить",
@@ -144,6 +148,10 @@ export const strings = {
     "reserve": "Резерв, %",
     "rail": "Рейка",
     "slot": "Место",
+    "edges": {"top":"Сверху","bottom":"Снизу"},
+    "inEdge": "Ввод кабелей",
+    "outEdge": "Выход кабелей",
+    "edge": "Сторона кабеля",
     "modules": "Модулей",
     "module": "М",
     "mm": "мм",
@@ -315,6 +323,7 @@ export const strings = {
       "converter": "Преобразователь RS-485",
       "server": "Контроллер",
       "blank": "Свой аппарат",
+      "divider": "Перегородка DIN",
       "dimmer": "Диммер",
       "surge": "Ограничитель",
       "distributor": "Клеммы RS-485 / 24 В",
@@ -322,6 +331,7 @@ export const strings = {
       "thermostat": "Терморегулятор"
     },
     "aliases": {
+      "divider": ["перегородка","перегородки","разделитель"],
       "splitCT": ["разъёмный тт", "разъёмных тт", "разъёмных трансформатора тока", "разъёмных трансформаторов тока", "разъемный тт"],
       "main": [
         "ввод",

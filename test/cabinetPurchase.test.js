@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {cabinetNew,cabinetAdd} from "../src/cabinet.js";
 import {cabinetSetComb,cabinetCombs} from "../src/cabinetCombs.js";
-import {cabinetPurchase,cabinetOrder} from "../src/cabinetPurchase.js";
+import {cabinetPurchase,cabinetOrder,cabinetTotals} from "../src/cabinetPurchase.js";
 import {cabinetWorkbook} from "../src/cabinetWorkbook.js";
 import {readZip} from "../src/projectFile.js";
 import {createProject} from "../src/model.js";
@@ -120,9 +120,10 @@ test("XLSX содержит числовые значения, явные фор
   assert.match(xml(1),/r="B4"[^>]*><v>0.1<\/v>/);
   assert.match(xml(1),/SUMIF\('Соединения'!\$I\$6:\$I\$6/);
   assert.match(xml(1),/ROUNDUP/);
-  assert.equal((xml(1).match(/<f>/g)||[]).length,2);
+  assert.match(xml(1),/SUMPRODUCT/);
+  assert.match(xml(1),/Итого проводов/);
   assert.match(xml(2),/=2\+2&amp;&lt;test&gt;/);
-  assert.ok(!xml(2).includes("<f>"));
+  assert.match(xml(2),/IF\(COUNT\(G6:G6\)/);
   assert.ok(xml(2).includes(strings.cabinet.purchaseCuts));
   delete d.board.design;
   const old=cabinetPurchase(project(d),["1"]);
@@ -139,4 +140,23 @@ test("Раскрой считает перемычку один раз и пок
   assert.match(cuts[0][7],/НШВИ-2/);
   assert.ok(cuts[0][6]>0);
   assert.equal(cuts[0][6],rows.find(r=>r.kind==="wire").base);
+});
+test("Итого по сечению и всем проводам складывает округлённые позиции без повторного запаса и штатных шнуров",()=>{
+  const d=power();
+  for(const [i,w] of d.board.design.wires.entries())Object.assign(w,{type:"Cu",section:i<4?"1.5":"10",sectionNote:"test"+i});
+  const a=cabinetAdd(d,"lan",{width:4}),b=cabinetAdd(d,"router",{width:4});
+  d.board.design.wires.push({from:a.unitId,to:b.unitId,start:"LAN",end:"LAN",signal:"LAN",type:"RJ45"});
+  const report=cabinetPurchase(project(d),["1"]);
+  const lines=report.rows.filter(r=>r.kind==="wire");
+  assert.equal(lines.length,4);
+  assert.ok(lines[0].note.includes("test2"));
+  assert.equal(report.rows.find(r=>r.kind==="lead").buy,strings.cabinet.purchaseSupply);
+  for(const extra of [0,10,37]){
+    const sums=cabinetTotals(report,extra);
+    const total=sums.at(-1),small=sums.find(r=>r.material.includes("1,5"));
+    assert.equal(total.kind,"wire");
+    assert.equal(small.count,2);
+    assert.equal(total.buy,lines.reduce((n,r)=>n+Math.round(cabinetOrder(r,extra)[5]*10),0)/10);
+    assert.equal(total.base,lines.reduce((n,r)=>n+Math.round(r.base*1000),0)/1000);
+  }
 });

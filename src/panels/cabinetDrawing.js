@@ -6,7 +6,7 @@ import {cabinetCombs} from "../cabinetCombs.js";
 
 import {cabinetConnections,cabinetPairs} from "../cabinetPorts.js";
 
-import {cabBusExits,cabBusPath,cabPitch,cabLeft,cabHeight,cabPinY,cabinetLayout,cabinetPathPoints,cabinetCTTrace} from "../cabinetLayout.js";
+import {cabBusExits,cabBusPath,cabPitch,cabLeft,cabHeight,cabPinY,cabinetLayout,cabinetEdges,cabinetPathPoints,cabinetCTTrace} from "../cabinetLayout.js";
 const cabInk="#18283c";
 export const cabinetColors={L1:"#8f4927",L2:"#22252e",L3:"#68747d",N:"#1872d5",PE:"#168245","+24V":"#dc4539","+12V":"#c3252e",DC:"#c3252e",GND:"#37465a",A:"#f2b825",B:"#fffef6",COM:"#65778b",IN:"#a13d81",DA1:"#6e49c6",DA2:"#ab6dce",LAN:"#087fa9",CT:"#287373",switchedPhase:"#b55a34"};
 export function cabinetColor(signal){
@@ -101,6 +101,12 @@ function cabDeviceFace(g,item,w,bus,ports){
   const breaker=["breaker","rcbo","rcd","main","master","fuse"].includes(style);
   const brand=product.make===strings.cabinet.brand?"":product.make;
   const rating=item.device.rating||product.ports;
+  if(style==="divider"){
+    cabRect(g,1,0,w-2,cabHeight,"#607180",3,"#304353");
+    for(const x of [4,w-8])cabRect(g,x,4,4,cabHeight-8,"#9fadb8",2);
+    cabText(g,center,96,product.label,14,"white").setAttribute("transform","rotate(-90 "+center+" 92)");
+    return;
+  }
   if(bus){
     const pe=style==="earth";
     cabRect(g,0,0,w,40,pe?"#2d9163":"#357dce",4,"#526678");
@@ -393,14 +399,10 @@ export function cabinetDrawing(draft,view){
     (w.signal==="A"||w.signal==="B"||busLines.has(w));
   const dim=Boolean(selected||active);
   const visible=wires.map((w,index)=>({w,index})).filter(({w})=>matches(w)&&view.wires);
-  const edges=new Map(),outputs=new Map();
+  const edges=cabinetEdges(design,width),outputs=new Map();
   for(const {w,index} of visible){
-    for(const key of ["from","to"]){
-      if(w[key]!=null)continue;
-      const label=w.cableId?"K"+w.cableId:(key==="from"?w.start:w.end);
-      if(!edges.has(label))edges.set(label,edges.size);
-      if(key==="to"&&!outputs.has(label))outputs.set(label,index);
-    }
+    const edge=edges.get(w);
+    if(edge&&(w.from||w.cableId)&&!outputs.has(edge))outputs.set(edge,index);
   }
   const drawWire=({w,index})=>{
     const run=links.get(w);
@@ -425,16 +427,14 @@ export function cabinetDrawing(draft,view){
       return;
     }
     if(!a&&!b||!a&&w.from||!b&&w.to)return;
-    const label=w.cableId?"K"+w.cableId:!a?w.start:w.end;
-    const step=(width-cabLeft*2)/Math.max(1,edges.size);
-    const edgeX=cabLeft+(edges.get(label)+.5)*step;
+    const edge=edges.get(w);
     const group=pairs.get(w);
     if(group){
-      if(w===group[0])cabDrawBus(buses,group,{wires,assignments,exits,slots,edgeX,index,width,height,route,active,dim,on:related(w)});
+      if(w===group[0])cabDrawBus(buses,group,{wires,assignments,exits,slots,...edge,rows:rails.length,index,width,height,route,active,dim,on:related(w)});
       return;
     }
     const {from,to}=assignments.get(w);
-    const {pts,x1,y1,x2,y2,outA,outB}=cabinetPathPoints({a,b,w,route,index,width,height,edgeX,from,to,rows:rails.length,clamp:clamps.get(w.clampId)});
+    const {pts,x1,y1,x2,y2,outA,outB}=cabinetPathPoints({a,b,w,route,index,width,height,...edge,from,to,rows:rails.length,clamp:clamps.get(w.clampId)});
     const d=cabPath(pts),on=related(w),color=cabinetColor(w.signal);
     const g=cabSvg(svg,"g",{opacity:dim&&!on ? .12 : 1});
     cabAction(g,"wire",index,[w.signal,w.label||"",w.start,"→",w.end].join(" "));
@@ -510,23 +510,22 @@ export function cabinetDrawing(draft,view){
   }
   // Numbered outgoing sleeves give even a dense harness a separate target
   // for every cable. Its card lists the individual cores.
-  for(const [label,index] of outputs){
-    const step=(width-cabLeft*2)/Math.max(1,edges.size);
-    const x=cabLeft+(edges.get(label)+.5)*step;
+  for(const [{key:label,edgeX:x,step,top},index] of outputs){
+    const y=top?3:height-36;
     const w=wires[index],on=related(w);
     const g=cabSvg(svg,"g");
     cabAction(g,"wire",index,label+" · "+(w.label||w.end));
     const size=Math.max(14,Math.min(step-1,36));
-    cabRect(g,x-size/2,height-36,size,28,on?"#1761bf":"#f5f8fa",3,"#81919e");
+    cabRect(g,x-size/2,y,size,28,on?"#1761bf":"#f5f8fa",3,"#81919e");
     const number=w.cableId||label.split(" ")[0];
     const limit=step<22?24:size-1;
     const compact=String(number).length>3&&String(number).length<=6&&String(number).length*7>limit;
-    const text=cabText(g,x,height-18,number,compact?10:11,on?"white":cabInk,compact?40:Math.max(23,size));
+    const text=cabText(g,x,y+18,number,compact?10:11,on?"white":cabInk,compact?40:Math.max(23,size));
     if(compact){
       text.setAttribute("textLength",limit);
       text.setAttribute("lengthAdjust","spacingAndGlyphs");
     }
-    if(step<22)text.setAttribute("transform","rotate(-90 "+x+" "+(height-22)+")");
+    if(step<22)text.setAttribute("transform","rotate(-90 "+x+" "+(y+14)+")");
   }
   // Clone the actual faces. Strip interactive attributes so the preview
   // never becomes a second selection or a second hit target.

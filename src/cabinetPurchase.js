@@ -50,11 +50,11 @@ function cabInternalWires(draft,runs,add,journal,warn){
     const lead=["CT","AC","LAN"].includes(signal);
     const name=type||(group?w.purchaseData:signal==="LAN"?"Ethernet":w.purchaseWire);
     const issue=lead?w.purchaseSupply:!type&&!section?w.purchaseSpec:!type?w.purchaseVendor:!section?w.purchaseSize:"";
-    const note=cabPart(issue,!ends.from||!ends.to||type.includes(" / ")||section.includes(" / ")?w.purchaseCheck:"");
+    const note=cabPart(issue,cabSpec(bundle.map(c=>c.sectionNote)),!ends.from||!ends.to||type.includes(" / ")||section.includes(" / ")?w.purchaseCheck:"");
     const pin=key=>cabPart(tags.get(wire[key]),bundle.map(c=>assignments.get(c)[key]?.name).filter(Boolean).join("/"));
     const cutNote=wire.from===wire.to?cabPart(note,w.purchaseJumper,wire.label):note;
-    const cut=[board.label,signal,pin("from"),pin("to"),type||w.purchaseUnknown,section||w.purchaseUnknown,cabMetres(length),cutNote];
-    add({kind:"wire",name,spec:cabPart(chain,section&&section+" "+w.mm+"²"),unit:w.m,base:Math.round(length),note,cut,
+    const cut=[board.label,signal,pin("from"),pin("to"),type||w.purchaseUnknown,section||(lead?w.purchaseFactory:w.purchaseUnknown),cabMetres(length),cutNote];
+    add({kind:lead&&type&&!section?"lead":"wire",name:cabPart(name,section&&section.replace(/(\d)\.(\d)/g,"$1,$2")+" "+w.mm+"²"),spec:chain,unit:w.m,base:Math.round(length),note,cut,
       ref:board.label,variant:!group&&(!type||!section)?board.design.kind:""});
   }
 }
@@ -97,10 +97,10 @@ function cabEquipment(project,draft,add,warn){
 // unit or a hypothetical comb must not generate a purchase line.
 export function cabinetPurchase(project,boardIds){
   const w=cabBuy,groups=new Map(),cuts=[],journal=new Map(),warnings=new Set();
-  const order=["body","device","blocks","comb","wire","journal"];
-  const labels=[w.body,w.devices,w.purchaseBlocks,w.combs,w.purchaseWire,w.purchaseJournalKind];
+  const order=["body","device","blocks","comb","wire","lead","journal"];
+  const labels=[w.body,w.devices,w.purchaseBlocks,w.combs,w.purchaseWire,w.purchaseLeads,w.purchaseJournalKind];
   function add({kind,name,spec,unit=w.pieces,base=1,buy=base,note="",tag,ref,variant,cut}){
-    const key=JSON.stringify([kind,name,spec,unit,note,variant]);
+    const key=JSON.stringify([kind,name,spec,unit,cut?"":note,variant]);
     if(!groups.has(key))groups.set(key,{kind,name,spec,unit,base:0,buy:0,note,count:0,refs:new Map()});
     const row=groups.get(key);
     row.count++;
@@ -108,7 +108,10 @@ export function cabinetPurchase(project,boardIds){
     row.buy=buy==null||row.buy==null?null:row.buy+buy;
     if(!row.refs.has(ref))row.refs.set(ref,[]);
     if(tag)row.refs.get(ref).push(tag);
-    if(cut)cuts.push({cut,row});
+    if(cut){
+      if(note&&!row.note.includes(note))row.note=cabPart(row.note,note);
+      cuts.push({cut,row});
+    }
   }
   for(const id of new Set(boardIds)){
     const draft=cabinetRead(project,id);
@@ -137,16 +140,17 @@ export function cabinetPurchase(project,boardIds){
     if(journal.size)warnings.add(w.purchaseSkip);
   }
   const rows=[...groups.values()].sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind));
+  let part=0;
   for(const row of rows){
     row.label=labels[order.indexOf(row.kind)];
     row.ref=[...row.refs].map(([label,tags])=>cabPart(label,tags.join(", "))).join("\n");
-    if(row.kind==="wire"){
+    if(row.kind==="wire"||row.kind==="lead"){
+      row.part=++part;
+      if(row.kind==="lead")row.buy=w.purchaseSupply;
       row.base=cabMetres(row.base);
       row.spec=cabPart(row.spec,row.count+" "+w.purchaseLengths);
     }
   }
-  let part=0;
-  for(const row of rows)if(row.kind==="wire")row.part=++part;
   return {rows,cuts:cuts.map(({cut,row})=>[...cut,row.part]),warnings:[...warnings]};
 }
 
@@ -154,4 +158,25 @@ export function cabinetOrder(row,extra){
   const {kind,label,name,spec,unit,base,buy,ref,note}=row;
   const total=kind==="wire"?Math.ceil(Math.round(base*1000)*(100+extra)/10000)/10:buy;
   return [label,name,spec,unit,base??cabBuy.purchaseUnknown,total??cabBuy.purchaseUnknown,ref,note];
+}
+
+// Subtotals use the rounded order per line. A complete lead or journal
+// cable has its own supply rules and is never part of bulk wire stock.
+export function cabinetTotals(report,extra){
+  const groups=new Map();
+  for(const row of report.rows){
+    if(row.kind==="journal"||row.kind==="lead")continue;
+    const {kind,label,unit}=row,buy=cabinetOrder(row,extra)[5];
+    for(const material of kind==="wire"?[row.name,""]:[""]){
+      const key=JSON.stringify([kind,material]);
+      if(!groups.has(key))groups.set(key,{kind,label,unit,material,base:0,buy:0,count:0});
+      const g=groups.get(key);
+      g.base+=Math.round(row.base*1000);
+      g.buy+=Math.round(buy*1000);
+      g.count++;
+    }
+  }
+  return [...groups.values()].map(g=>({...g,base:g.base/1000,buy:g.buy/1000,
+    name:g.material||(g.kind==="wire"?cabBuy.purchaseMetres:g.label)}))
+    .sort((a,b)=>Number(a.kind==="wire"&&!a.material)-Number(b.kind==="wire"&&!b.material));
 }

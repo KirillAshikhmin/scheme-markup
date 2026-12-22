@@ -605,6 +605,7 @@ function mountCabinets(host,api){
     }
     cabFact(right,w.type,type||w.uncertain);
     cabFact(right,w.section,section||w.uncertain);
+    if(wire.sectionNote)right.append(cabParagraph(wire.sectionNote,"cab-warn"));
     cabFact(right,w.signal,wire.signal);
     cabFact(right,w.routing,w.routes[wire.route||design().route]);
     cabFact(right,w.status,cable?.status==="reserve"?w.reservePath:wire.auto?w.auto:w.manual);

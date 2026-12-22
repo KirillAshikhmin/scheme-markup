@@ -290,6 +290,14 @@ export function cabinetGenerate(project,draft){
   const busEnds=cabinetAutomation(draft,link);
   cabinetProjectWires(project,draft,link,busEnds);
   if(design.kind==="power")cabinetAutoClamps(draft,old);
+  const edges=new Map(old.filter(w=>w.cableId&&w.edge).map(w=>[w.cableId,w.edge]));
+  // A new route can keep the specification of an unchanged internal lead.
+  for(const w of design.wires){
+    if(w.auto&&edges.has(w.cableId))w.edge=edges.get(w.cableId);
+    if(!w.auto||w.cableId||!w.from||!w.to)continue;
+    const prior=old.find(c=>c.auto&&!c.cableId&&["from","to","signal","start","end","lineId","fromPin","toPin"].every(k=>c[k]===w[k]));
+    if(prior)for(const k of ["section","type","sectionNote"])if(prior[k])w[k]=prior[k];
+  }
 }
 export function cabinetPreview(project,source,options){
   const draft=structuredClone(source),design=draft.board.design;

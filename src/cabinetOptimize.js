@@ -1,14 +1,14 @@
 import {cabinetFits,cabinetSummary} from "./cabinet.js";
 import {cabinetCombs,cabinetSetComb} from "./cabinetCombs.js";
 import {cabinetConnections} from "./cabinetPorts.js";
-import {cabinetLayout,cabinetPathPoints,cabinetCTTrace,cabPitch,cabLeft} from "./cabinetLayout.js";
+import {cabinetLayout,cabinetPathPoints,cabinetCTTrace,cabPitch,cabinetEdges} from "./cabinetLayout.js";
 
 // Compare unfiltered drawings in one scale. Count one physical feed per
 // signal on a comb and individual cores up to the edge of the enclosure.
 export function cabinetLength(draft,runs,assignments,segments){
   const {slots,width,height}=cabinetLayout(draft);
   const {wires,route:common}=draft.board.design;
-  const skip=new Set(),edges=new Map(),clamps=new Map();
+  const skip=new Set(),edges=cabinetEdges(draft.board.design,width),clamps=new Map();
   for(const run of runs){
     const fed=new Set();
     for(const wire of run.wires){
@@ -16,9 +16,7 @@ export function cabinetLength(draft,runs,assignments,segments){
       fed.add(wire.signal);
     }
   }
-  const label=w=>w.cableId?"K"+w.cableId:!w.from?w.start:w.end;
   for(const w of wires){
-    if((!w.from||!w.to)&&!edges.has(label(w)))edges.set(label(w),edges.size);
     if(w.clampId){
       const s=slots.get(w.from||w.to),p=assignments.get(w)[w.from?"from":"to"];
       if(s&&p)clamps.set(w.clampId,{cx:s.x+p.x*s.w,cy:s.y+(p.side?s.h+23:-55)});
@@ -30,11 +28,10 @@ export function cabinetLength(draft,runs,assignments,segments){
     const a=slots.get(w.from),b=slots.get(w.to),clip=clamps.get(w.from);
     const {from,to}=assignments.get(w);
     const route=w.route||common;
-    const edgeX=cabLeft+((edges.get(label(w))||0)+.5)*(width-cabLeft*2)/Math.max(1,edges.size);
     let path;
     if(clip&&b&&to&&w.signal==="CT")path=cabinetCTTrace({clip,b,port:to,w,route,width});
     else if((a||b)&&(!w.from||a)&&(!w.to||b)){
-      path=cabinetPathPoints({a,b,w,route,index,width,height,edgeX,from,to,rows:draft.rails.length,clamp:clamps.get(w.clampId)});
+      path=cabinetPathPoints({a,b,w,route,index,width,height,...edges.get(w),from,to,rows:draft.rails.length,clamp:clamps.get(w.clampId)});
     }else continue;
     const span=cabPathLength(path.pts);
     length+=span;
@@ -80,7 +77,7 @@ export function cabinetOptimize(source,keepGaps=cabinetSummary(source).spacing>0
     (j.startModule+j.spanModules===i.startModule||i.startModule+i.spanModules===j.startModule)).length;
   const candidates=()=>{
     if(!power)return [];
-    return cabinetCombs(next).runs.filter(r=>r.kind||r.wires.every(w=>!w.fromPin&&!w.toPin&&!w.route&&!w.type&&!w.section&&!w.clampId));
+    return cabinetCombs(next).runs.filter(r=>r.kind||r.wires.every(w=>!w.fromPin&&!w.toPin&&!w.route&&!w.clampId&&r.wires.every(c=>c.signal!==w.signal||c.type===w.type&&c.section===w.section)));
   };
   const measure=()=>cabinetLength(next,candidates(),assigned);
   // Prefer more replaced jumpers without paying for them in extra wire.
