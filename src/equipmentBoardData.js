@@ -42,7 +42,7 @@ export function equipmentBoardRecordValid(collection,row) {
   const hasMm=row.positionMm!=null||row.spanMm!=null;
   return (row.device==null||equipmentBoardDataObject(row.device)&&equipmentBoardDataText(row.device.code)&&equipmentBoardDataText(row.device.tag)&&equipmentBoardDataOptionalRef(row.device.lineId)&&(row.device.extraLineIds==null||Array.isArray(row.device.extraLineIds)&&row.device.extraLineIds.every(equipmentBoardDataOptionalRef))&&
     (row.device.pins==null||Array.isArray(row.device.pins)&&row.device.pins.length===2&&row.device.pins.every(s=>typeof s==='string'&&s.trim().split(/\s+/).length<=64))&&
-    (row.device.off==null||typeof row.device.off==='boolean')&&['rating','note','group','phase','bus','display'].every(k=>row.device[k]==null||typeof row.device[k]==='string'))&&
+    (row.device.spdAuto==null||typeof row.device.spdAuto==='boolean')&&(row.device.off==null||typeof row.device.off==='boolean')&&['rating','note','group','phase','bus','display'].every(k=>row.device[k]==null||typeof row.device[k]==='string'))&&
     equipmentBoardDataId(row.boardId)&&equipmentBoardDataId(row.unitId)&&equipmentBoardDataOptionalRef(row.railId)&&(row.label==null||typeof row.label==='string')&&!(hasModules&&hasMm)&&['startModule','spanModules','positionMm','spanMm'].every(key=>row[key]==null||equipmentBoardDataNumber(row[key]))&&(row.orientation==null||equipmentBoardDataText(row.orientation));
 }
 

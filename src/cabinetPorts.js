@@ -93,7 +93,7 @@ export function cabinetPinRows(item,bus=false){
   if(style==="monitor")return [poles,"L NO COM"];
   if(style==="contactor")return [poles+" A1",poles+" A2"];
   if(style==="master")return ["COM","NO"];
-  if(style==="spd")return ["L N","PE"];
+  if(style==="spd")return [poles,"PE"];
   if(style==="clamp")return ["","S1 S2"];
   if(style==="ct")return ["","S1 S2"];
   if(style==="lan"||style==="router")return ["AC",cabSequence(style==="lan"?8:5,1,"LAN")];

@@ -51,7 +51,7 @@
 .cab-inspect>.ui-btn:not(.cab-row) {margin:4px 4px 4px 0;}
 .cab-modal.modal {width:min(580px,95vw);}
 .cab-form {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:9px 0;}
-.cab-form>.ui-field[hidden] {display:none;}
+.cab-form>.ui-field[hidden],.cab-form>.cab-check[hidden] {display:none;}
 .cab-form>.ui-field {min-width:0;display:flex;flex-direction:column;gap:3px; margin:0; align-items:stretch;}
 .cab-form>:not(.ui-field),.cab-form>.ui-field:has(textarea,[name="line"],[name="model"],[name="note"],[name="deviceName"],[name="cable"]) {grid-column:1/-1;}
 .cab-form textarea.ui-input {height:auto;resize:vertical;}
@@ -81,6 +81,7 @@
 .cab-facade {display:block;margin:auto;user-select:none;}
 .cab-world .cab-facade {margin:0;}
 .cab-facade [data-unit],.cab-facade [data-wire] {cursor:pointer;}
+.cab-world .cab-facade [data-comb],.cab-world .cab-facade [data-comb] [data-wire] {cursor:grab;}
 .cab-facade [data-unit]:is(:hover,:focus-visible) {filter:drop-shadow(0 0 4px #05539e);opacity:1;}
 .cab-facade [data-wire]:is(:hover,:focus-visible) {filter:drop-shadow(0 1px 2px #092548);opacity:1;}
 .cab-preview svg {width:100%;}

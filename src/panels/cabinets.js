@@ -4,8 +4,8 @@ import {canvasCommit,canvasEditAllowed} from "../canvas.js";
 import {applyCabinetDesign} from "../model.js";
 import {strings} from "../strings.js";
 import {cabinetCatalog,cabinetProduct} from "../cabinetCatalog.js";
-import {cabinetRead,cabinetSummary,cabinetAdd,cabinetMove,cabinetDrop,cabinetPosition,cabinetWireIssue} from "../cabinet.js";
-import {cabinetCableData,cabinetClamp} from "../cabinetWires.js";
+import {cabinetRead,cabinetSummary,cabinetAdd,cabinetMove,cabinetDrop,cabinetCombDrop,cabinetPosition,cabinetWireIssue} from "../cabinet.js";
+import {cabinetCableData,cabinetClamp,cabinetConnectSpd,cabinetSpdStatus} from "../cabinetWires.js";
 import {cabinetDrawing,cabinetColor} from "./cabinetDrawing.js";
 import {uiEl,uiConfirm,uiDialogDepth} from "./ui.js";
 import {equipmentUiInput,equipmentUiSelect,equipmentUiIssues} from "./equipmentForm.js";
@@ -176,7 +176,7 @@ function mountCabinets(host,api){
         if(kind==="power")head.append(cabButton(w.combs,combDialog));
         if(draft.items.length)head.append(cabButton(w.optimize,()=>{
           const initial=project;
-          cabOptimizeDialog(draft,next=>save(next,-1,null,initial));
+          cabOptimizeDialog(draft,next=>save(next,-1,null,initial),initial);
         }));
       }
       head.append(cabButton(w.purchase,()=>cabOrderDialog(project,boardId)));
@@ -277,7 +277,7 @@ function mountCabinets(host,api){
   function draw(){
     const keep=lastBoard===draft.board.id?readView():null;
     lastBoard=draft.board.id;
-    scene=cabinetDrawing(draft,view);
+    scene=cabinetDrawing(draft,view,project);
     world.replaceChildren(scene.svg);
     scroll.replaceChildren(world);
     resize(keep);
@@ -353,6 +353,7 @@ function mountCabinets(host,api){
   function appendItem(code,options){
     const next=structuredClone(draft),item=cabinetAdd(next,code,options);
     if(!item){tell(w.noRoom);return;}
+    if(item.device.spdAuto)cabinetConnectSpd(next,item);
     commitNow(next,-1,item.unitId);
     if(view.unit)select(view.unit,-1,true);
   }
@@ -402,6 +403,10 @@ function mountCabinets(host,api){
     const meter=uiEl("meter",{attrs:{value:summary.used,max:summary.capacity||1,min:0}});
     right.append(meter);
     if(summary.short)right.append(cabParagraph(w.notEnough,"cab-warn"));
+    for(const i of draft.items){
+      const status=cabinetSpdStatus(draft,i);
+      if(status)right.append(cabButton(i.device.tag+" · "+w[status],()=>select(i.unitId,-1,true),"cab-warn"));
+    }
     for(const rule of summary.rules){
       const rail=draft.rails.find(r=>r.id===rule.railId);
       cabFact(right,strings.equipmentBoards.reserve+(rail?" · "+rail.label:""),rule.required==null?w.uncertain:rule.required+" "+(rule.unit==="mm"?w.mm:w.module));
@@ -411,7 +416,7 @@ function mountCabinets(host,api){
     if(d?.note)right.append(cabParagraph(d.note,"cab-note"));
     if(draft.items.length){
       const linked=new Set(wires().flatMap(wire=>[wire.from,wire.to]));
-      const unlinked=draft.items.filter(i=>!linked.has(i.unitId));
+      const unlinked=draft.items.filter(i=>!linked.has(i.unitId)&&cabinetProduct(i.device.code).style!=="spd");
       if(unlinked.length){
         right.append(cabHeading(w.incomplete+" · "+unlinked.length));
         for(const i of unlinked)right.append(cabButton(i.device.tag,()=>select(i.unitId,-1,true)));
@@ -460,6 +465,11 @@ function mountCabinets(host,api){
     const rows=cabinetPinRows(item,rail?.busMount);
     const clamp=p.style==="clamp";
     if(clamp)right.append(cabParagraph(w.ctHelp));
+    if(p.style==="spd"){
+      const status=cabinetSpdStatus(draft,item);
+      if(status)right.append(cabParagraph(w[status],"cab-warn"));
+      right.append(cabParagraph(w.spdCheck));
+    }
     if(!clamp&&!p.barMm&&!cabinetPinTemplate(device.code)&&!device.pins)right.append(cabParagraph(w.pinGeneric));
     const isMm=item.spanMm!=null;
     const pos=isMm?item.positionMm:item.startModule+1;
@@ -468,6 +478,9 @@ function mountCabinets(host,api){
     if(line)right.append(cabParagraph(line.label));
     if(design()&&editable){
       const form=uiEl("form",{class:"cab-form"});
+      const spd=cabCheck(form,w.spdAuto,!!device.spdAuto);
+      spd.name="spdAuto";
+      spd.closest("label").hidden=p.style!=="spd";
       const details=uiEl("details",{},[uiEl("summary",{text:w.terminals})]);
       const pinFields=rows.map((row,i)=>cabField(details,i?w.bottomRow:w.topRow,"pins"+i,row));
       details.append(cabParagraph(w.pinsHint));
@@ -502,7 +515,13 @@ function mountCabinets(host,api){
       const code=cabField(form,w.code,"model",device.code,cabinetCatalog.filter(prod=>(prod.style==="clamp")===clamp&&(rail?.busMount?prod.barMm||prod.code===device.code:!prod.barMm)).map(prod=>[prod.code,prod.label]));
       code.addEventListener("change",()=>{
         extra.closest("label").hidden=code.value!=="terminal";
-        const length=cabinetProduct(code.value).barMm;
+        const product=cabinetProduct(code.value);
+        spd.closest("label").hidden=product.style!=="spd";
+        if(product.style==="spd"&&device.code!==code.value){
+          spd.checked=true;
+          size.value=Math.max(Number(size.value),product.width);
+        }
+        const length=product.barMm;
         if(length)size.value=length;
       });
       const note=cabField(form,w.note,"note",device.note);
@@ -539,6 +558,14 @@ function mountCabinets(host,api){
           if(!cabinetMove(next,target,dest,isMm?Number(position.value)/(dest?.modulePitchMm||18):Number(position.value)-1,together.checked)){
             tell(w.conflict);return;
           }
+        }
+        if(p.style==="spd"||cabinetProduct(code.value).style==="spd"){
+          const auto=target.device.spdAuto=spd.checked&&cabinetProduct(code.value).style==="spd";
+          if(p.style==="spd"&&(device.code!==code.value||!auto&&device.spdAuto)){
+            const design=next.board.design;
+            design.wires=design.wires.filter(w=>!(w.to===item.unitId&&w.auto&&!w.cableId));
+          }
+          if(auto)cabinetConnectSpd(next,target);
         }
         const changed=["phase","bus","lineId","code"].some(key=>(target.device[key]||"")!==(device[key]||""));
         const saved=save(next,-1,item.unitId,initial);
@@ -688,9 +715,11 @@ function mountCabinets(host,api){
         return;
       }
     }
-    const unit=event.target.closest("[data-unit]")?.dataset.unit;
+    const bar=event.target.closest("[data-comb]");
+    const comb=bar&&scene.comb(Number(bar.dataset.wire));
+    const unit=comb?.items[0].unitId||event.target.closest("[data-unit]")?.dataset.unit;
     const item=unit&&byId(unit);
-    if(hand||touch||event.button===1||!item||!editable||!design()||!view.devices||cabinetProduct(item.device.code).style==="clamp"){
+    if(hand||touch||event.button===1||!item||!editable||!design()||!view.devices&&!comb||cabinetProduct(item.device.code).style==="clamp"){
       if(event.button===1)event.preventDefault();
       panId=event.pointerId;
       nav.dragStart(p,{touch});
@@ -699,26 +728,27 @@ function mountCabinets(host,api){
     const pt=point(event);
     const origin=draft.rails.find(r=>r.id===item.railId);
     const offset=scene.locate(pt.x,pt.y).x-cabinetPosition(item,origin).x;
-    drag={unit,offset,initial:project,x:event.clientX,y:event.clientY,id:event.pointerId};
+    drag={unit,offset,bar,comb,initial:project,x:event.clientX,y:event.clientY,id:event.pointerId};
   });
   function previewMove(event){
     const p=point(event),{rail,x}=scene.locate(p.x,p.y);
     const start=x-drag.offset;
     const item=byId(drag.unit);
-    const together=!!(event.shiftKey&&item.device.group);
+    const together=!!(!drag.comb&&event.shiftKey&&item.device.group);
     const key=[rail?.id,start,together].join("/");
     if(drag.key!==key){
       drag.face?.remove();
       drag.units=!together&&view.units.includes(drag.unit)?view.units:[];
-      drag.plan=cabinetDrop(draft,item,rail,start,drag.units,together,x);
-      drag.face=scene.preview(drag.plan);
+      drag.plan=drag.comb?cabinetCombDrop(draft,drag.comb,rail,start,x):cabinetDrop(draft,item,rail,start,drag.units,together,x);
+      if(drag.comb)drag.units=drag.plan.units;
+      drag.face=scene.preview(drag.plan,drag.bar,drag.comb);
       drag.key=key;
     }
     const {moves,swap,next}=drag.plan;
     const bounds=stage.getBoundingClientRect();
     const first=Math.min(...moves.filter(m=>!m.back).map(m=>m.x));
     const at=rail?.capacityModules?first+1:Math.round(first*(rail?.modulePitchMm||18))+" "+w.mm;
-    const label=swap?w.swap+" ↔ "+moves.filter(m=>m.back).map(m=>m.item.device.tag).join(", ")+" · ":"";
+    const label=next&&swap?w.swap+" ↔ "+moves.filter(m=>m.back).map(m=>m.item.device.tag).join(", ")+" · ":"";
     drag.ghost.textContent=next?label+rail.label+" · "+at:w.conflict;
     drag.ghost.classList.toggle("cab-blocked",!next);
     drag.ghost.style.left=Math.max(0,Math.min(event.clientX-bounds.left+14,bounds.width-drag.ghost.offsetWidth))+"px";

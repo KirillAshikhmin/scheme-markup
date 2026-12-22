@@ -16,7 +16,8 @@ function cabinetBuildCatalog(){
   add("rcbo","protection","rcbo",2,"QF","1P+N · L · N");
   add("rcd","protection","rcd",2,"QD","2P · L · N");
   add("monitor","protection","monitor",2,"KV",ac);
-  add("spd","protection","spd",2,"FV","L · N · PE");
+  add("spd","protection","spd",2,"FV","1P+N · L · N · PE");
+  add("spd3","protection","spd",4,"FV","L1 · L2 · L3 · N · PE",cabLabels.brand,cabLabels.models.spd+" 3P+N",{multi:true});
   add("fuse","protection","fuse",1,"FU","L");
   add("isolator","switching","main",2,"QS",ac);
   add("master","switching","master",1,"SA","COM · NO");

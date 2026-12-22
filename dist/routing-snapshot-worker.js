@@ -592,7 +592,7 @@ const hasModules=row.startModule!=null||row.spanModules!=null;
 const hasMm=row.positionMm!=null||row.spanMm!=null;
 return(row.device==null||equipmentBoardDataObject(row.device)&&equipmentBoardDataText(row.device.code)&&equipmentBoardDataText(row.device.tag)&&equipmentBoardDataOptionalRef(row.device.lineId)&&(row.device.extraLineIds==null||Array.isArray(row.device.extraLineIds)&&row.device.extraLineIds.every(equipmentBoardDataOptionalRef))&&
 (row.device.pins==null||Array.isArray(row.device.pins)&&row.device.pins.length===2&&row.device.pins.every(s=>typeof s==='string'&&s.trim().split(/\s+/).length<=64))&&
-(row.device.off==null||typeof row.device.off==='boolean')&&['rating','note','group','phase','bus','display'].every(k=>row.device[k]==null||typeof row.device[k]==='string'))&&
+(row.device.spdAuto==null||typeof row.device.spdAuto==='boolean')&&(row.device.off==null||typeof row.device.off==='boolean')&&['rating','note','group','phase','bus','display'].every(k=>row.device[k]==null||typeof row.device[k]==='string'))&&
 equipmentBoardDataId(row.boardId)&&equipmentBoardDataId(row.unitId)&&equipmentBoardDataOptionalRef(row.railId)&&(row.label==null||typeof row.label==='string')&&!(hasModules&&hasMm)&&['startModule','spanModules','positionMm','spanMm'].every(key=>row[key]==null||equipmentBoardDataNumber(row[key]))&&(row.orientation==null||equipmentBoardDataText(row.orientation));
 }
 function equipmentBoardDesignValid(design){
@@ -5142,6 +5142,12 @@ cabinet:{
 "ctConflict":"Проверьте фазу, свободный канал и оба вывода ТТ.",
 "ctHelp":"Разъёмный ТТ охватывает одну фазную жилу. Стрелка указывает к нагрузке. Пара S1 (+) и S2 (−) идёт на выбранный канал. Сверьте полярность и параметры конкретного ТТ по паспорту.",
 "ctCheck":"Не выбран провод или отсутствует пара к измерителю",
+"spdAuto":"Эскиз от вводного автомата",
+"spdCheck":"Параллельная ветвь после вводного автомата. До монтажа проверьте систему заземления, тип УЗИП, резервную защиту, клеммы и длину жил по паспорту. Автоподбор защиты не выполняется.",
+"spdReserve":"Резерв УЗИП",
+"spdOpen":"Проверить",
+"spdMissing":"Проверьте ввод, PE и выводы УЗИП",
+"spdPartial":"Неполная схема УЗИП",
 "comb":"Гребёнка",
 "combs":"Гребёнки",
 "optimize":"Оптимизировать",
@@ -5207,7 +5213,7 @@ cabinet:{
 "U/UTP Cat.6",
 "F/UTP Cat.6A"
 ],
-"wireWarning":"Внутренние провода без марки или сечения требуют подбора. Номера на нижней кромке соответствуют кабелям проекта.",
+"wireWarning":"Толщина жил условно отражает сечение. Провода без марки или сечения требуют подбора. Номера по краям соответствуют кабелям проекта.",
 "updateLinks":"Параметры аппарата изменились. Проверьте подключения или повторите автосборку.",
 "wireChanged":"Изменения относятся к эскизу щита. Кабель объекта редактируется в разделе «Кабели».",
 "autoPower":"Добавить ввод и распределительные шины",
@@ -5422,6 +5428,8 @@ cabinet:{
 "thermostat":"Терморегулятор"
 },
 "aliases":{
+"spd":["УЗИП 1P+N","УЗИП 1+1"],
+"spd3":["УЗИП 3+1"],
 "divider":["перегородка","перегородки","разделитель"],
 "splitCT":["разъёмный тт","разъёмных тт","разъёмных трансформатора тока","разъёмных трансформаторов тока","разъемный тт"],
 "main":[

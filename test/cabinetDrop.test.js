@@ -103,3 +103,48 @@ test("Обмен на монтажной панели сохраняет мил�
   assert.deepEqual(result.next.items.map(i=>i.positionMm),[90,0]);
   assert.ok(result.next.items.every(i=>i.startModule==null));
 });
+
+import {cabinetCombDrop} from "../src/cabinet.js";
+import {cabinetCombs,cabinetSetComb} from "../src/cabinetCombs.js";
+
+test("Перенос за гребёнку сохраняет порядок, не захватывает соседей и не ломает другую шину",()=>{
+ const d=cabinetNew("power","Test",3,18);
+ const feed=cabinetAdd(d,"busbar");
+ const devices=Array.from({length:6},()=>cabinetAdd(d,"rcbo",{group:"A"}));
+ for(const [i,item] of devices.entries()){
+  assert.ok(cabinetMove(d,item,d.rails[i<2?1:2],2*(i<2?i:i-2)));
+  for(const signal of ["L1","N"])d.board.design.wires.push({from:feed.unitId,to:item.unitId,signal,start:signal,end:signal});
+ }
+ for(const r of cabinetCombs(d).runs)cabinetSetComb(d,r,"PIN");
+ const [first]=cabinetCombs(d).runs;
+ const before=structuredClone(d);
+ const blocked=cabinetCombDrop(d,first,d.rails[2],0,1);
+ assert.equal(blocked.next,null);
+ assert.equal(blocked.swap,false);
+ assert.equal(cabinetCombDrop(d,first,d.rails[2],15,17).next,null);
+ d.items.reverse();
+ const plan=cabinetCombDrop(d,first,d.rails[2],10,13);
+ assert.deepEqual(plan.units,devices.slice(0,2).map(i=>i.unitId));
+ const c=cabinetCombs(plan.next);
+ assert.equal(c.invalid.length,0);
+ assert.equal(c.runs.length,2);
+ assert.deepEqual(c.runs[1].items.map(i=>i.startModule),[10,12]);
+ assert.deepEqual(c.runs[1].items.map(i=>i.unitId),plan.units);
+ assert.deepEqual(plan.next.board.design.wires,before.board.design.wires);
+ d.items.reverse();
+ assert.deepEqual(d,before);
+});
+test("Разноширинные аппараты на фазной FORK переезжают за одну гребёнку",()=>{
+ const d=cabinetNew("power","Test",2,12);
+ const feed=cabinetAdd(d,"main");
+ for(const code of ["breaker","rcbo","breaker"]){
+  const item=cabinetAdd(d,code);
+  d.board.design.wires.push({from:feed.unitId,to:item.unitId,signal:"L1"});
+  if(code==="rcbo")d.board.design.wires.push({from:feed.unitId,to:item.unitId,signal:"N"});
+ }
+ cabinetSetComb(d,cabinetCombs(d).extensions[0],"FORK");
+ const comb=cabinetCombs(d).runs.find(r=>r.kind);
+ const plan=cabinetCombDrop(d,comb,d.rails[1],3,6);
+ assert.deepEqual(plan.next.items.slice(1).map(i=>i.startModule),[3,4,6]);
+ assert.deepEqual(cabinetCombs(plan.next).runs.find(r=>r.kind).teeth,[0,1,3]);
+});

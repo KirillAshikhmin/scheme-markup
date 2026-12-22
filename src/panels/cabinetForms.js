@@ -2,7 +2,7 @@ import {strings} from "../strings.js";
 import {uiEl,uiButton,uiField,uiModal} from "./ui.js";
 import {equipmentUiInput,equipmentUiSelect} from "./equipmentForm.js";
 import {cabinetNew,cabinetAddRow,cabinetSummary,cabinetWireIssue} from "../cabinet.js";
-import {cabinetPreview,cabinetSignals} from "../cabinetWires.js";
+import {cabinetPreview,cabinetSignals,cabinetSpdStatus} from "../cabinetWires.js";
 import {cabinetOptimize} from "../cabinetOptimize.js";
 import {cabinetDrawing} from "./cabinetDrawing.js";
 
@@ -124,14 +124,15 @@ export function cabAutoDialog(project,source,commit){
       const summary=cabinetSummary(next);
       const count=next.board.design.wires.length;
       const info=[w.phases+" "+next.board.design.phases,w.equipmentCount+" "+next.items.length,w.wires+" "+count,w.available+" "+summary.available+" "+w.module];
-      result.append(uiEl("strong",{text:info.join(" · ")}),uiEl("p",{text:(summary.short?w.notEnough+" · ":"")+w.safety}),cabinetDrawing(next,{devices:true,wires:true}).svg);
+      for(const i of next.items.filter(i=>i.device.spdAuto))result.append(uiEl("p",{class:"cab-warn",text:i.device.tag+" · "+w[cabinetSpdStatus(next,i)||"spdCheck"]}));
+      result.append(uiEl("strong",{text:info.join(" · ")}),uiEl("p",{text:(summary.short?w.notEnough+" · ":"")+w.safety}),cabinetDrawing(next,{devices:true,wires:true},project).svg);
       submit.textContent=w.accept;
       result.scrollIntoView({block:"nearest"});
       return "";
     };
   },w.preview);
 }
-export function cabOptimizeDialog(source,commit){
+export function cabOptimizeDialog(source,commit,project){
   const w=cabForms;
   cabForm(w.optimization,(form,submit)=>{
     const thermal=cabinetSummary(source).spacing>0;
@@ -173,7 +174,7 @@ export function cabOptimizeDialog(source,commit){
         result.append(uiEl("details",{},[uiEl("summary",{text:w.moved+" · "+moved.length}),
           ...moved.map(i=>uiEl("p",{text:i.device.tag+"   "+address(source.items[next.items.indexOf(i)])+" → "+address(i)}))]));
       }
-      result.append(cabinetDrawing(next,{devices:true,wires:true}).svg);
+      result.append(cabinetDrawing(next,{devices:true,wires:true},project).svg);
     }
     keep.addEventListener("change",preview);
     preview();

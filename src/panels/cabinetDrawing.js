@@ -2,6 +2,7 @@ import {strings} from "../strings.js";
 import {cabinetSize,cabinetBlocked} from "../cabinet.js";
 import {cabinetProduct} from "../cabinetCatalog.js";
 
+import {cabinetCableData,cabinetWireWidth,cabinetSpdStatus} from "../cabinetWires.js";
 import {cabinetCombs} from "../cabinetCombs.js";
 
 import {cabinetConnections,cabinetPairs} from "../cabinetPorts.js";
@@ -185,8 +186,9 @@ function cabDeviceFace(g,item,w,bus,ports){
       }
       cabText(g,center,102,rating.split(" · ")[0],w<60?10:12,cabInk,w-5);
     }else if(style==="spd"){
-      for(let i=0;i<units;i++){
-        const width=w/units,x=width*i;
+      const poles=product.multi?4:2;
+      for(let i=0;i<poles;i++){
+        const width=w/poles,x=width*i;
         cabRect(g,x+3,48,width-6,55,"#e8e8e1",2,"#aeb3ae");
         cabRect(g,x+width*.3,54,width*.4,9,"#478b67",1);
         cabText(g,x+width/2,91,"ϟ",23,"#d47129");
@@ -285,7 +287,9 @@ function cabDrawBus(parent,group,ctx){
   const bus=cabSvg(parent,"g",{"data-bus":group.length,opacity:dim&&!on ? .16 : 1});
   cabAction(bus,"wire",index,title);
   const {a,b,pts}=cabBusPath(group,ctx);
-  const jacket=cabPath(pts),diameter=twin?12:7;
+  const gauge=w=>Math.min(4,ctx.widths.get(w)*.92);
+  const twist=Math.max(...group.map(gauge))*.68;
+  const jacket=cabPath(pts),diameter=(twin?7:3)+twist*3;
   const shell=cabSvg(bus,"g",{"data-sheath":twin?2:1});
   cabStroke(shell,jacket,on?"#fff":"#243544",diameter+(on?4:1.6));
   cabStroke(shell,jacket,on?"#136abc":"#43617a",diameter);
@@ -305,13 +309,14 @@ function cabDrawBus(parent,group,ctx){
       const path=(j,d,g)=>{
         const w=group[i+j],lit=active===w;
         const color=[cabinetColors.A,cabinetColors.B,"#ee616a","#b9c9d4"][i+j];
-        cabStroke(g,d,lit?"#1761bf":"#384452",lit?4.7:3.1);
-        cabStroke(g,d,color,lit?3.2:2.35);
+        const width=gauge(w)+(lit ? .8 : 0);
+        cabStroke(g,d,lit?"#1761bf":"#384452",width+(lit?1.5:.75));
+        cabStroke(g,d,color,width);
       };
       // Only a short fan-out is left straight at the actual screws.
       for(let j=0;j<2;j++){
         const [px,py]=pins[i+j];
-        const at=x0+(j?1.55:-1.55)*direction;
+        const at=x0+(j?twist:-twist)*direction;
         const strand=group[i+j],wire=cabSvg(pair,"g");
         cabAction(wire,"wire",wires.indexOf(strand),title+" · "+strand.signal);
         path(j,"M"+px+" "+py+"C"+px+" "+y+" "+at+" "+(y0-sign*4)+" "+at+" "+y0,wire);
@@ -319,7 +324,7 @@ function cabDrawBus(parent,group,ctx){
       // At every half turn the two conductors exchange sides. Draw the
       // foreground stroke last so each wire passes over, then under.
       for(let t=0;t<turns;t++)for(const back of [0,1]){
-        const j=(back+t)%2,dx=(back?1.55:-1.55)*direction;
+        const j=(back+t)%2,dx=(back?twist:-twist)*direction;
         const yy=y0+t*step,x=x0+(x1-x0)*t/turns;
         const piece=cabSvg(pair,"g",{"data-wire":wires.indexOf(group[i+j]),"aria-label":title+" · "+group[i+j].signal});
         path(j,"M"+(x+dx)+" "+yy+"c0 "+step*.42+" "+((x1-x0)/turns-2*dx)+" "+step*.58+" "+((x1-x0)/turns-2*dx)+" "+step,piece);
@@ -345,7 +350,7 @@ function cabDrawClamp(svg,anchor,view,selected){
   cabSvg(g,"path",{d:"M7 -7V5 M4 2L7 6L10 2",stroke:"#fff",fill:"none","stroke-width":1.6,transform:down?"":"rotate(180 7 0)"});
   cabText(g,-5,2,item.device.tag,6.6,"#fff",16);
 }
-export function cabinetDrawing(draft,view){
+export function cabinetDrawing(draft,view,project={}){
   const {items,rails,board}=draft,design=board.design;
   const {width,height,tops,slots}=cabinetLayout(draft);
   const svg=cabSvg(null,"svg",{viewBox:"0 0 "+width+" "+height,class:"cab-facade",xmlns:"http://www.w3.org/2000/svg"});
@@ -386,6 +391,7 @@ export function cabinetDrawing(draft,view){
     }
   });
   const wires=design?.wires||[],active=wires[view.wire],selected=view.unit;
+  const widths=new Map(wires.map(w=>[w,cabinetWireWidth(w.section||(w.cableId?cabinetCableData(project,w).section:null))]));
   const chosen=id=>id&&(id===selected||view.units?.includes(id));
   const connections=cabinetConnections(draft),{data,assignments,uses}=connections;
   const bundled=!view.filter||view.filter==="RS-485";
@@ -420,6 +426,7 @@ export function cabinetDrawing(draft,view){
     if(edge&&(w.from||w.cableId)&&!outputs.has(edge))outputs.set(edge,index);
   }
   const drawWire=({w,index})=>{
+    const gauge=widths.get(w);
     const run=links.get(w);
     if(run&&run.wires.find(r=>r.signal===w.signal)!==w)return;
     const route=w.route||design.route;
@@ -433,19 +440,21 @@ export function cabinetDrawing(draft,view){
       const on=related(w),color=plus?"#ed5a60":"#22252c";
       const g=cabSvg(svg,"g",{opacity:dim&&!on ? .18 : 1});
       cabAction(g,"wire",index,clip.item.device.tag+" · "+port.name);
-      cabStroke(g,d,on?"#fff":"#dce4ec",on?6:4.5);
-      cabStroke(g,d,color,on?4.5:3.3);
+      const stroke=gauge+(on?1:0);
+      cabStroke(g,d,on?"#fff":"#dce4ec",stroke+1.5);
+      cabStroke(g,d,color,stroke);
+      cabStroke(g,d,"transparent",Math.max(10,stroke+2));
       const tip=cabSvg(tips,"g",{opacity:dim&&!on ? .2 : 1});
       cabAction(tip,"wire",index,port.key);
-      cabStroke(tip,"M"+x+" "+y+"v"+(sign*17),color,3.3);
-      cabDot(tip,x,y,2.4,color,"#fff");
+      cabStroke(tip,"M"+x+" "+y+"v"+(sign*17),color,stroke);
+      cabDot(tip,x,y,stroke/2+.6,color,"#fff");
       return;
     }
     if(!a&&!b||!a&&w.from||!b&&w.to)return;
     const edge=edges.get(w);
     const group=pairs.get(w);
     if(group){
-      if(w===group[0])cabDrawBus(buses,group,{wires,assignments,exits,slots,...edge,rows:rails.length,index,width,height,route,active,dim,on:related(w)});
+      if(w===group[0])cabDrawBus(buses,group,{widths,wires,assignments,exits,slots,...edge,rows:rails.length,index,width,height,route,active,dim,on:related(w)});
       return;
     }
     const {from,to}=assignments.get(w);
@@ -454,10 +463,11 @@ export function cabinetDrawing(draft,view){
     const g=cabSvg(svg,"g",{opacity:dim&&!on ? .12 : 1});
     cabAction(g,"wire",index,[w.signal,w.label||"",w.start,"→",w.end].join(" "));
     const path=(stroke,size,extra={})=>cabSvg(g,"path",{d,fill:"none",stroke,"stroke-width":size,"stroke-linejoin":"round","stroke-linecap":"round",...extra});
-    path(on?"#fff":"#20304466",on?10:5.7);
-    path(color,on?6:3.6,w.signal==="PATH"?{"stroke-dasharray":"6 6"}:{});
-    if(w.signal==="PE")path("#f8ea36",on?5:3,{"stroke-dasharray":"7 9"});
-    path("transparent",10);
+    const stroke=gauge+(on?1.2:0);
+    path(on?"#fff":"#20304466",stroke+(on?3.6:1.6));
+    path(color,stroke,w.signal==="PATH"?{"stroke-dasharray":"6 6"}:{});
+    if(w.signal==="PE")path("#f8ea36",stroke*.82,{"stroke-dasharray":(stroke+3)+" "+(stroke+6)});
+    path("transparent",Math.max(10,stroke+2));
     for(const [slot,port,x,y,side] of [[a,from,x1,y1,outA],[b,to,x2,y2,outB]]){
       if(slot&&!port){
         cabDot(g,x,y,6,"#ffbf57","#854c1a");
@@ -465,8 +475,8 @@ export function cabinetDrawing(draft,view){
       }else if(slot){
         const tip=cabSvg(tips,"g",{opacity:dim&&!on ? .22 : 1});
         cabAction(tip,"wire",index,port.key+" · "+w.signal);
-        cabSvg(tip,"path",{d:"M"+x+" "+y+"V"+(slot.y+(side?slot.h+4:-4)),stroke:color,"stroke-width":on?4:2.6});
-        cabDot(tip,x,y,on?4:2.6,color,"white");
+        cabSvg(tip,"path",{d:"M"+x+" "+y+"V"+(slot.y+(side?slot.h+4:-4)),stroke:color,"stroke-width":stroke});
+        cabDot(tip,x,y,stroke/2+.7,color,"white");
       }else cabDot(g,x,y,on?5:3,color,"#fff");
     }
   };
@@ -478,7 +488,15 @@ export function cabinetDrawing(draft,view){
     const {x,y,w}=slot;
     const on=chosen(item.unitId)||links.get(active)?.items.includes(item)||active&&[active.from,active.to].includes(item.unitId)||clampFeed&&[clampFeed.from,clampFeed.to].includes(item.unitId);
     const g=cabSvg(svg,"g",{transform:"translate("+(x+1)+" "+y+")",opacity:dim&&!on ? .58 : 1});
-    if(view.devices)cabDeviceFace(g,item,w-2,slot.bus,data.get(item.unitId).ports);
+    if(view.devices){
+      cabDeviceFace(g,item,w-2,slot.bus,data.get(item.unitId).ports);
+      const status=cabinetSpdStatus(draft,item);
+      if(status){
+        const reserve=status==="spdReserve";
+        cabRect(g,2,58,w-6,64,"#fff1c9",3,"#ae7017");
+        cabText(g,w/2,95,strings.cabinet[reserve?status:"spdOpen"],Math.min(16,w/7), "#804a09",w-8);
+      }
+    }
     cabFacePorts(g,item,slot,data.get(item.unitId).ports,view.devices);
     const tag=item.device.tag;
     const label=cabSvg(g,"g");
@@ -545,7 +563,7 @@ export function cabinetDrawing(draft,view){
   }
   // Clone the actual faces. Strip interactive attributes so the preview
   // never becomes a second selection or a second hit target.
-  function preview({moves,next,swap}){
+  function preview({moves,next,swap},bar,comb){
     const ghost=cabSvg(svg,"g",{"data-preview":swap?"swap":next?"free":"occupied","pointer-events":"none",opacity:.82});
     for(const {item:member,rail,x,back} of moves){
       const row=rails.indexOf(rail);
@@ -554,6 +572,10 @@ export function cabinetDrawing(draft,view){
       const source=svg.querySelector('[data-unit="'+member.unitId+'"]');
       if(!slot||!source)continue;
       const copy=source.cloneNode(true),left=cabLeft+x*cabPitch;
+      if(!view.devices&&comb){
+        cabDeviceFace(copy,member,slot.w-2,slot.bus,data.get(member.unitId).ports);
+        cabFacePorts(copy,member,slot,data.get(member.unitId).ports,true);
+      }
       for(const node of [copy,...copy.querySelectorAll("[tabindex],[data-pin]")]){
         for(const key of ["tabindex","role","data-unit","data-pin"])node.removeAttribute(key);
       }
@@ -565,9 +587,22 @@ export function cabinetDrawing(draft,view){
       outline.setAttribute("fill-opacity",next ? .13 : .32);
       outline.setAttribute("stroke-width",3);
     }
+    if(bar&&comb){
+      const first=comb.items[0],move=moves.find(m=>m.item===first);
+      const row=rails.indexOf(move?.rail);
+      if(row>=0){
+        const copy=bar.cloneNode(true);
+        for(const node of [copy,...copy.querySelectorAll("[data-wire]")]){
+          for(const key of ["tabindex","role","data-wire","data-comb"])node.removeAttribute(key);
+        }
+        copy.setAttribute("transform","translate("+((move.x-first.startModule)*cabPitch)+" "+(tops[row]-slots.get(first.unitId).y)+")");
+        copy.setAttribute("opacity","1");
+        ghost.append(copy);
+      }
+    }
     return ghost;
   }
-  return {svg,width,height,preview,locate(x,y){
+  return {svg,width,height,preview,comb:index=>links.get(wires[index]),locate(x,y){
     const row=tops.findIndex((t,i)=>y>=t-42&&y<t+(rails[i].busMount?62:232));
     return {rail:rails[row],x:Math.floor((x-cabLeft)/cabPitch)};
   }};

@@ -468,3 +468,75 @@ test("Проходные секции приводов, вход и выход �
  }
  assert.equal(cabinetWireIssue(d,{from:xt.unitId,to:null,end:"out",signal:"N",fromPin:"↑5 2.PE"}),"incompatible");
 });
+
+import {cabinetWireWidth,cabinetConnectSpd,cabinetSpdStatus} from "../src/cabinetWires.js";
+test("Сечение отдельной жилы и ручная правка меняют толщину проводника",()=>{
+ const p={routingCables:[{id:"2",profileSnapshot:{data:{cores:[{label:"1",sectionMm2:1.5},{label:"2",sectionMm2:10}]}}}]};
+ const widths=[.2,.5,.75,1.5,2.5,4,6,10].map(cabinetWireWidth);
+ assert.ok(widths.every((v,i)=>!i||widths[i-1]<v));
+ const width=w=>cabinetWireWidth(cabinetCableData(p,{cableId:"2",...w}).section);
+ assert.equal(width({core:"1"}),widths[3]);
+ assert.equal(width({core:"2"}),widths[7]);
+ assert.equal(width({core:"2",section:"2,5 мм²"}),widths[4]);
+ assert.equal(width({}),cabinetWireWidth(null));
+ assert.ok(cabinetWireWidth("100000")<=10);
+});
+test("УЗИП подключён отдельной ветвью от ввода и PE, без последовательного разрыва нагрузки",async()=>{
+ for(const phases of [1,3]){
+  const source=cabinetNew("power","Test",2,24,phases);
+  const {draft:d}=cabinetPreview({},source,{description:"УЗИП, автомат C10",base:true,wires:true});
+  const [main,bars,spd,qf]=d.items;
+  assert.equal(spd.device.code,phases===3?"spd3":"spd");
+  const links=d.board.design.wires.filter(w=>w.to===spd.unitId);
+  assert.deepEqual(links.map(w=>w.signal),phases===1?["L1","N","PE"]:["L1","L2","L3","N","PE"]);
+  const {assignments}=cabinetConnections(d);
+  for(const w of links){
+   assert.equal(w.from,w.signal==="PE"?bars.unitId:main.unitId);
+   assert.equal(assignments.get(w).from.side,1);
+   assert.equal(assignments.get(w).to.name,phases===1&&w.signal==="L1"?"L":w.signal);
+  }
+  assert.ok(d.board.design.wires.some(w=>w.from===bars.unitId&&w.to===qf.unitId));
+  assert.ok(!d.board.design.wires.some(w=>w.from===spd.unitId));
+  assert.equal(cabinetSpdStatus(d,spd),"");
+  links[0].section="6";
+  const before=structuredClone(d.board.design.wires);
+  cabinetGenerate({},d);
+  assert.deepEqual(d.board.design.wires,before);
+  const saved=applyCabinetDesign(createProject(),d);
+  assert.ok(saved.changed);
+  const opened=cabinetRead((await unpackProject(await packProject(saved.project,new Map()))).project,saved.boardId);
+  assert.equal(opened.items[2].device.spdAuto,true);
+  assert.equal(cabinetSpdStatus(opened,opened.items[2]),"");
+ }
+});
+test("Резерв УЗИП, неоднозначный ввод, отсутствующий PE и ручное питание не получают выдуманных связей",()=>{
+ const d=cabinetNew("power","Test",2,24);
+ const main=cabinetAdd(d,"main"),spd=cabinetAdd(d,"spd");
+ const connected=()=>d.board.design.wires.filter(w=>w.to===spd.unitId);
+ cabinetGenerate({},d);
+ assert.equal(connected().length,0);
+ assert.equal(cabinetSpdStatus(d,spd),"spdMissing");
+ const bars=cabinetAdd(d,"busbar");
+ delete spd.device.spdAuto;
+ cabinetGenerate({},d);
+ assert.equal(cabinetSpdStatus(d,spd),"spdReserve");
+ assert.equal(connected().length,0);
+ spd.device.spdAuto=true;
+ spd.device.pins=["L N",""];
+ cabinetConnectSpd(d,spd);
+ assert.equal(connected().length,0);
+ delete spd.device.pins;
+ cabinetAdd(d,"main");
+ cabinetGenerate({},d);
+ assert.equal(connected().length,0);
+ d.items.pop();
+ const manual={from:bars.unitId,to:spd.unitId,signal:"L1",start:"L",end:"L"};
+ d.board.design.wires.push(manual);
+ cabinetGenerate({},d);
+ assert.deepEqual(connected(),[manual]);
+ assert.equal(cabinetSpdStatus(d,spd),"spdPartial");
+ manual.from=main.unitId;
+ cabinetConnectSpd(d,spd);
+ assert.equal(connected().length,3);
+ assert.equal(connected()[0],manual);
+});

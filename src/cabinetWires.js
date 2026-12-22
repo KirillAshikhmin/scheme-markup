@@ -18,11 +18,57 @@ export function cabinetCableData(project,wire){
   const nodes=[cable?.from,cable?.to].map(end=>end&&project.routingNodes?.find(n=>n.id===end.nodeId));
   return {cable,line,type,section,cores,nodes};
 }
+// Relative stroke for a conductor, not the outside diameter of the cable.
+export function cabinetWireWidth(section){
+  const area=Number(String(section??"").trim().replace(",",".").replace(/\s*(мм|mm)[²2]$/i,""));
+  return Number.isFinite(area)&&area>0?Math.max(1.7,Math.min(10,.65+2.55*Math.sqrt(area))):3.6;
+}
 function cabinetStyle(item){
   return cabinetProduct(item?.device.code).style;
 }
 function cabinetPhases(design){
   return ["L1","L2","L3"].slice(0,design.phases);
+}
+function cabSpdSignals(item){
+  return cabinetProduct(item.device.code).multi?["L1","L2","L3","N","PE"]:["L1","N","PE"];
+}
+export function cabinetSpdStatus(draft,item){
+  if(cabinetStyle(item)!=="spd")return "";
+  const wires=draft.board.design?.wires.filter(w=>[w.from,w.to].includes(item.unitId))||[];
+  if(!wires.length)return item.device.spdAuto?"spdMissing":"spdReserve";
+  return cabSpdSignals(item).every(s=>wires.some(w=>w.signal===s))?"":"spdPartial";
+}
+// The standard template is a parallel branch. Never guess a breaker,
+// bridge N to PE, or overwrite a manually drawn branch.
+export function cabinetConnectSpd(draft,item){
+  const {items,board:{design}}=draft;
+  const inputs=cabSpdSignals(item);
+  if(!item.device.spdAuto||cabinetStyle(item)!=="spd"||design.kind!=="power"||design.phases!==inputs.length-2)return;
+  const mains=items.filter(i=>["main","main3"].includes(i.device.code));
+  const earth=items.filter(i=>["earth","busbar"].includes(cabinetStyle(i))&&
+    design.wires.some(w=>!w.from&&w.to===i.unitId&&w.signal==="PE"));
+  if(mains.length!==1||earth.length!==1||!!cabinetProduct(mains[0].device.code).multi!==(design.phases===3))return;
+  const old=design.wires.filter(w=>[w.from,w.to].includes(item.unitId));
+  const add=[];
+  for(const signal of inputs){
+    const from=(signal==="PE"?earth[0]:mains[0]).unitId;
+    const existing=old.filter(w=>w.signal===signal);
+    if(existing.length){
+      if(existing.length!==1||existing[0].from!==from||existing[0].to!==item.unitId)return;
+      continue;
+    }
+    const wire={from,to:item.unitId,signal,start:signal,end:signal,auto:true};
+    if(cabinetWireIssue(draft,wire))return;
+    add.push(wire);
+  }
+  if(!add.length)return;
+  const wires=[...design.wires,...add];
+  const {assignments,uses}=cabinetConnections({...draft,board:{design:{wires}}});
+  for(const w of [...old,...add]){
+    const {from,to}=assignments.get(w);
+    if(!from||!to||!from.side||uses.get(to)!==1||w.signal==="PE"&&uses.get(from)!==1)return;
+  }
+  design.wires=wires;
 }
 function cabinetSupply(draft,link){
   const {items,board:{design}}=draft;
@@ -291,6 +337,7 @@ export function cabinetGenerate(project,draft){
   const busEnds=cabinetAutomation(draft,link);
   cabinetProjectWires(project,draft,link,busEnds);
   if(design.kind==="power")cabinetAutoClamps(draft,old);
+  for(const item of draft.items)if(item.device.spdAuto)cabinetConnectSpd(draft,item);
   const edges=new Map(old.filter(w=>w.cableId&&w.edge).map(w=>[w.cableId,w.edge]));
   // A new route can keep the specification of an unchanged internal lead.
   for(const w of design.wires){
@@ -326,7 +373,7 @@ export function cabinetPreview(project,source,options){
   }
   const power=design.kind==="power";
   const add=code=>{
-    const multi=design.phases>1&&["main","isolator","rcd","monitor"].includes(code);
+    const multi=design.phases>1&&["main","isolator","rcd","monitor"].includes(code)||design.phases===3&&code==="spd";
     const item=cabinetAdd(draft,multi?code+"3":code);
     if(item&&["breaker","rcbo"].includes(cabinetStyle(item))&&!cabinetProduct(code).multi){
       const index=draft.items.filter(i=>["breaker","rcbo"].includes(cabinetStyle(i))).length-1;

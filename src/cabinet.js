@@ -2,6 +2,7 @@ import {equipmentBoardPreviewSpace} from "./equipmentBoards.js";
 import {strings} from "./strings.js";
 import {cabinetProduct} from "./cabinetCatalog.js";
 
+import {cabinetCombs} from "./cabinetCombs.js";
 import {cabinetPorts,cabinetConnections} from "./cabinetPorts.js";
 
 const cabWords=strings.cabinet;
@@ -143,6 +144,19 @@ export function cabinetDrop(draft,item,rail,x,selection=[],group=false,hit=x){
   return blocked;
 }
 
+// Dragging the spine moves exactly the devices sharing its teeth. Refuse
+// a partial swap that would split another installed comb.
+export function cabinetCombDrop(draft,run,rail,x,hit){
+  const units=run.items.map(i=>i.unitId);
+  const plan=cabinetDrop(draft,run.items[0],rail,x,units,false,hit);
+  if(plan.next&&plan.swap){
+    const bad=cabinetCombs(plan.next).invalid;
+    const existing=cabinetCombs(draft).invalid;
+    if(bad.some(w=>!existing.includes(w)))return {units,moves:plan.moves.filter(m=>!m.back),next:null,swap:false};
+  }
+  return {...plan,units};
+}
+
 // The return sites must overlap vacated places. Build their allowed ranges
 // in physical order, leaving room for every subsequent part before choosing
 // the closest start. This also handles a shift partly over its own source.
@@ -220,6 +234,7 @@ export function cabinetAdd(draft,code,options={}){
   const width=options.width||product.width;
   const phase=product.multi?"3L":(["main","rcbo","breaker","rcd","contactor","monitor","master","psu"].includes(product.style)?"L1":"");
   const device={code,tag,phase,group:options.group||"",rating:options.rating||"",lineId:options.lineId||null,bus:product.rtu?"1":""};
+  if(product.style==="spd")device.spdAuto=true;
   const item={unitId:options.unitId||"~"+(draft.items.length+1),title:options.title||product.label,device,spanModules:width,orientation:"horizontal"};
   if(product.barMm){
     delete item.spanModules;
