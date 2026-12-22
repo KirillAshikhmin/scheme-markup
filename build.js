@@ -333,9 +333,11 @@ export function stripComments(source, compactPage = false) {
   let depth = 0;
   const emitNewline = () => {
     while (out.length > 0 && (out[out.length - 1] === " " || out[out.length - 1] === "\t")) out.pop();
-    // После запятой инструкции ещё нет, после ; она уже завершена.
+    // Внутри только что открытой скобки и после запятой выражение
+    // не закончено. Перед закрывающей скобкой перевод строки не нужен.
+    // Сохраняем ASI после return, break и перед новой инструкцией.
     // На верхнем уровне сохраняем строки импорта и экспорта для сборщика.
-    const joined = compactPage && (out.at(-1) === "," || (depth > 0 && out.at(-1) === ";"));
+    const joined = compactPage && ([",","{","(","["].includes(out.at(-1)) || (depth > 0 && out.at(-1) === ";"));
     if (!joined && out.length > 0 && out[out.length - 1] !== "\n") out.push("\n");
     lineStart = true;
   };
@@ -378,6 +380,7 @@ export function stripComments(source, compactPage = false) {
       if (!lineStart && out.length > 0 && out[out.length - 1] !== " " && !STRIP_SPACE_NEAR.has(out[out.length - 1])) out.push(" ");
       continue;
     }
+    if (compactPage && out.at(-1) === "\n" && (ch === "}" || ch === ")" || ch === "]")) out.pop();
     if (out.at(-1) === " " && (STRIP_SPACE_NEAR.has(ch) || (compactPage && pageSpaceOptional(out.at(-2), ch)))) out.pop();
     if (ch === "/" && next === "/") {
       while (i < source.length && source[i] !== "\n" && source[i] !== "\r") i += 1;
@@ -458,7 +461,7 @@ export function stripComments(source, compactPage = false) {
 }
 
 // Стили без комментариев, отступов и пустых строк; строки в кавычках — как есть.
-export function stripCssComments(css) {
+export function stripCssComments(css, compactPage = false) {
   const out = [];
   let i = 0;
   let lineStart = true;
@@ -483,6 +486,9 @@ export function stripCssComments(css) {
       if (!lineStart && out[out.length - 1] !== " ") out.push(" ");
       continue;
     }
+    // Сохраняем пробел потомка в селекторах, пробелы в calc() и строках.
+    if (compactPage && (out.at(-1) === " " || out.at(-1) === "\n") &&
+        ("{};,>".includes(ch) || "{};,>".includes(out.at(-2)))) out.pop();
     lineStart = false;
     if (ch === '"' || ch === "'") {
       const from = i;
@@ -1073,7 +1079,7 @@ export async function buildPage() {
   assertParses("(function () {\n" + script + "\n})();", "страница");
 
   const cssFiles = await listFiles(srcDir, ".css");
-  const css = stripCssComments((await Promise.all(cssFiles.map((file) => readFile(file, "utf8")))).join("\n"));
+  const css = stripCssComments((await Promise.all(cssFiles.map((file) => readFile(file, "utf8")))).join("\n"), true);
 
   // Шаблон страницы: стиль и скрипт встают внутрь неё. Обе страницы собираются
   // этой же подстановкой — различается только разметка.

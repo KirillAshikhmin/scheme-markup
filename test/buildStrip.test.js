@@ -128,6 +128,14 @@ test("уплотнение страницы оставляет границы о
   assert.match(stripComments('import { name } from "./a.js";',true),/^import\s/);
 });
 
+test("страница сворачивает переносы у скобок, сохраняя ASI, селекторы и значения",()=>{
+  const script="function f(){\n const a = [\n  {\n v:1\n }\n ];\n return\n a[0].v\n}\nf()";
+  const packed=stripComments(script,true);
+  assert.match(packed,/\{const a=\[\{v:1\}\];return\na\[0\]\.v\}/);
+  assert.equal(vm.runInNewContext(packed),undefined);
+  assert.equal(stripCssComments('.a .b, .c > i {\n width: calc(3px + 1em); content: " } , ";\n}',true).trim(),'.a .b,.c>i{width: calc(3px + 1em);content: " } , ";}');
+});
+
 test("стили: комментарии и отступы уходят, строки в кавычках — как есть", () => {
   const css = '.a { /* x */\n    content: "/* не комментарий */";\n}\n\n/* блок\n*/\n.b{color:red}  \n';
   assert.equal(stripCssComments(css), '.a {\ncontent: "/* не комментарий */";\n}\n.b{color:red}\n');
@@ -135,6 +143,7 @@ test("стили: комментарии и отступы уходят, стр�
     const source = readFileSync(file, "utf8");
     const plain = (value) => value.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, "");
     assert.equal(plain(stripCssComments(source)), plain(source), relative(ROOT, file));
+    assert.equal(plain(stripCssComments(source,true)), plain(source), relative(ROOT, file));
   }
 });
 
