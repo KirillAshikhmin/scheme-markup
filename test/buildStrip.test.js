@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import {gzipSync} from "node:zlib";
 
-import { WORKER_STRINGS, assertWorkerStrings, pageStringsSource, blankLiterals, buildPage, stripComments, stripCssComments, workerBundle, workerStringsSource } from "../build.js";
+import { WORKER_STRINGS, assertWorkerStrings, pageStringsSource, blankLiterals, buildPage, compactPageCalls, stripComments, stripCssComments, workerBundle, workerStringsSource } from "../build.js";
 import { strings, text } from "../src/strings.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -168,6 +168,21 @@ test("словарь страницы восстанавливается пол�
     assert.ok(!/<\/script|href=|url\(/i.test(source));
     assert.deepEqual(JSON.parse(vm.runInNewContext(source+";JSON.stringify(strings)")),dict);
   }
+});
+
+test("короткие имена общие для модулей, только у прямых вызовов, без правок свойств, строк и потока", () => {
+  const modules = [
+    'function directCallExample(x){return x+1} function passedByValue(){return 2} function propertyName(){return 3}',
+    'const $0 = 5, obj = {passedByValue, propertyName(){return 4}};',
+    'const worker = "directCallExample(2)", check = /directCallExample[(]/;',
+    'const result = directCallExample($0);',
+    '[obj.passedByValue(),obj.propertyName(),propertyName(),result,check.test(worker),`directCallExample(${directCallExample(0)})`].join(",")'
+  ];
+  const packed = compactPageCalls(modules, ["directCallExample", "passedByValue", "propertyName"]);
+  assert.ok(packed.includes("function $1(x)") && packed.includes("result = $1($0)"));
+  assert.ok(packed.includes("function passedByValue()") && packed.includes("function propertyName()"));
+  assert.ok(packed.includes(modules[2]));
+  assert.equal(vm.runInNewContext(packed), vm.runInNewContext(modules.join("\n")));
 });
 
 test("собранная страница и поток: без комментариев, разбираются, поток без второй копии словаря", async () => {

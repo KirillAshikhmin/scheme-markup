@@ -523,6 +523,7 @@ function assertParses(code, where) {
 // стали бы SyntaxError в браузере, поэтому ловим их здесь.
 function assertUniqueTopLevelNames(sources) {
   const owners = new Map();
+  const functions = new Set();
   for (const [file, entry] of sources) {
     for (const match of blankLiterals(entry.source).matchAll(TOP_LEVEL_DECL_RE)) {
       const name = match[1];
@@ -534,8 +535,51 @@ function assertUniqueTopLevelNames(sources) {
         );
       }
       owners.set(name, file);
+      if (/\bfunction\s/.test(match[0])) functions.add(name);
     }
   }
+  return functions;
+}
+
+// Сокращаем только имена функций верхнего уровня внутри замыкания страницы.
+// Все употребления должны быть объявлениями или прямыми вызовами. Даже одно
+// обращение как к свойству, методу или значению оставляет исходное имя везде.
+// Рабочие потоки, строки, шаблонный текст и регулярные выражения не меняем.
+export function compactPageCalls(modules, functions) {
+  const calls = new Map();
+  for (const name of functions) if (name.length >= 12) calls.set(name, []);
+  const reserved = new Set();
+  const edits = modules.map(() => []);
+  for (const [file, source] of modules.entries()) {
+    const code = blankLiterals(source);
+    for (const { 0: name, index } of code.matchAll(/[\w$\u0080-\uffff]+/g)) {
+      if (name.startsWith("$")) reserved.add(name);
+      const uses = calls.get(name);
+      if (!uses) continue;
+      const before = source.slice(0, index).trimEnd();
+      if (code[index + name.length] !== "(" ||
+          !/[=(?!&|:+<>\[-]$|\$\{$|\b(?:function|return|await|throw|typeof|void)$/.test(before)) {
+        calls.delete(name);
+      } else {
+        uses.push({ file, index });
+      }
+    }
+  }
+  let serial = 0;
+  for (const [name, uses] of calls) {
+    if (uses.length < 2) continue;
+    let alias;
+    do { alias = "$" + (serial++).toString(36); } while (reserved.has(alias));
+    for (const { file, index } of uses) edits[file].push({ index, name, alias });
+  }
+  return modules.map((source, file) => {
+    let text = "", start = 0;
+    for (const { index, name, alias } of edits[file].sort((a,b) => a.index - b.index)) {
+      text += source.slice(start, index) + alias;
+      start = index + name.length;
+    }
+    return text + source.slice(start);
+  }).join("\n\n");
 }
 
 // Обход в глубину даёт единственную гарантию, которая тут и нужна: зависимость
@@ -1109,12 +1153,12 @@ export function splashFrom(template, bytes) {
 export async function buildPage() {
   const sources = await readSources();
 
-  assertUniqueTopLevelNames(sources);
+  const functions = assertUniqueTopLevelNames(sources);
 
   const worker = workerBundleFrom(sources);
   const routingWorker = routingWorkerBundleFrom(sources);
   const snapshotWorker = snapshotWorkerBundleFrom(sources);
-  const script = orderModules(sources)
+  const modules = orderModules(sources)
     .map((file) => {
       if (file === stringsFile) return pageStringsSource();
       const own = stripComments(sources.get(file).source, file !== workerSourceFile);
@@ -1122,8 +1166,8 @@ export async function buildPage() {
       // Имена модулей нужны сборщику для ошибок, но не исполняемому бандлу.
       // Повторные заголовки файлов съедают сетевой бюджет страницы.
       return stripModuleSyntax(source, file);
-    })
-    .join("\n\n");
+    });
+  const script = compactPageCalls(modules, functions);
   assertParses("(function () {\n" + script + "\n})();", "страница");
 
   const cssFiles = await listFiles(srcDir, ".css");

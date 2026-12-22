@@ -334,7 +334,7 @@ export function drawRoutingPlan(ctx, items, view, { editSelection = null, editin
         });
         const picked = segment.selectedCableIds?.includes(cableId);
         if (picked) routingStrokePath(ctx, shifted, { color: "#f59e0b", width: 9, alpha: .4 });
-        routingStrokePath(ctx, shifted, { color, width: picked ? 3.4 : 1.8, alpha: !picked && pickedIds.size ? .5 : .95 });
+        routingStrokePath(ctx, shifted, { color, width: picked ? 3.4 : 1.8, alpha: !picked && segment.selectedCableIds?.length ? .5 : .95 });
       }
       continue;
     }

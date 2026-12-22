@@ -1964,6 +1964,7 @@ function mountRouting(host, api) {
       return () => ({ xMm: numberValue(x), yMm: numberValue(y), zRef: ref.value, offsetMm: numberValue(z) });
     }
     let readGeometry; let readSettings = () => ({ system: systemInput.value });
+    let readConfirmation = () => ({ confirmed: false });
     let assign = null;
     if (["forbiddenZone", "equipmentZone"].includes(kind)) {
       const pointRows = uiEl("div"); const vertices = [];
@@ -2048,6 +2049,10 @@ function mountRouting(host, api) {
       const passageState = routingSelectControl(Object.entries(words.passageStates), existing?.confirmation?.status || "projected");
       passageState.name = "passageState";
       const passageSource = uiEl("input", { class: "ui-input", value: existing?.confirmation?.source || "", attrs: { name: "passageSource" } });
+      readConfirmation = () => {
+        const source = passageSource.value.trim();
+        return { confirmed: confirm.checked, status: passageState.value, ...(source ? { source } : {}) };
+      };
       editor.append(uiField(words.passageWidth, width), uiField(words.passageHeight, height), uiField(words.segment, assign), uiField(words.passageStateLabel, passageState), uiField(words.passageSource, passageSource), uiField(words.confirmPassage, confirm));
       readGeometry = () => ({ ...(wall.value ? { wallId: wall.value } : { toSchemeId: next.value }), entry: entry(), exit: exit(), widthMm: numberValue(width), heightMm: numberValue(height) });
       readSettings = () => ({});
@@ -2059,8 +2064,7 @@ function mountRouting(host, api) {
       event.preventDefault(); if (!editor.reportValidity()) return;
       if (pointPicker?.first) { error.textContent=words.rectangleEnd; return; }
       if (getState().project !== initial) { error.textContent = words.problems.stale; return; }
-      const record = { id, label: label.value, kind, schemeId, geometry: readGeometry(), settings: readSettings(), confirmation: { confirmed: kind === "passage" && confirm.checked } };
-      if (kind === "passage") record.confirmation = { ...record.confirmation, status: passageState.value, ...(passageSource.value.trim() ? { source: passageSource.value.trim() } : {}) };
+      const record = { id, label: label.value, kind, schemeId, geometry: readGeometry(), settings: readSettings(), confirmation: readConfirmation() };
       if (record.confirmation.confirmed) record.confirmation.geometryStamp = routingPassageStamp(initial, record);
       const put = { routingConstraints: [record] };
       if (assign?.value) put.routingSegments = [{ ...initial.routingSegments.find(s => s.id === assign.value), passageId: id }];

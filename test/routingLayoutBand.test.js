@@ -110,10 +110,17 @@ function pathsDrawn(segment, cablePaths) {
   let dash, points;
   const ctx = { save() {}, restore() {}, setLineDash(value) { dash = value; }, beginPath() { points = []; },
     moveTo(x, y) { points.push([x, y]); }, lineTo(x, y) { points.push([x, y]); },
-    stroke() { strokes.push({ dash, points, color: this.strokeStyle }); } };
+    stroke() { strokes.push({ dash, points, color: this.strokeStyle, alpha: this.globalAlpha }); } };
   drawRoutingPlan(ctx, { segments: [segment], cablePaths, handles: [], obstacles: [] }, { zoom: 1, offsetX: 0, offsetY: 0 });
   return strokes;
 }
+
+test('выбор кабеля на участке с монтажными местами до построения сплошных линий', () => {
+  const layout = { configured: true, offsets: new Map([['a', { offsetMm: 10 }], ['b', { offsetMm: 20 }]]) };
+  const section = { ...geometry.segments[0], cableIds: ['a', 'b'], systems: ['power'], issues: [], layout };
+  assert.deepEqual(pathsDrawn(section, []).map(s => s.alpha), [.55, .95, .95]);
+  assert.deepEqual(pathsDrawn({ ...section, selectedCableIds: ['a'] }, []).map(s => s.alpha), [.55, .4, .95, .5]);
+});
 
 test('план не дублирует готовую линию осью, но сохраняет ориентир при выборе, ошибке и неполной раскладке', () => {
   const section = { ...geometry.segments[0], cableIds: ['a'], systems: ['power'], issues: [] };
