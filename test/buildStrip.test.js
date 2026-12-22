@@ -64,6 +64,9 @@ test("каждый модуль src/: без комментариев — тот
   for (const file of all) {
     const source = readFileSync(file, "utf8");
     const stripped = stripComments(source);
+    const compact = stripComments(source,true);
+    assert.equal(bare(compact),bare(source),relative(ROOT,file));
+    assert.equal(inOrder(literals(compact),literals(source)),null,relative(ROOT,file));
     const name = relative(ROOT, file);
     assert.equal(bare(stripped), bare(source), name + ": разбор комментариев задел код");
     assert.equal(inOrder(literals(stripped), literals(source)), null, name + ": строка или выражение испорчены");
@@ -112,6 +115,17 @@ test("упаковка скобок сохраняет переносы, раз�
   assert.ok(stripped.includes('return\n[1]'));
   assert.ok(stripped.includes('n + +n'));
   assert.deepEqual(Array.from(vm.runInNewContext(stripped)), Array.from(vm.runInNewContext(source)));
+});
+
+test("уплотнение страницы оставляет границы операторов, импорты, переносы и содержимое литералов",()=>{
+  const code='const a = 2; const b = 3; const f = () => {return\\n 3}; [a + +b, b - -a, a !== b, "a + b", /[ =<>]/.test(" "), f()]'.replace("\\n","\n");
+  const expr='function f(){const a=[1,\n 2];\nreturn\n(a)}\nf()';
+  assert.equal(vm.runInNewContext(stripComments(expr,true)),undefined);
+  assert.match(stripComments(expr,true),/1,2\];return\n/);
+  const compact=stripComments(code,true);
+  assert.ok(compact.length<code.length);
+  assert.deepEqual(Array.from(vm.runInNewContext(compact)),Array.from(vm.runInNewContext(code)));
+  assert.match(stripComments('import { name } from "./a.js";',true),/^import\s/);
 });
 
 test("стили: комментарии и отступы уходят, строки в кавычках — как есть", () => {

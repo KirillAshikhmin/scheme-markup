@@ -1,0 +1,203 @@
+import {strings} from "../strings.js";
+import {uiEl,uiButton,uiField,uiModal} from "./ui.js";
+import {equipmentUiInput,equipmentUiSelect} from "./equipmentForm.js";
+import {cabinetNew,cabinetAddRow,cabinetSummary,cabinetWireIssue} from "../cabinet.js";
+import {cabinetPreview,cabinetSignals} from "../cabinetWires.js";
+import {cabinetDrawing} from "./cabinetDrawing.js";
+
+import {cabinetCombs,cabinetSetComb} from "../cabinetCombs.js";
+import {cabinetConnections} from "../cabinetPorts.js";
+import {cabinetBuiltInBars} from "../cabinet.js";
+
+const cabForms=strings.cabinet;
+export function cabButton(label,action,style="",title=label){
+  return uiButton(label,{class:"ui-btn cab-button "+style,title,on:{click:action}});
+}
+export function cabField(host,label,name,value,options={}){
+  const control=Array.isArray(options)?equipmentUiSelect(options,value,name):equipmentUiInput(value,name,options);
+  const field=uiField(label,control);
+  host.append(field);
+  return control;
+}
+export function cabNumber(host,label,name,value,min,max){
+  return cabField(host,label,name,value,{type:"number",min,max,step:"1",required:""});
+}
+export function cabCheck(host,label,value,onChange){
+  const input=uiEl("input",{type:"checkbox"});
+  input.checked=value;
+  if(onChange)input.addEventListener("change",()=>onChange(input.checked));
+  host.append(uiEl("label",{class:"cab-check"},[input,uiEl("span",{text:label})]));
+  return input;
+}
+function cabForm(title,build,action=cabForms.save){
+  let modal;
+  const form=uiEl("form",{class:"cab-form"}),error=uiEl("p",{class:"cab-error",attrs:{role:"alert"}});
+  const submit=cabButton(action,()=>form.requestSubmit(),"ui-btn--primary");
+  const save=build(form,submit);
+  form.append(error);
+  form.addEventListener("submit",event=>{
+    event.preventDefault();
+    const result=save();
+    if(result===true)modal.close();
+    else error.textContent=result??cabForms.invalid;
+  });
+  modal=uiModal({title,body:form,actions:[cabButton(cabForms.cancel,()=>modal.close()),submit]});
+  modal.card.classList.add("cab-modal");
+}
+export function cabSettings(source,kind,commit){
+  const w=cabForms,d=source?structuredClone(source):null,design=d?.board.design;
+  cabForm(d?w.settings:w.newTitle,form=>{
+    const title=cabField(form,w.label,"board",d?.board.label||w[kind],{required:""});
+    const type=cabField(form,w.kind,"kind",design?.kind||kind,[["power",w.power],["low",w.low]]);
+    const phases=cabField(form,w.phases,"phases",String(design?.phases||1),[["1",w.one],["2",w.two],["3",w.three]]);
+    const target=d?.board.reserve?.find(r=>r.scope==="board"&&r.kind==="percent");
+    const reserve=cabNumber(form,w.reserve,"reserve",target?.value??25,0,100);
+    if(d&&!target&&d.board.reserve?.length){reserve.value="";reserve.required=false;reserve.placeholder=w.keep;}
+    const rows=cabNumber(form,w.rows,"rows",d?d.rails.filter(r=>r.capacityModules!=null).length:4,1,32);
+    const width=cabNumber(form,w.width,"width",d?.rails.find(r=>r.capacityModules)?.capacityModules||24,1,96);
+    const cooling=cabNumber(form,w.cooling,"cooling",d?cabinetSummary(d).spacing:0,0,3072);
+    const bars=!d?.rails.some(r=>r.busMount)?cabCheck(form,w.builtIn,false):null;
+    const inlet=cabField(form,w.inlet,"inlet",design?.inlet);
+    const route=cabField(form,w.routing,"route",design?.route||"duct",Object.entries(w.routes));
+    const note=uiEl("textarea",{class:"ui-input",value:design?.note||"",attrs:{rows:"4"}});
+    form.append(uiField(w.note,note),uiEl("p",{text:w.safety}));
+    return ()=>{
+      if(!title.value.trim())return w.invalid;
+      const next=d?structuredClone(d):cabinetNew(type.value,title.value.trim(),Number(rows.value),Number(width.value),Number(phases.value),Number(reserve.value));
+      if(d){
+        const d=next;
+        const target=d.board.reserve?.find(r=>r.scope==="board"&&r.kind==="percent");
+        const rails=d.rails.filter(r=>r.capacityModules!=null);
+        const removed=rails.slice(Number(rows.value));
+        if(removed.some(r=>d.items.some(i=>i.railId===r.id)||r.keepouts?.length||d.board.reserve?.some(rule=>rule.railId===r.id)))return w.conflict;
+        d.rails=d.rails.filter(r=>!removed.includes(r));
+        for(let i=rails.length;i<Number(rows.value);i++)cabinetAddRow(d,Number(width.value));
+        if(rails[0]&&Number(width.value)!==rails[0].capacityModules){
+          for(const rail of rails){
+            if(d.items.some(i=>i.railId===rail.id&&i.startModule+i.spanModules>Number(width.value))||rail.keepouts?.some(b=>b.end>Number(width.value)*(b.unit==="mm"?rail.modulePitchMm||18:1)))return w.conflict;
+            rail.capacityModules=Number(width.value);
+            rail.usableLengthMm=rail.capacityModules*(rail.modulePitchMm||18);
+          }
+        }
+        if(target&&target.value!==Number(reserve.value)){
+          target.value=Number(reserve.value);
+          target.evidence={status:"draft"};
+        }else if(!target&&reserve.value!==""){
+          d.board.reserve=[...(d.board.reserve||[]),{scope:"board",kind:"percent",rounding:"ceil",value:Number(reserve.value)}];
+        }
+        if(design?.wires.some(wire=>/^L[123]$/.test(wire.signal)&&Number(wire.signal[1])>Number(phases.value)))return w.incompatible;
+      }
+      next.board.label=title.value.trim();
+      next.board.design={wires:[],...next.board.design,kind:type.value,phases:Number(phases.value),inlet:inlet.value,note:note.value,route:route.value,cooling:Number(cooling.value)};
+      if(bars?.checked&&!cabinetBuiltInBars(next))return w.noRoom;
+      return commit(next);
+    };
+  },source?w.save:w.create);
+}
+export function cabAutoDialog(project,source,commit){
+  const w=cabForms,power=source.board.design.kind==="power";
+  cabForm(w.automate,(form,submit)=>{
+    const description=uiEl("textarea",{class:"ui-input",attrs:{rows:"4",placeholder:power?w.demoPower:w.demoLow}});
+    const example=cabButton(w.demo,()=>{description.value=description.placeholder;reset();});
+    form.append(uiField(w.description,description),example,uiEl("p",{text:w.autoHint}));
+    const base=cabCheck(form,power?w.autoPower:w.autoLow,!source.items.length);
+    const arrange=cabCheck(form,w.autoLayout,!source.items.length);
+    const wires=cabCheck(form,w.autoWires,true);
+    const supply=!power?cabCheck(form,w.busSupply,source.board.design.busSupply??true):null;
+    if(supply)form.append(uiEl("p",{text:w.busCaution}));
+    const comb=power?cabCheck(form,w.useComb,true):null;
+    const lines=project.routingLines?.length?cabCheck(form,w.fromLines,false):null;
+    const result=uiEl("div",{class:"cab-preview"});
+    form.append(uiEl("p",{text:w.keepManual}),result);
+    let next;
+    function reset(){next=null;submit.textContent=w.preview;result.replaceChildren();}
+    form.addEventListener("input",reset);
+    return ()=>{
+      if(next)return commit(next);
+      const built=cabinetPreview(project,source,{description:description.value,base:base.checked,arrange:arrange.checked,lines:lines?.checked,wires:wires.checked,comb:comb?.checked,busSupply:supply?.checked});
+      if(built.error)return built.error;
+      next=built.draft;
+      if(!next.items.length){next=null;return w.empty;}
+      const summary=cabinetSummary(next);
+      const count=next.board.design.wires.length;
+      const info=[w.phases+" "+next.board.design.phases,w.equipmentCount+" "+next.items.length,w.wires+" "+count,w.available+" "+summary.available+" "+w.module];
+      result.append(uiEl("strong",{text:info.join(" · ")}),uiEl("p",{text:(summary.short?w.notEnough+" · ":"")+w.safety}),cabinetDrawing(next,{devices:true,wires:true}).svg);
+      submit.textContent=w.accept;
+      result.scrollIntoView({block:"nearest"});
+      return "";
+    };
+  },w.preview);
+}
+export function cabCombDialog(source,commit){
+  const w=cabForms,draft=structuredClone(source);
+  const {runs,invalid}=cabinetCombs(draft);
+  cabForm(w.combs,(form,submit)=>{
+    if(!runs.length)form.append(uiEl("p",{text:w.combNone}));
+    if(invalid.length)form.append(uiEl("p",{text:w.combLost,class:"cab-warn"}));
+    submit.disabled=!runs.length&&!invalid.length;
+    const options=[["",w.noComb],...Object.entries(w.combTypes)];
+    const fields=runs.map((r,i)=>{
+      const label=[r.rail.label,r.items.map(item=>item.device.tag).join(" / "),r.pattern,r.wires.length+" × "+(r.rail.modulePitchMm||18)+" "+w.mm].join(" · ");
+      return cabField(form,label,"comb"+i,r.kind||"",options);
+    });
+    form.append(uiEl("p",{text:w.combCheck}));
+    return ()=>{
+      cabinetSetComb(draft,{wires:invalid},"");
+      runs.forEach((r,i)=>{if((r.kind||"")!==fields[i].value)cabinetSetComb(draft,r,fields[i].value);});
+      return commit(draft);
+    };
+  });
+}
+export function cabWireDialog(project,source,unit,index,commit){
+  const w=cabForms,draft=structuredClone(source);
+  const wires=draft.board.design.wires,existing=wires[index];
+  const choices=[["",w.external],...draft.items.map(i=>[i.unitId,i.device.tag+" · "+i.title])];
+  cabForm(existing?w.change:w.connect,form=>{
+    const ports=cabinetConnections(draft).data;
+    function pinSelect(control,field){
+      const choice=cabField(form,w.pinChoice,field,"",[["",w.pinAuto]]);
+      function set(value){
+        const pins=ports.get(control.value)?.ports||[];
+        choice.replaceChildren(uiEl("option",{value:"",text:w.pinAuto}),...pins.map(p=>uiEl("option",{value:p.key,text:p.key})));
+        choice.closest("label").hidden=!control.value;
+        choice.value=value||"";
+      }
+      set(existing?.[field]);
+      control.addEventListener("change",()=>set(""));
+      return choice;
+    }
+    const from=cabField(form,w.source,"from",existing?.from??unit??"",choices);
+    const fromPin=pinSelect(from,"fromPin");
+    const start=cabField(form,w.address,"start",existing?.start);
+    const to=cabField(form,w.target,"to",existing?.to||"",choices);
+    const toPin=pinSelect(to,"toPin");
+    const end=cabField(form,w.address,"end",existing?.end);
+    const signals=[...new Set([...cabinetSignals,existing?.signal].filter(Boolean))];
+    const signal=cabField(form,w.signal,"signal",existing?.signal||(draft.board.design.kind==="low"?"A":"L1"),{list:"cab-signals",required:""});
+    form.append(uiEl("datalist",{attrs:{id:"cab-signals"}},signals.filter(s=>!/^L[123]$/.test(s)||Number(s[1])<=draft.board.design.phases).map(value=>uiEl("option",{value}))));
+    const route=cabField(form,w.routing,"route",existing?.route||"",[["",w.routesDefault],...Object.entries(w.routes)]);
+    const type=cabField(form,w.type,"type",existing?.type,{list:"cab-wire-types"});
+    form.append(uiEl("datalist",{attrs:{id:"cab-wire-types"}},w.wireTypes.map(value=>uiEl("option",{value}))));
+    const section=cabField(form,w.section,"section",existing?.section,{type:"number",step:"any",min:"0.001"});
+    const label=cabField(form,w.label,"label",existing?.label);
+    const cable=cabField(form,w.cable,"cable",existing?.cableId||"",[["",w.none],...(project.routingCables||[]).map(c=>[c.id,c.label||c.id])]);
+    form.append(uiEl("p",{text:w.linkHint}));
+    return ()=>{
+      signal.value=signal.value.trim();
+      if(!signal.value)return w.invalid;
+      const canonical=signals.find(s=>s.toLowerCase()===signal.value.toLowerCase());
+      if(canonical)signal.value=canonical;
+      const cableId=cable.value||null;
+      const lineId=existing&&cableId===(existing.cableId||null)?existing.lineId:project.routingCables?.find(c=>c.id===cableId)?.roles?.[0]?.lineId||null;
+      const wire={from:from.value||null,to:to.value||null,start:start.value.trim()||(!from.value?"":signal.value),end:end.value.trim()||(!to.value?"":signal.value),signal:signal.value,type:type.value,section:section.value,label:label.value,route:route.value,cableId,lineId,auto:false};
+      if(fromPin.value)wire.fromPin=fromPin.value;
+      if(toPin.value)wire.toPin=toPin.value;
+      if(existing?.core&&existing.cableId===cableId)wire.core=existing.core;
+      const issue=cabinetWireIssue(draft,wire,index);
+      if(issue)return w[issue];
+      if(existing)wires[index]=wire;
+      else wires.push(wire);
+      return commit(draft,existing?index:wires.length-1);
+    };
+  });
+}

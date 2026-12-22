@@ -1,9 +1,11 @@
 // Additive board records and reference ownership; intentionally import-free.
 export const EQUIPMENT_BOARD_COLLECTIONS = Object.freeze(['equipmentBoards','equipmentBoardRails','equipmentBoardAllocations']);
 export const EQUIPMENT_BOARD_ID_OWNERS = Object.freeze([
-  {key:'equipmentBoards',refs:{enclosureUnitId:'equipmentUnits'},paths:{'reserve.*.railId':'equipmentBoardRails'}},
+  {key:'equipmentBoards',refs:{enclosureUnitId:'equipmentUnits'},paths:{'reserve.*.railId':'equipmentBoardRails',
+    'design.wires.*.from':'equipmentUnits','design.wires.*.to':'equipmentUnits',
+    'design.wires.*.lineId':'routingLines','design.wires.*.cableId':'routingCables'}},
   {key:'equipmentBoardRails',refs:{boardId:'equipmentBoards'}},
-  {key:'equipmentBoardAllocations',refs:{boardId:'equipmentBoards',unitId:'equipmentUnits',railId:'equipmentBoardRails'}},
+  {key:'equipmentBoardAllocations',refs:{boardId:'equipmentBoards',unitId:'equipmentUnits',railId:'equipmentBoardRails'},paths:{'device.lineId':'routingLines','device.extraLineIds.*':'routingLines'}},
 ]);
 const equipmentBoardDataObject = value => !!value&&typeof value==='object'&&!Array.isArray(value)&&[Object.prototype,null].includes(Object.getPrototypeOf(value));
 const equipmentBoardDataText = value => typeof value==='string'&&!!value.trim();
@@ -34,9 +36,21 @@ function equipmentBoardDataReserve(value) {
 }
 export function equipmentBoardRecordValid(collection,row) {
   if(!EQUIPMENT_BOARD_COLLECTIONS.includes(collection)||!equipmentBoardDataObject(row)||!equipmentBoardDataJson(row)||!equipmentBoardDataId(row.id,false)||row.key!=null&&!equipmentBoardDataText(row.key)||!equipmentBoardDataEvidence(row.evidence))return false;
-  if(collection==='equipmentBoards')return typeof row.label==='string'&&equipmentBoardDataId(row.enclosureUnitId)&&(row.reserve==null||Array.isArray(row.reserve)&&row.reserve.every(equipmentBoardDataReserve))&&equipmentBoardDataThermal(row.thermal,true)&&(row.serviceAccess==null||equipmentBoardDataObject(row.serviceAccess)&&['unknown','accessible','restricted','inaccessible'].includes(row.serviceAccess.status)&&['location','note'].every(key=>row.serviceAccess[key]==null||typeof row.serviceAccess[key]==='string'));
-  if(collection==='equipmentBoardRails')return typeof row.label==='string'&&equipmentBoardDataId(row.boardId)&&['capacityModules','usableLengthMm','usableDepthMm'].every(key=>row[key]==null||equipmentBoardDataNumber(row[key]))&&(row.modulePitchMm==null||Number.isFinite(row.modulePitchMm)&&row.modulePitchMm>0)&&['mountingProfile','orientation'].every(key=>row[key]==null||equipmentBoardDataText(row[key]))&&(row.keepouts==null||Array.isArray(row.keepouts)&&row.keepouts.every(item=>equipmentBoardDataObject(item)&&['modules','mm'].includes(item.unit)&&equipmentBoardDataNumber(item.start)&&equipmentBoardDataNumber(item.end)&&item.end>item.start));
+  if(collection==='equipmentBoards')return equipmentBoardDesignValid(row.design)&&typeof row.label==='string'&&equipmentBoardDataId(row.enclosureUnitId)&&(row.reserve==null||Array.isArray(row.reserve)&&row.reserve.every(equipmentBoardDataReserve))&&equipmentBoardDataThermal(row.thermal,true)&&(row.serviceAccess==null||equipmentBoardDataObject(row.serviceAccess)&&['unknown','accessible','restricted','inaccessible'].includes(row.serviceAccess.status)&&['location','note'].every(key=>row.serviceAccess[key]==null||typeof row.serviceAccess[key]==='string'));
+  if(collection==='equipmentBoardRails')return (row.externalRack==null||typeof row.externalRack==='boolean'&&(!row.externalRack||row.capacityModules==null))&&(row.busMount==null||typeof row.busMount==='boolean'&&(!row.busMount||row.capacityModules==null))&&typeof row.label==='string'&&equipmentBoardDataId(row.boardId)&&['capacityModules','usableLengthMm','usableDepthMm'].every(key=>row[key]==null||equipmentBoardDataNumber(row[key]))&&(row.modulePitchMm==null||Number.isFinite(row.modulePitchMm)&&row.modulePitchMm>0)&&['mountingProfile','orientation'].every(key=>row[key]==null||equipmentBoardDataText(row[key]))&&(row.keepouts==null||Array.isArray(row.keepouts)&&row.keepouts.every(item=>equipmentBoardDataObject(item)&&['modules','mm'].includes(item.unit)&&equipmentBoardDataNumber(item.start)&&equipmentBoardDataNumber(item.end)&&item.end>item.start));
   const hasModules=row.startModule!=null||row.spanModules!=null;
   const hasMm=row.positionMm!=null||row.spanMm!=null;
-  return equipmentBoardDataId(row.boardId)&&equipmentBoardDataId(row.unitId)&&equipmentBoardDataOptionalRef(row.railId)&&(row.label==null||typeof row.label==='string')&&!(hasModules&&hasMm)&&['startModule','spanModules','positionMm','spanMm'].every(key=>row[key]==null||equipmentBoardDataNumber(row[key]))&&(row.orientation==null||equipmentBoardDataText(row.orientation));
+  return (row.device==null||equipmentBoardDataObject(row.device)&&equipmentBoardDataText(row.device.code)&&equipmentBoardDataText(row.device.tag)&&equipmentBoardDataOptionalRef(row.device.lineId)&&(row.device.extraLineIds==null||Array.isArray(row.device.extraLineIds)&&row.device.extraLineIds.every(equipmentBoardDataOptionalRef))&&
+    (row.device.pins==null||Array.isArray(row.device.pins)&&row.device.pins.length===2&&row.device.pins.every(s=>typeof s==='string'&&s.trim().split(/\s+/).length<=64))&&
+    (row.device.off==null||typeof row.device.off==='boolean')&&['rating','note','group','phase','bus','display'].every(k=>row.device[k]==null||typeof row.device[k]==='string'))&&
+    equipmentBoardDataId(row.boardId)&&equipmentBoardDataId(row.unitId)&&equipmentBoardDataOptionalRef(row.railId)&&(row.label==null||typeof row.label==='string')&&!(hasModules&&hasMm)&&['startModule','spanModules','positionMm','spanMm'].every(key=>row[key]==null||equipmentBoardDataNumber(row[key]))&&(row.orientation==null||equipmentBoardDataText(row.orientation));
+}
+
+function equipmentBoardDesignValid(design) {
+  if(design==null)return true;
+  return equipmentBoardDataObject(design)&&['power','low'].includes(design.kind)&&[1,2,3].includes(design.phases)&&
+    ['duct','left','right','direct'].includes(design.route)&&['note','inlet'].every(k=>design[k]==null||typeof design[k]==='string')&&
+    (design.busSupply==null||typeof design.busSupply==="boolean")&&(design.cooling==null||Number.isInteger(design.cooling)&&design.cooling>=0)&&Array.isArray(design.wires)&&design.wires.every(w=>equipmentBoardDataObject(w)&&equipmentBoardDataText(w.signal)&&(w.comb==null||['PIN','FORK'].includes(w.comb)&&Number.isSafeInteger(w.combSet)&&w.combSet>0)&&
+      ['from','to','lineId','cableId'].every(k=>equipmentBoardDataOptionalRef(w[k]))&&(w.from!=null||w.to!=null)&&
+      ['start','end','type','section','label','route','fromPin','toPin'].every(k=>w[k]==null||typeof w[k]==='string'));
 }

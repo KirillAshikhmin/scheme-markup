@@ -80,9 +80,11 @@ return fields.every(key=>key==='channel'?equipmentWireDataText(target[key]):equi
 // src/equipmentBoardData.js
 const EQUIPMENT_BOARD_COLLECTIONS = Object.freeze(['equipmentBoards','equipmentBoardRails','equipmentBoardAllocations']);
 const EQUIPMENT_BOARD_ID_OWNERS = Object.freeze([
-{key:'equipmentBoards',refs:{enclosureUnitId:'equipmentUnits'},paths:{'reserve.*.railId':'equipmentBoardRails'}},
+{key:'equipmentBoards',refs:{enclosureUnitId:'equipmentUnits'},paths:{'reserve.*.railId':'equipmentBoardRails',
+'design.wires.*.from':'equipmentUnits','design.wires.*.to':'equipmentUnits',
+'design.wires.*.lineId':'routingLines','design.wires.*.cableId':'routingCables'}},
 {key:'equipmentBoardRails',refs:{boardId:'equipmentBoards'}},
-{key:'equipmentBoardAllocations',refs:{boardId:'equipmentBoards',unitId:'equipmentUnits',railId:'equipmentBoardRails'}},
+{key:'equipmentBoardAllocations',refs:{boardId:'equipmentBoards',unitId:'equipmentUnits',railId:'equipmentBoardRails'},paths:{'device.lineId':'routingLines','device.extraLineIds.*':'routingLines'}},
 ]);
 const equipmentBoardDataObject = value => !!value&&typeof value==='object'&&!Array.isArray(value)&&[Object.prototype,null].includes(Object.getPrototypeOf(value));
 const equipmentBoardDataText = value => typeof value==='string'&&!!value.trim();
@@ -113,11 +115,22 @@ return equipmentBoardDataObject(value)&&['board','rail'].includes(value.scope)&&
 }
 function equipmentBoardRecordValid(collection,row){
 if(!EQUIPMENT_BOARD_COLLECTIONS.includes(collection)||!equipmentBoardDataObject(row)||!equipmentBoardDataJson(row)||!equipmentBoardDataId(row.id,false)||row.key!=null&&!equipmentBoardDataText(row.key)||!equipmentBoardDataEvidence(row.evidence))return false;
-if(collection==='equipmentBoards')return typeof row.label==='string'&&equipmentBoardDataId(row.enclosureUnitId)&&(row.reserve==null||Array.isArray(row.reserve)&&row.reserve.every(equipmentBoardDataReserve))&&equipmentBoardDataThermal(row.thermal,true)&&(row.serviceAccess==null||equipmentBoardDataObject(row.serviceAccess)&&['unknown','accessible','restricted','inaccessible'].includes(row.serviceAccess.status)&&['location','note'].every(key=>row.serviceAccess[key]==null||typeof row.serviceAccess[key]==='string'));
-if(collection==='equipmentBoardRails')return typeof row.label==='string'&&equipmentBoardDataId(row.boardId)&&['capacityModules','usableLengthMm','usableDepthMm'].every(key=>row[key]==null||equipmentBoardDataNumber(row[key]))&&(row.modulePitchMm==null||Number.isFinite(row.modulePitchMm)&&row.modulePitchMm>0)&&['mountingProfile','orientation'].every(key=>row[key]==null||equipmentBoardDataText(row[key]))&&(row.keepouts==null||Array.isArray(row.keepouts)&&row.keepouts.every(item=>equipmentBoardDataObject(item)&&['modules','mm'].includes(item.unit)&&equipmentBoardDataNumber(item.start)&&equipmentBoardDataNumber(item.end)&&item.end>item.start));
+if(collection==='equipmentBoards')return equipmentBoardDesignValid(row.design)&&typeof row.label==='string'&&equipmentBoardDataId(row.enclosureUnitId)&&(row.reserve==null||Array.isArray(row.reserve)&&row.reserve.every(equipmentBoardDataReserve))&&equipmentBoardDataThermal(row.thermal,true)&&(row.serviceAccess==null||equipmentBoardDataObject(row.serviceAccess)&&['unknown','accessible','restricted','inaccessible'].includes(row.serviceAccess.status)&&['location','note'].every(key=>row.serviceAccess[key]==null||typeof row.serviceAccess[key]==='string'));
+if(collection==='equipmentBoardRails')return(row.externalRack==null||typeof row.externalRack==='boolean'&&(!row.externalRack||row.capacityModules==null))&&(row.busMount==null||typeof row.busMount==='boolean'&&(!row.busMount||row.capacityModules==null))&&typeof row.label==='string'&&equipmentBoardDataId(row.boardId)&&['capacityModules','usableLengthMm','usableDepthMm'].every(key=>row[key]==null||equipmentBoardDataNumber(row[key]))&&(row.modulePitchMm==null||Number.isFinite(row.modulePitchMm)&&row.modulePitchMm>0)&&['mountingProfile','orientation'].every(key=>row[key]==null||equipmentBoardDataText(row[key]))&&(row.keepouts==null||Array.isArray(row.keepouts)&&row.keepouts.every(item=>equipmentBoardDataObject(item)&&['modules','mm'].includes(item.unit)&&equipmentBoardDataNumber(item.start)&&equipmentBoardDataNumber(item.end)&&item.end>item.start));
 const hasModules=row.startModule!=null||row.spanModules!=null;
 const hasMm=row.positionMm!=null||row.spanMm!=null;
-return equipmentBoardDataId(row.boardId)&&equipmentBoardDataId(row.unitId)&&equipmentBoardDataOptionalRef(row.railId)&&(row.label==null||typeof row.label==='string')&&!(hasModules&&hasMm)&&['startModule','spanModules','positionMm','spanMm'].every(key=>row[key]==null||equipmentBoardDataNumber(row[key]))&&(row.orientation==null||equipmentBoardDataText(row.orientation));
+return(row.device==null||equipmentBoardDataObject(row.device)&&equipmentBoardDataText(row.device.code)&&equipmentBoardDataText(row.device.tag)&&equipmentBoardDataOptionalRef(row.device.lineId)&&(row.device.extraLineIds==null||Array.isArray(row.device.extraLineIds)&&row.device.extraLineIds.every(equipmentBoardDataOptionalRef))&&
+(row.device.pins==null||Array.isArray(row.device.pins)&&row.device.pins.length===2&&row.device.pins.every(s=>typeof s==='string'&&s.trim().split(/\s+/).length<=64))&&
+(row.device.off==null||typeof row.device.off==='boolean')&&['rating','note','group','phase','bus','display'].every(k=>row.device[k]==null||typeof row.device[k]==='string'))&&
+equipmentBoardDataId(row.boardId)&&equipmentBoardDataId(row.unitId)&&equipmentBoardDataOptionalRef(row.railId)&&(row.label==null||typeof row.label==='string')&&!(hasModules&&hasMm)&&['startModule','spanModules','positionMm','spanMm'].every(key=>row[key]==null||equipmentBoardDataNumber(row[key]))&&(row.orientation==null||equipmentBoardDataText(row.orientation));
+}
+function equipmentBoardDesignValid(design){
+if(design==null)return true;
+return equipmentBoardDataObject(design)&&['power','low'].includes(design.kind)&&[1,2,3].includes(design.phases)&&
+['duct','left','right','direct'].includes(design.route)&&['note','inlet'].every(k=>design[k]==null||typeof design[k]==='string')&&
+(design.busSupply==null||typeof design.busSupply==="boolean")&&(design.cooling==null||Number.isInteger(design.cooling)&&design.cooling>=0)&&Array.isArray(design.wires)&&design.wires.every(w=>equipmentBoardDataObject(w)&&equipmentBoardDataText(w.signal)&&(w.comb==null||['PIN','FORK'].includes(w.comb)&&Number.isSafeInteger(w.combSet)&&w.combSet>0)&&
+['from','to','lineId','cableId'].every(k=>equipmentBoardDataOptionalRef(w[k]))&&(w.from!=null||w.to!=null)&&
+['start','end','type','section','label','route','fromPin','toPin'].every(k=>w[k]==null||typeof w[k]==='string'));
 }
 
 // src/equipmentData.js
@@ -3935,7 +3948,10 @@ const add=(code,field,refs=[],failed=false)=>problems.push(equipmentBoardIssue(c
 if(!Array.isArray(board.reserve))add('reserveUnknown','reserve');
 for(const rule of(Array.isArray(board.reserve)?board.reserve:[])){
 if(!equipmentBoardObject(rule)){add('reserveUnknown','reserve');continue;}
-const selected=rule.scope==='rail'?rails.filter(row=>row.id===rule.railId):rails;
+const selected=rule.scope==='rail'?rails.filter(row=>row.id===rule.railId):rails.filter(r=>{
+const rail=equipmentBoardGet(project,'equipmentBoardRails',r.id);
+return !rail?.busMount&&!rail?.externalRack;
+});
 const units=[...new Set(selected.map(row=>row.unit).filter(Boolean))];
 const unit=rule.kind==='percent'?(rule.unit||(units.length===1?units[0]:null)):rule.kind;
 const refs=selected.map(row=>equipmentBoardRef('equipmentBoardRails',row.id));
@@ -3949,6 +3965,14 @@ if(required!==null&&free!==null&&free<required-1e-9)add('reserveInsufficient','r
 rows.push({scope:rule.scope,railId:rule.railId??null,unit,basis,free,required,kind:rule.kind,value:rule.value??null,rounding:rule.rounding??null});
 }
 return {status:equipmentBoardState(problems),rows,problems};
+}
+function equipmentBoardPreviewSpace({board,rails,items}){
+const local={
+equipmentBoardRails:rails.map(row=>({...row,boardId:board.id})),
+equipmentBoardAllocations:items.map(row=>({...row,boardId:board.id}))
+};
+const space=equipmentBoardSpace(local,board,[]);
+return {space,reserve:equipmentBoardReserve(local,board,space.rows)};
 }
 function equipmentBoardHeat(project,board,assigned,context){
 const problems=[];const rows=[];const missing=[];const budget=board.thermal||{};
@@ -5063,6 +5087,314 @@ return JSON.stringify(savedViewCamera(before))!== JSON.stringify(savedViewCamera
 
 // src/strings.js
 const strings = {
+cabinet:{
+"comb":"Гребёнка",
+"combs":"Гребёнки",
+"noComb":"Отдельные провода",
+"useComb":"Гребёнки для соседних аппаратов",
+"combNone":"Поставьте рядом два одинаковых автомата или АВДТ и соедините их входы с общим источником вручную или через автосборку.",
+"combCheck":"Эскиз общей шины. Сверьте тип зажима, шаг, порядок L и N, допустимый ток, ввод и торцевые заглушки по паспортам.",
+"combLost":"Ряд изменился. Вместо неподходящей гребёнки показаны отдельные проводники. Проверьте подключения.",
+"combTypes":{"PIN":"PIN · штырь","FORK":"FORK · вилка"},
+"unoccupied":"Незанято",
+"cooling":"На охлаждение, М",
+"available":"Для расширения",
+"builtIn":"Шины PE и N над рейкой",
+"externalRack":"За пределами DIN-рейки",
+"externalWidth":"Вне DIN",
+"thermoLabel":"Терморегулятор",
+"waterLabel":"Защита от протечки",
+"adapter":"С адаптером Welrok ABV · уточнить размер",
+"priority":"Реле приоритета нагрузки",
+"switchPhase":"Переключатель фаз",
+"pairs":"Витые пары",
+"busSupply":"Вести питание по шлейфу RS-485 между модулями",
+"busCaution":"Проверьте общую землю, ток питания, падение напряжения, полярность и оконечные резисторы.",
+"sheath":"Общая оболочка",
+"manufacturer":"Карточка производителя",
+"terminals":"Расположение клемм",
+"topRow":"Верхний ряд слева направо",
+"bottomRow":"Нижний ряд слева направо",
+"pinsHint":"Подписи через пробел, точка пропускает место. Удалите оба ряда, чтобы вернуть заводской шаблон. Сверьте исполнение по паспорту.",
+"pinChoice":"Физический вывод",
+"pinAuto":"По сигналу и маркировке",
+"pinMissing":"Не назначены клеммы",
+"pinShared":"Несколько ветвей на одном выводе. Проверьте распределение, клеммы и допустимое число жил.",
+"pinGeneric":"Типовое расположение. Уточните выводы вашей модели.",
+"reading":"На дисплее, В (снимок)",
+"off":"Рычаг в нижнем положении",
+"coolingHint":"Тепловые интервалы учтены отдельно. Их расположение и нагрев проверьте после перестановки.",
+"combTerm":"Контактов",
+"changeFirst":"Для готового щита измените фазы и размеры в параметрах корпуса.",
+"extraLines":"Доп. линии, №",
+"reservePath":"Резерв пути",
+"wireTypes":[
+"ПуГВ",
+"ПуВ",
+"ВВГнг(А)-LS",
+"КВВГнг(А)-LS",
+"КСВВнг(А)-LS",
+"КДВЭВГнг(А)-LS",
+"U/UTP Cat.6",
+"F/UTP Cat.6A"
+],
+"wireWarning":"Внутренние провода без марки или сечения требуют подбора. Номера на нижней кромке соответствуют кабелям проекта.",
+"updateLinks":"Параметры аппарата изменились. Проверьте подключения или повторите автосборку.",
+"wireChanged":"Изменения относятся к эскизу щита. Кабель объекта редактируется в разделе «Кабели».",
+"autoPower":"Добавить ввод и распределительные шины",
+"autoLow":"Добавить контроллер и питание",
+"power":"Силовой",
+"low":"Слаботочный",
+"newBoard":"+ Щит",
+"newTitle":"Новый щит",
+"label":"Название",
+"kind":"Назначение",
+"settings":"Параметры",
+"catalog":"Каталог",
+"list":"Состав",
+"wires":"Линии",
+"devices":"Оборудование",
+"automate":"Автосборка",
+"connect":"+ Соединение",
+"body":"Корпус",
+"phases":"Фазы ввода",
+"one":"1 фаза",
+"two":"2 фазы",
+"three":"3 фазы",
+"phase":"Фаза",
+"inlet":"Ввод и ограничения",
+"rows":"Рядов DIN",
+"width":"Модулей в ряду",
+"reserve":"Резерв, %",
+"rail":"Рейка",
+"slot":"Место",
+"modules":"Модулей",
+"module":"М",
+"mm":"мм",
+"mm2":"мм²",
+"routing":"Прокладка",
+"routes":{
+"duct":"По каналам",
+"left":"Слева",
+"right":"Справа",
+"direct":"Напрямую"
+},
+"routesDefault":"Как в щите",
+"group":"Группа",
+"groups":"Все группы",
+"viewAll":"Все цепи",
+"zoom":"Масштаб",
+"fit":"Вписать",
+"larger":"Увеличить",
+"smaller":"Уменьшить",
+"draft":"Эскиз · не для монтажа",
+"safety":"Проверить паспорта, клеммы, нагрев, защиту, токи КЗ, PE и сечения до монтажа. Номиналы и габариты каталога ориентировочные.",
+"reference":"Ориентиры для проверки в РФ — ГОСТ IEC 61439-3 и ГОСТ 33542. Для объекта уточните действующие местные нормы.",
+"empty":"Добавьте оборудование из каталога или вставьте перечень для автосборки.",
+"create":"Создать щит",
+"createHint":"Укажите размеры корпуса. Состав и связи можно добавить вручную или собрать по описанию.",
+"old":"Тип щита не задан. Выберите назначение в параметрах.",
+"preview":"Предпросмотр",
+"accept":"Применить",
+"close":"Закрыть",
+"cancel":"Отмена",
+"save":"Сохранить",
+"autoLayout":"Сгруппировать и расставить",
+"autoWires":"Построить соединения",
+"keepManual":"Ручные связи сохранятся. Прежние автоматические связи будут построены заново.",
+"fromLines":"Добавить недостающие аппараты по линиям проекта",
+"description":"Перечень или краткое описание",
+"demo":"Пример",
+"demoPower":"Вводной автомат, реле напряжения, шины, контактор, мастер-выключатель\nРозетки: 6 дифавтоматов\nСвет: 2 автомата",
+"demoLow":"Sprut.hub 2 DIN, БП 24 В, 3 WB-MCM8, WB-DALI3, роутер, коммутатор",
+"autoHint":"Перечислите позиции через запятую или по строкам. Для пустого щита можно указать «3 фазы, 4 ряда по 24». Перед перечнем группы напишите её название и двоеточие. Пустой список использует состав щита.",
+"unknown":"Не распознано",
+"invalid":"Проверьте заполнение полей",
+"noRoom":"Не хватает непрерывного места. Добавьте ряд или измените компоновку.",
+"conflict":"Место занято, закрыто или за границей рейки",
+"noChange":"Изменений нет",
+"missing":"Проверьте ссылки и параметры проекта",
+"uncertain":"Уточнить",
+"unmounted":"Не размещено",
+"inspect":"Сведения",
+"search":"Название, модель или назначение",
+"all":"Все категории",
+"family":"Категория",
+"maker":"Производитель",
+"allMakers":"Все марки",
+"brand":"Универсальные",
+"custom":"Свой аппарат",
+"add":"Добавить",
+"existing":"Из объекта",
+"nothing":"Ничего не найдено",
+"tag":"Обозначение",
+"code":"Модель",
+"rating":"Параметры, номинал",
+"note":"Примечания",
+"bus":"Шина RS-485",
+"line":"Линия проекта",
+"none":"Не задано",
+"remove":"Снять с рейки",
+"removeHint":"Убрать размещение и связанные проводники? Прибор останется в оборудовании объекта.",
+"move":"Перенести",
+"moveGroup":"Переместить группу",
+"pickHint":"Нажмите на аппарат или провод, чтобы увидеть его параметры. Перетащите аппарат на свободное место.",
+"spec":"Размещение и нагрев",
+"related":"Соединения",
+"address":"Клемма",
+"source":"Откуда",
+"target":"Куда",
+"external":"Внешняя точка",
+"cable":"Кабель",
+"section":"Сечение, мм²",
+"signal":"Сигнал / жила",
+"wire":"Проводник",
+"deleteWire":"Удалить связь",
+"change":"Изменить",
+"linkHint":"Выберите аппараты и укажите маркировку клемм. Внешней точке задайте название.",
+"duplicated":"Такое соединение уже есть",
+"incompatible":"Проверьте концы, фазу и назначение клемм. Нельзя соединять N с PE или вести PE через аппарат защиты.",
+"auto":"Предложено",
+"manual":"Вручную",
+"type":"Марка кабеля / провода",
+"channels":"Функции",
+"cableCores":"Жилы",
+"error":"Правка отклонена",
+"undo":"Щиты · изменение проекта",
+"equipmentCount":"Аппаратов",
+"free":"Свободно",
+"notEnough":"Резерв ниже заданного",
+"incomplete":"Без соединений",
+"mismatch":"Несогласованные связи",
+"busbar":"Распределение",
+"incoming":"Ввод",
+"output":"Выход",
+"terminal":"Клеммы",
+"placeHint":"Добавить на первое свободное место",
+"pin":"Закрепить при автосборке",
+"occupied":"Занято",
+"status":"Статус",
+"profile":"Паспорт",
+"fromProject":"Из раздела «Кабели»",
+"supply":"Питание",
+"split":"Разделение цепей",
+"keep":"Не менять",
+"cableList":"Кабели линии",
+"extra":"Другие аппараты",
+"capacity":"Размер щита",
+"network":"Связь",
+"control":"Управление",
+"wireType":"Марка и сечение",
+"view":"Просмотр",
+"noBoard":"В этом разделе пока нет щитов",
+"fitWidth":"По ширине",
+"families":{
+"protection":"Защита",
+"thermo":"Терморегуляторы",
+"water":"Защита от протечек",
+"switching":"Коммутация",
+"meters":"Измерение",
+"supply":"Блоки питания и ИБП",
+"terminal":"Шины и клеммы",
+"hub":"Контроллеры",
+"relay":"Модули реле",
+"io":"Входы и выходы",
+"light":"Свет и DALI",
+"network":"Сеть и интерфейсы",
+"sensor":"Датчики и учёт",
+"extension":"Расширения контроллера",
+"other":"Прочее"
+},
+"models":{
+"main":"Вводной автомат",
+"breaker":"Автомат",
+"rcbo":"Дифавтомат",
+"rcd":"УЗО",
+"monitor":"Реле напряжения",
+"spd":"УЗИП",
+"isolator":"Выключатель нагрузки",
+"master":"Мастер-выключатель",
+"contactor":"Контактор",
+"pulse":"Импульсное реле",
+"fuse":"Держатель предохранителя",
+"selector":"Переключатель ввода",
+"meter":"Счётчик",
+"ct":"Трансформатор тока",
+"busbar":"Шины L / N / PE",
+"terminal":"Клеммник",
+"earth":"Шина PE",
+"neutral":"Шина N",
+"cross":"Кросс-модуль",
+"psu":"БП 24 В",
+"ups":"ИБП",
+"router":"Роутер",
+"lan":"Коммутатор",
+"patch":"Патч-панель",
+"contact":"Сухой контакт",
+"converter":"Преобразователь RS-485",
+"server":"Контроллер",
+"blank":"Свой аппарат",
+"dimmer":"Диммер",
+"surge":"Ограничитель",
+"distributor":"Клеммы RS-485 / 24 В",
+"timer":"Реле времени",
+"thermostat":"Терморегулятор"
+},
+"aliases":{
+"main":[
+"ввод",
+"вводной"
+],
+"breaker":[
+"автомата",
+"автоматов",
+"автоматический выключатель",
+"автоматические выключатели",
+"автоматы"
+],
+"rcbo":[
+"дифавтомата",
+"дифавтоматов",
+"дифавтоматы",
+"авдт",
+"диф"
+],
+"monitor":[
+"реле контроля напряжения"
+],
+"psu":[
+"бп",
+"блок питания",
+"блок питания 24 в"
+],
+"busbar":[
+"шины"
+],
+"master":[
+"мастер выключатель"
+],
+"contactor":[
+"контактора",
+"контакторов"
+],
+"terminal":[
+"клеммники",
+"клеммника",
+"клеммников",
+"клеммы"
+],
+"router":[
+"маршрутизатор"
+],
+"lan":[
+"свитч"
+],
+"meter":[
+"счетчик"
+]
+},
+"offRail":"Встраиваемый или выносной модуль. На эскизе показано условное монтажное место."
+},
 documentation:{
 title:"Ведомость электроточек",hint:"Эффективные размеры и вводы, группы QF и электрические параметры. Количество точек не является заказом оборудования. Предел управляемой нагрузки не прибавляется к собственному потреблению.",
 sheet:"Состав листа",sheets:{all:"Все точки",power:"Силовые точки",lowCurrent:"Слаботочные точки"},
@@ -7503,6 +7835,7 @@ internalZoneIncomplete:"Оба кабеля отнесены к внутренн
 },
 screens:{
 routing:"Кабели",
+boards:"Щиты",boardsHint:"Силовые щиты и слаботочные шкафы",
 routingHint:"Физические кабели и монтажный план",
 label:"Режим экрана",
 drawing:"Чертёж",
@@ -26757,6 +27090,70 @@ const patch={[key]:project[key].map(r=>r.id===entity.id?fresh:r),curtainRows:[..
 if(Object.entries(patch).every(([k,v])=>routingInputStamp(v)===routingInputStamp(project[k]||[])))return {project,changed:false,problems:[]};
 const after=withProject(project,{...patch,counters:mint.counters});
 return {project:{...after,formatVersion:projectFormatVersion(after)},changed:true,problems:[]};
+}
+function applyCabinetDesign(project,input){
+const fail=(code,problems=[])=>({project,changed:false,code,problems});
+const {board,items,rails}=structuredClone(input);
+const old=project.equipmentBoards?.find(row=>row.id===board.id);
+if(board.id&&!old||!board.label?.trim()||old&&old.enclosureUnitId!==board.enclosureUnitId)return fail("invalid");
+const mint=idMint(project),units=[],ids=new Map();
+const railIds=new Map();
+function newUnit(kind,label,width){
+const id=mint.next("equipmentUnits");
+units.push({id,kind,label,measurement:{kind:"piece"},procurement:{mode:"separate"},evidence:{status:"draft"},
+...(width?{mounting:{widthModules:width,orientation:"horizontal",evidence:{status:"draft"}}}:{})});
+return id;
+}
+if(!old){
+board.id=mint.next("equipmentBoards");
+board.enclosureUnitId=newUnit("enclosure",board.label);
+}
+const previous=key=>(project[key]||[]).filter(row=>row.boardId===board.id);
+for(const rail of rails){
+if(rail.id.startsWith("~")){
+const id=mint.next("equipmentBoardRails");
+railIds.set(rail.id,id);
+rail.id=id;
+}else if(!previous("equipmentBoardRails").some(r=>r.id===rail.id))return fail("invalid");
+rail.boardId=board.id;
+}
+const allocations=[];
+for(const {title,...item} of items){
+if(item.id&&!previous("equipmentBoardAllocations").some(r=>r.id===item.id&&r.unitId===item.unitId))return fail("invalid");
+item.boardId=board.id;
+item.railId=railIds.get(item.railId)||item.railId;
+if(item.unitId.startsWith("~")){
+if(ids.has(item.unitId)||!title?.trim())return fail("invalid");
+const id=newUnit("device",title,item.spanModules);
+ids.set(item.unitId,id);
+item.unitId=id;
+}else{
+const unit=project.equipmentUnits?.find(u=>u.id===item.unitId);
+if(unit&&title&&title!==(unit.label||item.label||item.unitId)){
+units.push({...unit,label:title});
+if(item.label===unit.label)item.label=title;
+}
+}
+allocations.push(item);
+}
+for(const wire of board.design.wires){
+for(const key of["from","to"]){
+if(ids.has(wire[key]))wire[key]=ids.get(wire[key]);
+if(wire[key]!=null&&!allocations.some(item=>item.unitId===wire[key]))return fail("missing");
+}
+}
+let base=project;
+if(units.length){
+const result=applyEquipmentPatch(project,{put:{equipmentUnits:units}});
+if(!result.changed)return fail("invalid",result.problems);
+base=result.project;
+}
+const removed=(key,next)=>previous(key).filter(r=>!next.some(n=>n.id===r.id)).map(r=>r.id);
+const result=applyEquipmentBoardPatch(base,{
+put:{equipmentBoards:[board],equipmentBoardRails:rails,equipmentBoardAllocations:allocations},
+remove:{equipmentBoardAllocations:removed("equipmentBoardAllocations",allocations),equipmentBoardRails:removed("equipmentBoardRails",rails)}
+});
+return result.changed?{...result,boardId:board.id,ids}:fail(result.problems.length?"invalid":"noChange",result.problems);
 }
 
 // src/routing/pointLoads.js

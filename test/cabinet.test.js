@@ -1,0 +1,260 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createProject,applyCabinetDesign,idsReplace} from "../src/model.js";
+import {packProject,unpackProject} from "../src/projectFile.js";
+import {viewLinkStrip} from "../src/viewLink.js";
+import {cabinetNew,cabinetAdd,cabinetBuiltInBars,cabinetRead,cabinetMove,cabinetArrange,cabinetSummary,cabinetWireIssue} from "../src/cabinet.js";
+import {cabinetCatalog,cabinetParse} from "../src/cabinetCatalog.js";
+import {cabinetPreview,cabinetGenerate,cabinetCableData} from "../src/cabinetWires.js";
+import {strings} from "../src/strings.js";
+const words=strings.cabinet;
+test("Старое размещение без модели сохраняет координаты, архив и публичная ссылка не получают догадок",async()=>{
+ const p=createProject("Test");
+ const d=cabinetNew("power","Щ",2,12);
+ cabinetAdd(d,"breaker");
+ const r=applyCabinetDesign(p,d);
+ assert.ok(r.changed);
+ const a=r.project;
+ delete a.equipmentBoards[0].design;
+ delete a.equipmentBoardAllocations[0].device;
+ const b=(await unpackProject(await packProject(a,new Map()))).project;
+ assert.deepEqual(b.equipmentBoards,a.equipmentBoards);
+ const draft=cabinetRead(b,r.boardId);
+ assert.equal(draft.items[0].startModule,0);
+ assert.equal(draft.items[0].device.code,"blank");
+ assert.equal(draft.board.design,undefined);
+ assert.ok(!b.equipmentBoardAllocations[0].device);
+});
+test("Силовая автосборка по списку, 3 фазы, отдельный PE, повторное открытие и удаление из ссылки",async()=>{
+ const p=createProject("Test");
+ const {draft}=cabinetPreview(p,cabinetNew("power","Щ",3,24,3),{description:words.demoPower,wires:true});
+ const wires=draft.board.design.wires;
+ assert.deepEqual(draft.items.filter(i=>i.device.code==="rcbo").map(i=>i.device.phase),["L1","L2","L3","L1","L2","L3"]);
+ assert.ok(wires.some(w=>w.signal==="L3"));
+ assert.ok(wires.filter(w=>w.signal==="PE").every(w=>!w.to||w.to===draft.items[2].unitId));
+ assert.equal(cabinetWireIssue(draft,{from:draft.items[0].unitId,to:null,signal:"PE",end:"N"}),"incompatible");
+ const r=applyCabinetDesign(p,draft);
+ assert.ok(r.changed);
+ assert.equal(p.equipmentBoards?.length||0,0);
+ const b=(await unpackProject(await packProject(r.project,new Map()))).project;
+ assert.deepEqual(b.equipmentBoards,r.project.equipmentBoards);
+ assert.ok(!JSON.stringify(b.equipmentBoards).includes("~"));
+ assert.equal(viewLinkStrip(b).equipmentBoards,undefined);
+ const d=cabinetRead(b,r.boardId);
+ const old=d.items[0].unitId;
+ assert.ok(cabinetMove(d,d.items[0],d.rails[2],4));
+ const moved=applyCabinetDesign(b,d);
+ assert.equal(moved.project.equipmentBoardAllocations[0].unitId,old);
+ assert.equal(moved.project.equipmentBoardAllocations[0].startModule,4);
+ assert.deepEqual(moved.project.equipmentBoards,b.equipmentBoards);
+});
+test("Перенос ID меняет оба конца провода, линию аппарата, роль и кабель",()=>{
+ const d=cabinetNew("low","X");
+ const a=cabinetAdd(d,"sprut"),b=cabinetAdd(d,"WB-MCM8");
+ b.device.lineId="4";b.device.extraLineIds=["4"];
+ d.board.design.wires=[{from:a.unitId,to:b.unitId,signal:"A",cableId:"8",lineId:"4"}];
+ const r=applyCabinetDesign(createProject("Test"),d);
+ const [x,y]=r.project.equipmentBoardAllocations.map(i=>i.unitId);
+ const q=idsReplace(r.project,{equipmentUnits:{[x]:"51",[y]:"52"},routingCables:{"8":"81"},routingLines:{"4":"41"}}).project;
+ assert.deepEqual(q.equipmentBoards[0].design.wires[0],{from:"51",to:"52",signal:"A",cableId:"81",lineId:"41"});
+ assert.equal(q.equipmentBoardAllocations[1].device.lineId,"41");
+ assert.deepEqual(q.equipmentBoardAllocations[1].device.extraLineIds,["41"]);
+});
+test("Слаботочная магистраль проходит через модули, ручной провод сохраняется",()=>{
+ const {draft}=cabinetPreview({},cabinetNew("low","X"),{description:words.demoLow,wires:true});
+ const wires=draft.board.design.wires;
+ assert.equal(wires.filter(w=>w.signal==="A").length,4);
+ assert.equal(wires.filter(w=>w.from===draft.items[0].unitId&&w.signal==="A").length,1);
+ wires[0].auto=false;
+ cabinetGenerate({},draft);
+ assert.equal(draft.board.design.wires.length,wires.length);
+ assert.ok(draft.board.design.wires.includes(wires[0]));
+ assert.ok(cabinetParse("X-unknown").unknown.length);
+ assert.equal(new Set(cabinetCatalog.map(r=>r.code)).size,cabinetCatalog.length);
+});
+test("Резерв, запретные зоны, фиксированные аппараты и групповой перенос",()=>{
+ const d=cabinetNew("power","X",2,6);
+ d.rails[0].keepouts=[{unit:"mm",start:0,end:36}];
+ const a=cabinetAdd(d,"rcbo",{group:"A"}),b=cabinetAdd(d,"rcbo",{group:"A"});
+ assert.equal(a.startModule,2);
+ assert.equal(cabinetSummary(d).free,6);
+ assert.equal(cabinetMove(d,b,d.rails[0],0),false);
+ assert.equal(cabinetMove(d,a,d.rails[1],3,true),false);
+ assert.ok(cabinetMove(d,a,d.rails[1],0,true));
+ assert.equal(b.startModule,2);
+ b.device.pin=true;
+ assert.ok(cabinetArrange(d));
+ assert.equal(b.railId,d.rails[1].id);
+ assert.equal(cabinetPreview({},d,{description:"99 WB-MCM8"}).error,words.noRoom);
+ assert.equal(d.items.length,2);
+});
+
+test("Автосборка учитывает только указанные номиналы, ограничивает фазы и количество входов",()=>{
+ const built=cabinetPreview({},cabinetNew("power","A",3,24,2),{description:"2 дифавтомата С16 30 мА, автомат",base:true,wires:true});
+ assert.equal(built.draft.items[2].device.rating,"С16 30 мА");
+ assert.equal(built.draft.items[4].device.rating,"");
+ const wires=built.draft.board.design.wires;
+ assert.ok(wires.some(w=>w.signal==="L2"));
+ assert.ok(!wires.some(w=>w.signal==="L3"));
+ assert.equal(cabinetWireIssue(built.draft,{...wires[0],signal:"L3"}),"incompatible");
+ const {draft}=cabinetPreview({},cabinetNew("low","A"),{description:"2 WB-MCM8, 9 сухой контакт",base:true,wires:true});
+ const inputs=draft.items.filter(i=>i.device.code==="WB-MCM8");
+ assert.ok(draft.board.design.wires.some(w=>w.to===inputs[1].unitId&&w.end==="IN1"));
+ assert.ok(!draft.board.design.wires.some(w=>w.end==="IN9"));
+});
+
+test("Щит не принимает чужие ветви той же группы. N и PE проходят через клеммы, фаза приходит на заданный канал",()=>{
+ const draft=cabinetNew("low","A");
+ cabinetAdd(draft,"ups");
+ const relay=cabinetAdd(draft,"WB-MR3LV/S",{unitId:"11"});
+ const terminal=cabinetAdd(draft,"terminal",{lineId:"77"});
+ const cable=(id,to)=>({id,from:{nodeId:"1"},to:{nodeId:to,portId:"5"},roles:[{lineId:"77",coreMap:[{function:"L",to:{signal:"L-in"}},{function:"N"},{function:"PE"}]}]});
+ const p={routingNodes:[{id:"1",label:"A",data:{equipmentUnitId:"10"}},{id:"2",data:{equipmentUnitId:"11"}},{id:"3"}],
+   routingCables:[cable("1","2"),cable("2","3")],routingLines:[{id:"77",label:"QF",system:"power",source:{nodeId:"1"}}],
+   equipmentFunctions:[{unitId:"11",channelKey:"K3",endpoints:[{nodeId:"2",portId:"5",signal:"L-in"}]}]};
+ cabinetGenerate(p,draft);
+ const links=draft.board.design.wires;
+ assert.equal(links.length,3);
+ assert.ok(links.every(w=>w.cableId==="1"&&w.from===null));
+ assert.ok(links.some(w=>w.signal==="L1"&&w.to===relay.unitId&&w.end==="K3"));
+ assert.equal(links.filter(w=>w.to===terminal.unitId).length,2);
+});
+test("Внешние кабели и ручные соединения остаются различимы, сечение берётся с нужной жилы",()=>{
+ const p={routingCables:[{id:"2",profileSnapshot:{label:"Cu",data:{cores:[{label:"1",sectionMm2:1.5},{label:"2",sectionMm2:2.5}]}}}]};
+ const info=cabinetCableData(p,{cableId:"2",core:"2"});
+ assert.equal(info.type,"Cu");
+ assert.equal(info.section,2.5);
+ const d=cabinetNew("power","A");
+ const a=cabinetAdd(d,"breaker"),b=cabinetAdd(d,"terminal");
+ d.board.design.wires.push({from:a.unitId,to:b.unitId,start:"L",end:"L",signal:"L1"});
+ assert.equal(cabinetWireIssue(d,{from:b.unitId,to:a.unitId,start:"L",end:"L",signal:"L1",cableId:null}),"duplicated");
+});
+
+
+test("Размер и группы из описания применяются только в предпросмотре пустого корпуса",()=>{
+ const source=cabinetNew("power","A",2,12);
+ const result=cabinetPreview({},source,{description:"3 фазы, 4 ряда по 24\nСвет: 2 автомата C10\nКухня: дифавтомат 3 шт.",base:true,wires:true,arrange:true});
+ assert.equal(result.draft.rails.length,4);
+ assert.equal(result.draft.rails[0].capacityModules,24);
+ assert.equal(result.draft.board.design.phases,3);
+ assert.deepEqual(result.draft.items.slice(2).map(i=>i.device.group),["Свет","Свет","Кухня","Кухня","Кухня"]);
+ assert.equal(source.rails.length,2);
+ assert.equal(cabinetPreview({},result.draft,{description:"2 ряда по 12"}).error,words.changeFirst);
+});
+test("Локальный резерв рейки не компенсируется свободными местами других рядов",()=>{
+ const draft=cabinetNew("low","A",3,24);
+ draft.board.reserve=[{scope:"rail",railId:draft.rails[0].id,kind:"modules",value:22}];
+ cabinetAdd(draft,"WB-MCM8");
+ assert.equal(cabinetSummary(draft).short,false);
+ cabinetAdd(draft,"terminal");
+ assert.equal(cabinetSummary(draft).short,true);
+});
+import {cabinetPairs,cabinetPorts,cabinetConnections} from "../src/cabinetPorts.js";
+import {cabinetCombs,cabinetSetComb} from "../src/cabinetCombs.js";
+
+
+test("Гребёнка сохраняет зубья, разрывается при переносе и не объединяет разные источники",async()=>{
+ const {draft}=cabinetPreview({},cabinetNew("power","Test",3,16),{description:"3 автомата, 2 дифавтомата, гребёнка FORK",base:true,wires:true});
+ const runs=cabinetCombs(draft).runs;
+ assert.deepEqual(runs.map(r=>[r.kind,r.items.length,r.pattern,r.wires.length]),[["FORK",3,"L1",3],["FORK",2,"L1·N",4]]);
+ cabinetSetComb(draft,runs[0],"PIN");
+ const result=applyCabinetDesign(createProject(),draft);
+ assert.ok(result.changed);
+ const {project}=await unpackProject(await packProject(result.project,new Map()));
+ const next=cabinetRead(project,result.boardId);
+ assert.equal(cabinetCombs(next).runs[0].kind,"PIN");
+ const member=next.items[3];
+ assert.ok(cabinetMove(next,member,next.rails[2],0));
+ assert.equal(cabinetCombs(next).invalid.length,3);
+ assert.equal(cabinetCombs(next).runs.length,1);
+ runs[0].wires[0].from=draft.items[0].unitId;
+ assert.equal(cabinetCombs(draft).invalid.length,3);
+});
+test("Чередование фаз на одной гребёнке сохраняет отдельные сигналы",()=>{
+ const built=cabinetPreview({},cabinetNew("power","Test",2,24,3),{description:"6 автоматов",base:true,wires:true,comb:true});
+ assert.equal(cabinetCombs(built.draft).runs[0].pattern,"L1·L2·L3");
+});
+test("Клеммы MAP6S, MCM8 и MR3LV/S привязаны к сторонам и физическому порядку",()=>{
+ const d=cabinetNew("low","A");
+ const map=cabinetAdd(d,"WB-MAP6S"),relay=cabinetAdd(d,"WB-MR3LV/S"),input=cabinetAdd(d,"WB-MCM8");
+ const names=(item,side)=>cabinetPorts(item).filter(p=>p.side===side).map(p=>p.name);
+ assert.deepEqual(names(map,0),["PE","N","L","1−","1+","2−","2+","3−","3+"]);
+ assert.deepEqual(names(map,1),["V+","GND","A","B","6+","6−","5+","5−","4+","4−"]);
+ assert.deepEqual(names(input,1),["V+","GND","A","B","iGND","IN8","iGND","IN7"]);
+ assert.deepEqual(names(relay,0),["K1_NO","K1_C","K2_NO","K2_C","K3_NO","K3_C"]);
+ const w=d.board.design.wires;
+ w.push({from:map.unitId,to:relay.unitId,signal:"A",start:"A",end:"A"},
+ {from:null,to:map.unitId,signal:"CT",end:"CT1 S1"},{from:null,to:relay.unitId,signal:"L1",end:"K3 L-in"},
+ {from:input.unitId,to:null,signal:"IN",start:"IN7"},{from:null,to:map.unitId,signal:"missing"});
+ const {assignments:a}=cabinetConnections(d);
+ assert.equal(a.get(w[0]).from.side,1);
+ assert.equal(a.get(w[0]).to.side,1);
+ assert.equal(a.get(w[1]).to.name,"1+");
+ assert.equal(a.get(w[2]).to.name,"K3_C");
+ assert.equal(a.get(w[3]).from.index,7);
+ assert.equal(a.get(w[4]).to,null);
+ assert.notEqual(a.get(w[0]).from.x,.5);
+});
+test("Назначение клеммы вручную переживает запись, неизвестный вывод не подменяется центром",async()=>{
+ const d=cabinetNew("power","A");
+ const unit=cabinetAdd(d,"Welrok D2W-63");
+ const wire={from:null,to:unit.unitId,start:"N",end:"N",signal:"N",toPin:"↑2 3:N"};
+ assert.equal(cabinetWireIssue(d,wire),"");
+ assert.equal(cabinetWireIssue(d,{...wire,toPin:"↑1 1:L"}),"incompatible");
+ d.board.design.wires.push(wire);
+ const r=applyCabinetDesign(createProject(),d);
+ const {project}=await unpackProject(await packProject(r.project,new Map()));
+ const opened=cabinetRead(project,r.boardId);
+ const [read]=opened.board.design.wires;
+ assert.equal(cabinetConnections(opened).assignments.get(read).to.x,.75);
+ opened.items[0].device.pins=["N L","L"];
+ assert.equal(cabinetConnections(opened).assignments.get(read).to,null);
+});
+test("Шины, выносные устройства и тепловой зазор не завышают резерв DIN",()=>{
+ const d=cabinetNew("power","Board",1,12,1,25);
+ assert.ok(cabinetBuiltInBars(d));
+ assert.ok(cabinetAdd(d,"WB-MSW4"));
+ assert.ok(cabinetAdd(d,"Welrok D2W-63"));
+ assert.equal(d.rails.length,3);
+ d.board.design.cooling=8;
+ assert.equal(cabinetSummary(d).available,2);
+ assert.equal(cabinetSummary(d).rules[0].required,3);
+ assert.ok(cabinetSummary(d).short);
+ const r=applyCabinetDesign(createProject(),d);
+ assert.ok(r.changed);
+ assert.equal(cabinetSummary(cabinetRead(r.project,r.boardId)).free,10);
+});
+test("Щитовые модели Welrok и поиск по русскому названию без ложного номинала",()=>{
+ const models=cabinetCatalog.filter(p=>p.make==="Welrok");
+ assert.equal(new Set(models.map(p=>p.url)).size,models.length);
+ assert.ok(!models.some(p=>/^(az|oz|PR|pt|pro|rtp)/.test(p.label)));
+ assert.deepEqual(models.filter(p=>p.family==="thermo").map(p=>p.label),["da","li","bon","bor","2ch"]);
+ assert.ok(models.every(p=>p.url.startsWith("https://www.welrok.com/")));
+ assert.deepEqual(cabinetParse("Вэлрок D2W-63, Welrok VI-50 red").items,["Welrok D2W-63","Welrok VI-50 red"]);
+ assert.equal(cabinetParse("Вэлрок D2W-63").ratings[0],"");
+ for(const p of cabinetCatalog){
+   const array=cabinetPorts({device:{code:p.code},spanModules:p.width});
+   assert.ok(array.every(pin=>pin.x>0&&pin.x<1));
+   assert.equal(new Set(array.map(pin=>pin.key)).size,array.length);
+ }
+});
+
+test("Две пары Modbus группируются только по совпадающим маршрутам, концам и кабелям",()=>{
+ const built=cabinetPreview({},cabinetNew("low","A"),{description:"2 WB-MCM8",base:true,busSupply:true,wires:true});
+ const d=built.draft;
+ const {wires}=d.board.design;
+ const a=wires.find(w=>w.signal==="A"&&w.from===d.items[2].unitId);
+ const bundles=cabinetPairs(d);
+ assert.deepEqual(bundles.get(a).map(w=>w.signal),["A","B","DC","GND"]);
+ const dc=bundles.get(a)[2];
+ dc.route="left";
+ assert.equal(cabinetPairs(d).get(a).length,2);
+ dc.route="duct";
+ dc.cableId="81";
+ assert.equal(cabinetPairs(d).get(a).length,2);
+ bundles.get(a)[1].cableId="82";
+ assert.ok(!cabinetPairs(d).has(a));
+ const split=cabinetPreview({},d,{busSupply:false,wires:true}).draft;
+ assert.ok([...cabinetPairs(split).values()].every(g=>g.length===2));
+ assert.equal(split.board.design.wires.filter(w=>w.signal==="DC"&&w.from===split.items[1].unitId).length,3);
+});

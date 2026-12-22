@@ -28,8 +28,8 @@ import { GUIDE_STRIP_PX } from "../src/render.js";
 import { addScheme, createProject } from "../src/model.js";
 import { strings } from "../src/strings.js";
 
-test("режимов пять, порядок — порядок переключателя, умолчание — схема", () => {
-  assert.deepEqual(SCREEN_MODES, ["drawing", "scheme", "volume", "scenarios", "routing"]);
+test("режимов шесть, порядок — порядок переключателя, умолчание — схема", () => {
+  assert.deepEqual(SCREEN_MODES, ["drawing", "scheme", "volume", "scenarios", "routing", "boards"]);
   assert.equal(SCREEN_DEFAULT, "scheme");
   // Схема посередине: из неё одинаково близко в обе стороны.
   assert.equal(SCREEN_MODES[1], SCREEN_DEFAULT);
@@ -47,8 +47,8 @@ test("у каждого режима есть своё умение раскла
 });
 
 test("на узком экране чертежа нет, а схема, объём и сценарии остаются", () => {
-  assert.deepEqual(screensFor("desktop"), ["drawing", "scheme", "volume", "scenarios", "routing"]);
-  assert.deepEqual(screensFor("mobile"), ["scheme", "volume", "scenarios", "routing"]);
+  assert.deepEqual(screensFor("desktop"), ["drawing", "scheme", "volume", "scenarios", "routing", "boards"]);
+  assert.deepEqual(screensFor("mobile"), ["scheme", "volume", "scenarios", "routing", "boards"]);
   assert.equal(screenAllowed("drawing", "mobile"), false);
   assert.equal(screenAllowed("volume", "mobile"), true);
   // Неизвестный режим недоступен нигде: опечатка не должна открыть пустой экран.
@@ -84,6 +84,8 @@ test("у переключателя есть слово для каждого р
   assert.equal(strings.screens.volume, "Объём");
   // Четвёртое слово — «Сценарии» (G05): «давай конструктор четвёртым режимом».
   assert.equal(strings.screens.scenarios, "Сценарии");
+  assert.equal(strings.screens.boards, "Щиты");
+  assert.equal(screenAllowed("boards",{app:"view",layout:"desktop"}),false);
 });
 
 test("«Сценарии»: смотреть можно везде, править — только на компьютере и планшете (история 4.29)", () => {

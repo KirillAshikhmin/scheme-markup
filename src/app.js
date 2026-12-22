@@ -69,6 +69,7 @@ export const PANEL_IDS = {
   screenVolume: "screen-volume",
   screenScenarios: "screen-scenarios",
   screenRouting: "screen-routing",
+  screenBoards: "screen-boards",
   // Верхний блок левой колонки в режиме «Чертёж» и в режиме «Объём» — на месте
   // «Меток». Правая колонка в «Чертеже» — **три списка** элементов (таск 187,
   // G280): стены, проёмы, объекты. Группы «Элементы чертежа» больше нет —
@@ -107,7 +108,7 @@ export const PANEL_IDS = {
 // Четвёртый режим — «Сценарии» (таск 10 сценариев): конструктор блочных
 // сценариев, журнал и мини-план. Он стоит последним: к нему приходят, когда
 // метки расставлены и объём посмотрен.
-export const SCREEN_MODES = ["drawing", "scheme", "volume", "scenarios", "routing"];
+export const SCREEN_MODES = ["drawing", "scheme", "volume", "scenarios", "routing", "boards"];
 // Объект открывается схемой: размечают чаще, чем чертят и смотрят, и это
 // единственный режим, который есть всегда и у всякого объекта.
 export const SCREEN_DEFAULT = "scheme";
@@ -121,6 +122,7 @@ export const SCREEN_ABILITIES = {
   volume: "viewVolume",
   scenarios: "viewScenarios",
   routing: "viewRouting",
+  boards: "viewBoards",
 };
 
 const appState = {
@@ -399,6 +401,7 @@ export const LAYOUT_PHONE_SIDE = 560;
 // умение нужно назвать здесь, иначе оно считается правкой и на телефон не идёт.
 export const LAYOUT_ABILITIES = {
   viewRouting: ["desktop", "mobile"],
+  viewBoards: ["desktop", "mobile"],
   checkRouting: ["desktop", "mobile"],
   editRouting: ["desktop"],
   calculateRouting: ["desktop"],

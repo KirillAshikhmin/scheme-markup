@@ -208,7 +208,10 @@ function equipmentBoardReserve(project,board,rails) {
   if(!Array.isArray(board.reserve))add('reserveUnknown','reserve');
   for(const rule of (Array.isArray(board.reserve)?board.reserve:[])){
     if(!equipmentBoardObject(rule)){add('reserveUnknown','reserve');continue;}
-    const selected=rule.scope==='rail'?rails.filter(row=>row.id===rule.railId):rails;
+    const selected=rule.scope==='rail'?rails.filter(row=>row.id===rule.railId):rails.filter(r=>{
+      const rail=equipmentBoardGet(project,'equipmentBoardRails',r.id);
+      return !rail?.busMount&&!rail?.externalRack;
+    });
     const units=[...new Set(selected.map(row=>row.unit).filter(Boolean))];
     const unit=rule.kind==='percent'?(rule.unit||(units.length===1?units[0]:null)):rule.kind;
     const refs=selected.map(row=>equipmentBoardRef('equipmentBoardRails',row.id));
@@ -222,6 +225,16 @@ function equipmentBoardReserve(project,board,rails) {
     rows.push({scope:rule.scope,railId:rule.railId??null,unit,basis,free,required,kind:rule.kind,value:rule.value??null,rounding:rule.rounding??null});
   }
   return {status:equipmentBoardState(problems),rows,problems};
+}
+// The uncommitted layout has local rail IDs. Use the same allocation and
+// reserve calculation as the equipment reports, without stamping a project.
+export function equipmentBoardPreviewSpace({board,rails,items}) {
+  const local={
+    equipmentBoardRails:rails.map(row=>({...row,boardId:board.id})),
+    equipmentBoardAllocations:items.map(row=>({...row,boardId:board.id}))
+  };
+  const space=equipmentBoardSpace(local,board,[]);
+  return {space,reserve:equipmentBoardReserve(local,board,space.rows)};
 }
 function equipmentBoardHeat(project,board,assigned,context) {
   const problems=[];const rows=[];const missing=[];const budget=board.thermal||{};

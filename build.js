@@ -309,7 +309,19 @@ const STRIP_WORD = /[A-Za-z0-9_$\u0080-\uffff]/;
 // \u043d\u0435 \u0442\u0440\u043e\u0433\u0430\u0435\u043c: \u043e\u043d\u0438 \u043c\u043e\u0433\u0443\u0442 \u0432\u043b\u0438\u044f\u0442\u044c \u043d\u0430 ASI.
 const STRIP_SPACE_NEAR = new Set([",", ":", ";", "(", ")", "[", "]"]);
 
-export function stripComments(source) {
+// В странице склеиваем оператор только с соседним словом или кавычкой.
+// Между операторами пробел значим (a + +b), как и перенос строки для ASI.
+// Содержимое строк, шаблонов и регулярных выражений разбирается отдельно.
+const PAGE_OPERATOR = /^[=+*?!&|<>-]$/;
+const PAGE_OPERAND = /[a-zA-Z0-9_$"']/;
+function pageSpaceOptional(before, after) {
+  if (!before || !after) return false;
+  if (before === "{" || before === "}" || after === "}") return true;
+  if (after === "{") return before !== "import";
+  return PAGE_OPERATOR.test(before) && PAGE_OPERAND.test(after) ||
+    PAGE_OPERATOR.test(after) && PAGE_OPERAND.test(before.at(-1));
+}
+export function stripComments(source, compactPage = false) {
   const out = [];
   let i = 0;
   // Последнее значимое: "word" (+ само слово), "value" (число, строка,
@@ -321,7 +333,10 @@ export function stripComments(source) {
   let depth = 0;
   const emitNewline = () => {
     while (out.length > 0 && (out[out.length - 1] === " " || out[out.length - 1] === "\t")) out.pop();
-    if (out.length > 0 && out[out.length - 1] !== "\n") out.push("\n");
+    // После запятой инструкции ещё нет, после ; она уже завершена.
+    // На верхнем уровне сохраняем строки импорта и экспорта для сборщика.
+    const joined = compactPage && (out.at(-1) === "," || (depth > 0 && out.at(-1) === ";"));
+    if (!joined && out.length > 0 && out[out.length - 1] !== "\n") out.push("\n");
     lineStart = true;
   };
   // Шаблон с позиции после «`» или «}» подстановки: до «`» или «${».
@@ -363,7 +378,7 @@ export function stripComments(source) {
       if (!lineStart && out.length > 0 && out[out.length - 1] !== " " && !STRIP_SPACE_NEAR.has(out[out.length - 1])) out.push(" ");
       continue;
     }
-    if (STRIP_SPACE_NEAR.has(ch) && out[out.length - 1] === " ") out.pop();
+    if (out.at(-1) === " " && (STRIP_SPACE_NEAR.has(ch) || (compactPage && pageSpaceOptional(out.at(-2), ch)))) out.pop();
     if (ch === "/" && next === "/") {
       while (i < source.length && source[i] !== "\n" && source[i] !== "\r") i += 1;
       continue;
@@ -1048,7 +1063,7 @@ export async function buildPage() {
   const snapshotWorker = snapshotWorkerBundleFrom(sources);
   const script = orderModules(sources)
     .map((file) => {
-      const own = stripComments(sources.get(file).source);
+      const own = stripComments(sources.get(file).source, file !== workerSourceFile);
       const source = file === workerSourceFile ? withWorkerSource(own, worker.source) : own;
       // Имена модулей нужны сборщику для ошибок, но не исполняемому бандлу.
       // Повторные заголовки файлов съедают сетевой бюджет страницы.

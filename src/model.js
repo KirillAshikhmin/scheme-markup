@@ -16513,3 +16513,70 @@ export function setCurtainInstallation(project,target,input={},options={}) {
  const after=withProject(project,{...patch,counters:mint.counters});
  return {project:{...after,formatVersion:projectFormatVersion(after)},changed:true,problems:[]};
 }
+
+// The preview uses local keys prefixed with ~. Allocate all persistent numbers
+// here and publish only the final project, including newly created units.
+export function applyCabinetDesign(project,input) {
+  const fail=(code,problems=[])=>({project,changed:false,code,problems});
+  const {board,items,rails}=structuredClone(input);
+  const old=project.equipmentBoards?.find(row=>row.id===board.id);
+  if(board.id&&!old||!board.label?.trim()||old&&old.enclosureUnitId!==board.enclosureUnitId)return fail("invalid");
+  const mint=idMint(project),units=[],ids=new Map();
+  const railIds=new Map();
+  function newUnit(kind,label,width){
+    const id=mint.next("equipmentUnits");
+    units.push({id,kind,label,measurement:{kind:"piece"},procurement:{mode:"separate"},evidence:{status:"draft"},
+      ...(width?{mounting:{widthModules:width,orientation:"horizontal",evidence:{status:"draft"}}}:{})});
+    return id;
+  }
+  if(!old){
+    board.id=mint.next("equipmentBoards");
+    board.enclosureUnitId=newUnit("enclosure",board.label);
+  }
+  const previous=key=>(project[key]||[]).filter(row=>row.boardId===board.id);
+  for(const rail of rails){
+    if(rail.id.startsWith("~")){
+      const id=mint.next("equipmentBoardRails");
+      railIds.set(rail.id,id);
+      rail.id=id;
+    }else if(!previous("equipmentBoardRails").some(r=>r.id===rail.id))return fail("invalid");
+    rail.boardId=board.id;
+  }
+  const allocations=[];
+  for(const {title,...item} of items){
+    if(item.id&&!previous("equipmentBoardAllocations").some(r=>r.id===item.id&&r.unitId===item.unitId))return fail("invalid");
+    item.boardId=board.id;
+    item.railId=railIds.get(item.railId)||item.railId;
+    if(item.unitId.startsWith("~")){
+      if(ids.has(item.unitId)||!title?.trim())return fail("invalid");
+      const id=newUnit("device",title,item.spanModules);
+      ids.set(item.unitId,id);
+      item.unitId=id;
+    }else{
+      const unit=project.equipmentUnits?.find(u=>u.id===item.unitId);
+      if(unit&&title&&title!==(unit.label||item.label||item.unitId)){
+        units.push({...unit,label:title});
+        if(item.label===unit.label)item.label=title;
+      }
+    }
+    allocations.push(item);
+  }
+  for(const wire of board.design.wires){
+    for(const key of ["from","to"]){
+      if(ids.has(wire[key]))wire[key]=ids.get(wire[key]);
+      if(wire[key]!=null&&!allocations.some(item=>item.unitId===wire[key]))return fail("missing");
+    }
+  }
+  let base=project;
+  if(units.length){
+    const result=applyEquipmentPatch(project,{put:{equipmentUnits:units}});
+    if(!result.changed)return fail("invalid",result.problems);
+    base=result.project;
+  }
+  const removed=(key,next)=>previous(key).filter(r=>!next.some(n=>n.id===r.id)).map(r=>r.id);
+  const result=applyEquipmentBoardPatch(base,{
+    put:{equipmentBoards:[board],equipmentBoardRails:rails,equipmentBoardAllocations:allocations},
+    remove:{equipmentBoardAllocations:removed("equipmentBoardAllocations",allocations),equipmentBoardRails:removed("equipmentBoardRails",rails)}
+  });
+  return result.changed?{...result,boardId:board.id,ids}:fail(result.problems.length?"invalid":"noChange",result.problems);
+}
