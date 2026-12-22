@@ -4,7 +4,7 @@ import {canvasCommit,canvasEditAllowed} from "../canvas.js";
 import {applyCabinetDesign} from "../model.js";
 import {strings} from "../strings.js";
 import {cabinetCatalog,cabinetProduct} from "../cabinetCatalog.js";
-import {cabinetRead,cabinetSummary,cabinetAdd,cabinetMove,cabinetDrop,cabinetCombDrop,cabinetPosition,cabinetWireIssue} from "../cabinet.js";
+import {cabinetRead,cabinetSummary,cabinetAdd,cabinetMove,cabinetDrop,cabinetCombDrop,cabinetPosition,cabinetWireIssue,cabinetRemoveWire} from "../cabinet.js";
 import {routingPathOnly} from "../routing/model.js";
 import {cabinetProjectLines,cabinetCableData,cabinetClamp,cabinetConnectSpd,cabinetSpdStatus} from "../cabinetWires.js";
 import {cabinetLink} from "../cabinetLink.js";
@@ -17,7 +17,7 @@ import {cabButton,cabField,cabNumber,cabCheck,cabSettings,cabAutoDialog,cabWireD
 import {cabOrderDialog} from "./cabinetOrder.js";
 import {cabCombDialog,cabOptimizeDialog} from "./cabinetForms.js";
 import {cabTwistedWire,cabinetPairs,cabinetConnections,cabinetPinRows,cabinetPinTemplate} from "../cabinetPorts.js";
-import {cabinetCombs,cabinetCombPoles,cabinetCombTag,cabinetCombPlan,cabinetSetComb,cabinetCombTap} from "../cabinetCombs.js";
+import {cabinetCombs,cabinetCombPoles,cabinetCombTag,cabinetCombPlan,cabinetSetComb} from "../cabinetCombs.js";
 
 const cabUi=strings.cabinet;
 function cabBox(name,...children){return uiEl("div",{class:"cab-"+name},children);}
@@ -51,11 +51,19 @@ function mountCabinets(host,api){
   const filterOf=signal=>signal==="A"||signal==="B"?"RS-485":signal;
   const titleOf=id=>byId(id)?.device.tag||(id?w.missing:w.external);
   const tell=message=>{notice.textContent=message||"";};
+  // A wire has no persistent id. An index is only valid in the list it came from.
+  let wireList;
+  function selectWire(source,index,bar=false){
+    view.wire=index;
+    view.bar=bar;
+    wireList=index>=0?source.equipmentBoards.find(b=>b.id===boardId)?.design?.wires:null;
+    if(index>=0){view.wires=true;view.filter="";}
+  }
   function clear(){
     view.drawing=false;
     view.unit=null;
     view.units=[];
-    view.wire=-1;
+    selectWire(project,-1);
     root.dataset.pane="";
     tell("");
   }
@@ -67,23 +75,22 @@ function mountCabinets(host,api){
     clear();
     render();
   }
-  function save(next,index=-1,unit=null,expected=project,units=[]){
+  function save(next,index=-1,unit=null,expected=project,units=[],bar=false){
     if(!editable||api.getState().project!==expected||!canvasEditAllowed(api.getState()))return w.missing;
     const r=applyCabinetDesign(project,next);
     if(!r.changed)return equipmentUiIssues(r.problems)||w[r.code]||w.error;
     clear();
     if(boardId!==r.boardId){tab="list";query=group=family=make=view.filter="";zoom=0;}
-    if(index>=0){view.wires=true;view.filter="";}
     boardId=r.boardId;
     kind=next.board.design.kind;
     view.unit=r.ids.get(unit)||unit;
     view.units=units;
-    view.wire=index;
+    selectWire(r.project,index,bar);
     canvasCommit(project,r.project,w.undo);
     return true;
   }
-  function commitNow(next,index,unit,expected){
-    const status=save(next,index,unit,expected);
+  function commitNow(next,index,unit,expected,bar=false){
+    const status=save(next,index,unit,expected,[],bar);
     if(status!==true)tell(status);
   }
   function settings(source){
@@ -101,12 +108,16 @@ function mountCabinets(host,api){
     render();
     tell(active?w.combHint:"");
   }
+  function removeWire(bar=false){
+    const next=cabinetRemoveWire(draft,view.wire,bar);
+    if(next)commitNow(next);
+  }
   function changeComb(run,kind){
     const next=structuredClone(draft);
     const set=run.wires[0].combSet;
     const members=next.board.design.wires.filter(c=>c.combSet===set);
     cabinetSetComb(next,{wires:members},kind);
-    commitNow(next,kind?view.wire:-1);
+    commitNow(next,view.wire,null,project,true);
   }
   function combDialog(){
     const initial=project;
@@ -124,15 +135,11 @@ function mountCabinets(host,api){
     const units=ids.includes(id)?ids.filter(i=>i!==id):[...ids,id];
     select(units.at(-1)||null,-1,reveal,units);
   }
-  function select(unit,index=-1,reveal=false,units=null){
+  function select(unit,index=-1,reveal=false,units=null,bar=false){
     clear();
     if(units?.length>1)view.units=units;
     view.unit=unit;
-    view.wire=index;
-    if(index>=0){
-      view.wires=true;
-      view.filter="";
-    }
+    selectWire(project,index,bar);
     root.dataset.pane=units?reveal?"side":"":unit||index>=0?"inspect":"";
     renderTools();
     draw();
@@ -172,7 +179,7 @@ function mountCabinets(host,api){
     const canEdit=editable&&design();
     view.editCombs=!!canEdit&&kind==="power";
     if(!view.editCombs)view.drawing=false;
-    if(!draft||view.unit&&!byId(view.unit)||view.wire>=wires().length)clear();
+    if(!draft||view.unit&&!byId(view.unit)||view.wire>=wires().length||wireList&&wireList!==current.design?.wires)clear();
     if(view.units.some(id=>!byId(id)||byId(id).railId!==byId(view.unit)?.railId))view.units=[];
     if(view.filter&&!wires().some(wire=>filterOf(wire.signal)===view.filter))view.filter="";
     if(!canEdit&&tab==="catalog")tab="list";
@@ -236,7 +243,7 @@ function mountCabinets(host,api){
       cabCheck(tools,w[key],view[key],value=>{
         view[key]=value;
         if(!view.wires&&!view.devices)view[key==="wires"?"devices":"wires"]=true;
-        if(!view.wires)view.wire=-1;
+        if(!view.wires&&view.wire>=0){select(null);return;}
         renderTools();draw();inspector();
       });
     }
@@ -399,7 +406,7 @@ function mountCabinets(host,api){
   function inspector(){
     right.replaceChildren();
     const item=byId(view.unit),wire=wires()[view.wire];
-    const heading=cabBox("title",cabHeading(view.units.length?w.multi+" · "+view.units.length:item?item.device.tag:wire?w.wire+" · "+wire.signal:w.body),
+    const heading=cabBox("title",cabHeading(view.units.length?w.multi+" · "+view.units.length:item?item.device.tag:wire?((view.bar||wire.combTap)?w.comb:w.wire)+" · "+wire.signal:w.body),
       cabButton("×",()=>select(null),item||wire?"":"cab-hide",w.close));
     right.append(heading);
     if(view.units.length){
@@ -640,7 +647,7 @@ function mountCabinets(host,api){
         cabFact(right,w.combTerm,run.wires.length);
         cabFact(right,w.combSpan,(run.teeth?run.teeth.at(-1)+1:run.wires.length)+" × "+(run.rail.modulePitchMm||18)+" "+w.mm);
         if(run.open.length)right.append(cabParagraph(w.combOpen+" · "+run.open.join("/")+". "+w.combFeed,"cab-warn"));
-        if(editable)right.append(cabParagraph(w.combResize),cabBox("actions",...Object.keys(w.combTypes).map(k=>cabButton(k,()=>changeComb(run,k),k===run.kind?"is-on":"",w.combTypes[k])),cabButton(w.combRemove,()=>changeComb(run,""),"ui-btn--danger")));
+        if(editable)right.append(cabParagraph(w.combResize),cabBox("actions",...Object.keys(w.combTypes).map(k=>cabButton(k,()=>changeComb(run,k),k===run.kind?"is-on":"",w.combTypes[k])),cabButton(w.combRemove,()=>removeWire(true),"ui-btn--danger")));
         if(run.teeth&&run.items.some(i=>i.spanModules===2))right.append(cabParagraph(w.combNeutral));
         right.append(cabParagraph(run.items.map(i=>cabinetCombTag(run,i)).join(" · ")),cabParagraph(w.combCheck));
         for(const other of [...run.wires].sort((a,b)=>+!!a.combTap-+!!b.combTap))if(wire!==other)right.append(wireButton(other,wires().indexOf(other)));
@@ -676,12 +683,7 @@ function mountCabinets(host,api){
     cabFact(right,w.signal,wire.signal);
     cabFact(right,w.routing,w.routes[wire.route||design().route]);
     cabFact(right,w.status,cable?.status==="reserve"?w.reservePath:wire.auto?w.auto:w.manual);
-    if(editable)right.append(cabBox("actions",cabButton(w.change,()=>wireDialog(index),"ui-btn--primary"),cabButton(w.deleteWire,()=>{
-      const next=structuredClone(draft);
-      if(wire.comb&&cabinetCombs(draft).runs.some(r=>r.wires.includes(wire)))next.board.design.wires[index]=cabinetCombTap(wire);
-      else next.board.design.wires.splice(index,1);
-      commitNow(next);
-    },"ui-btn--danger")));
+    if(editable)right.append(cabBox("actions",cabButton(w.change,()=>wireDialog(index),"ui-btn--primary"),cabButton(w.deleteWire,()=>removeWire(),"ui-btn--danger")));
     if(cable){
       right.append(cabParagraph(w.wireChanged),cabHeading(w.fromProject),cabParagraph(nodes.map(n=>n?.label||w.missing).join(" → ")));
       cabFact(right,w.cableCores,cores.map(c=>[c.label,c.function,c.sectionMm2&&c.sectionMm2+" "+w.mm2].filter(Boolean).join(" ")).join(" · "));
@@ -895,8 +897,8 @@ function mountCabinets(host,api){
       }
       if(next.error)return tell(w[next.error]);
       right.scrollTop=0;
-      if(next.unchanged){combMode(false);select(null,next.index);}
-      else commitNow(next.next,next.index,null,initial);
+      if(next.unchanged){combMode(false);select(null,next.index,false,null,true);}
+      else commitNow(next.next,next.index,null,initial,!!next.run);
       return;
     }
     if(!active){
@@ -929,7 +931,7 @@ function mountCabinets(host,api){
     if(!draft)return;
     const target=event.target.closest("[data-unit],[data-wire]");
     if(target?.dataset.unit)pickUnit(event,target.dataset.unit);
-    else if(target?.dataset.wire)select(null,Number(target.dataset.wire));
+    else if(target?.dataset.wire)select(null,Number(target.dataset.wire),false,null,!!target.closest("[data-comb]"));
     else select(null);
   }
   scroll.addEventListener("click",event=>{
@@ -951,9 +953,11 @@ function mountCabinets(host,api){
       return;
     }
     if(event.altKey||event.ctrlKey||event.metaKey)return;
-    if(["Delete","Backspace"].includes(event.key)&&view.unit&&editable&&design()){
+    if(["Delete","Backspace"].includes(event.key)&&editable&&design()&&(view.unit||wires()[view.wire])){
       event.preventDefault();
-      if(!event.repeat&&!drag)removeDevice(byId(view.unit),project);
+      if(event.repeat||drag||panId!==null||touches.size)return;
+      if(view.unit)removeDevice(byId(view.unit),project);
+      else removeWire(view.bar);
       return;
     }
     if(event.code==="Space"&&!event.target.closest?.("button,a,summary,[role=button]")){

@@ -2,7 +2,7 @@ import {equipmentBoardPreviewSpace} from "./equipmentBoards.js";
 import {strings} from "./strings.js";
 import {cabinetProduct} from "./cabinetCatalog.js";
 
-import {cabinetCombs} from "./cabinetCombs.js";
+import {cabinetCombs,cabinetCombTap,cabinetSetComb} from "./cabinetCombs.js";
 import {cabinetPorts,cabinetConnections} from "./cabinetPorts.js";
 
 const cabWords=strings.cabinet;
@@ -150,6 +150,21 @@ export function cabinetDrop(draft,item,rail,x,selection=[],group=false,hit=x){
     return {moves:plan,swap:!!back.length,next:{...draft,items}};
   }
   return blocked;
+}
+
+// A comb and its feed share a wire index in the drawing. Removing the
+// feed leaves the tooth in place. Removing the comb keeps actual leads.
+export function cabinetRemoveWire(draft,index,bar=false){
+  if(!draft?.board.design?.wires[index])return null;
+  const next=structuredClone(draft);
+  const wires=next.board.design.wires,wire=wires[index];
+  const run=wire.comb&&cabinetCombs(next).runs.find(r=>r.kind&&r.wires.includes(wire));
+  if(bar||wire.combTap){
+    if(!run)return null;
+    cabinetSetComb(next,run,"");
+  }else if(run)wires[index]=cabinetCombTap(wire);
+  else wires.splice(index,1);
+  return next;
 }
 
 // Dragging the spine moves exactly the devices sharing its teeth. Refuse

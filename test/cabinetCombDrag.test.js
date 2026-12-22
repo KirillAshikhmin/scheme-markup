@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {cabinetNew,cabinetAdd,cabinetRead,cabinetCombDrop} from "../src/cabinet.js";
+import {cabinetNew,cabinetAdd,cabinetRead,cabinetCombDrop,cabinetRemoveWire} from "../src/cabinet.js";
 import {cabinetCombs,cabinetCombPlan,cabinetCombTap,cabinetSetComb} from "../src/cabinetCombs.js";
 import {cabinetEdges} from "../src/cabinetLayout.js";
 import {cabinetEstimate} from "../src/cabinetOptimize.js";
@@ -208,6 +208,27 @@ test("На трёхфазной гребёнке можно последоват
     assert.deepEqual(installed(d)[0].open,["L1","L2","L3"].slice(i));
   }
   assert.equal(draw(d,1,4,installed(d)[0]).run.pattern,"L1·L2·L3");
+});
+
+test("На одном индексе можно удалить подвод или снять гребёнку, не затрагивая аппараты",()=>{
+  const base=row();
+  wire(base,0,1);
+  const {next:d,index}=draw(base,1,3);
+  assert.equal(index,0);
+  const before=structuredClone(d);
+  const cut=cabinetRemoveWire(d,index);
+  assert.equal(installed(cut)[0].wires.length,3);
+  assert.deepEqual(installed(cut)[0].open,["L1"]);
+  assert.equal(cabinetEstimate(cut).length,0);
+  const detached=cabinetRemoveWire(d,index,true);
+  assert.deepEqual(installed(detached),[]);
+  assert.deepEqual(detached.board.design.wires,[{...base.board.design.wires[0],auto:false}]);
+  assert.deepEqual(detached.items,base.items);
+  assert.deepEqual(cabinetRemoveWire(cut,1,true).board.design.wires,[]);
+  assert.equal(cabinetRemoveWire(detached,0,true),null);
+  assert.equal(cabinetRemoveWire(d,-1),null);
+  assert.equal(cabinetRemoveWire(d,d.board.design.wires.length),null);
+  assert.deepEqual(d,before);
 });
 
 test("У АВДТ два полюса. Удлинение гребёнки L и N сохраняет оба, переход на одну фазную шину запрещён",()=>{

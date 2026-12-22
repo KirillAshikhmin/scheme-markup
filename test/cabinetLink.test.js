@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {cabinetNew,cabinetAdd,cabinetRead,cabinetBuiltInBars} from "../src/cabinet.js";
+import {cabinetNew,cabinetAdd,cabinetRead,cabinetBuiltInBars,cabinetRemoveWire} from "../src/cabinet.js";
 import {cabinetConnections,cabinetPairs,cabinetPorts} from "../src/cabinetPorts.js";
 import {cabinetLink} from "../src/cabinetLink.js";
 import {cabinetGenerate} from "../src/cabinetWires.js";
@@ -119,6 +119,21 @@ test("Порты A1/B1 и A2/B2 между одними устройствами
   u.device.pins=["+ −",""];
   assert.deepEqual(pair(d,screw(u,"−",0),screw(c,"GND")).map(w=>w.signal),["GND","DC"]);
 });
+test("Удаление связи RS-485 не удаляет соседнюю жилу, после повторного открытия она остаётся на своих винтах",async()=>{
+  const d=cabinetNew("low","Test");
+  const a=cabinetAdd(d,"WB-MCM8"),b=cabinetAdd(d,"WB-MCM8");
+  const [first,second]=pair(d,screw(a,"A"),screw(b,"A"));
+  const next=cabinetRemoveWire(d,0);
+  assert.deepEqual(d.board.design.wires,[first,second]);
+  assert.deepEqual(next.board.design.wires,[second]);
+  assert.equal(cabinetPairs(next).size,0);
+  const saved=applyCabinetDesign(createProject(),next);
+  const {project}=await unpackProject(await packProject(saved.project,new Map()));
+  const opened=cabinetRead(project,saved.boardId);
+  assert.equal(opened.items.length,2);
+  assert.deepEqual(opened.board.design.wires.map(w=>[w.signal,w.fromPin,w.toPin]),[["B",second.fromPin,second.toPin]]);
+});
+
 test("При разном напряжении второй жилы даже совпавшая GND не добавляется",()=>{
   const d=cabinetNew("low","Test");
   const a=cabinetAdd(d,"psu"),b=cabinetAdd(d,"WB-MCM8");
