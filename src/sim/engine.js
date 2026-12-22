@@ -39,7 +39,7 @@ import {openingSectionAction} from "./openingState.js";
 // «Выключателя» (профиль, сохранённый до G11, — одни кнопки) работает как
 // прежде: одиночное нажатие привязанной клавиши переключает нагрузки канала
 // («что-то включено — выключить всё, иначе включить всё») и уходит событием.
-import { simClamp } from "./catalog.js";
+import { simClamp } from "./clamp.js";
 import { simValueKey } from "./live.js";
 import { pressEventValue } from "./presses.js";
 import { SIM_TIMERS_RUN_MAX, simTimers } from "./timers.js";

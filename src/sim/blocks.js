@@ -59,7 +59,7 @@
 //   `blockLoop` (kind `error`, `vars.max`) — цепочка запусков длиннее
 //     `SIM_CHAIN_MAX`, запуск оборван.
 import { volumeClockParse } from "../clockMath.js";
-import { simClamp } from "./catalog.js";
+import { simClamp } from "./clamp.js";
 import { SIM_CHAIN_MAX } from "./engine.js";
 import { periodContains, periodNextEdge, scheduleNextAt } from "./schedule.js";
 

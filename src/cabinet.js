@@ -318,7 +318,7 @@ function cabinetRelayIssue(draft,wire,skip,id){
 
 export function cabinetWireIssue(draft,wire,skip=-1){
   const find=id=>draft.items.find(i=>i.unitId===id);
-  if(!wire.from&&!wire.to||wire.from&&!find(wire.from)||wire.to&&!find(wire.to)||!wire.from&&!wire.start||!wire.to&&!wire.end)return "invalid";
+  if(!wire.from&&!wire.to||wire.from&&!find(wire.from)||wire.to&&!find(wire.to)||!wire.from&&!wire.start&&!wire.combTap||!wire.to&&!wire.end)return "invalid";
   const phase=wire.signal.match(/^L([123])$/);
   if(wire.clampId&&(!phase||cabinetProduct(find(wire.clampId)?.device.code).style!=="clamp"))return "ctConflict";
   if(phase&&Number(phase[1])>draft.board.design.phases)return "incompatible";

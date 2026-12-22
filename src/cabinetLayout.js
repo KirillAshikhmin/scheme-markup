@@ -33,7 +33,7 @@ export function cabinetLayout({items,rails}){
 export function cabinetEdges(design,width){
   const ends=new Map(),groups=[new Map(),new Map()];
   for(const w of design?.wires||[]){
-    if(w.from&&w.to)continue;
+    if(w.combTap||w.from&&w.to)continue;
     const top=(w.edge||(w.from?design.outEdge:design.inEdge)||(!w.from?"top":"bottom"))==="top";
     const side=groups[+top],key=w.cableId?"K"+w.cableId:w.from?w.end:w.start;
     if(!side.has(key))side.set(key,{top,key,order:side.size});

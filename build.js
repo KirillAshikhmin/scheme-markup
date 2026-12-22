@@ -614,7 +614,10 @@ export function assertWorkerPure(modules) {
 // что в странице (подписи хаба уже вписаны), и та же функция `text`.
 // Обращение модуля потока к строке вне выжимки роняет сборку: в потоке
 // `text` молча вернул бы ключ вместо слов.
-export const WORKER_STRINGS = Object.freeze(["sim", "rooms.none"]);
+export const WORKER_STRINGS = Object.freeze([
+  "sim.journal", "sim.values", "sim.chars", "sim.services", "sim.kinds",
+  "sim.units", "sim.workerNoCode", "sim.hubImport", "rooms.none",
+]);
 const stringsFile = path.join(srcDir, "strings.js");
 
 function workerStringKeys(source) {

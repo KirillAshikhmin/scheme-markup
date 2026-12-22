@@ -7,7 +7,7 @@
 // value}`), плюс `pressedAt` — время имитации последнего нажатия клавиши.
 // Подходит и `Map` с теми же ключами. Отсутствующее значение — начальное
 // (`char.value` аксессуара). Перечисления читаются и именем, и кодом.
-import { simClamp } from "./catalog.js";
+import { simClamp } from "./clamp.js";
 
 /** Ключ значения характеристики в словаре состояния. */
 export function simValueKey(service, char) {

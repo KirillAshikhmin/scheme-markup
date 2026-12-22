@@ -52,6 +52,7 @@ function equipmentBoardDesignValid(design) {
   return equipmentBoardDataObject(design)&&edge(design.inEdge)&&edge(design.outEdge)&&['power','low'].includes(design.kind)&&[1,2,3].includes(design.phases)&&
     ['duct','left','right','direct'].includes(design.route)&&['note','inlet'].every(k=>design[k]==null||typeof design[k]==='string')&&
     (design.busSupply==null||typeof design.busSupply==="boolean")&&(design.cooling==null||Number.isInteger(design.cooling)&&design.cooling>=0)&&Array.isArray(design.wires)&&design.wires.every(w=>equipmentBoardDataObject(w)&&edge(w.edge)&&equipmentBoardDataText(w.signal)&&(w.comb==null||['PIN','FORK'].includes(w.comb)&&Number.isSafeInteger(w.combSet)&&w.combSet>0)&&
+      (w.combTap==null||w.combTap===false||w.combTap===true&&w.comb&&w.from==null&&w.to!=null&&w.cableId==null&&w.lineId==null&&!w.clampId)&&
       ['from','to','clampId','lineId','cableId'].every(k=>equipmentBoardDataOptionalRef(w[k]))&&(w.from!=null||w.to!=null)&&
       ['start','end','type','section','sectionNote','label','route','fromPin','toPin'].every(k=>w[k]==null||typeof w[k]==='string'));
 }

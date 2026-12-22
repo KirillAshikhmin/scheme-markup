@@ -7,7 +7,7 @@ import {cabinetPreview,cabinetSignals,cabinetSpdStatus,cabinetProjectLines} from
 import {cabinetOptimize} from "../cabinetOptimize.js";
 import {cabinetDrawing} from "./cabinetDrawing.js";
 
-import {cabinetCombs,cabinetSetComb} from "../cabinetCombs.js";
+import {cabinetCombs,cabinetSetComb,cabinetCombFeed} from "../cabinetCombs.js";
 import {cabinetConnections} from "../cabinetPorts.js";
 import {cabinetBuiltInBars} from "../cabinet.js";
 
@@ -265,15 +265,25 @@ export function cabWireDialog(project,source,unit,index,commit,seed){
       if(fromPin.value)wire.fromPin=fromPin.value;
       if(toPin.value)wire.toPin=toPin.value;
       if(existing?.core&&existing.cableId===cableId)wire.core=existing.core;
+      if(existing?.comb&&cabinetCombs(draft).runs.some(r=>r.wires.includes(existing))){
+        if(wire.to!==existing.to||wire.signal!==existing.signal||!wire.from||cableId)return w.combConflict;
+        wire.comb=existing.comb;
+        wire.combSet=existing.combSet;
+        const copy=structuredClone(draft);
+        copy.board.design.wires[index]=wire;
+        if(!cabinetCombs(copy).runs.some(r=>r.wires.includes(wire)&&!r.items.some(i=>i.unitId===wire.from)))return w.combConflict;
+      }
+      const feed=index<0?cabinetCombFeed(draft,wire):-1;
+      if(feed===-2)return w.combConflict;
       const issue=cabinetWireIssue(draft,wire,index);
       if(issue)return w[issue];
       if(cableId&&(!wire.from||!wire.to))for(const other of wires)if(other.cableId===cableId){
         if(wire.edge)other.edge=wire.edge;
         else delete other.edge;
       }
-      if(index>=0)wires[index]=wire;
-      else wires.push(wire);
-      return commit(draft,index>=0?index:wires.length-1);
+      const at=index>=0?index:feed>=0?feed:wires.length;
+      wires[at]=wire;
+      return commit(draft,at);
     };
   });
 }

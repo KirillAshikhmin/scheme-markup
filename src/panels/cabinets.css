@@ -83,6 +83,17 @@
 .cab-facade [data-unit],.cab-facade [data-wire] {cursor:pointer;}
 .cab-world .cab-facade.cab-pin,.cab-world .cab-facade.cab-pin * {cursor:crosshair;}
 .cab-world .cab-facade [data-comb],.cab-world .cab-facade [data-comb] [data-wire] {cursor:grab;}
+.cab-world [data-comb-start] {opacity:0;cursor:ew-resize;}
+.cab-world [data-unit]:hover [data-comb-start],.cab-world [data-comb-start].cab-show {opacity:1;}
+.cab-world .cab-facade [data-comb] [data-comb-edge] {cursor:ew-resize;}
+.cab-world [data-comb-edge]:hover rect {fill:#078560;}
+.cab-world .cab-trimming {opacity:.18;}
+.cab-world .cab-facade:has([data-preview="comb"]) [data-comb-start] {opacity:0;}
+.cab-root .cab-draw-comb [data-unit] {cursor:ew-resize;}
+.cab-root .cab-draw-comb [data-unit]:hover {filter:drop-shadow(0 0 5px #009568);}
+.cab-root .cab-comb-tools {display:flex;gap:1px;}
+.cab-comb-tools .ui-btn:first-child {border-radius:6px 0 0 6px;}
+.cab-comb-tools .ui-btn:last-child {border-radius:0 6px 6px 0;}
 .cab-facade [data-unit]:is(:hover,:focus-visible) {filter:drop-shadow(0 0 4px #05539e);opacity:1;}
 .cab-facade [data-wire]:is(:hover,:focus-visible) {filter:drop-shadow(0 1px 2px #092548);opacity:1;}
 .cab-preview svg {width:100%;}

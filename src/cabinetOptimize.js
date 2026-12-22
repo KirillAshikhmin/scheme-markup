@@ -12,6 +12,7 @@ export function cabinetLength(draft,runs,assignments,segments){
   for(const run of runs){
     const fed=new Set();
     for(const wire of run.wires){
+      if(wire.combTap)continue;
       if(fed.has(wire.signal))skip.add(wire);
       fed.add(wire.signal);
     }
@@ -24,7 +25,7 @@ export function cabinetLength(draft,runs,assignments,segments){
   }
   let length=0;
   for(const [index,w] of wires.entries()){
-    if(skip.has(w)||w.signal==="PATH")continue;
+    if(w.combTap||skip.has(w)||w.signal==="PATH")continue;
     const a=slots.get(w.from),b=slots.get(w.to),clip=clamps.get(w.from);
     const {from,to}=assignments.get(w);
     const route=w.route||common;

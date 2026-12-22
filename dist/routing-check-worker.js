@@ -130,6 +130,7 @@ const edge=value=>value==null||value==="top"||value==="bottom";
 return equipmentBoardDataObject(design)&&edge(design.inEdge)&&edge(design.outEdge)&&['power','low'].includes(design.kind)&&[1,2,3].includes(design.phases)&&
 ['duct','left','right','direct'].includes(design.route)&&['note','inlet'].every(k=>design[k]==null||typeof design[k]==='string')&&
 (design.busSupply==null||typeof design.busSupply==="boolean")&&(design.cooling==null||Number.isInteger(design.cooling)&&design.cooling>=0)&&Array.isArray(design.wires)&&design.wires.every(w=>equipmentBoardDataObject(w)&&edge(w.edge)&&equipmentBoardDataText(w.signal)&&(w.comb==null||['PIN','FORK'].includes(w.comb)&&Number.isSafeInteger(w.combSet)&&w.combSet>0)&&
+(w.combTap==null||w.combTap===false||w.combTap===true&&w.comb&&w.from==null&&w.to!=null&&w.cableId==null&&w.lineId==null&&!w.clampId)&&
 ['from','to','clampId','lineId','cableId'].every(k=>equipmentBoardDataOptionalRef(w[k]))&&(w.from!=null||w.to!=null)&&
 ['start','end','type','section','sectionNote','label','route','fromPin','toPin'].every(k=>w[k]==null||typeof w[k]==='string'));
 }
@@ -5154,6 +5155,14 @@ cabinet:{
 "spdPartial":"Неполная схема УЗИП",
 "comb":"Гребёнка",
 "combs":"Гребёнки",
+"combDraw":"+ Гребёнка",
+"combHint":"Тяните от первого автомата к последнему. За край гребёнки меняйте длину. Esc — выход.",
+"combResize":"Потяните край к соседнему автомату",
+"combRow":"Выберите соседние автоматы без промежутка на одной рейке",
+"combConflict":"Проверьте источники питания, фазы и совместимость гребёнок",
+"combOpen":"Без питания",
+"combFeed":"Подведите питание от источника к верхнему винту одного из аппаратов.",
+"combRemove":"Снять гребёнку",
 "optimize":"Оптимизировать",
 "optimization":"Оптимизация щита",
 "optimizeHint":"Сравниваем сумму длин жил по эскизу до границы щита. Шаг 18 мм, без запаса на разделку и поправки на скрутку. Внешние трассы и назначение цепей сохраняются.",
@@ -5166,13 +5175,13 @@ cabinet:{
 "optimizedBars":"Новые гребёнки PIN",
 "noComb":"Отдельные провода",
 "useComb":"Гребёнки для соседних аппаратов",
-"combNone":"Поставьте автоматы или АВДТ рядом и соедините их входы с общим источником.",
+"combNone":"Для новой гребёнки нажмите «+ Гребёнка» и протяните мышью по соседним автоматам или АВДТ.",
 "combPhase":"Цельная фазная гребёнка",
 "combSeparate":"Сохранить отдельные участки",
-"combNeutral":"У АВДТ фаза идёт на L. Нейтраль N подключена отдельно. Сверьте исполнение шины и совместимость аппаратов.",
+"combNeutral":"У АВДТ гребёнка охватывает только L. Проверьте отдельное подключение N. Сверьте исполнение шины и совместимость аппаратов.",
 "combSpan":"Длина по рейке",
 "combCheck":"Эскиз общей шины. Сверьте тип зажима, шаг, порядок L и N, допустимый ток, ввод и торцевые заглушки по паспортам.",
-"combLost":"Ряд изменился. Вместо неподходящей гребёнки показаны отдельные проводники. Проверьте подключения.",
+"combLost":"Ряд изменился. Гребёнка больше не подходит. Проверьте оставшиеся подключения.",
 "combTypes":{"PIN":"PIN · штырь","FORK":"FORK · вилка"},
 "unoccupied":"Незанято",
 "cooling":"На охлаждение, М",
@@ -17167,6 +17176,61 @@ area += out[j].alongMm * out[i].zMm - out[i].alongMm * out[j].zMm;
 return Math.abs(area)/ 2 > SLOPE_AREA_MIN_MM2 ? out:null;
 }
 
+// src/sim/clamp.js
+function simStepDecimals(step){
+const text = String(step);
+const dot = text.indexOf(".");
+return dot < 0 ? 0:text.length - dot - 1;
+}
+function simNumber(meta,value){
+let number = typeof value === "boolean" ? Number(value):Number(value);
+if(value === null || value === "" || !Number.isFinite(number))number = meta.min ?? 0;
+if(meta.min !== null)number = Math.max(number,meta.min);
+if(meta.max !== null)number = Math.min(number,meta.max);
+if(meta.step){
+const base = meta.min ?? 0;
+number = base + Math.round((number - base)/ meta.step)* meta.step;
+number = Number(number.toFixed(Math.max(simStepDecimals(meta.step),simStepDecimals(base))));
+if(meta.max !== null && number > meta.max)number = meta.max;
+}
+if(meta.format === "int")number = Math.round(number);
+return number === 0 ? 0:number;
+}
+function simEnumKey(meta,value){
+const values = meta.values ||[];
+const byKey = values.find((item)=> item.key === value);
+if(byKey)return byKey.key;
+const code = typeof value === "string" && value.trim()!== "" ? Number(value):value;
+if(typeof code === "number"){
+const byCode = values.find((item)=> item.code === code);
+if(byCode)return byCode.key;
+}
+return null;
+}
+function simClamp(meta,value){
+if(!meta)return value;
+switch(meta.format){
+case "bool":
+if(value === true || value === 1 || value === "true" || value === "1")return true;
+if(value === false || value === 0 || value === "false" || value === "0" || value == null)return false;
+return Boolean(value);
+case "int":
+case "float":
+return simNumber(meta,value);
+case "enum":{
+const key = simEnumKey(meta,value);
+if(key !== null)return key;
+return meta.values && meta.values.length > 0 ? meta.values[0].key:null;
+}
+case "event":
+return simEnumKey(meta,value);
+case "string":
+return value == null ? "":String(value);
+default:
+return value;
+}
+}
+
 // src/sim/hubTypes.js
 const HUB_TYPE_FREEZE =(value)=> Object.freeze(value);
 const HUB_SERVICE_TYPES = HUB_TYPE_FREEZE({
@@ -17972,59 +18036,6 @@ const limit = service.limits[charType];
 if(!limit || !Array.isArray(limit.values)|| !meta.values)return meta;
 const allowed = new Set(limit.values);
 return Object.freeze({ ...meta,values:Object.freeze(meta.values.filter((value)=> allowed.has(value.key)))});
-}
-function simStepDecimals(step){
-const text = String(step);
-const dot = text.indexOf(".");
-return dot < 0 ? 0:text.length - dot - 1;
-}
-function simNumber(meta,value){
-let number = typeof value === "boolean" ? Number(value):Number(value);
-if(value === null || value === "" || !Number.isFinite(number))number = meta.min ?? 0;
-if(meta.min !== null)number = Math.max(number,meta.min);
-if(meta.max !== null)number = Math.min(number,meta.max);
-if(meta.step){
-const base = meta.min ?? 0;
-number = base + Math.round((number - base)/ meta.step)* meta.step;
-number = Number(number.toFixed(Math.max(simStepDecimals(meta.step),simStepDecimals(base))));
-if(meta.max !== null && number > meta.max)number = meta.max;
-}
-if(meta.format === "int")number = Math.round(number);
-return number === 0 ? 0:number;
-}
-function simEnumKey(meta,value){
-const values = meta.values ||[];
-const byKey = values.find((item)=> item.key === value);
-if(byKey)return byKey.key;
-const code = typeof value === "string" && value.trim()!== "" ? Number(value):value;
-if(typeof code === "number"){
-const byCode = values.find((item)=> item.code === code);
-if(byCode)return byCode.key;
-}
-return null;
-}
-function simClamp(meta,value){
-if(!meta)return value;
-switch(meta.format){
-case "bool":
-if(value === true || value === 1 || value === "true" || value === "1")return true;
-if(value === false || value === 0 || value === "false" || value === "0" || value == null)return false;
-return Boolean(value);
-case "int":
-case "float":
-return simNumber(meta,value);
-case "enum":{
-const key = simEnumKey(meta,value);
-if(key !== null)return key;
-return meta.values && meta.values.length > 0 ? meta.values[0].key:null;
-}
-case "event":
-return simEnumKey(meta,value);
-case "string":
-return value == null ? "":String(value);
-default:
-return value;
-}
 }
 
 // src/model.js

@@ -17,7 +17,7 @@ import {cabButton,cabField,cabNumber,cabCheck,cabSettings,cabAutoDialog,cabWireD
 import {cabOrderDialog} from "./cabinetOrder.js";
 import {cabCombDialog,cabOptimizeDialog} from "./cabinetForms.js";
 import {cabTwistedWire,cabinetPairs,cabinetConnections,cabinetPinRows,cabinetPinTemplate} from "../cabinetPorts.js";
-import {cabinetCombs} from "../cabinetCombs.js";
+import {cabinetCombs,cabinetCombPoles,cabinetCombPlan,cabinetSetComb,cabinetCombTap} from "../cabinetCombs.js";
 
 const cabUi=strings.cabinet;
 function cabBox(name,...children){return uiEl("div",{class:"cab-"+name},children);}
@@ -52,6 +52,7 @@ function mountCabinets(host,api){
   const titleOf=id=>byId(id)?.device.tag||(id?w.missing:w.external);
   const tell=message=>{notice.textContent=message||"";};
   function clear(){
+    view.drawing=false;
     view.unit=null;
     view.units=[];
     view.wire=-1;
@@ -88,6 +89,24 @@ function mountCabinets(host,api){
   function settings(source){
     const initial=project;
     cabSettings(source,kind,next=>save(next,-1,null,initial));
+  }
+  function combMode(active){
+    if(active)clear();
+    view.drawing=active;
+    if(active){
+      view.devices=view.wires=true;
+      view.filter="";
+      root.dataset.pane="";
+    }
+    render();
+    tell(active?w.combHint:"");
+  }
+  function changeComb(run,kind){
+    const next=structuredClone(draft);
+    const set=run.wires[0].combSet;
+    const members=next.board.design.wires.filter(c=>c.combSet===set);
+    cabinetSetComb(next,{wires:members},kind);
+    commitNow(next,kind?view.wire:-1);
   }
   function combDialog(){
     const initial=project;
@@ -151,6 +170,8 @@ function mountCabinets(host,api){
     kind=current?.design?.kind||kind;
     draft=current?cabinetRead(project,boardId):null;
     const canEdit=editable&&design();
+    view.editCombs=!!canEdit&&kind==="power";
+    if(!view.editCombs)view.drawing=false;
     if(!draft||view.unit&&!byId(view.unit)||view.wire>=wires().length)clear();
     if(view.units.some(id=>!byId(id)||byId(id).railId!==byId(view.unit)?.railId))view.units=[];
     if(view.filter&&!wires().some(wire=>filterOf(wire.signal)===view.filter))view.filter="";
@@ -175,7 +196,13 @@ function mountCabinets(host,api){
           const initial=project;
           cabAutoDialog(initial,draft,next=>save(next,-1,null,initial));
         },"ui-btn--primary"),cabButton(w.connect,()=>wireDialog(),"",w.pinDrag));
-        if(kind==="power")head.append(cabButton(w.combs,combDialog));
+        if(kind==="power"){
+          const draw=cabButton(w.combDraw,()=>combMode(!view.drawing),view.drawing?"is-on":"",w.combHint);
+          draw.setAttribute("aria-pressed",String(!!view.drawing));
+          const list=cabButton("▾",combDialog,"",w.combs);
+          list.setAttribute("aria-label",w.combs);
+          head.append(cabBox("comb-tools",draw,list));
+        }
         if(draft.items.length)head.append(cabButton(w.optimize,()=>{
           const initial=project;
           cabOptimizeDialog(draft,next=>save(next,-1,null,initial),initial);
@@ -280,6 +307,7 @@ function mountCabinets(host,api){
     const keep=lastBoard===draft.board.id?readView():null;
     lastBoard=draft.board.id;
     scene=cabinetDrawing(draft,view,project);
+    world.classList.toggle("cab-draw-comb",!!view.drawing);
     world.replaceChildren(scene.svg);
     scroll.replaceChildren(world);
     resize(keep);
@@ -360,7 +388,7 @@ function mountCabinets(host,api){
     if(view.unit)select(view.unit,-1,true);
   }
   function wireButton(wire,i){
-    const start=wire.from?titleOf(wire.from):wire.start,end=wire.to?titleOf(wire.to):wire.end;
+    const start=wire.combTap?w.comb:wire.from?titleOf(wire.from):wire.start,end=wire.to?titleOf(wire.to):wire.end;
     const row=cabButton("",()=>select(null,i,true),"cab-row"+(i===view.wire?" is-on":""),wire.label||wire.signal);
     row.dataset.ref="w"+i;
     const mark=uiEl("b",{text:wire.signal});
@@ -396,6 +424,7 @@ function mountCabinets(host,api){
     const combs=cabinetCombs(draft);
     const runs=combs.runs.filter(r=>r.kind);
     if(runs.length)cabFact(right,w.combs,runs.length);
+    for(const run of combs.runs)if(run.open?.length)right.append(cabButton(run.items[0].device.tag+" · "+w.combOpen+" · "+run.open.join("/"),()=>select(null,wires().indexOf(run.wires[0])),"cab-warn"));
     if(combs.invalid.length)right.append(cabParagraph(w.combLost,"cab-warn"));
     if(summary.spacing){
       cabFact(right,w.unoccupied,summary.free+" "+w.module);
@@ -610,11 +639,14 @@ function mountCabinets(host,api){
         right.append(cabHeading(w.comb+" "+wire.comb+" · "+run.pattern));
         cabFact(right,w.combTerm,run.wires.length);
         cabFact(right,w.combSpan,(run.teeth?run.teeth.at(-1)+1:run.wires.length)+" × "+(run.rail.modulePitchMm||18)+" "+w.mm);
+        if(run.open.length)right.append(cabParagraph(w.combOpen+" · "+run.open.join("/")+". "+w.combFeed,"cab-warn"));
+        if(editable)right.append(cabParagraph(w.combResize),cabBox("actions",...Object.keys(w.combTypes).map(k=>cabButton(k,()=>changeComb(run,k),k===run.kind?"is-on":"",w.combTypes[k])),cabButton(w.combRemove,()=>changeComb(run,""),"ui-btn--danger")));
         if(run.teeth&&run.items.some(i=>i.spanModules===2))right.append(cabParagraph(w.combNeutral));
         right.append(cabParagraph(run.items.map(i=>i.device.tag).join(" · ")),cabParagraph(w.combCheck));
-        for(const other of run.wires)if(wire!==other)right.append(wireButton(other,wires().indexOf(other)));
+        for(const other of [...run.wires].sort((a,b)=>+!!a.combTap-+!!b.combTap))if(wire!==other)right.append(wireButton(other,wires().indexOf(other)));
       }else right.append(cabParagraph(w.combLost,"cab-warn"));
       if(editable)right.append(cabButton(w.combs,combDialog));
+      if(wire.combTap)return;
     }
     if(cable||line||wire.label)right.append(cabHeading(cable?.label||line?.label||wire.label));
     if(line&&line.label!==wire.label)right.append(cabParagraph(line.label));
@@ -646,7 +678,8 @@ function mountCabinets(host,api){
     cabFact(right,w.status,cable?.status==="reserve"?w.reservePath:wire.auto?w.auto:w.manual);
     if(editable)right.append(cabBox("actions",cabButton(w.change,()=>wireDialog(index),"ui-btn--primary"),cabButton(w.deleteWire,()=>{
       const next=structuredClone(draft);
-      next.board.design.wires.splice(index,1);
+      if(wire.comb&&cabinetCombs(draft).runs.some(r=>r.wires.includes(wire)))next.board.design.wires[index]=cabinetCombTap(wire);
+      else next.board.design.wires.splice(index,1);
       commitNow(next);
     },"ui-btn--danger")));
     if(cable){
@@ -689,6 +722,7 @@ function mountCabinets(host,api){
     scene?.highlight(null);
     drag?.ghost?.remove();
     drag?.face?.remove();
+    drag?.bar?.classList.remove("cab-trimming");
     drag=null;
   }
   // macOS may replace a primary Ctrl-click with contextmenu at mouse-down.
@@ -721,14 +755,23 @@ function mountCabinets(host,api){
       }
     }
     const pt=point(event);
+    const bar=event.target.closest("[data-comb]");
+    const comb=bar&&scene.comb(Number(bar.dataset.wire));
+    const edge=Number(event.target.closest("[data-comb-edge]")?.dataset.combEdge);
+    const handle=event.target.closest("[data-comb-start]");
+    if(!hand&&event.button===0&&editable&&design()&&(edge||handle||view.drawing)){
+      const anchor=edge?comb.items.at(edge<0?-1:0):handle?byId(handle.dataset.combStart):scene.rangeItem(pt);
+      if(!cabinetCombPoles(anchor)){tell(w.combRow);return;}
+      scene.highlight(null);
+      drag={anchor,edge,bar,comb:edge?comb:null,initial:project,x:event.clientX,y:event.clientY,id:event.pointerId};
+      return;
+    }
     const pin=!hand&&event.button===0&&!event.ctrlKey&&!event.metaKey&&design()&&editable&&scene.contact(pt);
     if(pin){
       scene.highlight(null);
       drag={pin,unit:pin.unitId,initial:project,x:event.clientX,y:event.clientY,id:event.pointerId};
       return;
     }
-    const bar=event.target.closest("[data-comb]");
-    const comb=bar&&scene.comb(Number(bar.dataset.wire));
     const unit=comb?.items[0].unitId||event.target.closest("[data-unit]")?.dataset.unit;
     const item=unit&&byId(unit);
     if(hand||touch||event.button===1||!item||!editable||!design()||!view.devices&&!comb||cabinetProduct(item.device.code).style==="clamp"){
@@ -741,6 +784,24 @@ function mountCabinets(host,api){
     const offset=scene.locate(pt.x,pt.y).x-cabinetPosition(item,origin).x;
     drag={unit,offset,bar,comb,initial:project,x:event.clientX,y:event.clientY,id:event.pointerId};
   });
+  function previewRange(event,p){
+    const {anchor,edge,comb}=drag;
+    const target=scene.rangeItem(p);
+    if(!drag.plan||target!==drag.target){
+      drag.face?.remove();
+      drag.target=target;
+      const beyond=edge&&target&&(target.startModule-anchor.startModule)*edge<0;
+      const plan=drag.plan=cabinetCombPlan(draft,anchor,beyond?null:target,comb);
+      if(comb)drag.bar.classList.toggle("cab-trimming",!plan.error);
+      drag.face=scene.previewComb(plan);
+      const tags=plan.items.map(i=>i.device.tag);
+      const r=plan.run;
+      const info=r?[r.kind,tags[0]+" → "+tags.at(-1),r.pattern,r.open.length?w.combOpen:""].filter(Boolean).join(" · "):w.combRemove;
+      drag.ghost.textContent=plan.error?w[plan.error]:info;
+    }
+    positionGhost(event,!!drag.plan.error);
+    return drag.plan;
+  }
   function previewLead(event,p){
     const start=drag.pin,target=scene.contact(p,true);
     const plan=target?cabinetLink(draft,start,target,event.shiftKey,scene.connections):null;
@@ -755,6 +816,7 @@ function mountCabinets(host,api){
   }
   function previewMove(event){
     const p=point(event);
+    if(drag.anchor)return previewRange(event,p);
     if(drag.pin)return previewLead(event,p);
     const {rail,x}=scene.locate(p.x,p.y);
     const start=x-drag.offset;
@@ -785,7 +847,7 @@ function mountCabinets(host,api){
   }
   scroll.addEventListener("pointerleave",()=>scene?.highlight(null));
   scroll.addEventListener("pointermove",event=>{
-    if(!drag&&!event.buttons&&scene&&draft&&editable&&design()){
+    if(!drag&&!view.drawing&&!event.buttons&&scene&&draft&&editable&&design()){
       scene.highlight(!hand&&scene.contact(point(event)));
     }
     if(touches.has(event.pointerId)){
@@ -821,11 +883,22 @@ function mountCabinets(host,api){
       return;
     }
     if(!drag||drag.id!==event.pointerId)return;
-    const {unit,initial,active,ctrlClick,pin}=drag;
+    const {unit,initial,active,ctrlClick,pin,anchor,edge}=drag;
     const next=active&&initial===project?previewMove(event):null;
     const units=drag.units;
     drop();
     if(project!==initial)return;
+    if(anchor){
+      if(!active){
+        if(!edge){suppress=true;tell(w.combHint);}
+        return;
+      }
+      if(next.error)return tell(w[next.error]);
+      right.scrollTop=0;
+      if(next.unchanged){combMode(false);select(null,next.index);}
+      else commitNow(next.next,next.index,null,initial);
+      return;
+    }
     if(!active){
       if(ctrlClick){suppress=true;pickUnit(ctrlClick,unit);}
       return;
@@ -835,9 +908,14 @@ function mountCabinets(host,api){
       if(next.error)return tell(next.error==="incompatible"?w.pinBlocked:w[next.error]);
       if(next.manual)return wireDialog(-1,next.manual);
       const copy=structuredClone(draft);
-      copy.board.design.wires.push(...next.extra);
+      const list=copy.board.design.wires;
+      for(const wire of next.extra){
+        const at=wire.comb?list.findIndex(c=>c.combSet===wire.combSet&&c.to===wire.to&&c.signal===wire.signal):-1;
+        if(at>=0)list[at]=wire;
+        else list.push(wire);
+      }
       right.scrollTop=0;
-      commitNow(copy,wires().length,null,initial);
+      commitNow(copy,list.indexOf(next.extra[0]),null,initial);
       return;
     }
     if(!next)return tell(w.conflict);
@@ -867,7 +945,8 @@ function mountCabinets(host,api){
     if(event.key==="Escape"){
       const moving=drag?.active;
       reset();
-      if(!moving)select(null);
+      if(view.drawing)combMode(false);
+      else if(!moving)select(null);
       event.stopPropagation();
       return;
     }

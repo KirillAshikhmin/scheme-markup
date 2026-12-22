@@ -1,5 +1,6 @@
 import {strings} from "./strings.js";
 import {cabinetProduct} from "./cabinetCatalog.js";
+import {cabinetCombFeed} from "./cabinetCombs.js";
 import {cabinetWireIssue} from "./cabinet.js";
 import {cabinetConnections,cabTwistedWire} from "./cabinetPorts.js";
 
@@ -97,6 +98,7 @@ export function cabinetLink(draft,start,end,single=false,connections=cabinetConn
     const twisted=signal==="A"||signal==="B"||pair&&bus(a)&&bus(b);
     wire.type=signal==="LAN"?strings.cabinet.patchCord:twisted?cabTwistedWire:mount;
     wire.sectionNote=strings.cabinet.linkCheck;
+    if(/^L[1-3]$|^N$/.test(signal)&&cabinetCombFeed(draft,wire)===-2)return {error:"combConflict"};
     const error=cabinetWireIssue(draft,wire);
     if(error)return {error};
     extra.push(wire);

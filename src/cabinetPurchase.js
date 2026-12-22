@@ -122,6 +122,7 @@ export function cabinetPurchase(project,boardIds){
     const {runs,invalid}=cabinetCombs(draft),installed=runs.filter(r=>r.kind);
     if(invalid.length)warn(w.combLost);
     for(const run of installed){
+      if(run.open.length)warn(w.combOpen+" · "+run.items[0].device.tag+" · "+run.open.join("/"));
       const size=run.teeth?run.teeth.at(-1)+1:run.wires.length;
       const pitch=run.rail.modulePitchMm||18;
       add({kind:"comb",name:cabPart(run.kind,run.pattern),spec:cabPart(size+" "+w.module,size*pitch+" "+w.mm,run.wires.length+" "+w.purchaseContacts),

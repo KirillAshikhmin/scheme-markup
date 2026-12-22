@@ -149,11 +149,14 @@ test("стили: комментарии и отступы уходят, стр�
 
 test("словарь потока — выжимка: разделы WORKER_STRINGS тем же значением и та же text", () => {
   const scope = vm.runInNewContext(workerStringsSource() + ";({ strings, text })");
-  assert.deepEqual(JSON.parse(JSON.stringify(scope.strings.sim)), JSON.parse(JSON.stringify(strings.sim)));
+  const used = ["journal","values","chars","services","kinds","units","workerNoCode","hubImport"];
+  const picked = Object.fromEntries(used.map(key => [key, strings.sim[key]]));
+  assert.deepEqual(JSON.parse(JSON.stringify(scope.strings.sim)), JSON.parse(JSON.stringify(picked)));
   assert.equal(scope.strings.rooms.none, strings.rooms.none);
   assert.equal(scope.text("sim.journal.workerError", { message: "x" }), text("sim.journal.workerError", { message: "x" }));
   assert.equal(scope.strings.errors, undefined, "в поток уехал весь словарь");
-  assert.deepEqual(WORKER_STRINGS, ["sim", "rooms.none"]);
+  assert.deepEqual(WORKER_STRINGS, [...used.map(k => "sim." + k), "rooms.none"]);
+  assert.throws(() => assertWorkerStrings([{ name: "src/sim/x.js", source: "strings.sim.card" }]), /sim\.card/);
   // Модуль потока, читающий строку вне выжимки, роняет сборку.
   assert.throws(() => assertWorkerStrings([{ name: "src/sim/x.js", source: 'text("errors.codeTaken")' }]), /errors\.codeTaken/);
   assert.doesNotThrow(() => assertWorkerStrings([{ name: "src/sim/x.js", source: 'text("sim.journal." + code); strings.sim.units; text("rooms.none")' }]));

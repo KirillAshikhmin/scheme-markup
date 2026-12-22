@@ -338,6 +338,7 @@ export function cabinetGenerate(project,draft){
   function link(from,to,signal,options={}){
     if(from===undefined||to===undefined||!from&&!options.start||!to&&!options.end||from===to||!from&&!to)return;
     const wire={from:from?.unitId||null,to:to?.unitId||null,signal,start:signal,end:signal,auto:true,...options};
+    if(to&&design.wires.some(w=>w.comb&&w.to===wire.to&&w.signal===signal))return;
     if(!cabinetWireIssue(draft,wire))design.wires.push(wire);
   }
   if(design.kind==="power")cabinetSupply(draft,link);
