@@ -561,7 +561,13 @@ export function cabinetDrawing(draft,view){
     const size=Math.max(14,Math.min(step-1,36));
     cabRect(g,x-size/2,height-36,size,28,on?"#1761bf":"#f5f8fa",3,"#81919e");
     const number=w.cableId||label.split(" ")[0];
-    const text=cabText(g,x,height-18,number,11,on?"white":cabInk,Math.max(23,size));
+    const limit=step<22?24:size-1;
+    const compact=String(number).length>3&&String(number).length<=6&&String(number).length*7>limit;
+    const text=cabText(g,x,height-18,number,compact?10:11,on?"white":cabInk,compact?40:Math.max(23,size));
+    if(compact){
+      text.setAttribute("textLength",limit);
+      text.setAttribute("lengthAdjust","spacingAndGlyphs");
+    }
     if(step<22)text.setAttribute("transform","rotate(-90 "+x+" "+(height-22)+")");
   }
   // Clone the actual faces. Strip interactive attributes so the preview
