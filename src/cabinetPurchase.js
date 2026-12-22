@@ -1,3 +1,4 @@
+import {cabDryTwists} from "./twistedPairs.js";
 import {strings} from "./strings.js";
 import {cabinetRead,cabinetSummary} from "./cabinet.js";
 import {cabinetProduct} from "./cabinetCatalog.js";
@@ -45,7 +46,8 @@ function cabInternalWires(draft,runs,add,journal,warn){
     const ends=assignments.get(wire),bundle=group||[wire];
     const length=group?cabJacketLength(group,{...layout,assignments,index,exits,route:wire.route||route}):segments.get(wire);
     const type=cabSpec(bundle.map(c=>c.type)),section=cabSpec(bundle.map(c=>c.section));
-    const signal=group?cabPart(group[0].signal==="A"?"RS-485":group[0].signal+"/GND",group.length===4?w.purchaseTwin:w.purchasePair):wire.signal;
+    const dry=group&&cabDryTwists(draft,wire);
+    const signal=dry?cabPart(w.dryContact,w.pairs+" × "+dry.length):group?cabPart(group[0].signal==="A"?"RS-485":group[0].signal+"/GND",group.length===4?w.purchaseTwin:w.purchasePair):wire.signal;
     const chain=signal==="CT"?cabPart(signal,wire.start):signal.replace(/^IN\d+$/,"IN");
     const lead=["CT","AC","LAN"].includes(signal);
     const name=type||(group?w.purchaseData:signal==="LAN"?"Ethernet":w.purchaseWire);

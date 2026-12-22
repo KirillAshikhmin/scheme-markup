@@ -1,3 +1,4 @@
+import {cabinetCableTwists} from "./twistedPairs.js";
 import {strings} from "./strings.js";
 import {cabinetProduct,cabinetParse} from "./cabinetCatalog.js";
 import {cabinetAdd,cabinetArrange,cabinetWireIssue,cabinetAddRow} from "./cabinet.js";
@@ -220,7 +221,21 @@ function cabinetProjectWires(project,draft,link,busEnds){
       if(!line)continue;
       const terminal=terminals.get(line.id);
       const owner=at(line.settings?.protectionUnitId)||assigned.get(line.id);
-      const ref=ends.map(n=>n?.data?.equipmentUnitId);
+      // Each role of a shared dry-contact cable has its own source port.
+      // Resolve that port through the actual input functions. A common
+      // physical exit is not necessarily a single controller.
+      const dry=line.system==="signal"&&line.settings?.contact?.type==="dry";
+      const contacts=[cable.from,cable.to].map((e,k)=>{
+        const port=dry&&role.coreMap?.[0]?.[k?"to":"from"];
+        return port?.portId?port:e;
+      });
+      const ref=ends.map((n,k)=>{
+        if(!n||n.data?.equipmentUnitId||!dry||
+          n?.id!==line.source?.nodeId||contacts[k]?.portId!==line.source?.portId)return n?.data?.equipmentUnitId;
+        const ids=new Set((project.equipmentFunctions||[]).filter(f=>f.kind==="input"&&f.endpoints.some(e=>
+          e.nodeId===n.id&&e.portId===contacts[k].portId)).map(f=>f.unitId));
+        if(ids.size===1)return [...ids][0];
+      });
       const inside=ends.map((n,k)=>Boolean(at(ref[k])||enclosure&&ref[k]===enclosure||(owner||terminal&&line.system!=="power")&&n?.id===line.source?.nodeId));
       if(!inside.some(Boolean))continue;
       const k=inside[0]?0:1;
@@ -229,7 +244,7 @@ function cabinetProjectWires(project,draft,link,busEnds){
       const low=board.design.kind==="low";
       const rtu=line.system==="modbusRtu";
       const network=line.system==="ethernet";
-      const functions=(project.equipmentFunctions||[]).filter(f=>f.unitId===direct?.unitId&&f.endpoints.some(e=>e.nodeId===node?.id&&e.portId===(k?cable.to:cable.from).portId));
+      const functions=(project.equipmentFunctions||[]).filter(f=>f.unitId===direct?.unitId&&f.endpoints.some(e=>e.nodeId===node?.id&&e.portId===contacts[k].portId));
       // Only a recorded terminal group joins a common feeder to the relay.
       // Never infer that contact inputs share a supply just from the bus or line.
       const split=terminal?.device.code==="split3"&&low&&direct&&line.system==="power"&&node?.kind==="junction";
@@ -243,11 +258,11 @@ function cabinetProjectWires(project,draft,link,busEnds){
         if(signal==="L")signal=owner?.device.phase==="3L"?"L1":owner?.device.phase||"L1";
         let from=direct||owner,to=next||null;
         let start=signal;
-        const end=other?.label||line.label;
+        const end=dry&&cable.roles.length>1&&other?.label?other.label+" · "+line.label:other?.label||line.label;
         const label=line.label;
         const pin=(side,part)=>{
           const onNode=ends[side];
-          const endpoint=side?cable.to:cable.from;
+          const endpoint=contacts[side];
           const name=(side?core.to:core.from)?.signal||signal;
           if(!part||["N","PE","COM"].includes(name))return name;
           const matches=(project.equipmentFunctions||[]).filter(f=>f.unitId===part.unitId&&f.endpoints.some(e=>
@@ -311,7 +326,10 @@ function cabinetProjectWires(project,draft,link,busEnds){
         if(terminal&&direct&&line.system==="signal"){
           const endPin=(line.label||line.id)+" · "+signal;
           const assignedChannel=functions.some(f=>f.endpoints.some(e=>e.signal===signal));
-          if(assignedChannel)link(direct,terminal,signal,{start,end:endPin,label,lineId:line.id});
+          const jumper=line.settings?.twistedPairPlan?.panelTermination;
+          const spec=jumper?.cableType&&jumper.jumperAreaMm2>0?{type:jumper.cableType,
+            core:core.core,section:String(jumper.jumperAreaMm2),sectionNote:jumper.note||""}:{};
+          if(assignedChannel)link(direct,terminal,signal,{start,end:endPin,label,lineId:line.id,...spec});
           start=assignedChannel?endPin:endPin+" · "+cabWireWords.reservePath;
           from=terminal;
         }
@@ -376,10 +394,13 @@ function cabinetAutoClamps(draft,old){
   }
 }
 export function cabinetGenerate(project,draft){
+  draft.cableTwists=cabinetCableTwists(project);
   const {design}=draft.board;
   const old=design.wires;
   design.wires=design.wires.filter(w=>!w.auto);
+  const restored=design.wires.filter(w=>w.cableId&&w.core&&(!w.from||!w.to));
   function link(from,to,signal,options={}){
+    if((!from||!to)&&restored.some(w=>w.cableId===options.cableId&&w.core===options.core))return;
     if(from===undefined||to===undefined||!from&&!options.start||!to&&!options.end||from===to||!from&&!to)return;
     const wire={from:from?.unitId||null,to:to?.unitId||null,signal,start:signal,end:signal,auto:true,...options};
     if(to&&design.wires.some(w=>w.comb&&w.to===wire.to&&w.signal===signal))return;

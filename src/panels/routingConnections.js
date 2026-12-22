@@ -1,3 +1,4 @@
+import {cableTwists,cabParkedCore} from "../twistedPairs.js";
 import { routingCableCoreDialog } from "./routingTerminals.js";
 import { electricalMarkIsPhysical } from "../routing/electricalProject.js";
 import { appAllows } from "../app.js";
@@ -409,6 +410,45 @@ export function routingBulkDialog(api) {
     }
     return updateRoutingSelection(current, ids, { expectedStamp, system: system.value, targets: targetRows, fields: changes });
   } });
+}
+
+export function routingTwistCard(cable,lines){
+  const pairs=cableTwists(cable);
+  if(!pairs.length)return null;
+  const w=strings.cabinet;
+  const map=new Map();
+  for(const role of cable.roles){
+    const line=lines.find(l=>l.id===role.lineId);
+    for(const m of role.coreMap){
+      const reserve=cabParkedCore(line,m.function);
+      map.set(m.core,{...m,reserve,line:line?.label});
+    }
+  }
+  const card=uiEl("div",{class:"routing-twists",attrs:{"data-twists":cable.id}},[
+    uiEl("strong",{text:w.purchaseData+" · "+cable.profileSnapshot.label}),
+    uiEl("div",{text:text("cabinet.pairUsage",{used:pairs.flat().filter(p=>map.has(p.core)&&!map.get(p.core).reserve).length,total:pairs.length*2})})
+  ]);
+  const svg=(tag,attrs)=>{
+    const el=document.createElementNS("http://www.w3.org/2000/svg",tag);
+    for(const [name,value] of Object.entries(attrs))el.setAttribute(name,value);
+    return el;
+  };
+  for(const pair of pairs){
+    const graphic=svg("svg",{viewBox:"0 0 52 16",width:52,height:16,"aria-hidden":true});
+    for(let i=0;i<4;i++)for(let j=0;j<2;j++){
+      const high=!!((i+j)%2);
+      const d="M"+(i*13)+" "+(high?4:12)+"c6 0 7 "+(high?8:-8)+" 13 "+(high?8:-8);
+      graphic.append(svg("path",{d,fill:"none",stroke:"#596978","stroke-width":4}),
+        svg("path",{d,fill:"none",stroke:j?pair[0].hue:"white","stroke-width":2.5}));
+    }
+    const cells=pair.map(p=>{
+      const c=map.get(p.core);
+      return p.core+" · "+(c?[cable.roles.length>1&&c.line,c.function,c.reserve&&w.parkedCore].filter(Boolean).join(" · "):w.pairSpare);
+    });
+    card.append(uiEl("div",{class:"routing-pair",title:pair.map(p=>cable.profileSnapshot.data.cores.find(c=>c.label===p.core).color).join(" / ")},
+      [graphic,uiEl("span",{text:cells.join("   /   ")})]));
+  }
+  return card;
 }
 
 export function routingCableContacts(api, cable) {

@@ -146,7 +146,7 @@ export function cabinetReconnect(draft,index,end,target,single=false,whole=false
   if(!pin||wire[other]===target.unitId&&wire.from!==wire.to)return fail;
   const bundle=cabinetPairs(draft,c).get(wire);
   let group=[wire];
-  if(bundle&&!single)group=whole?bundle:bundle.filter(w=>cabDataSignal(w.signal)===cabDataSignal(wire.signal));
+  if(bundle&&!single&&(cabDataSignal(wire.signal)||cabPowerSignal(wire.signal)))group=whole?bundle:bundle.filter(w=>cabDataSignal(w.signal)===cabDataSignal(wire.signal));
   if(wire.comb)group=wires.filter(w=>w.combSet===wire.combSet&&w.signal===wire.signal&&!w.combTap);
   const next=structuredClone(draft),list=next.board.design.wires;
   const mate=cabContact(entry,pin).mate;

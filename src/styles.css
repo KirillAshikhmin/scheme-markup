@@ -2012,3 +2012,7 @@ body {
 .routing-neighbors { max-height:190px; overflow:auto; padding:0 3px 4px; }
 .routing-commands { margin:12px 0; }
 .routing-dock [data-routing-version] { min-height:36px; width:auto; max-width:160px; }
+
+.routing-twists { margin: 8px 0; font-size: 13px; overflow-wrap: anywhere; }
+.routing-pair { display: flex; align-items: center; gap: 7px; margin-top: 5px; }
+.routing-pair svg { flex: 0 0 52px; }

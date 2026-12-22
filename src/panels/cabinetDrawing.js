@@ -1,3 +1,4 @@
+import {cabDryTwists} from "../twistedPairs.js";
 import {strings} from "../strings.js";
 import {cabinetSize,cabinetBlocked} from "../cabinet.js";
 import {cabinetProduct} from "../cabinetCatalog.js";
@@ -282,52 +283,72 @@ function cabStroke(g,d,stroke,size,options={}){
 }
 function cabDrawBus(parent,group,ctx){
   const {wires,index,active,dim,on}=ctx;
-  const twin=group.length===4;
-  const title=(group[0].signal==="A"?"RS-485 · ":"")+group.map(w=>w.signal).join(" / ");
+  const dry=cabDryTwists(ctx.draft,group[0]);
+  const strands=dry?dry.map(pair=>pair.map(p=>group.find(w=>w.core===p.core))):
+    [group.slice(0,2),group.slice(2)].filter(pair=>pair.length);
+  const title=(dry?strings.cabinet.purchaseData+" · ":group[0].signal==="A"?"RS-485 · ":"")+group.map(w=>w.signal).join(" / ");
   const bus=cabSvg(parent,"g",{"data-bus":group.length,opacity:dim&&!on ? .16 : 1});
   cabAction(bus,"wire",index,title);
   const {a,b,pts}=cabBusPath(group,ctx);
   for(const w of group)ctx.paths.set(w,pts);
   const gauge=w=>Math.min(4,ctx.widths.get(w)*.92);
   const twist=Math.max(...group.map(gauge))*.68;
-  const jacket=cabPath(pts),diameter=(twin?7:3)+twist*3;
-  const shell=cabSvg(bus,"g",{"data-sheath":twin?2:1});
+  const jacket=cabPath(pts),diameter=3+4*(strands.length-1)+twist*3;
+  const shell=cabSvg(bus,"g",{"data-sheath":strands.length});
   cabStroke(shell,jacket,on?"#fff":"#243544",diameter+(on?4:1.6));
   cabStroke(shell,jacket,on?"#136abc":"#43617a",diameter);
   cabStroke(shell,jacket,on?"#419fe9":"#63879f",diameter*.68);
   cabStroke(shell,jacket,on?"#b6e2ff":"#a1becc",diameter*.18,{transform:"translate(-1 -1)"});
   for(const {sign,center,y,joint,pins} of [a,b]){
-    const order=twin&&pins[0][0]+pins[1][0]<pins[2][0]+pins[3][0]?-1:1;
+    if(y===joint[1])continue;
+    const pos=w=>pins[group.indexOf(w)];
+    const order=[...strands].sort((a,b)=>{
+      const x=pair=>pair.filter(Boolean).reduce((sum,w)=>sum+pos(w)[0],0)/pair.filter(Boolean).length;
+      return x(a)-x(b);
+    });
     const y0=y+sign*4,turns=Math.abs(joint[1]-y0)>20?3:2;
     const step=(joint[1]-y0)/turns;
-    for(let i=0;i<group.length;i+=2){
-      const pair=cabSvg(bus,"g",{"data-pair":group[i].signal==="A"?"AB":"DC"});
-      const side=twin?(i?-1:1)*order:0;
-      const direction=pins[i][0]<pins[i+1][0]?1:-1;
-      const origin=(pins[i][0]+pins[i+1][0])/2;
-      const x0=origin*.32+(center+side*5)*.68;
-      const x1=center+side*3.1;
+    for(const [i,duo] of strands.entries()){
+      const present=duo.filter(Boolean);
+      if(!present.length)continue;
+      const pair=cabSvg(bus,"g",{"data-pair":dry?i+1:duo[0].signal==="A"?"AB":"DC"});
+      const side=order.indexOf(duo)-(strands.length-1)/2;
+      const direction=pos(present[0])[0]<=pos(present.at(-1))[0]?1:-1;
+      const origin=(pos(present[0])[0]+pos(present.at(-1))[0])/2;
+      const x0=origin*.32+(center+side*10)*.68;
+      const x1=center+side*5;
       const path=(j,d,g)=>{
-        const w=group[i+j],lit=active===w;
-        const color=group[i].signal==="A"?cabinetColor(w.signal):j?"#b9c9d4":"#ee616a";
+        const w=duo[j],lit=active===w;
+        const color=dry?dry[i][j].hue:duo[0].signal==="A"?cabinetColor(w.signal):j?"#b9c9d4":"#ee616a";
         const width=gauge(w)+(lit ? .8 : 0);
         cabStroke(g,d,lit?"#1761bf":"#384452",width+(lit?1.5:.75));
         cabStroke(g,d,color,width);
+        if(dry?.[i][j].white)cabStroke(g,d,"#fff",width,{"stroke-dasharray":"4 4","stroke-linecap":"butt"});
       };
       // Only a short fan-out is left straight at the actual screws.
       for(let j=0;j<2;j++){
-        const [px,py]=pins[i+j];
+        const strand=duo[j];
+        if(!strand)continue;
+        const [px,py]=pos(strand);
         const at=x0+(j?twist:-twist)*direction;
-        const strand=group[i+j],wire=cabSvg(pair,"g");
+        const wire=cabSvg(pair,"g");
         cabAction(wire,"wire",wires.indexOf(strand),title+" · "+strand.signal);
-        path(j,"M"+px+" "+py+"C"+px+" "+y+" "+at+" "+(y0-sign*4)+" "+at+" "+y0,wire);
+        if(Math.abs(py-y)>30){
+          // Return from an opposite-face terminal along the edge of its module.
+          const key=pins===a.pins?"from":"to",slot=ctx.slots.get(strand[key]);
+          const p=ctx.assignments.get(strand)[key];
+          const sideX=slot.x+(p.x>.5?slot.w:0);
+          const level=slot.y+(p.side?slot.h+7:-7);
+          path(j,cabPath([[px,py],[px,level],[sideX,level],[sideX,y0],[at,y0]]),wire);
+        }else path(j,"M"+px+" "+py+"C"+px+" "+y+" "+at+" "+(y0-sign*4)+" "+at+" "+y0,wire);
       }
       // At every half turn the two conductors exchange sides. Draw the
       // foreground stroke last so each wire passes over, then under.
       for(let t=0;t<turns;t++)for(const back of [0,1]){
         const j=(back+t)%2,dx=(back?twist:-twist)*direction;
+        if(!duo[j])continue;
         const yy=y0+t*step,x=x0+(x1-x0)*t/turns;
-        const piece=cabSvg(pair,"g",{"data-wire":wires.indexOf(group[i+j]),"aria-label":title+" · "+group[i+j].signal});
+        const piece=cabSvg(pair,"g",{"data-wire":wires.indexOf(duo[j]),"aria-label":title+" · "+duo[j].signal});
         path(j,"M"+(x+dx)+" "+yy+"c0 "+step*.42+" "+((x1-x0)/turns-2*dx)+" "+step*.58+" "+((x1-x0)/turns-2*dx)+" "+step,piece);
       }
     }
@@ -401,7 +422,8 @@ export function cabinetDrawing(draft,view,project={}){
   const paths=new Map();
   const chosen=id=>id&&(id===selected||view.units?.includes(id)||view.marked?.includes(id));
   const connections=cabinetConnections(draft),{data,assignments,uses}=connections;
-  const bundled=!view.filter||view.filter==="RS-485"||view.filter.startsWith("RS-485 · ");
+  const contactsOnly=view.filter===strings.cabinet.dryContact;
+  const bundled=!view.filter||contactsOnly||view.filter==="RS-485"||view.filter.startsWith("RS-485 · ");
   const busLines=bundled?cabinetPairs(draft,connections):new Map();
   const pairs=view.pairs===false?new Map():busLines;
   const clamps=new Map();
@@ -423,9 +445,9 @@ export function cabinetDrawing(draft,view,project={}){
   const lit=r=>r&&(r.wires.includes(active)||r.wires.some(w=>marked.has(w))||r.items.some(i=>chosen(i.unitId)));
   const clampFeed=clamps.get(selected)?.primary;
   const related=w=>w&&(marked.has(w)||w===active||w.clampId&&clamps.get(w.clampId)?.on||active?.clampId===w.from&&!!w.from||
-    pairs.get(w)?.includes(active)||lit(links.get(w))||chosen(w.from)||chosen(w.to)||
+    pairs.get(w)?.some(t=>t===active||marked.has(t)||chosen(t.from)||chosen(t.to))||lit(links.get(w))||chosen(w.from)||chosen(w.to)||
     active&&w.cableId&&w.cableId===active.cableId);
-  const matches=w=>view.busOnly?view.busOnly.has(wires.indexOf(w)):!view.filter||w.signal===view.filter||view.filter==="RS-485"&&
+  const matches=w=>contactsOnly?!!cabDryTwists(draft,w):view.busOnly?view.busOnly.has(wires.indexOf(w)):!view.filter||w.signal===view.filter||view.filter==="RS-485"&&
     (w.signal==="A"||w.signal==="B"||busLines.get(w)?.[0].signal==="A");
   const connected=new Set([...marked].flatMap(w=>[w?.from,w?.to]));
   const dim=Boolean(selected||active||marked.size||view.marked?.length);
@@ -463,8 +485,8 @@ export function cabinetDrawing(draft,view,project={}){
     if(!a&&!b||!a&&w.from||!b&&w.to)return;
     const edge=edges.get(w);
     const group=pairs.get(w);
-    if(group){
-      if(w===group[0])cabDrawBus(buses,group,{paths,widths,wires,assignments,exits,slots,...edge,rows:rails.length,index,width,height,route,active,dim,on:related(w)});
+    if(group&&group.every(t=>(!t.from||slots.has(t.from))&&(!t.to||slots.has(t.to)))){
+      if(w===group[0])cabDrawBus(buses,group,{draft,paths,widths,wires,assignments,exits,slots,...edge,rows:rails.length,index,width,height,route,active,dim,on:related(w)});
       return;
     }
     const {from,to}=assignments.get(w);
@@ -511,7 +533,8 @@ export function cabinetDrawing(draft,view,project={}){
     cabFacePorts(g,item,slot,data.get(item.unitId).ports,view.devices);
     const tag=item.device.tag;
     const label=cabSvg(g,"g");
-    const overBus=item.device.code==="distributor"&&view.pairs!==false&&view.wires;
+    const overBus=view.pairs!==false&&view.wires&&(item.device.code==="distributor"||
+      wires.some(t=>pairs.has(t)&&cabDryTwists(draft,t)&&[t.from,t.to].includes(item.unitId)));
     if(overBus)label.setAttribute("transform","translate(0 76)");
     if(view.wires&&runs.some(r=>r.items.includes(item)&&r.wires.some(matches)))label.setAttribute("transform","translate(0 -20)");
     const badgeWidth=item.device.code==="passNP"?Math.min(w/6-6,88):w-2;
@@ -699,7 +722,14 @@ export function cabinetDrawing(draft,view,project={}){
   }
   function lead(start,end,plan){
     const g=cabSvg(svg,"g",{"pointer-events":"none","data-preview":"link"});
-    const color=plan?.error?"#db2845":plan?.manual?"#d47d12":"#11a15b";
+    const edge=plan?.manual?.edge;
+    const color=plan?.error?"#db2845":plan?.manual&&!edge?"#d47d12":"#11a15b";
+    for(const side of ["top","bottom"]){
+      const on=side===edge;
+      const band=cabRect(g,14,side==="top"?2:height-44,width-28,42,on?"#19b58144":"#19b58119",5,"#11936c");
+      band.setAttribute("stroke-dasharray","8 6");
+      if(on)mark(g,{...end,r:9},color);
+    }
     const draw=(pts,signal)=>{
       const d=cabPath(pts);
       cabStroke(g,d,"#203044",8);
@@ -715,7 +745,11 @@ export function cabinetDrawing(draft,view,project={}){
         for(const pin of [from,to])mark(g,contacts.find(p=>p.pin===pin),color);
       });
     }else{
-      draw([[start.x,start.y],[end.x,end.y]]);
+      if(edge){
+        const {pts}=cabinetPathPoints({a:slots.get(start.unitId),from:start.pin,w:plan.manual,
+          route:design.route,index:wires.length,width,height,edgeX:end.x,top:edge==="top",rows:rails.length});
+        draw(pts,plan.manual.signal);
+      }else draw([[start.x,start.y],[end.x,end.y]]);
       mark(g,start,"#11a15b");
       if(end.pin)mark(g,end,color);
     }

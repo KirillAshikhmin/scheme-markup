@@ -1,3 +1,4 @@
+import {cabinetCableTwists} from "./twistedPairs.js";
 import {equipmentBoardPreviewSpace} from "./equipmentBoards.js";
 import {strings} from "./strings.js";
 import {cabinetProduct} from "./cabinetCatalog.js";
@@ -50,6 +51,7 @@ export function cabinetRead(project,boardId){
     const reserved=new Set((project.routingCables||[]).filter(c=>c.status==="reserve").map(c=>c.id));
     design.wires=design.wires.filter(w=>!(w.auto&&w.signal==="PATH"&&reserved.has(w.cableId)));
   }
+  draft.cableTwists=cabinetCableTwists(project);
   return draft;
 }
 export function cabinetSize(rail){

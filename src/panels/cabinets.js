@@ -1,3 +1,4 @@
+import {cabDryTwists,cabParkedCore} from "../twistedPairs.js";
 import {createPlanNav} from "../planNav.js";
 import {PANEL_IDS,registerPanel,setScreen} from "../app.js";
 import {canvasCommit,canvasEditAllowed} from "../canvas.js";
@@ -7,14 +8,14 @@ import {cabinetCatalog,cabinetProduct} from "../cabinetCatalog.js";
 import {cabinetRead,cabinetSummary,cabinetAdd,cabinetMove,cabinetDrop,cabinetCombDrop,cabinetPosition,cabinetWireIssue,cabinetRemoveWire} from "../cabinet.js";
 import {routingPathOnly} from "../routing/model.js";
 import {cabinetProjectLines,cabinetCableData,cabinetClamp,cabinetConnectSpd,cabinetSpdStatus} from "../cabinetWires.js";
-import {cabinetLink} from "../cabinetLink.js";
+import {cabinetLink,cabinetOutlet} from "../cabinetLink.js";
 import {cabinetDrawing,cabinetColor} from "./cabinetDrawing.js";
 import {uiEl,uiConfirm,uiDialogDepth,uiModal} from "./ui.js";
 import {equipmentUiInput,equipmentUiSelect,equipmentUiIssues} from "./equipmentForm.js";
 import {openEquipmentBoardsWindow,openEquipmentMounting} from "./equipmentBoards.js";
 import {cabButton,cabField,cabNumber,cabCheck,cabSettings,cabAutoDialog,cabWireDialog} from "./cabinetForms.js";
 
-import {cabinetBend} from "../cabinetLayout.js";
+import {cabinetBend,cabinetEdges} from "../cabinetLayout.js";
 import {cabinetSearch,cabinetTranslate,cabinetInOrder,cabinetDuplicate,cabinetReplacement,cabinetReconnect,cabinetInsertBus,cabinetBuses,cabinetReview,cabinetTrace} from "../cabinetEdits.js";
 import {cabNumberDialog,cabBulkDialog,cabReviewDialog} from "./cabinetForms.js";
 import {cabOrderDialog} from "./cabinetOrder.js";
@@ -52,6 +53,7 @@ function mountCabinets(host,api){
   const design=()=>draft?.board.design;
   const wires=()=>design()?.wires||[];
   const byId=id=>draft.items.find(i=>i.unitId===id);
+  const hasDry=()=>wires().some(wire=>cabDryTwists(draft,wire));
   const filterOf=signal=>signal==="A"||signal==="B"?"RS-485":signal;
   const titleOf=id=>byId(id)?.device.tag||(id?w.missing:w.external);
   const tell=message=>{notice.textContent=message||"";};
@@ -372,7 +374,7 @@ function mountCabinets(host,api){
     if(view.units.some(id=>!byId(id)))view.units=[];
     if(view.results&&wireList!==current?.design?.wires)clear();
     buses=cabinetBuses(draft||{board:{},items:[],rails:[]});
-    if(view.filter&&!busKey()&&!wires().some(wire=>filterOf(wire.signal)===view.filter))view.filter="";
+    if(view.filter&&!busKey()&&!(view.filter===w.dryContact&&hasDry())&&!wires().some(wire=>filterOf(wire.signal)===view.filter))view.filter="";
     if(!canEdit&&tab==="catalog")tab="list";
     if(!draft?.items.length&&tab==="list"&&canEdit)tab="catalog";
     const kinds=cabBox("tabs");
@@ -439,10 +441,10 @@ function mountCabinets(host,api){
         renderTools();draw();inspector();
       });
     }
-    if(wires().some(wire=>wire.signal==="A"||wire.type===cabTwistedWire))cabCheck(tools,w.pairs,view.pairs,value=>{
+    if(wires().some(wire=>wire.signal==="A"||wire.type===cabTwistedWire||cabDryTwists(draft,wire)))cabCheck(tools,w.pairs,view.pairs,value=>{
       view.pairs=value;view.wires=true;view.filter="";renderTools();draw();inspector();
     });
-    if(wires().length)tools.append(cabSelect("filter",w.signal,[["",w.viewAll],...[...new Set(wires().map(r=>filterOf(r.signal)))].sort().map(v=>[v,v]),...[...buses.keys()].map(v=>[busLabel(v),busLabel(v)])],view.filter,v=>{
+    if(wires().length)tools.append(cabSelect("filter",w.signal,[["",w.viewAll],...(hasDry()?[[w.dryContact,w.dryContact]]:[]),...[...new Set(wires().map(r=>filterOf(r.signal)))].sort().map(v=>[v,v]),...[...buses.keys()].map(v=>[busLabel(v),busLabel(v)])],view.filter,v=>{
       view.filter=v;view.wires=true;select(null);
     }));
     tools.append(cabBox("zoom",cabButton("−",()=>nav.zoomBy(1/1.24),"",w.smaller),cabButton("+",()=>nav.zoomBy(1.24),"",w.larger),
@@ -602,7 +604,8 @@ function mountCabinets(host,api){
     if(view.unit)select(view.unit,-1,true);
   }
   function wireButton(wire,i){
-    const start=wire.combTap?w.comb:wire.from?titleOf(wire.from):wire.start,end=wire.to?titleOf(wire.to):wire.end;
+    const parked=wire.cableId&&/^IN\d+$/.test(wire.signal)&&cabParkedCore(project.routingLines?.find(l=>l.id===wire.lineId),wire.signal);
+    const start=wire.combTap?w.comb:wire.from?titleOf(wire.from):wire.start,end=wire.to?titleOf(wire.to):parked?w.parkedCore:wire.end;
     const row=cabButton("",event=>pickWire(event,i,true),"cab-row"+(i===view.wire||view.indices.includes(i)?" is-on":""),wire.label||wire.signal);
     row.dataset.ref="w"+i;
     row.title=describeWire(wire);
@@ -610,6 +613,7 @@ function mountCabinets(host,api){
     mark.style.borderLeft="5px solid "+cabinetColor(wire.signal);
     const pin=view.unit&&scene?.connections.assignments.get(wire);
     const local=pin&&(wire.from===view.unit?pin.from:pin.to)?.key;
+    if(wire.core&&cabDryTwists(draft,wire))mark.textContent=wire.core+" · "+wire.signal;
     row.append(mark,uiEl("span",{text:(wire.comb?wire.comb+" · ":"")+(local?local+" → "+(wire.from===view.unit?end:start):start+" → "+end)}));
     return row;
   }
@@ -631,6 +635,12 @@ function mountCabinets(host,api){
       if(editable)actions.append(cabButton(w.common,()=>groupDialog(),"ui-btn--primary"),cabButton(w.deleteWire,()=>removeWire(),"ui-btn--danger"));
       right.append(actions);
       if(view.bundle){
+        const info=cabinetCableData(project,wire);
+        if(info.cable){
+          right.append(cabHeading(info.cable.label),cabButton(w.findCable,()=>goCable(info.cable)));
+        }
+        cabFact(right,w.type,info.type);
+        cabFact(right,w.section,info.section);
         right.append(cabParagraph(w.moveEnd));
         if(editable&&wire.bends)right.append(cabButton(w.autoPath,resetPath));
       }
@@ -651,6 +661,10 @@ function mountCabinets(host,api){
       right.append(cabHeading(view.pin),cabButton(item.title,()=>select(item.unitId),"cab-row"));
       if(links.length)for(const i of links)right.append(wireButton(wires()[i],i));
       else right.append(cabParagraph(w.noPinLinks));
+      if(editable)right.append(cabButton(w.pinOut,()=>{
+        const start=scene.contacts.find(p=>p.unitId===item.unitId&&p.pin.key===view.pin);
+        if(start)wireDialog(-1,cabinetOutlet(draft,start,design().outEdge||"bottom",null,scene.connections).manual);
+      }));
       right.append(cabParagraph(w.pinDrag));
     }else if(item)deviceCard(item);
     else if(wire)wireCard(wire);
@@ -682,6 +696,8 @@ function mountCabinets(host,api){
     }
     cabFact(right,w.equipmentCount,draft.items.length);
     cabFact(right,w.related,wires().length);
+    const entries=[...new Set(cabinetEdges(d,scene.width).values())];
+    if(entries.length)cabFact(right,w.entryCount,[true,false].map(top=>w.edges[top?"top":"bottom"]+" "+entries.filter(e=>e.top===top).length).join(" · "));
     const combs=cabinetCombs(draft);
     const runs=combs.runs.filter(r=>r.kind);
     if(runs.length)cabFact(right,w.combs,runs.length);
@@ -985,7 +1001,8 @@ function mountCabinets(host,api){
     if(bundle){
       const data=bundle[0].signal==="A";
       right.append(cabHeading(data?"Modbus RTU · RS-485":w.purchaseData));
-      cabFact(right,w.sheath,bundle.length===4?"A/B + "+bundle[2].signal+"/GND":data?"A/B":bundle[0].signal+"/GND");
+      const dry=cabDryTwists(draft,wire);
+      cabFact(right,w.sheath,dry?w.pairs+" × "+dry.length+" · "+bundle.map(c=>c.signal).join("/"):bundle.length===4?"A/B + "+bundle[2].signal+"/GND":data?"A/B":bundle[0].signal+"/GND");
       for(const other of bundle)if(wire!==other)right.append(wireButton(other,wires().indexOf(other)));
       if(data)right.append(cabParagraph(w.busCaution));
     }
@@ -1005,11 +1022,11 @@ function mountCabinets(host,api){
     if(wire.sectionNote)right.append(cabParagraph(wire.sectionNote,"cab-warn"));
     cabFact(right,w.signal,wire.signal);
     cabFact(right,w.routing,wire.bends?w.manualPath:w.routes[wire.route||design().route]);
-    cabFact(right,w.status,cable?.status==="reserve"?w.reservePath:wire.auto?w.auto:w.manual);
+    cabFact(right,w.status,cable&&cabParkedCore(line,wire.signal)?w.parkedCore:cable?.status==="reserve"?w.reservePath:wire.auto?w.auto:w.manual);
     if(editable)right.append(cabButton(w.deleteWire,()=>removeWire(),"ui-btn--danger"));
     if(cable){
       right.append(cabParagraph(w.wireChanged),cabHeading(w.fromProject),cabParagraph(nodes.map(n=>n?.label||w.missing).join(" → ")));
-      cabFact(right,w.cableCores,cores.map(c=>[c.label,c.function,c.sectionMm2&&c.sectionMm2+" "+w.mm2].filter(Boolean).join(" ")).join(" · "));
+      cabFact(right,w.cableCores,cores.map(c=>[c.label,c.color,c.function,c.sectionMm2&&c.sectionMm2+" "+w.mm2].filter(Boolean).join(" ")).join(" · "));
       if(cable.review?.note)right.append(cabParagraph(cable.review.note));
       for(const [i,w2] of wires().entries())if(i!==index&&!bundle?.includes(w2)&&w2.cableId===wire.cableId)right.append(wireButton(w2,i));
     }
@@ -1182,12 +1199,19 @@ function mountCabinets(host,api){
   }
   function previewLead(event,p){
     const start=drag.pin,target=scene.contact(p,true);
-    const plan=target?cabinetLink(draft,start,target,event.shiftKey,scene.connections):null;
+    const sleeve=document.elementFromPoint(event.clientX,event.clientY)?.closest("[data-sleeve]");
+    const peer=scene.svg.contains(sleeve)?wires()[Number(sleeve.dataset.wire)]:null;
+    const edge=!target&&p.x>=0&&p.x<=scene.width&&(
+      peer?(p.y<scene.caseHeight/2?"top":"bottom"):p.y<=45&&p.y>=-182?"top":
+      p.y>=scene.caseHeight-45&&p.y<=scene.caseHeight+182?"bottom":null);
+    const plan=target?cabinetLink(draft,start,target,event.shiftKey,scene.connections):
+      edge?cabinetOutlet(draft,start,edge,peer,scene.connections):null;
     drag.face?.remove();
-    drag.face=scene.lead(start,target||p,plan);
+    const at=edge?{x:p.x,y:edge==="top"?18:scene.caseHeight-18}:p;
+    drag.face=scene.lead(start,target||at,plan);
     const describe=t=>titleOf(t.unitId)+" "+t.pin.key;
     const hint=!plan?w.pinDrag:plan.error?plan.error==="incompatible"?w.pinBlocked:w[plan.error]:
-      plan.manual?w.pinTarget:plan.extra.map(wire=>wire.signal).join(" / ")+" · "+plan.extra[0].type;
+      edge?(peer?.cableId?"К-"+peer.cableId:w.pinOut)+" · "+w.edges[edge]:plan.manual?w.pinTarget:plan.extra.map(wire=>wire.signal).join(" / ")+" · "+plan.extra[0].type;
     drag.ghost.textContent=describe(start)+(target?" → "+describe(target):"")+" · "+hint;
     positionGhost(event,!!plan?.error);
     return plan;

@@ -23,7 +23,7 @@ import { volumeGlLoad, volumeGlMake } from "../volumeGl.js";
 import { routingWorkspaceChecks } from "../projectChecks.js";
 import { measureAdd, measureAim, measureEnds, measureDrop, measureKeyOf, measureDrawingLines } from "../measure.js";
 import { buildRoutingInput, planRouting } from "../routing/planner.js";
-import { routingCableContacts, routingConnectionsButton, routingConnectionsPicker, routingBusDialog, routingBusCableDialog } from "./routingConnections.js";
+import { routingTwistCard, routingCableContacts, routingConnectionsButton, routingConnectionsPicker, routingBusDialog, routingBusCableDialog } from "./routingConnections.js";
 import { PANEL_IDS, registerPanel, appAllows, panelHidden, setPanelHidden, setScreen } from "../app.js";
 import { createRoutingLine, setRoutingLedFeeds, applyRoutingPatch, applyRoutingProposal, routingInputStamp, findScheme, schemesInOrder, labelOf, findType, styleOf, markSizes, markPlace, effectiveMarkPlace,effectiveMarkGeometry, planFractionToMm, drawingBoundsMm, schemeAnchorOriginMm, setSchemeAnchor, setSchemeWallHeight, schemeAnchorOf, wallHeightOf, nextIds, wallCornerTargets } from "../model.js";
 import { ROUTING_SYSTEMS, routingIssue } from "../routing/model.js";
@@ -1068,6 +1068,8 @@ function mountRouting(host, api) {
     right.append(uiEl("h3", { text: cable.label }), uiEl("p", { text: (cable.fromLabel || words.missing) + " → " + (cable.toLabel || words.missing) }), uiEl("p", { text: pathLengthMm === null ? words.missing : text("routing.length", { value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(pathLengthMm / 1000) }) }), uiEl("p", { text: words[cable.status] }));
     if (systemsLabel) right.append(uiEl("p", { attrs: { "data-routing-cable-systems": cable.id }, text: text("routing.systemLine", { systems: systemsLabel }) }));
     if (routeEditCableId && routeEditCableId !== cable.id) routeEditCableId = null;
+    const twists=routingTwistCard(cable,data.lines);
+    if(twists)right.append(twists);
     showCablePlacement(cable);
     if (display === "plan" && routeEditCableId === cable.id && appAllows("editRouting", getState())) {
       showRouteEditor(getState().project.routingCables.find(c => c.id === cable.id));

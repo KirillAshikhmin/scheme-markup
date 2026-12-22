@@ -1,3 +1,4 @@
+import {cabDryTwists} from "./twistedPairs.js";
 import {strings} from "./strings.js";
 import {cabinetCombs} from "./cabinetCombs.js";
 import {cabinetPinTemplate,cabinetPinRows,cabinetPorts,cabinetPinChoices} from "./cabinetPins.js";
@@ -62,14 +63,29 @@ export function cabinetPairs(draft,connections=cabinetConnections(draft)){
     if(channel)return Number(channel[1]);
     return connections.data.get(id).ports.filter(p=>p.side===pin.side&&p.name===pin.name&&p.index<=pin.index).length;
   }
-  const design=draft.board.design;
+  const design=draft.board.design,contacts=new Map();
   for(const w of design?.wires||[]){
+    const pairs=cabDryTwists(draft,w);
+    if(pairs){
+      const pins=connections.assignments.get(w);
+      if(w.from&&!pins.from||w.to&&!pins.to)continue;
+      const key=JSON.stringify([w.cableId||[w.from,w.to,w.lineId,w.type,w.section],!!w.from,!!w.to,w.edge,w.route||design.route,w.bends]);
+      if(!contacts.has(key))contacts.set(key,{pairs,wires:[]});
+      contacts.get(key).wires.push(w);
+      continue;
+    }
     if(!["A","B","DC","+24V","+12V","GND"].includes(w.signal))continue;
     const {from,to}=connections.assignments.get(w);
     if(w.from&&!from||w.to&&!to||(!w.from||!w.to)&&!w.cableId)continue;
     const key=JSON.stringify([w.from,w.to,w.cableId,w.route||design.route,from?.side,to?.side,bank(w.from,from),bank(w.to,to)]);
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(w);
+  }
+  for(const {pairs,wires} of contacts.values()){
+    const order=pairs.flat().map(p=>p.core);
+    if(wires.length<2||new Set(wires.map(w=>w.core)).size!==wires.length||wires.some(w=>!order.includes(w.core)))continue;
+    wires.sort((a,b)=>order.indexOf(a.core)-order.indexOf(b.core));
+    for(const wire of wires)bundles.set(wire,wires);
   }
   for(const wires of groups.values()){
     const single=signals=>{

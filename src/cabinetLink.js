@@ -105,3 +105,32 @@ export function cabinetLink(draft,start,end,single=false,connections=cabinetConn
   }
   return extra.length?{extra}:{error:"duplicated"};
 }
+
+// A boundary drag seeds the same editable connection as the dialog. A
+// cabinet-only lead has no journal cable until a real cable is selected.
+export function cabinetOutlet(draft,start,edge,target,connections=cabinetConnections(draft)){
+  const entry=connections.data.get(start.unitId);
+  const pin=entry?.ports.find(p=>p.key===start.pin.key);
+  if(!pin||target?.from&&target.to||!["top","bottom"].includes(edge))return {error:"invalid"};
+  const name=cabContact(entry,pin).signal;
+  const signal=name==="L"?draft.board.design.phases===1?"L1":"":name;
+  const incoming=target&&!target.from;
+  const wire=incoming?
+    {from:null,to:start.unitId,toPin:pin.key,start:target.start,end:pin.name}:
+    {from:start.unitId,to:null,fromPin:pin.key,start:pin.name,end:target?.end||""};
+  const manual={...wire,edge,signal,auto:false};
+  if(target?.cableId)manual.cableId=target.cableId;
+  else if(signal)manual.type=signal==="LAN"?strings.cabinet.patchCord:
+    ["A","B"].includes(signal)?cabTwistedWire:["COM","IN"].includes(signal)?strings.cabinet.wireTypes[9]:
+    draft.board.design.kind==="power"?strings.cabinet.wireTypes[0]:"";
+  return {manual};
+}
+
+export function cabinetAvailableCores(cable,wires,index=-1){
+  if(!cable)return [];
+  const used=new Set(wires.filter((w,i)=>w.cableId===cable.id&&i!==index).map(w=>w.core));
+  const cores=cable.profileSnapshot?.data?.cores||[];
+  const mapped=cable.roles.flatMap(role=>role.coreMap.map(m=>({core:m.core,lineId:role.lineId,signal:m.function})));
+  return (cores.length?cores.map(c=>({core:c.label,color:c.color,...mapped.find(m=>m.core===c.label)})):mapped)
+    .filter(c=>c.core&&!used.has(c.core));
+}

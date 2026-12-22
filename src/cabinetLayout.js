@@ -86,9 +86,11 @@ export function cabinetCTTrace({clip,b,port,w,route,width}){
 // Give each jacket an exit ordered by the opposite end of the run.
 export function cabBusExits(pairs,assignments,slots){
   const pins=new Map(),offsets=new Map();
+  let lane=0,jumper=0;
   for(const group of new Set(pairs.values())){
     const w=group[0],ends=assignments.get(w);
     const offset={from:0,to:0};
+    if(/^(COM|IN\d*)$/.test(w.signal))offset.lane=w.cableId?lane++:jumper++;
     offsets.set(w,offset);
     for(const key of ["from","to"]){
       const pin=ends[key],opposite=key==="from"?"to":"from";
@@ -106,25 +108,31 @@ export function cabBusExits(pairs,assignments,slots){
   return offsets;
 }
 export function cabBusPath(group,{assignments,slots,edgeX,index,width,height,route,exits,top=!group[0].from,rows=Infinity}){
-  const first=group[0],ends=assignments.get(first),twin=group.length===4;
+  const first=group[0],wide=group.length>=4;
+  const lane=exits.get(first).lane;
   const edge=top?23:height-32;
   const lead=key=>{
-    const slot=slots.get(first[key]),side=slot?ends[key].side:top?1:0;
+    const slot=slots.get(first[key]);
+    // A contact cable may fan out across multiple modules and both faces.
+    const bottom=group.filter(w=>assignments.get(w)[key]?.side).length;
+    const side=slot?Number(bottom*2>group.length):top?1:0;
     const sign=side?1:-1;
     const pins=group.map((wire,i)=>{
-      const pin=assignments.get(wire)[key];
-      return slot?[slot.x+pin.x*slot.w,slot.y+cabPinY(slot,pin)]:[edgeX+(i-(group.length-1)/2)*5,edge];
+      const pin=assignments.get(wire)[key],part=slots.get(wire[key]);
+      return part?[part.x+pin.x*part.w,part.y+cabPinY(part,pin)]:[edgeX+(i-(group.length-1)/2)*Math.min(5,24/group.length),edge];
     });
     const center=pins.reduce((sum,p)=>sum+p[0],0)/pins.length+exits.get(first)[key];
     const y=slot?slot.y+(side?slot.h:0):edge;
-    const base=slot?31:21;
+    const base=slot?31:lane!=null?0:21;
     const joint=[center,y+sign*base];
-    const bend=[center,y+sign*(base+(twin?18:8))];
+    const gap=lane==null?base+(wide?18:8):slot?37+(lane%4)*11:13+(lane%5)*12;
+    const bend=[center,y+sign*gap];
     return {pins,sign,center,y,joint,bend,gap:slot?slot.row+side:top?0:rows};
   };
   const a=lead("from"),b=lead("to");
   const left=route==="left"||route==="duct"&&a.center+b.center<width;
-  const guide=left?41+index%5*7:width-41-index%5*7;
+  const side=lane==null?41+index%5*7:17+(lane%6)*13;
+  const guide=left?side:width-side;
   const level=Math.abs(a.bend[1]-b.bend[1])<8||a.gap===b.gap;
   const pts=route==="direct"?[a.joint,b.joint]:level&&route==="duct"?
     [a.joint,a.bend,[b.center,a.bend[1]],b.joint]:

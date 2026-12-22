@@ -1,3 +1,4 @@
+import {cabinetAvailableCores} from "../cabinetLink.js";
 import {strings} from "../strings.js";
 import {uiEl,uiButton,uiField,uiModal} from "./ui.js";
 import {equipmentUiInput,equipmentUiSelect} from "./equipmentForm.js";
@@ -241,14 +242,14 @@ export function cabWireDialog(project,source,unit,index,commit,seed){
       control.addEventListener("change",()=>set(""));
       return choice;
     }
-    const from=cabField(form,w.source,"from",existing?.from??unit??"",choices);
+    const from=cabField(form,w.source,"from",existing?existing.from||"":unit||"",choices);
     const fromPin=pinSelect(from,"fromPin");
-    const start=cabField(form,w.address,"start",existing?.start);
+    const start=cabField(form,seed?.edge&&!seed.from?w.pinSource:w.address,"start",existing?.start);
     const to=cabField(form,w.target,"to",existing?.to||"",choices);
     const toPin=pinSelect(to,"toPin");
-    const end=cabField(form,w.address,"end",existing?.end);
+    const end=cabField(form,seed?.edge&&seed.from?w.pinTo:w.address,"end",existing?.end);
     const signals=[...new Set([...cabinetSignals,existing?.signal].filter(Boolean))];
-    const signal=cabField(form,w.signal,"signal",seed?"":existing?.signal||(draft.board.design.kind==="low"?"A":"L1"),{list:"cab-signals",required:""});
+    const signal=cabField(form,w.signal,"signal",seed?seed.signal||"":existing?.signal||(draft.board.design.kind==="low"?"A":"L1"),{list:"cab-signals",required:""});
     if(seed)signal.placeholder=w.pinTarget;
     form.append(uiEl("datalist",{attrs:{id:"cab-signals"}},signals.filter(s=>!/^L[123]$/.test(s)||Number(s[1])<=draft.board.design.phases).map(value=>uiEl("option",{value}))));
     const route=cabField(form,w.routing,"route",existing?.route||"",[["",w.routesDefault],...Object.entries(w.routes)]);
@@ -258,9 +259,49 @@ export function cabWireDialog(project,source,unit,index,commit,seed){
     showEdge();
     const type=cabField(form,w.type,"type",existing?.type,{list:"cab-wire-types"});
     form.append(uiEl("datalist",{attrs:{id:"cab-wire-types"}},w.wireTypes.map(value=>uiEl("option",{value}))));
-    const section=cabField(form,w.section,"section",existing?.section,{type:"number",step:"any",min:"0.001"});
+    const section=cabField(form,w.section,"section",existing?.section?.replace(",", "."),{type:"number",step:"any",min:"0.001"});
     const label=cabField(form,w.label,"label",existing?.label);
     const cable=cabField(form,w.cable,"cable",existing?.cableId||"",[["",w.none],...(project.routingCables||[]).filter(c=>!routingPathOnly(c)||c.id===existing?.cableId).map(c=>[c.id,c.label||c.id])]);
+    const core=cabField(form,w.freeCore,"core","",[]);
+    let available=[];
+    let needsCore=false;
+    const refresh=event=>{
+      const c=project.routingCables?.find(c=>c.id===cable.value);
+      const previous=event?.target===signal?core.value:"";
+      available=cabinetAvailableCores(c,wires,index);
+      needsCore=!!(c&&(!from.value||!to.value)&&signal.value!=="LAN"&&
+        (c.profileSnapshot?.data?.cores?.length||c.roles.some(r=>r.coreMap.some(m=>m.core))));
+      core.closest("label").hidden=!needsCore;
+      core.replaceChildren(uiEl("option",{value:"",text:available.length?w.chooseCore:w.noCores}),
+        ...available.map(a=>uiEl("option",{value:a.core,text:[a.core,a.color,a.signal,project.routingLines?.find(l=>l.id===a.lineId)?.label].filter(Boolean).join(" · ")})));
+      const match=available.filter(a=>a.signal===signal.value||a.signal==="L"&&/^L[123]$/.test(signal.value)||signal.value==="IN"&&/^IN\d+$/.test(a.signal));
+      core.value=previous||(c&&existing?.cableId===c.id&&existing.core)||(match.length===1?match[0].core:"");
+      if(signal.value==="IN"&&match.length===1&&core.value===match[0].core&&/^IN\d+$/.test(match[0].signal))signal.value=match[0].signal;
+      if(seed?.edge&&event?.target===cable&&!c){
+        if(!to.value)end.value="";
+        if(!from.value)start.value="";
+        type.value=seed.type||"";
+      }
+      if(c&&seed?.edge&&(!event||event.target===cable)){
+        const peer=wires.find(o=>o.cableId===c.id&&(!o.from||!o.to));
+        if(!to.value)end.value=peer?.end||c.label;
+        if(!from.value)start.value=peer?.start||c.label;
+        edge.value=peer?.edge||(peer?(peer.from?draft.board.design.outEdge||"bottom":draft.board.design.inEdge||"top"):seed.edge);
+        type.value=section.value="";
+      }
+    };
+    for(const field of [cable,from,to,signal])field.addEventListener("change",refresh);
+    core.addEventListener("change",()=>{
+      const s=available.find(a=>a.core===core.value)?.signal;
+      if(s&&(!signal.value||signal.value==="IN"&&/^IN\d+$/.test(s)))signal.value=s;
+    });
+    refresh();
+    if(seed?.edge){
+      const destination=seed.from?end:start;
+      destination.placeholder=seed.from?w.pinTo:w.pinSource;
+      form.prepend(destination.closest("label"),signal.closest("label"),cable.closest("label"),core.closest("label"));
+      cable.options[0].textContent=w.newOutlet;
+    }
     form.append(uiEl("p",{text:w.linkHint}));
     return ()=>{
       signal.value=signal.value.trim();
@@ -268,7 +309,12 @@ export function cabWireDialog(project,source,unit,index,commit,seed){
       const canonical=signals.find(s=>s.toLowerCase()===signal.value.toLowerCase());
       if(canonical)signal.value=canonical;
       const cableId=cable.value||null;
-      const lineId=existing&&cableId===(existing.cableId||null)?existing.lineId??null:project.routingCables?.find(c=>c.id===cableId)?.roles?.[0]?.lineId||null;
+      const picked=needsCore&&available.find(a=>a.core===core.value);
+      const retained=index>=0&&existing.cableId===cableId&&!existing.core;
+      if(needsCore&&!picked&&!retained)return available.length?w.chooseCore:w.noCores;
+      const mapped=picked?.signal;
+      if(seed?.edge&&mapped&&mapped!==signal.value&&!(mapped==="L"&&/^L[123]$/.test(signal.value)))return w.coreConflict;
+      const lineId=picked?picked.lineId||null:existing&&cableId===(existing.cableId||null)?existing.lineId??null:project.routingCables?.find(c=>c.id===cableId)?.roles?.[0]?.lineId||null;
       const wire={from:from.value||null,to:to.value||null,start:start.value.trim()||(!from.value?"":signal.value),end:end.value.trim()||(!to.value?"":signal.value),signal:signal.value,type:type.value,section:section.value,label:label.value,route:route.value,cableId,lineId,auto:false};
       if((!wire.from||!wire.to)&&edge.value)wire.edge=edge.value;
       if(existing?.clampId)wire.clampId=existing.clampId;
@@ -276,7 +322,18 @@ export function cabWireDialog(project,source,unit,index,commit,seed){
       if(existing?.sectionNote&&existing.from===wire.from&&existing.to===wire.to&&existing.signal===wire.signal&&existing.section===wire.section&&existing.type===wire.type)wire.sectionNote=existing.sectionNote;
       if(fromPin.value)wire.fromPin=fromPin.value;
       if(toPin.value)wire.toPin=toPin.value;
-      if(existing?.core&&existing.cableId===cableId)wire.core=existing.core;
+      if(picked){
+        wire.core=picked.core;
+        if(seed?.edge&&lineId){
+          const c=project.routingCables.find(c=>c.id===cableId);
+          const title=project.routingLines?.find(l=>l.id===lineId)?.label;
+          const peer=wires.find(o=>o.cableId===cableId&&(!o.from||!o.to));
+          const field=wire.from?"end":"start";
+          if(title&&!wire.label)wire.label=title;
+          if(c.roles.length>1&&title&&(wire[field]===peer?.[field]||wire[field]===c.label))wire[field]=c.label+" · "+title;
+        }
+      }
+      else if(existing?.core&&(existing.cableId||null)===cableId)wire.core=existing.core;
       if(existing?.comb&&cabinetCombs(draft).runs.some(r=>r.wires.includes(existing))){
         if(wire.to!==existing.to||wire.signal!==existing.signal||!wire.from||cableId)return w.combConflict;
         wire.comb=existing.comb;
