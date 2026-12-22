@@ -35,6 +35,13 @@ function cabinetBuildCatalog(){
   add("cross","terminal","cross",4,"X","L1 · L2 · L3 · N");
   add("neutral","terminal","neutral",3,"XN","N");
   add("earth","terminal","earth",3,"XPE","PE");
+  add("phaseBlock","terminal","phaseBlock",4,"X","L");
+  add("passNP","terminal","terminal",8,"XT","3 × N · 3 × PE",undefined,undefined,{barMm:144});
+  for(const signal of ["PE","N"])for(const count of [6,10,12,16,24]){
+    const barMm=count===24?168:count*8+10;
+    add("bar"+signal+count,"terminal",signal==="PE"?"earth":"neutral",Math.ceil(barMm/18),"X"+signal,signal,
+        undefined,cabLabels.models[signal==="PE"?"earth":"neutral"]+" · "+cabLabels.brass+" "+count,{barMm,count});
+  }
   add("terminal","terminal","terminal",1,"XT","1–2");
   add("divider","terminal","divider",1,"P","");
   add("distributor","terminal","terminal",4,"X",modbus);

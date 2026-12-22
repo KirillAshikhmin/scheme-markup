@@ -10,10 +10,13 @@ export function cabinetNew(kind,label,rows=4,width=24,phases=1,reserve=25){
   for(let i=0;i<rows;i++)cabinetAddRow(draft,width);
   return draft;
 }
+function cabinetBarMount(modules){
+  return {id:"~bars",busMount:true,label:cabWords.builtIn,modulePitchMm:18,usableLengthMm:modules*18,orientation:"horizontal",keepouts:[]};
+}
 export function cabinetBuiltInBars(draft){
   const modules=draft.rails.find(r=>r.capacityModules)?.capacityModules;
   if(!modules||modules<6||draft.rails.some(r=>r.busMount))return false;
-  const rail={id:"~bars",busMount:true,label:cabWords.builtIn,modulePitchMm:18,usableLengthMm:modules*18,orientation:"horizontal",keepouts:[]};
+  const rail=cabinetBarMount(modules);
   const spanMm=Math.min(72,Math.floor(rail.usableLengthMm*.39));
   for(const [code,positionMm] of [["earth",0],["neutral",rail.usableLengthMm-spanMm]]){
     const product=cabinetProduct(code);
@@ -36,7 +39,9 @@ export function cabinetRead(project,boardId){
     const unit=project.equipmentUnits?.find(u=>u.id===row.unitId);
     return {...row,device:row.device||{code:"blank",tag:"U"+row.unitId},title:unit?.label||row.label||row.unitId};
   });
-  return structuredClone({board,rails:rows("equipmentBoardRails"),items});
+  // New mount records are appended to the project even for header bars.
+  const rails=rows("equipmentBoardRails").sort((a,b)=>Number(!!b.busMount)-Number(!!a.busMount));
+  return structuredClone({board,rails,items});
 }
 export function cabinetSize(rail){
   return rail?.capacityModules??((rail?.usableLengthMm||0)/(rail?.modulePitchMm||18));
@@ -66,6 +71,8 @@ export function cabinetMove(draft,item,rail,x,group=false){
   const members=group&&item.device.group?[item,...draft.items.filter(r=>r!==item&&r.device.group===item.device.group)]:[item];
   let at=x;
   for(const member of members){
+    const origin=draft.rails.find(r=>r.id===member.railId);
+    if(origin&&!!origin.busMount!==!!rail.busMount)return false;
     if((member.spanMm!=null)!==(item.spanMm!=null)||!cabinetFits(draft,member,rail,at,members))return false;
     at+=cabinetPosition(member,rail).width;
   }
@@ -214,7 +221,21 @@ export function cabinetAdd(draft,code,options={}){
   const phase=product.multi?"3L":(["main","rcbo","breaker","rcd","contactor","monitor","master","psu"].includes(product.style)?"L1":"");
   const device={code,tag,phase,group:options.group||"",rating:options.rating||"",lineId:options.lineId||null,bus:product.rtu?"1":""};
   const item={unitId:options.unitId||"~"+(draft.items.length+1),title:options.title||product.label,device,spanModules:width,orientation:"horizontal"};
-  if(product.style==="clamp"){
+  if(product.barMm){
+    delete item.spanModules;
+    item.spanMm=product.barMm;
+    let mount=draft.rails.find(r=>r.busMount);
+    if(!mount){
+      mount=cabinetBarMount(draft.rails.find(r=>r.capacityModules)?.capacityModules||0);
+      if(mount.usableLengthMm<item.spanMm)return null;
+      draft.rails.unshift(mount);
+    }
+    for(let mm=0;mm+item.spanMm<=Math.min(mount.usableLengthMm,2160);mm++){
+      if(cabinetMove(draft,item,mount,mm/(mount.modulePitchMm||18)))break;
+    }
+    if(!item.railId)return null;
+    item.positionMm=Math.round(item.positionMm);
+  }else if(product.style==="clamp"){
     delete item.spanModules;
     item.railId=null;
   }else if(product.external&&!options.unitId){
@@ -284,7 +305,11 @@ export function cabinetWireIssue(draft,wire,skip=-1){
     if(style==="clamp"&&(wire.signal!=="CT"||id!==wire.from||!["S1","S2"].includes(wire.start)))return "incompatible";
     const physical=wire[field]&&item?cabinetPorts(item,draft.rails.find(r=>r.id===item.railId)?.busMount).find(p=>p.key===wire[field]):null;
     if(wire[field]&&!physical)return "incompatible";
-    const port=(physical?.name||pin||"").trim().toUpperCase().replace(/^\d+:/,"");
+    if(physical&&draft.rails.some(r=>r.id===item.railId&&r.busMount)&&draft.board.design.wires.some((w,i)=>skip!==i&&
+      (w.from===id&&w.fromPin===physical.key||w.to===id&&w.toPin===physical.key)))return "incompatible";
+    const port=(physical?.name||pin||"").trim().toUpperCase().replace(/^\d+[:.]/,"");
+    if(item?.device.code==="passNP"&&!["PE","N"].includes(wire.signal))return "incompatible";
+    if(style==="phaseBlock"&&wire.signal!=="L1")return "incompatible";
     if(physical&&phase&&/^L[123]$/.test(port)&&port!==wire.signal)return "incompatible";
     if(phase&&item?.device.phase&&item.device.phase!=="3L"&&item.device.phase!==wire.signal&&
       ["breaker","rcbo","rcd","contactor","psu"].includes(style))return "incompatible";

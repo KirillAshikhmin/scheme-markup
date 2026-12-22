@@ -31,7 +31,7 @@ function cabinetSupply(draft,link){
   const neutral=first("neutral")||bars,earth=first("earth")||bars;
   const phases=cabinetPhases(design);
   const inputs=[...phases,"N"];
-  const supply=bars||first("cross");
+  const supply=bars||first("cross")||(design.phases===1&&first("phaseBlock"));
   const feeder={};
   if(main){
     for(const signal of inputs){
@@ -135,9 +135,10 @@ function cabinetProjectWires(project,draft,link,busEnds){
   const nodes=new Map((project.routingNodes||[]).map(n=>[n.id,n]));
   const lines=new Map((project.routingLines||[]).map(l=>[l.id,l]));
   const enclosure=board.enclosureUnitId;
-  const assigned=new Map(items.filter(i=>i.device.lineId&&i.device.code!=="terminal").map(i=>[i.device.lineId,i]));
+  const through=i=>["terminal","passNP"].includes(i.device.code);
+  const assigned=new Map(items.filter(i=>i.device.lineId&&!through(i)).map(i=>[i.device.lineId,i]));
   const terminals=new Map();
-  for(const item of items.filter(i=>i.device.code==="terminal")){
+  for(const item of items.filter(through)){
     for(const id of [item.device.lineId,...(item.device.extraLineIds||[])])if(id)terminals.set(id,item);
   }
   for(const cable of project.routingCables||[]){
@@ -294,6 +295,14 @@ export function cabinetGenerate(project,draft){
   // A new route can keep the specification of an unchanged internal lead.
   for(const w of design.wires){
     if(w.auto&&edges.has(w.cableId))w.edge=edges.get(w.cableId);
+    // Keep an existing PE landing on its own bar when rebuilding the journal.
+    if(w.auto&&w.cableId&&w.signal==="PE"&&w.from&&design.kind==="power"){
+      const prev=old.find(c=>c.auto&&c.cableId===w.cableId&&c.core===w.core&&c.signal==="PE");
+      if(prev&&draft.items.some(i=>i.unitId===prev.from&&cabinetStyle(i)==="earth")){
+        w.from=prev.from;
+        if(prev.fromPin)w.fromPin=prev.fromPin;
+      }
+    }
     if(!w.auto||w.cableId||!w.from||!w.to)continue;
     const prior=old.find(c=>c.auto&&!c.cableId&&["from","to","signal","start","end","lineId","fromPin","toPin"].every(k=>c[k]===w[k]));
     if(prior)for(const k of ["section","type","sectionNote"])if(prior[k])w[k]=prior[k];
@@ -327,9 +336,10 @@ export function cabinetPreview(project,source,options){
   };
   if(options.arrange&&!cabinetArrange(draft))return {error:cabWireWords.noRoom};
   if(options.base){
-    for(const code of power?["main","busbar"]:["sprut","psu"]){
-      const style=cabinetProduct(code).style;
-      if(![...items,...draft.items.map(i=>i.device.code)].some(c=>cabinetProduct(c).style===style)&&!add(code))return {error:cabWireWords.noRoom};
+    const styles=new Set([...items,...draft.items.map(i=>i.device.code)].map(c=>cabinetProduct(c).style));
+    const separate=design.phases===1&&(styles.has("phaseBlock")||styles.has("neutral")&&styles.has("earth"));
+    for(const code of power?["main",separate&&!styles.has("busbar")?"phaseBlock":"busbar"]:["sprut","psu"]){
+      if(!styles.has(cabinetProduct(code).style)&&!add(code))return {error:cabWireWords.noRoom};
     }
   }
   for(const [index,code] of items.entries()){

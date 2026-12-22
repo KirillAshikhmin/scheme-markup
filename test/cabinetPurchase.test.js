@@ -160,3 +160,14 @@ test("Итого по сечению и всем проводам складыв
     assert.equal(total.base,lines.reduce((n,r)=>n+Math.round(r.base*1000),0)/1000);
   }
 });
+
+test("Колодки по числу зажимов, перемычка PE с конкретными номерами в раскрое",()=>{
+ const d=cabinetNew("power","Щ",1,24);
+ const a=cabinetAdd(d,"barPE24"),b=cabinetAdd(d,"barPE24");
+ cabinetAdd(d,"barN10");
+ d.board.design.wires.push({from:a.unitId,to:b.unitId,fromPin:"↓24 PE",toPin:"↓1 PE",signal:"PE",type:"ПуГВ",section:"10"});
+ const report=cabinetPurchase(project(d),["1"]);
+ assert.deepEqual(report.rows.filter(r=>r.kind==="blocks").map(r=>r.buy),[2,1]);
+ assert.equal(report.cuts.length,1);
+ assert.ok(report.cuts[0][2].includes("↓24 PE")&&report.cuts[0][3].includes("↓1 PE"));
+});

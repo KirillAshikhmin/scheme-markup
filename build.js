@@ -662,8 +662,9 @@ export function pageStringsSource(dictionary = strings) {
   const counts = new Map();
   for (const [word] of json.matchAll(pattern)) counts.set(word, (counts.get(word) || 0) + 1);
   const gain = word => (counts.get(word) - 1) * (word.length - 1);
-  const words = [...counts.keys()].filter(w => counts.get(w) >= 3)
-    .sort((a, b) => gain(b) - gain(a)).slice(0, 0x1900);
+  // Лексикографический порядок сближает общие префиксы в сжатом словаре.
+  const words = [...counts.keys()].filter(w => counts.get(w) >= 2)
+    .sort((a, b) => gain(b) - gain(a)).slice(0, 0x1900).sort();
   const codes = new Map(words.map((w, i) => [w, String.fromCharCode(0xe000 + i)]));
   const data = json.replace(pattern, w => codes.get(w) || w)
     .replaceAll("\\", "\\\\").replaceAll("'", "\\'").replaceAll("<", "\\x3c")

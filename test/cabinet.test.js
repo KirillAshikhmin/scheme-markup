@@ -397,3 +397,74 @@ test("Верхние выходы, нижний ввод и одна общая 
  assert.equal(path.b.y,ctx.height-32);
  assert.ok(path.b.joint[1]<path.b.y);
 });
+
+test("Латунные шины над первой DIN после повторного открытия, зажимы и резерв",async()=>{
+ const p=createProject("Test"),initial=applyCabinetDesign(p,cabinetNew("power","Щ",2,24));
+ const d=cabinetRead(initial.project,initial.boardId);
+ const main=cabinetAdd(d,"main"),x=cabinetAdd(d,"phaseBlock");
+ const a=cabinetAdd(d,"barPE24"),b=cabinetAdd(d,"barPE24"),n=cabinetAdd(d,"barN10");
+ const rcbo=cabinetAdd(d,"rcbo");
+ assert.equal(cabinetAdd(d,"barN6"),null);
+ assert.equal(cabinetSummary(d).used,8);
+ assert.equal(cabinetPorts(a,true).length,24);
+ assert.equal(cabinetPorts(n,true).length,10);
+ assert.ok(!cabinetMove(d,a,d.rails[1],0));
+ cabinetGenerate({},d);
+ const ws=d.board.design.wires;
+ assert.ok(ws.some(w=>w.from===main.unitId&&w.to===n.unitId&&w.signal==="N"));
+ assert.ok(ws.some(w=>w.from===x.unitId&&w.to===rcbo.unitId&&w.signal==="L1"));
+ assert.ok(ws.some(w=>w.from===n.unitId&&w.to===rcbo.unitId&&w.signal==="N"));
+ assert.ok(ws.some(w=>w.signal==="N"&&w.from===rcbo.unitId&&!w.to));
+ const jumper={from:a.unitId,to:b.unitId,start:"PE",end:"PE",signal:"PE",fromPin:"↓1 PE",toPin:"↓1 PE"};
+ ws.push(jumper);
+ const {assignments,uses}=cabinetConnections(d);
+ assert.ok(ws.filter(w=>w.signal==="PE"&&w!==jumper).every(w=>(assignments.get(w).from||assignments.get(w).to).index>0));
+ assert.ok([...uses.values()].every(count=>count===1));
+ assert.equal(cabinetWireIssue(d,{...jumper,to:null,end:"out",toPin:null}),"incompatible");
+ assert.equal(cabinetWireIssue(d,{...jumper,signal:"N"}),"incompatible");
+ const result=applyCabinetDesign(initial.project,d);
+ assert.ok(result.changed);
+ const read=cabinetRead((await unpackProject(await packProject(result.project,new Map()))).project,initial.boardId);
+ assert.ok(read.rails[0].busMount);
+ assert.equal(cabinetSummary(read).used,8);
+ assert.ok([...cabinetConnections(read).uses.values()].every(count=>count===1));
+});
+test("Отдельные шины PE и N не дублируются в однофазной базе",()=>{
+ const d=cabinetNew("power","A",2,24);
+ const {draft}=cabinetPreview({},d,{base:true,description:"barN10, barPE24, 2 дифавтомата",wires:true});
+ assert.ok(!draft.items.some(i=>i.device.code==="busbar"));
+ assert.ok(draft.items.some(i=>i.device.code==="phaseBlock"));
+ const {assignments}=cabinetConnections(draft);
+ assert.ok([...assignments.values()].every(row=>!Object.values(row).includes(null)));
+});
+test("Переполнение колодки оставляет явный неподключённый вывод, не делит зажим",()=>{
+ const d=cabinetNew("power","A",1,12),id=cabinetAdd(d,"barPE6").unitId;
+ const wires=d.board.design.wires;
+ for(let i=0;i<7;i++)wires.push({from:id,to:null,start:"PE",end:"OUT"+i,signal:"PE"});
+ const {uses,assignments}=cabinetConnections(d);
+ assert.equal(uses.size,6);
+ assert.equal(assignments.get(wires[6]).from,null);
+});
+test("Проходные секции приводов, вход и выход попарно без общей нейтрали",()=>{
+ const d=cabinetNew("low","A",1,24);
+ const relay=cabinetAdd(d,"WB-MR3LV/S"),xt=cabinetAdd(d,"passNP",{lineId:"1"});
+ const p={routingNodes:[],routingCables:[],routingLines:[{id:"1",system:"power",label:"Q"}]};
+ for(let i=1;i<=3;i++){
+   const nodeId=String(i);
+   p.routingNodes.push({id:nodeId,label:"Реле "+i+" в щите",data:{equipmentUnitId:relay.unitId}});
+   for(const to of [true,false]){
+     const a={nodeId},b={nodeId:"99"};
+     p.routingCables.push({id:String(p.routingCables.length+1),from:to?b:a,to:to?a:b,roles:[{lineId:"1",coreMap:["N","PE"].map(signal=>({function:signal}))}]});
+   }
+ }
+ cabinetGenerate(p,d);
+ const {assignments,uses}=cabinetConnections(d);
+ assert.equal(uses.size,12);
+ for(const [w,pins] of assignments){
+   const side=w.from?"from":"to";
+   assert.equal(w[side],xt.unitId);
+   assert.equal(pins[side].name,Math.ceil(Number(w.cableId)/2)+"."+w.signal);
+   assert.equal(pins[side].side,Number(!w.from));
+ }
+ assert.equal(cabinetWireIssue(d,{from:xt.unitId,to:null,end:"out",signal:"N",fromPin:"↑5 2.PE"}),"incompatible");
+});

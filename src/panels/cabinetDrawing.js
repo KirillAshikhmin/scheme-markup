@@ -46,7 +46,17 @@ function cabFacePorts(g,item,slot,ports,visible){
     const group=cabSvg(g,"g",{"data-pin":pin.key});
     cabSvg(group,"title",{},item.device.tag+" · "+pin.key);
     if(!visible){cabDot(group,x,y,3.8,"#f9fafb","#718597");continue;}
-    const r=slot.bus?6:module?Math.min(4,step*.3):Math.min(7,step*.32);
+    if(slot.bus){
+      const size=Math.max(1,Math.min(6,step*.32));
+      const through=code==="passNP";
+      if(!through)cabScrew(group,x,8,size*.85);
+      else cabScrew(group,x+step*.26,y,size*.8);
+      cabDot(group,x,y,size+1,"#eac98a","#815327");
+      cabDot(group,x,y,size,"#42321e");
+      cabDot(group,x,y+1,size*.72,"#201f1e");
+      continue;
+    }
+    const r=module?Math.min(4,step*.3):Math.min(7,step*.32);
     if(module){
       const size=code==="WB-MAP6S"&&pin.index<3&&!pin.side?16:step;
       cabRect(group,x-size/2,y-9,size,18,"#50a56c",1,"#356d47");
@@ -59,7 +69,6 @@ function cabFacePorts(g,item,slot,ports,visible){
       cabRect(group,x-width/2,y-8,width,16,"#152432",1,"#a4a8aa");
       for(let i=1;i<8;i++)cabRect(group,x-width/2+i*width/8,y-7,1,3,"#d4b14e");
     }else cabScrew(group,x,y,r);
-    if(slot.bus)continue;
     let short=label.replace(/^IN(\d)/,"$1").replace(/^DA(\d)/,"$1").replace(/^K(\d)_/,"$1").replace(/^LAN/,"E");
     const rotate=short.length>=3&&step<20;
     const pos=y+(pin.side?-18:22);
@@ -108,10 +117,16 @@ function cabDeviceFace(g,item,w,bus,ports){
     return;
   }
   if(bus){
-    const pe=style==="earth";
-    cabRect(g,0,0,w,40,pe?"#2d9163":"#357dce",4,"#526678");
-    if(pe)cabRect(g,3,33,w-6,5,"#fbd841",2);
-    cabRect(g,4,5,w-8,26,"#d8ad67",2,"#9d692a");
+    const split=product.code==="passNP";
+    const columns=split?ports.filter(p=>p.side):[null];
+    for(const pin of columns){
+      const pe=pin?pin.name.endsWith(".PE"):style==="earth";
+      const size=pin?w*pin.pitch:w,x=pin?w*pin.x-size/2:0;
+      cabRect(g,x,0,size-1,40,pe?"#217850":"#2464a7",3,"#445364");
+      if(pe)cabRect(g,x+2,35,size-5,4,"#fadd33",1);
+      cabRect(g,x+2,2,size-5,31,"url(#cab-brass)",2,"#87581c");
+      if(pin)cabText(g,x+size*.28,23,pin.name,10,"#332410");
+    }
     return;
   }
   if((/^WB|^Wiren/.test(product.code)&&style!=="ct")||product.code==="sprut")return cabSmartFace(g,item,w);
@@ -207,12 +222,12 @@ function cabDeviceFace(g,item,w,bus,ports){
         }
       }else cabText(g,center,99,product.ports.split(" · ").slice(-2).join(" "),11,"#526274",w-6);
     }
-  }else if(["terminal","neutral","earth","cross","busbar"].includes(style)){
+  }else if(["terminal","neutral","earth","cross","busbar","phaseBlock"].includes(style)){
     const terminals=ports.filter(p=>p.side===1);
     const count=Math.max(1,terminals.length),size=w/count;
     for(let i=0;i<count;i++){
       const type=terminals[i]?.name||"";
-      const x=i*size,fill=type==="PE"?"#4ba36a":type==="N"?"#58a3d8":"#bac3ca";
+      const x=i*size,fill=style==="phaseBlock"?"#c39272":type==="PE"?"#4ba36a":type==="N"?"#58a3d8":"#bac3ca";
       cabRect(g,x,0,size-1,132,fill,2,"#737f89");
       if(type==="PE")cabRect(g,x+2,1,4,130,"#f8de49");
       for(const y of [17,103])cabRect(g,x+size*.22,y,size*.56,12,"#73838e",2);
@@ -335,7 +350,7 @@ export function cabinetDrawing(draft,view){
   const {width,height,tops,slots}=cabinetLayout(draft);
   const svg=cabSvg(null,"svg",{viewBox:"0 0 "+width+" "+height,class:"cab-facade",xmlns:"http://www.w3.org/2000/svg"});
   const defs=cabSvg(svg,"defs");
-  for(const [id,palette] of Object.entries({metal:["#8a99a6","#fafbfd","#b0bcc6","#7a8997"],plastic:["#e3e5e3","#ffffff","#e5e8e6","#c0c6c9"],case:["#f8f9fa","#dfe5e8","#b8c2ca"]})){
+  for(const [id,palette] of Object.entries({brass:["#f6d291","#c28a3e","#ffdf98","#ac7129","#e1b45c"],metal:["#8a99a6","#fafbfd","#b0bcc6","#7a8997"],plastic:["#e3e5e3","#ffffff","#e5e8e6","#c0c6c9"],case:["#f8f9fa","#dfe5e8","#b8c2ca"]})){
     const gradient=cabSvg(defs,"linearGradient",{id:"cab-"+id,x2:0,y2:1});
     palette.forEach((color,i)=>cabSvg(gradient,"stop",{offset:i/(palette.length-1),"stop-color":color}));
   }
@@ -470,8 +485,9 @@ export function cabinetDrawing(draft,view){
     const overBus=item.device.code==="distributor"&&view.pairs!==false&&view.wires;
     if(overBus)label.setAttribute("transform","translate(0 76)");
     if(view.wires&&runs.some(r=>r.items.includes(item)&&r.wires.some(matches)))label.setAttribute("transform","translate(0 -20)");
-    cabRect(label,0,-27,w-2,24,on?"#1761bf":"#f9fbfc",3,"#9baaba");
-    cabText(label,w/2-1,-10,tag,Math.max(10,Math.min(16,(w-5)/(.65*tag.length))),on?"#fff":cabInk,w-4);
+    const badgeWidth=item.device.code==="passNP"?Math.min(w/6-6,88):w-2;
+    cabRect(label,(w-2-badgeWidth)/2,-27,badgeWidth,24,on?"#1761bf":"#f9fbfc",3,"#9baaba");
+    cabText(label,w/2-1,-10,tag,Math.max(10,Math.min(16,(badgeWidth-3)/(.65*tag.length))),on?"#fff":cabInk,badgeWidth-2);
     if(item.device.phase)cabRect(label,2,-27,w-6,3,cabinetColor(item.device.phase));
     if(view.devices){
       cabAction(g,"unit",item.unitId,tag+" · "+item.title);

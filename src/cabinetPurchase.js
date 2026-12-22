@@ -51,7 +51,7 @@ function cabInternalWires(draft,runs,add,journal,warn){
     const name=type||(group?w.purchaseData:signal==="LAN"?"Ethernet":w.purchaseWire);
     const issue=lead?w.purchaseSupply:!type&&!section?w.purchaseSpec:!type?w.purchaseVendor:!section?w.purchaseSize:"";
     const note=cabPart(issue,cabSpec(bundle.map(c=>c.sectionNote)),!ends.from||!ends.to||type.includes(" / ")||section.includes(" / ")?w.purchaseCheck:"");
-    const pin=key=>cabPart(tags.get(wire[key]),bundle.map(c=>assignments.get(c)[key]?.name).filter(Boolean).join("/"));
+    const pin=key=>cabPart(tags.get(wire[key]),bundle.map(c=>assignments.get(c)[key]?.[connections.data.get(c[key])?.bus?"key":"name"]).filter(Boolean).join("/"));
     const cutNote=wire.from===wire.to?cabPart(note,w.purchaseJumper,wire.label):note;
     const cut=[board.label,signal,pin("from"),pin("to"),type||w.purchaseUnknown,section||(lead?w.purchaseFactory:w.purchaseUnknown),cabMetres(length),cutNote];
     add({kind:lead&&type&&!section?"lead":"wire",name:cabPart(name,section&&section.replace(/(\d)\.(\d)/g,"$1,$2")+" "+w.mm+"²"),spec:chain,unit:w.m,base:Math.round(length),note,cut,
@@ -78,13 +78,13 @@ function cabEquipment(project,draft,add,warn){
   supply(board.enclosureUnitId,{kind:"body",name:w[board.design?.kind]||board.label,spec:frame,ref:board.label,note:short?w.purchaseWarn:w.purchaseChoose});
   for(const item of items){
     const {code,rating,tag,pins}=item.device,p=cabinetProduct(code),m=models.get(units.get(item.unitId)?.equipmentId);
-    const block=["terminal","distributor","busbar","cross","neutral","earth"].includes(code);
+    const block=!!p.barMm||code==="phaseBlock"||["terminal","distributor","busbar","cross","neutral","earth"].includes(code);
     const generic=p.make===w.brand;
     const name=p.code==="blank"?item.title:generic?m?.code?cabPart(m.vendor,m.code):m?.name||p.label:
       p.label.startsWith(p.make)?p.label:p.make+" "+p.label;
     const width=item.spanModules?item.spanModules+" "+w.module:item.spanMm?item.spanMm+" "+w.mm:"";
     const contacts=block?cabinetPinRows(item,rails.find(r=>r.id===item.railId)?.busMount)
-      .map(row=>row.split(/\s+/).filter(t=>t&&t!==".").length).join("/")+" "+w.purchaseContacts:"";
+      .map(row=>row.split(/\s+/).filter(t=>t&&t!==".").length).filter(Boolean).join("/")+" "+w.purchaseContacts:"";
     const spec=cabPart(rating!==p.label&&rating,width,contacts);
     const outputs=block?(board.design?.wires||[]).filter(c=>c.from===item.unitId&&c.to==null&&c.fromPin&&!c.cableId&&!c.auto)
       .map(c=>cabPart(c.fromPin,c.end)):[];

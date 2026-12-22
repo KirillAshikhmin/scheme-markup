@@ -315,7 +315,7 @@ function mountCabinets(host,api){
           list.append(cabHeading(w.families[f]));
           for(const p of products){
             const row=cabButton("",()=>appendItem(p.code),"cab-row",p.label+" · "+p.ports+" · "+w.placeHint);
-            row.append(cabBox("name",uiEl("strong",{text:p.label}),uiEl("small",{text:(p.make===w.brand?"":p.make+" · ")+p.ports})),uiEl("b",{text:p.style==="clamp"?w.onWire:p.external?w.externalWidth:"+ "+p.width+w.module}));
+            row.append(cabBox("name",uiEl("strong",{text:p.label}),uiEl("small",{text:(p.make===w.brand?"":p.make+" · ")+p.ports})),uiEl("b",{text:p.barMm?p.barMm+" "+w.mm:p.style==="clamp"?w.onWire:p.external?w.externalWidth:"+ "+p.width+w.module}));
             list.append(row);
           }
         }
@@ -460,7 +460,7 @@ function mountCabinets(host,api){
     const rows=cabinetPinRows(item,rail?.busMount);
     const clamp=p.style==="clamp";
     if(clamp)right.append(cabParagraph(w.ctHelp));
-    if(!clamp&&!cabinetPinTemplate(device.code)&&!device.pins)right.append(cabParagraph(w.pinGeneric));
+    if(!clamp&&!p.barMm&&!cabinetPinTemplate(device.code)&&!device.pins)right.append(cabParagraph(w.pinGeneric));
     const isMm=item.spanMm!=null;
     const pos=isMm?item.positionMm:item.startModule+1;
     const span=isMm?item.spanMm:item.spanModules;
@@ -488,7 +488,7 @@ function mountCabinets(host,api){
       form.append(uiEl("datalist",{attrs:{id:"cab-existing-groups"}},[...new Set(draft.items.map(i=>i.device.group).filter(Boolean))].map(value=>uiEl("option",{value}))));
       const rating=cabField(form,w.rating,"rating",device.rating);
       const phase=cabField(form,w.phase,"phase",device.phase||"",[["",w.none],...["L1","L2","L3"].slice(0,design().phases).map(s=>[s,s]),...(design().phases===3?[["3L","L1 + L2 + L3"]]:[])]);
-      const row=cabField(form,w.rail,"rail",item.railId,draft.rails.filter(r=>Boolean(r.capacityModules)!==isMm).map(r=>[r.id,r.label]));
+      const row=cabField(form,w.rail,"rail",item.railId,draft.rails.filter(r=>Boolean(r.capacityModules)!==isMm&&!!r.busMount===!!rail?.busMount).map(r=>[r.id,r.label]));
       const position=cabNumber(form,isMm?w.mm:w.slot,"slot",pos,isMm?0:1,9999);
       const size=cabNumber(form,isMm?w.mm:w.modules,"size",span,1,9999);
       if(clamp)for(const field of [phase,row,position,size]){
@@ -499,8 +499,12 @@ function mountCabinets(host,api){
       const bind=cabField(form,w.line,"line",device.lineId||"",[["",w.none],...(project.routingLines||[]).map(l=>[l.id,l.label])]);
       const extra=cabField(form,w.extraLines,"extraLines",(device.extraLineIds||[]).join(", "),{placeholder:"12, 14"});
       extra.closest("label").hidden=device.code!=="terminal";
-      const code=cabField(form,w.code,"model",device.code,cabinetCatalog.filter(prod=>(prod.style==="clamp")===clamp).map(prod=>[prod.code,prod.label]));
-      code.addEventListener("change",()=>{extra.closest("label").hidden=code.value!=="terminal";});
+      const code=cabField(form,w.code,"model",device.code,cabinetCatalog.filter(prod=>(prod.style==="clamp")===clamp&&(rail?.busMount?prod.barMm||prod.code===device.code:!prod.barMm)).map(prod=>[prod.code,prod.label]));
+      code.addEventListener("change",()=>{
+        extra.closest("label").hidden=code.value!=="terminal";
+        const length=cabinetProduct(code.value).barMm;
+        if(length)size.value=length;
+      });
       const note=cabField(form,w.note,"note",device.note);
       const reading=p.make==="Welrok"?cabField(form,w.reading,"display",device.display):null;
       const off=["main","breaker","rcbo","rcd","master"].includes(p.style)?cabCheck(form,w.off,Boolean(device.off)):null;
@@ -518,7 +522,7 @@ function mountCabinets(host,api){
         if(reading)target.device.display=reading.value;
         const pins=pinFields.map(p=>p.value.trim());
         if(pins.some(line=>line.split(/\s+/).length>64))return tell(w.invalid);
-        if(!pins.some(Boolean)||device.code!==code.value)delete target.device.pins;
+        if(!pins.some(Boolean)||device.code!==code.value)target.device.pins=null;
         else if(pins.some((v,i)=>v!==rows[i]))target.device.pins=pins;
         const ids=extra.value.split(/[,\s]+/).filter(Boolean);
         if(code.value==="terminal"&&ids.some(id=>!project.routingLines?.some(l=>l.id===id))){tell(w.missing);return;}

@@ -17,6 +17,8 @@ const cabPinMap=new Map();
 function cabMap(codes,top,bottom=""){
   for(const key of codes.split(","))cabPinMap.set(key,[top,bottom]);
 }
+cabMap("phaseBlock","L",cabSequence(8).split(" ").map(i=>i+":L").join(" "));
+cabMap("passNP","1.N 2.N 3.N 1.PE 2.PE 3.PE","1.N 2.N 3.N 1.PE 2.PE 3.PE");
 cabMap("Welrok D2W-63","1:L 3:N","2:L .");
 cabMap("WB-MAP6S","PE N L . 1− 1+ 2− 2+ 3− 3+",cabRtu+" . 6+ 6− 5+ 5− 4+ 4−");
 cabMap("WB-MAP3E",cabMains,cabRtu+" . 1+ 1− 2+ 2− 3+ 3−");
@@ -73,6 +75,7 @@ export function cabinetPinRows(item,bus=false){
   const repeat=(label,count)=>Array(Math.max(1,Math.min(48,count))).fill(label).join(" ");
   const count=Math.floor(item.spanModules*2||item.spanMm/7.5||2);
   if(style==="earth"||style==="neutral"){
+    if(p.count)return ["",repeat(p.ports,p.count)];
     const row=repeat(style==="earth"?"PE":"N",bus?Math.floor(item.spanMm/10):count);
     return bus?["",row]:[row,row];
   }
@@ -144,7 +147,7 @@ function cabPinAlias(item,wire,end){
     if(/^[AB]$/.test(signal))return signal+(num||"1");
     if(signal==="GND"||signal==="+24V")return (signal==="GND"?"GND":"V+")+(num||"");
   }
-  if(code==="terminal"){
+  if(code==="terminal"||code==="passNP"){
     const group=addr.match(/(\d+) [^·]*· (COM|IN\d+|N|PE)/);
     if(group)return group[1]+"."+group[2];
   }
@@ -172,6 +175,13 @@ export function cabinetConnections(draft){
       }
     }
   }
+  // Reserve named screws before allocating unpinned conductors, regardless
+  // of whether the manual lead was added before or after automatic ones.
+  const reserved=new Set();
+  for(const wire of draft.board.design?.wires||[])for(const end of ["from","to"]){
+    const part=data.get(wire[end]);
+    if((part?.bus||part?.item.device.code==="phaseBlock")&&wire[end+"Pin"])reserved.add(part.ports.find(p=>p.key===wire[end+"Pin"]));
+  }
   for(const wire of draft.board.design?.wires||[]){
     const ends={};
     for(const end of ["from","to"]){
@@ -188,10 +198,11 @@ export function cabinetConnections(draft){
       if(!found.length&&alias==="LAN")found=ports.filter(p=>p.name.startsWith("LAN"));
       if(!found.length&&wire.signal==="NO")found=match(end==="from"?"NO":"A1");
       if(!found.length&&item.device.code==="terminal")found=match(wire.signal);
-      const side=end==="from"?1:0;
+      const side=Number((end==="from")!==(item.device.code==="passNP"));
       const preferred=found.filter(p=>p.side===side);
       if(preferred.length)found=preferred;
       if(explicit)found=ports.filter(p=>p.key===explicit);
+      else if(entry.bus||item.device.code==="phaseBlock")found=found.filter(p=>!uses.has(p)&&!reserved.has(p));
       const pin=found.sort((a,b)=>(uses.get(a)||0)-(uses.get(b)||0))[0];
       if(pin)uses.set(pin,(uses.get(pin)||0)+1);
       ends[end]=pin||null;

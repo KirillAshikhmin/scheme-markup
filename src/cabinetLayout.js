@@ -5,7 +5,7 @@ const cabRow=274;
 export const cabLeft=98;
 export const cabHeight=184;
 export function cabPinY(slot,pin){
-  return slot.bus?17:pin.side?slot.h-12:12;
+  return slot.bus?(pin.side?25:8):pin.side?slot.h-12:12;
 }
 export function cabinetLayout({items,rails}){
   const width=Math.max(8,Math.min(120,Math.ceil(Math.max(...rails.map(cabinetSize),1))))*cabPitch+cabLeft*2;
@@ -55,7 +55,7 @@ export function cabinetPathPoints({a,b,w,route,index,width,height,edgeX,top=!a,f
   const edgeY=top?25:height-34;
   const y1=a?portY(a,from,1):edgeY,y2=b?portY(b,to,0):edgeY;
   const outA=from?.side??1,outB=to?.side??0;
-  const channel=(slot,side)=>side?slot.y+slot.h+19+index%8*4:slot.y-38-index%8*4;
+  const channel=(slot,side)=>side?slot.y+slot.h+19+index%8*4:slot.bus?slot.y-35-index%4*3:slot.y-38-index%8*4;
   const lane=top?45:height-50;
   const yA=a?channel(a,outA):lane;
   const yB=b?channel(b,outB):lane;
