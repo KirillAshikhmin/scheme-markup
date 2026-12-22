@@ -10,7 +10,39 @@ function routingSegmentSystems(cables) {
   return routingSystemList(cables.flatMap(cable => cable?.systems?.length ? cable.systems : cable?.system ? [cable.system] : []));
 }
 
-export function routingPlanItems(geometry, cables, schemeId, selectedCableId = null, issues = null, layoutBySegment = null, cablePaths = null) {
+// Конец разложенного ряда может отстоять от условного знака на всю ширину
+// пучка. Привязка живёт только на плане, отдельно от точек и длины трассы.
+function routingEndGuide(cable, path, last, terminals, spans, local) {
+  const end = last ? cable.to : cable.from;
+  const node = terminals.get(end?.nodeId);
+  if (!node || !end.portId || !node.ports?.some(port => port.id === end.portId)) return null;
+  const index = last ? -1 : 0;
+  const step = cable.walk?.at(index);
+  const span = spans.get(step?.segmentId);
+  const piece = path.pieces.at(index);
+  if (!span || piece?.segmentIds?.at(index) !== span.id || piece.points.length < 2) return null;
+  const id = last !== Boolean(step.reverse) ? span.toNodeId : span.fromNodeId;
+  if (node.id !== id) return null;
+  const center = { x: node.position.xMm, y: node.position.yMm };
+  const point = local(piece.points.at(index));
+  const dx = point.x - center.x, dy = point.y - center.y;
+  const distance = Math.hypot(dx, dy);
+  if (!(distance > .01)) return null;
+  // Веер со стороны, противоположной уходящему кабелю. Прямые выноски
+  // от всех концов одного ряда слились бы в общую линию.
+  const next = local(piece.points.at(last ? -2 : 1));
+  const side = Math.sign(dx * (next.y - point.y) - dy * (next.x - point.x));
+  const points = [point];
+  for (let i = 1; i < 8; i++) {
+    const t = i / 8;
+    const bend = side * t * (1 - t);
+    points.push({ x: point.x - dx * t + dy * bend, y: point.y - dy * t - dx * bend });
+  }
+  points.push(center);
+  return { nodeId: id, segmentId: span.id, points, distance, kind: node.kind };
+}
+
+export function routingPlanItems(geometry, cables, schemeId, selectedCableId = null, issues = null, layoutBySegment = null, cablePaths = null, { nodes: planNodes = [] } = {}) {
   const floor = geometry.floors.find(item => item.schemeId === schemeId);
   const origin = floor?.originMm || { x: 0, y: 0 };
   const nodes = new Map(geometry.nodes.map(node => [node.id, node]));
@@ -56,16 +88,37 @@ export function routingPlanItems(geometry, cables, schemeId, selectedCableId = n
   // Монтажная раскладка: каждый кабель — своя непрерывная ось с дугами на
   // углах. Куски привязаны к этажам, как у участков.
   const laid = [];
+  const boxes = [];
   if (cablePaths?.size) {
+    const spans = new Map(segments.map(segment => [segment.id, segment]));
+    const terminals = new Map();
+    for (const node of planNodes) {
+      if (!onFloor(node) || !node.position || node.data?.connectionDraft) continue;
+      if (node.kind === "junction") {
+        const size = node.data?.terminalAssembly?.ceilingMount?.boxOuterMm;
+        if (Array.isArray(size) && Number.isFinite(size[0]) && Number.isFinite(size[1]) && size[0] > 0 && size[1] > 0) {
+          boxes.push({ id: node.id, x: node.position.xMm, y: node.position.yMm, width: size[0], height: size[1] });
+        }
+      } else if (!["powerSupply", "controller", "ledFeed"].includes(node.kind) && !(node.kind === "port" && node.host?.markId)) continue;
+      terminals.set(node.id, node);
+    }
     for (const cable of cables) {
       const path = cablePaths.get(cable.id);
       if (!path?.laid && !path?.axis) continue;
       const pieces = path.pieces.filter(piece => piece.schemeId === schemeId || piece.toSchemeId === schemeId)
         .map(piece => ({ ...piece, origin, points: piece.points.map(local) }));
-      if (pieces.length) laid.push({ cableId: cable.id, systems: cable.systems || [], reserve: cable.status === "reserve", pieces });
+      if (!pieces.length) continue;
+      const guides = [false, true].map(last => routingEndGuide(cable, path, last, terminals, spans, local)).filter(Boolean);
+      laid.push({ cableId: cable.id, systems: cable.systems || [], reserve: cable.status === "reserve", pieces, guides });
     }
   }
-  return { segments, handles, cablePaths: laid, selectedCableIds: [...selectedIds], obstacles: geometry.obstacles.filter(item => item.schemeId === schemeId && item.kind !== "wall") };
+  return { segments, handles, boxes, cablePaths: laid, selectedCableIds: [...selectedIds], obstacles: geometry.obstacles.filter(item => item.schemeId === schemeId && item.kind !== "wall") };
+}
+
+// Дальние привязки отдельных выводов щита показываем при выборе кабеля,
+// иначе они перекроют весь пучок. В общем виде хватает значка узла.
+function routingGuideVisible(guide, zoom, selected) {
+  return guide.distance * zoom > 9 && (guide.kind === "junction" || selected || guide.distance <= 120);
 }
 
 export function hitRoutingPlan(items, point, view, { handles = true } = {}) {
@@ -103,6 +156,15 @@ export function hitRoutingPlan(items, point, view, { handles = true } = {}) {
       }
     }
   }
+  if (best && best.distance <= 3) return best;
+  for (const cable of items.cablePaths || []) for (const guide of cable.guides || []) {
+    const selected = items.selectedCableIds.includes(cable.cableId);
+    if (!routingGuideVisible(guide, view.zoom, selected)) continue;
+    for (let i = 1; i < guide.points.length; i++) {
+      const distance = segmentDistance2D(point, screen(guide.points[i - 1]), screen(guide.points[i]));
+      if (distance <= 4 && (!best || distance < best.distance)) best = { kind: "segment", id: guide.segmentId, cableIds: [cable.cableId], selected, systems: cable.systems, distance, laid: true, guide: true };
+    }
+  }
   if (best) return best;
   for (const segment of items.segments) for (let i = 1; i < segment.points.length; i++) {
     const a = screen(segment.points[i - 1]); const b = screen(segment.points[i]);
@@ -118,6 +180,7 @@ export function routingPlanLegend(items) {
   const rows = systems.map(system => ({ key: "system:" + system, kind: "system", system,
     mark: strings.routing.systems[system] || system, description: text("routing.legendSystem", { system: strings.routing.systems[system] || system }) }));
   const kinds = new Set(items.obstacles.map(item => item.kind));
+  if (items.cablePaths?.some(cable => cable.guides?.length)) rows.push({ key: "sign:guide", kind: "guide", mark: strings.routing.guideMark, description: strings.routing.legendGuide });
   if (kinds.has("passage")) rows.push({ key: "sign:passage", kind: "passage", mark: strings.routing.constraintKinds.passage, description: text("routing.legendPassage", {}) });
   if (kinds.has("forbiddenZone")) rows.push({ key: "sign:forbiddenZone", kind: "forbiddenZone", mark: strings.routing.constraintKinds.forbiddenZone, description: text("routing.legendForbidden", {}) });
   if (kinds.has("equipmentZone")) rows.push({ key: "sign:equipmentZone", kind: "equipmentZone", mark: strings.routing.constraintKinds.equipmentZone, description: text("routing.legendEquipment", {}) });
@@ -252,6 +315,14 @@ export function drawRoutingPlan(ctx, items, view, { editSelection = null, editin
   const screen = p => ({ x: view.offsetX + p.x * view.zoom, y: view.offsetY + p.y * view.zoom });
   let selectedPassage = null;
   ctx.save(); ctx.font = drawFont(12);
+  for (const box of items.boxes || []) {
+    const width = box.width * view.zoom, height = box.height * view.zoom;
+    if (Math.min(width, height) < 20) continue;
+    const center = screen(box);
+    const x = center.x - width / 2, y = center.y - height / 2;
+    ctx.fillStyle = "#9d247a0d"; ctx.strokeStyle = "#9d247a99"; ctx.lineWidth = 1.2;
+    ctx.fillRect(x, y, width, height); ctx.strokeRect(x, y, width, height);
+  }
   for (const obstacle of items.obstacles) {
     const g = obstacle.geometry;
     const p = g.position || g.entry;
@@ -301,12 +372,28 @@ export function drawRoutingPlan(ctx, items, view, { editSelection = null, editin
     const pickedIds = new Set(items.selectedCableIds || []);
     const ordered = [...items.cablePaths].sort((a,b) => Number(pickedIds.has(a.cableId)) - Number(pickedIds.has(b.cableId)));
     for (const cable of ordered) {
-      const picked = items.selectedCableIds?.includes(cable.cableId);
+      const picked = pickedIds.has(cable.cableId);
       const color = routingSystemPaint(cable.systems?.[0] || "power").ink;
+      const alpha = !picked && pickedIds.size ? .5 : .95;
       for (const piece of cable.pieces) {
         const points = piece.points.map(screen);
         if (picked) routingStrokePath(ctx, points, { color: "#f59e0b", width: 9, alpha: .4 });
-        routingStrokePath(ctx, points, { color, width: picked ? 3.4 : 1.8, alpha: !picked && pickedIds.size ? .5 : .95 });
+        routingStrokePath(ctx, points, { color, width: picked ? 3.4 : 1.8, alpha });
+      }
+      for (const guide of cable.guides || []) {
+        if (!routingGuideVisible(guide, view.zoom, picked)) continue;
+        const points = guide.points.map(screen);
+        routingStrokePath(ctx, points, { color, width: picked ? 2.4 : 1.5, dash: [3, 2.5], alpha });
+        ctx.save(); ctx.globalAlpha = alpha;
+        ctx.fillStyle = color; ctx.strokeStyle = "#fff"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(points[0].x, points[0].y, picked ? 4 : 2.8, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+        if (guide.kind === "port") {
+          ctx.fillStyle = "#fff"; ctx.strokeStyle = color; ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.arc(points.at(-1).x, points.at(-1).y, 2.5, 0, Math.PI * 2);
+          ctx.fill(); ctx.stroke();
+        }
+        ctx.restore();
       }
     }
   }

@@ -478,9 +478,12 @@ function mountRouting(host, api) {
     if (!cables.length) { hideHoverTip(); return; }
     const labels = cables.length === 1 ? cables[0].label : text("routing.hoverMany", { label: cables[0].label, count: cables.length - 1 });
     const systems = routingSystemText([...new Set(cables.flatMap(cable => cable.systems || (cable.system ? [cable.system] : [])))], words.systems);
-    const lengths = cables.map(cable => cable.path?.lengthMm).filter(value => Number.isFinite(value));
-    const length = lengths.length ? text("routing.hoverLength", { value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(lengths.reduce((sum, value) => sum + value, 0) / 1000) }) : null;
-    placeTip(point, [labels, systems, length, [...new Set(cables.map(cable => words[cable.status]))].join(" / ")].filter(Boolean).join(" · "));
+    const lengths = cables.map(cable => cable.laidLengthMm ?? cable.path?.lengthMm).filter(value => Number.isFinite(value));
+    const length = lengths.length ? text("routing.hoverLength", { value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(lengths.reduce((sum, value) => sum + value, 0) / 1000) }) : null;
+    const summary = [labels, systems, length, [...new Set(cables.map(cable => words[cable.status]))].join(" / ")].filter(Boolean).join(" · ");
+    const cable = cables.length === 1 ? cables[0] : null;
+    const ends = cable?.fromLabel && cable.toLabel ? cable.fromLabel + " → " + cable.toLabel : null;
+    placeTip(point, [summary, ends, hit.guide && words.legendGuide].filter(Boolean).join("\n"));
   }
   function placeTip(point, message) {
     hoverTip.textContent = message;
@@ -713,7 +716,8 @@ function mountRouting(host, api) {
     // PNG и PDF; не влезла рядом — строка остаётся в перечне, без паутины.
     const markerBoxes = [];
     const frame = gesture?.frame;
-    const labelEntries = labelCache.world(frame?.project || state.project, state.schemeId, frame?.project.routingNodes || data.nodes);
+    const planNodes = frame?.project.routingNodes || data.nodes;
+    const labelEntries = labelCache.world(frame?.project || state.project, state.schemeId, planNodes);
     const showMarkLabels = state.markLabelsShown !== false;
     for (const entry of labelEntries) {
       if (entry.kind !== "node") continue;
@@ -739,7 +743,7 @@ function mountRouting(host, api) {
     // Карта берётся готовой редакции и не пересчитывается на каждый кадр жеста.
     const placement = placementFor(state);
     planItems = routingPlanItems(shown.geometry, filtered(shown), state.schemeId, highlightIds(state),
-      shown.problems, placement?.layouts, frame?.paths || placement?.paths);
+      shown.problems, placement?.layouts, frame?.paths || placement?.paths, { nodes: planNodes });
     const passageById = new Map((data.passages || []).map(passage => [passage.id, passage]));
     for (const obstacle of planItems.obstacles) if (obstacle.kind === "passage") obstacle.passageConfirmed = passageById.get(obstacle.id)?.confirmed === true;
     const legendItems=routingPlanLegend(planItems);
@@ -2817,7 +2821,7 @@ function mountRouting(host, api) {
       if (constraint && appAllows("editRouting", state)) showConstraintForm(constraint.kind, constraint);
       return;
     }
-    if (!measuring() && !form && !pointPicker && !pickEndpoint && !event.shiftKey && !panHeld && event.button === 0 && appAllows("editRouting", state) && hit && (hit.kind !== "segment" || (hit.selected && !routingLabelAt(point)))) {
+    if (!measuring() && !form && !pointPicker && !pickEndpoint && !event.shiftKey && !panHeld && event.button === 0 && appAllows("editRouting", state) && hit && !hit.guide && (hit.kind !== "segment" || (hit.selected && !routingLabelAt(point)))) {
       editSelection = hit.kind === "insert" ? { kind: "segment", id: hit.id } : { kind: hit.kind, id: hit.id };
       gesture = { project: state.project, hit, start: { x: (point.x - view.offsetX) / view.zoom, y: (point.y - view.offsetY) / view.zoom }, screenStart: point };
       showProperties(); paint();
@@ -2895,7 +2899,7 @@ function mountRouting(host, api) {
     const label = !hit || hit.kind === "segment" ? routingLabelAt(point) : null;
     if (label?.kind === "node") setState({ routingSelection: { kind: "node", id: label.key.slice(5) } });
     else if (label?.kind === "mark" && label.markIds?.length) showSelection({ kind: "mark", id: label.markIds[0] });
-    else if (hit?.kind === "segment") { editSelection = { kind: "segment", id: hit.id }; setState({ routingSelection: { kind: "cable", id: hit.cableIds.includes(getState().routingSelection?.id) ? getState().routingSelection.id : hit.cableIds[0] } }); }
+    else if (hit?.kind === "segment") { editSelection = hit.guide ? null : { kind: "segment", id: hit.id }; setState({ routingSelection: { kind: "cable", id: hit.cableIds.includes(getState().routingSelection?.id) ? getState().routingSelection.id : hit.cableIds[0] } }); }
     else if (!hit) { editSelection = null; issuePoint = null; issueScheme = null; setState({ routingSelection: null }); }
   });
   function routingLabelAt(point) {

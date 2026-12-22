@@ -7920,6 +7920,8 @@ constraints:"Ограничения и проходы",newConstraint:"Добав
 systemDistance:"Расстояние разных систем, мм",distanceHint:"Значение задаёт инженер. Пусто — требование не задано; 0 — явно без разнесения.",distanceSaved:"Расстояние между системами",distanceConflict:"Фактически {value} мм, задано {limit} мм",pickZone:"Указывайте вершины зоны по порядку. Завершите ввод кнопкой «Применить».",pickCancel:"Прекратить указание",errorAddress:"{label}: {message}",
 systems:{ power:"Силовая",signal:"Слаботочная",dali:"DALI",modbusRtu:"Modbus RTU",ledDc:"LED DC",ethernet:"Ethernet" },
 legendSystem:"{system}: цвет линии на плане, совпадает с объёмом и выгрузкой.",
+guideMark:"Привязка",
+legendGuide:"Точка отмечает конец ряда. Пунктир ведёт к узлу и не входит в длину кабеля.",
 legendPassage:"Ромб с крестом — проход через стену или перекрытие. Имя и размеры — в ведомости проходов.",
 legendForbidden:"Красный контур — запретная зона прокладки.",
 legendEquipment:"Синий контур — допустимое место оборудования.",
