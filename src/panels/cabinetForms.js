@@ -9,6 +9,7 @@ import {cabinetDrawing} from "./cabinetDrawing.js";
 
 import {cabinetCombs,cabinetSetComb,cabinetCombFeed} from "../cabinetCombs.js";
 import {cabinetConnections} from "../cabinetPorts.js";
+import {cabinetRenumber} from "../cabinetEdits.js";
 import {cabinetBuiltInBars} from "../cabinet.js";
 
 const cabForms=strings.cabinet;
@@ -175,7 +176,17 @@ export function cabOptimizeDialog(source,commit,project){
         result.append(uiEl("details",{},[uiEl("summary",{text:w.moved+" · "+moved.length}),
           ...moved.map(i=>uiEl("p",{text:i.device.tag+"   "+address(source.items[next.items.indexOf(i)])+" → "+address(i)}))]));
       }
-      result.append(cabinetDrawing(next,{devices:true,wires:true},project).svg);
+      const comparison=uiEl("div",{class:"cab-compare"});
+      const canvas=uiEl("div");
+      const marked=[...new Set([...moved,...bars.flatMap(r=>r.items)].map(i=>i.unitId))];
+      const choices=[source,next].map((d,i)=>cabButton(i?w.after:w.before,()=>show(i)));
+      function show(i){
+        choices.forEach((b,k)=>b.classList.toggle("is-on",k===i));
+        canvas.replaceChildren(cabinetDrawing(i?next:source,{devices:true,wires:true,marked},project).svg);
+      }
+      comparison.append(...choices,canvas);
+      result.append(comparison);
+      show(1);
     }
     keep.addEventListener("change",preview);
     preview();
@@ -261,6 +272,7 @@ export function cabWireDialog(project,source,unit,index,commit,seed){
       const wire={from:from.value||null,to:to.value||null,start:start.value.trim()||(!from.value?"":signal.value),end:end.value.trim()||(!to.value?"":signal.value),signal:signal.value,type:type.value,section:section.value,label:label.value,route:route.value,cableId,lineId,auto:false};
       if((!wire.from||!wire.to)&&edge.value)wire.edge=edge.value;
       if(existing?.clampId)wire.clampId=existing.clampId;
+      if(existing?.bends&&wire.route===(existing.route||""))wire.bends=existing.bends;
       if(existing?.sectionNote&&existing.from===wire.from&&existing.to===wire.to&&existing.signal===wire.signal&&existing.section===wire.section&&existing.type===wire.type)wire.sectionNote=existing.sectionNote;
       if(fromPin.value)wire.fromPin=fromPin.value;
       if(toPin.value)wire.toPin=toPin.value;
@@ -286,4 +298,86 @@ export function cabWireDialog(project,source,unit,index,commit,seed){
       return commit(draft,at);
     };
   });
+}
+
+export function cabNumberDialog(source,ids,commit){
+  const w=cabForms;
+  cabForm(w.number,(form,submit)=>{
+    const start=cabNumber(form,w.numberStart,"first",1,0,9999);
+    const list=uiEl("div",{class:"cab-number-list"});
+    form.append(uiEl("p",{text:w.numberHint}),list);
+    let plan;
+    function preview(){
+      plan=cabinetRenumber(source,ids,Number(start.value));
+      list.replaceChildren(...plan.moves.map(m=>uiEl("div",{text:m.from+"  →  "+m.to})));
+      if(!plan.moves.length)list.textContent=w.noChange;
+      submit.disabled=!plan.moves.length;
+    }
+    start.addEventListener("input",preview);
+    preview();
+    return ()=>commit(plan.next);
+  },w.accept);
+}
+
+export function cabBulkDialog(source,ids,indices,commit,groupOnly=false){
+  const w=cabForms;
+  const wire=indices.length>0;
+  cabForm(groupOnly?w.groupEdit:wire?w.wireGroup:w.common,form=>{
+    const choose=(label,key,options)=>cabField(form,label,key,"",[["",w.unchanged],...options]);
+    const field=(label,key,options={})=>cabField(form,label,key,"",{placeholder:w.unchanged,...options});
+    const fields={};
+    if(wire){
+      fields.type=field(w.type,"type",{list:"cab-bulk-types"});
+      form.append(uiEl("datalist",{attrs:{id:"cab-bulk-types"}},w.wireTypes.map(value=>uiEl("option",{value}))));
+      fields.section=field(w.section,"section",{type:"number",min:"0.001",step:"any"});
+      fields.route=choose(w.routing,"route",Object.entries(w.routes));
+      form.append(uiEl("p",{text:w.wireGroupHint}));
+    }else{
+      const names=[...new Set(source.items.map(i=>i.device.group).filter(Boolean))];
+      fields.group=field(w.group,"group",{list:"cab-bulk-groups"});
+      form.append(uiEl("datalist",{attrs:{id:"cab-bulk-groups"}},names.map(value=>uiEl("option",{value}))));
+      if(groupOnly){
+        let n=1;
+        while(names.includes(w.group+" "+n))n++;
+        fields.group.value=w.group+" "+n;
+        fields.group.required=true;
+      }else{
+        fields.rating=field(w.rating,"rating");
+        fields.phase=choose(w.phase,"phase",["L1","L2","L3"].slice(0,source.board.design.phases).map(v=>[v,v]));
+        fields.bus=field(w.bus,"bus");
+        fields.pin=choose(w.pin,"pin",[["yes","✓"],["no","—"]]);
+      }
+    }
+    return ()=>{
+      const changes=Object.fromEntries(Object.entries(fields).filter(([,el])=>el.value.trim()).map(([k,el])=>[k,k==="pin"?el.value==="yes":el.value.trim()]));
+      if(!Object.keys(changes).length)return w.noChange;
+      const next=structuredClone(source);
+      if(wire){
+        for(const i of indices){
+          const c=next.board.design.wires[i];
+          if(changes.route)delete c.bends;
+          Object.assign(c,changes,{auto:false});
+        }
+      }else{
+        for(const i of next.items)if(ids.includes(i.unitId))Object.assign(i.device,changes);
+        if(changes.phase&&next.board.design.wires.some((c,k)=>(ids.includes(c.from)||ids.includes(c.to))&&cabinetWireIssue(next,c,k)))return w.incompatible;
+        if(cabinetCombs(next).invalid.length>cabinetCombs(source).invalid.length)return w.combConflict;
+      }
+      return commit(next);
+    };
+  });
+}
+
+export function cabReviewDialog(title,next,marked,project,lines,commit,error){
+  cabForm(title,(form,submit)=>{
+    const result=uiEl("div",{class:"cab-preview"});
+    form.append(result);
+    for(const text of lines)result.append(uiEl("p",{text}));
+    if(next)result.append(cabinetDrawing(next,{devices:true,wires:true,marked},project).svg);
+    if(error){
+      result.append(uiEl("p",{class:"cab-error",text:cabForms[error]}));
+      submit.disabled=true;
+    }
+    return ()=>error?cabForms[error]:commit();
+  },cabForms.accept);
 }

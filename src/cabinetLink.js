@@ -17,7 +17,7 @@ function cabTerminal(name){
   if(/^\+?(12|24)V$/.test(n))return {signal:"+"+n.replace("+",""),channel:""};
   return {signal:n};
 }
-function cabContact(entry,pin){
+export function cabContact(entry,pin){
   const {item,ports}=entry;
   const {signal:name,channel}=cabTerminal(pin.name);
   const phase=item.device.phase;

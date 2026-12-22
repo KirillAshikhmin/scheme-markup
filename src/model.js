@@ -16554,8 +16554,11 @@ export function applyCabinetDesign(project,input) {
       item.unitId=id;
     }else{
       const unit=project.equipmentUnits?.find(u=>u.id===item.unitId);
-      if(unit&&title&&title!==(unit.label||item.label||item.unitId)){
-        units.push({...unit,label:title});
+      const prior=previous("equipmentBoardAllocations").find(a=>a.unitId===item.unitId);
+      const resize=unit?.mounting?.evidence?.status==="draft"&&item.spanModules!=null&&
+        prior?.device?.code!==item.device?.code&&unit.mounting.widthModules===prior?.spanModules&&unit.mounting.widthMm==null;
+      if(unit&&title&&(resize||title!==(unit.label||item.label||item.unitId))){
+        units.push({...unit,label:title,...(resize?{mounting:{...unit.mounting,widthModules:item.spanModules}}:{})});
         if(item.label===unit.label)item.label=title;
       }
     }

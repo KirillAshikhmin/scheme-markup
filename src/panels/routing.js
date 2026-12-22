@@ -950,6 +950,13 @@ function mountRouting(host, api) {
         highlightedCircuit = highlightedCircuit === cable.id ? null : cable.id;
         showProperties(); paint();
       }} }));
+    for(const board of project.equipmentBoards||[]){
+      if(!board.design?.wires?.some(w=>w.cableId===cable.id))continue;
+      tools.append(uiButton(strings.cabinet.findBoard+" · "+board.label,{attrs:{"data-show-board":board.id},on:{click:()=>{
+        setScreen("boards");
+        if(getState().screen==="boards")document.dispatchEvent(new window.CustomEvent("cabinet-cable",{detail:{board:board.id,cable:cable.id}}));
+      }}}));
+    }
     right.append(tools);
     if (!routingLayoutShown) return;
     const saved = routingPlacementView(project, data.geometry, "saved").paths.get(cable.id);
@@ -1167,6 +1174,23 @@ function mountRouting(host, api) {
     }
     paint();
   }
+
+  document.addEventListener("routing-from-board",()=>{
+    const state=getState(),id=state.routingSelection?.id;
+    if(state.screen!=="routing"||!id||!data?.geometry)return;
+    revealProperties();
+    if(display==="volume"){fitVolume();return;}
+    const path=routingPlacementView(state.project,data.geometry,placementMode).paths.get(id);
+    const origin=schemeAnchorOriginMm(state.project,state.schemeId);
+    const points=path?.pieces.filter(p=>p.schemeId===state.schemeId&&p.toSchemeId===state.schemeId)
+      .flatMap(p=>p.points.map(q=>({x:q.x-origin.x,y:q.y-origin.y})));
+    const area=planArea();
+    if(points?.length&&area.width&&area.height){
+      view=routingFitView(null,points,area);
+      views.set(viewKey,view);
+    }
+    paint();
+  });
 
   function showConnectionCable(row) {
     const cable = data.cables.find(item => item.id === row.cableId);

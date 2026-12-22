@@ -337,7 +337,8 @@ export function stripComments(source, compactPage = false) {
     // не закончено. Перед закрывающей скобкой перевод строки не нужен.
     // Сохраняем ASI после return, break и перед новой инструкцией.
     // На верхнем уровне сохраняем строки импорта и экспорта для сборщика.
-    const joined = compactPage && ([",","{","(","["].includes(out.at(-1)) || (depth > 0 && out.at(-1) === ";"));
+    const joined = compactPage && ([",","{","(","[",":","=","?","&","|",">"].includes(out.at(-1)) ||
+      (depth > 0 && out.at(-1) === ";"));
     if (!joined && out.length > 0 && out[out.length - 1] !== "\n") out.push("\n");
     lineStart = true;
   };
@@ -380,7 +381,11 @@ export function stripComments(source, compactPage = false) {
       if (!lineStart && out.length > 0 && out[out.length - 1] !== " " && !STRIP_SPACE_NEAR.has(out[out.length - 1])) out.push(" ");
       continue;
     }
-    if (compactPage && out.at(-1) === "\n" && (ch === "}" || ch === ")" || ch === "]")) out.pop();
+    // Перед продолжением выражения или после закрытия блока внутри
+    // функции. Не склеиваем два идентификатора и границы строк импорта.
+    if (compactPage && out.at(-1) === "\n" &&
+        (["}",")","]",":","?"].includes(ch) || ch === "." && next !== "." && !/[0-9]/.test(out.at(-2)?.at(-1)) ||
+         depth > 0 && out.at(-2) === "}" && /[a-zA-Z_$]/.test(ch))) out.pop();
     if (out.at(-1) === " " && (STRIP_SPACE_NEAR.has(ch) || (compactPage && pageSpaceOptional(out.at(-2), ch)))) out.pop();
     if (ch === "/" && next === "/") {
       while (i < source.length && source[i] !== "\n" && source[i] !== "\r") i += 1;
@@ -657,8 +662,9 @@ export function workerStringsSource() {
 }
 
 // Словарь страницы больше окна gzip. Повторяющиеся слова заменяем кодами
-// из области частного использования Unicode только внутри JSON. Исходные
-// символы из этой области оставляем в виде JSON-экрана до распаковки.
+// только внутри JSON. Исходные символы из диапазона кодов оставляем
+// в виде JSON-экрана до распаковки. Сами слова в таблице занимают по
+// одному байту на букву. Алфавит не содержит кавычек, слешей и <.
 export function pageStringsSource(dictionary = strings) {
   // Соседние ключи и соседние переводы сжимаются лучше, чем чередующиеся.
   // Обход JSON идёт в одном порядке при сериализации и восстановлении листьев.
@@ -671,19 +677,22 @@ export function pageStringsSource(dictionary = strings) {
   const pattern = /[а-яА-ЯёЁ]{2,}/g;
   // Вкладываем готовый JSON структуры как объект. Повторное экранирование
   // кавычек всех ключей раздувало страницу и требовало второго JSON.parse.
-  const json = ("[" + shape + "," + JSON.stringify(values) + "]").replace(/[\ue000-\uf8ff]/g, c => "\\u" + c.charCodeAt(0).toString(16));
+  const json = ("[" + shape + "," + JSON.stringify(values) + "]").replace(/[\ua000-\ucfff]/g, c => "\\u" + c.charCodeAt(0).toString(16));
   const counts = new Map();
   for (const [word] of json.matchAll(pattern)) counts.set(word, (counts.get(word) || 0) + 1);
-  const gain = word => (counts.get(word) - 1) * (word.length - 1);
+  const letters = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя";
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#_";
+  const gain = word => counts.get(word) * word.length;
   // Лексикографический порядок сближает общие префиксы в сжатом словаре.
-  const words = [...counts.keys()].filter(w => counts.get(w) >= 2)
-    .sort((a, b) => gain(b) - gain(a)).slice(0, 0x1900).sort();
-  const codes = new Map(words.map((w, i) => [w, String.fromCharCode(0xe000 + i)]));
+  const words = [...counts.keys()]
+    .sort((a, b) => gain(b) - gain(a)).slice(0, 0x3000).sort();
+  const packed = words.map(word => [...word].map(c => alphabet[letters.indexOf(c)]).join("")).join(" ");
+  const codes = new Map(words.map((w, i) => [w, String.fromCharCode(0xa000 + i)]));
   const data = json.replace(pattern, w => codes.get(w) || w)
     .replaceAll("\\", "\\\\").replaceAll("'", "\\'").replaceAll("<", "\\x3c")
     .replace(/(src|href)(\s*)=/gi, "$1$2\\x3d").replace(/(url)(\s*)\(/gi, "$1$2\\x28");
-  return "const strings=(()=>{const words='" + words.join(" ") + "'.split(' ');" +
-    "const [shape,values]=JSON.parse('" + data + "'.replace(/[\\ue000-\\uf8ff]/g,c=>words[c.charCodeAt(0)-0xe000]));" +
+  return "const strings=(()=>{const words='" + packed + "'.split(' ').map(w=>w.replace(/./g,c=>'" + letters + "'['" + alphabet + "'.indexOf(c)]));" +
+    "const [shape,values]=JSON.parse('" + data + "'.replace(/[\\ua000-\\ucfff]/g,c=>words[c.charCodeAt(0)-0xa000]));" +
     "let i=0;function fill(v){if(v==='')return values[i++];" +
     "if(v&&typeof v==='object')for(const k of Object.keys(v))v[k]=fill(v[k]);return v}return fill(shape);})();\n" +
     text.toString() + "\n";
@@ -1127,10 +1136,10 @@ export async function buildPage() {
       // Комментарии шаблона нужны разработчику, но не браузеру. Снимаем их
       // ДО вклейки JS/CSS, чтобы не затронуть строки программ и выгрузок.
       .replace(/[ \t]*<!--[\s\S]*?-->/g, (comment) => SPLASH_SLOT.test(comment) ? comment : "")
-      .replace(/[ \t]*<link[^>]+rel="stylesheet"[^>]*>\s*/i, "    <style>\n" + css + "\n    </style>\n")
+      .replace(/[ \t]*<link[^>]+rel="stylesheet"[^>]*>\s*/i, () => "    <style>\n" + css + "\n    </style>\n")
       .replace(
         /[ \t]*<script[^>]+src="app\.js"[^>]*><\/script>\s*/i,
-        "    <script>\n(function () {\n" + script + "\n})();\n    </script>\n",
+        () => "    <script>\n(function () {\n" + script + "\n})();\n    </script>\n",
       );
 
   // Заставка загрузки встаёт первой в `<body>` обеих страниц: её стиль и скрипт

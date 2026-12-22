@@ -55,7 +55,7 @@ function cabInternalWires(draft,runs,add,journal,warn){
     const cutNote=wire.from===wire.to?cabPart(note,w.purchaseJumper,wire.label):note;
     const cut=[board.label,signal,pin("from"),pin("to"),type||w.purchaseUnknown,section||(lead?w.purchaseFactory:w.purchaseUnknown),cabMetres(length),cutNote];
     add({kind:lead&&type&&!section?"lead":"wire",name:cabPart(name,section&&section.replace(/(\d)\.(\d)/g,"$1,$2")+" "+w.mm+"²"),spec:chain,unit:w.m,base:Math.round(length),note,cut,
-      ref:board.label,variant:!group&&(!type||!section)?board.design.kind:""});
+      target:{board:board.id,wires:bundle.map(c=>wires.indexOf(c))},ref:board.label,variant:!group&&(!type||!section)?board.design.kind:""});
   }
 }
 
@@ -73,7 +73,7 @@ function cabEquipment(project,draft,add,warn){
     const mode=p?.mode,included=mode==="included"||mode==="notRequired";
     const note=mode==="included"?w.purchaseIncluded:included?w.purchaseNone:mode==="unknown"||p?.packaging?w.purchaseSupply:part.note;
     const buy=included?0:1+(p?.reserve?.kind==="pieces"?p.reserve.value||0:0);
-    add({...part,buy,note,variant:[m?.vendor,m?.code||m?.id,part.variant]});
+    add({...part,buy,note,target:{board:board.id,units:id===board.enclosureUnitId?[]:[id]},variant:[m?.vendor,m?.code||m?.id,part.variant]});
   };
   supply(board.enclosureUnitId,{kind:"body",name:w[board.design?.kind]||board.label,spec:frame,ref:board.label,note:short?w.purchaseWarn:w.purchaseChoose});
   for(const item of items){
@@ -99,10 +99,11 @@ export function cabinetPurchase(project,boardIds){
   const w=cabBuy,groups=new Map(),cuts=[],journal=new Map(),warnings=new Set();
   const order=["body","device","blocks","comb","wire","lead","journal"];
   const labels=[w.body,w.devices,w.purchaseBlocks,w.combs,w.purchaseWire,w.purchaseLeads,w.purchaseJournalKind];
-  function add({kind,name,spec,unit=w.pieces,base=1,buy=base,note="",tag,ref,variant,cut}){
+  function add({kind,name,spec,unit=w.pieces,base=1,buy=base,note="",tag,ref,variant,cut,target}){
     const key=JSON.stringify([kind,name,spec,unit,cut?"":note,variant]);
-    if(!groups.has(key))groups.set(key,{kind,name,spec,unit,base:0,buy:0,note,count:0,refs:new Map()});
+    if(!groups.has(key))groups.set(key,{kind,name,spec,unit,base:0,buy:0,note,count:0,refs:new Map(),targets:[]});
     const row=groups.get(key);
+    if(target)row.targets.push(target);
     row.count++;
     row.base=base==null||row.base==null?null:row.base+base;
     row.buy=buy==null||row.buy==null?null:row.buy+buy;
@@ -126,7 +127,7 @@ export function cabinetPurchase(project,boardIds){
       const size=run.teeth?run.teeth.at(-1)+1:run.wires.length;
       const pitch=run.rail.modulePitchMm||18;
       add({kind:"comb",name:cabPart(run.kind,run.pattern),spec:cabPart(size+" "+w.module,size*pitch+" "+w.mm,run.wires.length+" "+w.purchaseContacts),
-        ref:draft.board.label,tag:run.items[0].device.tag+"…"+run.items.at(-1).device.tag,note:w.purchaseEnds,variant:run.teeth});
+        ref:draft.board.label,tag:run.items[0].device.tag+"…"+run.items.at(-1).device.tag,note:w.purchaseEnds,variant:run.teeth,target:{board:id,wires:run.wires.map(c=>draft.board.design.wires.indexOf(c)),units:run.items.map(i=>i.unitId)}});
     }
     cabInternalWires(draft,installed,add,journal,warn);
   }
@@ -134,7 +135,11 @@ export function cabinetPurchase(project,boardIds){
     const cables=selectedCableQuantities(project,journal);
     for(const c of cables){
       const type=c.profileSnapshot?.label;
-      add({kind:"journal",name:type||w.purchaseUnknown,spec:c.label,ref:journal.get(c.cableId),unit:w.m,
+      const target=[...boardIds].map(board=>{
+        const wires=cabinetRead(project,board)?.board.design?.wires||[];
+        return {board,wires:wires.flatMap((w,i)=>w.cableId===c.cableId?[i]:[])};
+      }).find(t=>t.wires.length);
+      add({kind:"journal",target,name:type||w.purchaseUnknown,spec:c.label,ref:journal.get(c.cableId),unit:w.m,
         base:c.installedM,buy:c.purchaseM,note:c.excluded?w.purchaseIncluded:c.missing.length?w.purchaseUnknown:w.purchaseJournalKind});
       journal.delete(c.cableId);
     }

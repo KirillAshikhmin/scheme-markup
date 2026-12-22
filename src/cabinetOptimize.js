@@ -71,14 +71,14 @@ export function cabinetOptimize(source,keepGaps=cabinetSummary(source).spacing>0
     slack.set(r.railId,Math.min(free,slack.get(r.railId)??Infinity));
   }
   const movable=items.filter(i=>i.spanModules>0&&i.startModule!=null&&railById.get(i.railId)?.capacityModules&&
-    !i.device.pin&&!fixed.has(i)&&!feeds.has(i.unitId));
+    !i.device.pin&&!i.device.locked&&!fixed.has(i)&&!feeds.has(i.unitId));
   // With a cooling allowance, preserve the occupied slots and do not move
   // an isolated part into a denser row when exchanging equal-width parts.
   const neighbors=i=>items.filter(j=>j!==i&&i.railId===j.railId&&
     (j.startModule+j.spanModules===i.startModule||i.startModule+i.spanModules===j.startModule)).length;
   const candidates=()=>{
     if(!power)return [];
-    return cabinetCombs(next).runs.filter(r=>r.kind||r.wires.every(w=>!w.fromPin&&!w.toPin&&!w.route&&!w.clampId&&r.wires.every(c=>c.signal!==w.signal||c.type===w.type&&c.section===w.section)));
+    return cabinetCombs(next).runs.filter(r=>r.kind||r.wires.every(w=>!w.fromPin&&!w.toPin&&!w.route&&!w.bends&&!w.clampId&&r.wires.every(c=>c.signal!==w.signal||c.type===w.type&&c.section===w.section)));
   };
   const measure=()=>cabinetLength(next,candidates(),assigned);
   // Prefer more replaced jumpers without paying for them in extra wire.

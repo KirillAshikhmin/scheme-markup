@@ -121,7 +121,7 @@ const hasModules=row.startModule!=null||row.spanModules!=null;
 const hasMm=row.positionMm!=null||row.spanMm!=null;
 return(row.device==null||equipmentBoardDataObject(row.device)&&equipmentBoardDataText(row.device.code)&&equipmentBoardDataText(row.device.tag)&&equipmentBoardDataOptionalRef(row.device.lineId)&&(row.device.extraLineIds==null||Array.isArray(row.device.extraLineIds)&&row.device.extraLineIds.every(equipmentBoardDataOptionalRef))&&
 (row.device.pins==null||Array.isArray(row.device.pins)&&row.device.pins.length===2&&row.device.pins.every(s=>typeof s==='string'&&s.trim().split(/\s+/).length<=64))&&
-(row.device.spdAuto==null||typeof row.device.spdAuto==='boolean')&&(row.device.off==null||typeof row.device.off==='boolean')&&['rating','note','group','phase','bus','display'].every(k=>row.device[k]==null||typeof row.device[k]==='string'))&&
+(row.device.locked==null||typeof row.device.locked==='boolean')&&(row.device.spdAuto==null||typeof row.device.spdAuto==='boolean')&&(row.device.off==null||typeof row.device.off==='boolean')&&['rating','note','group','phase','bus','display'].every(k=>row.device[k]==null||typeof row.device[k]==='string'))&&
 equipmentBoardDataId(row.boardId)&&equipmentBoardDataId(row.unitId)&&equipmentBoardDataOptionalRef(row.railId)&&(row.label==null||typeof row.label==='string')&&!(hasModules&&hasMm)&&['startModule','spanModules','positionMm','spanMm'].every(key=>row[key]==null||equipmentBoardDataNumber(row[key]))&&(row.orientation==null||equipmentBoardDataText(row.orientation));
 }
 function equipmentBoardDesignValid(design){
@@ -132,6 +132,7 @@ return equipmentBoardDataObject(design)&&edge(design.inEdge)&&edge(design.outEdg
 (design.busSupply==null||typeof design.busSupply==="boolean")&&(design.cooling==null||Number.isInteger(design.cooling)&&design.cooling>=0)&&Array.isArray(design.wires)&&design.wires.every(w=>equipmentBoardDataObject(w)&&edge(w.edge)&&equipmentBoardDataText(w.signal)&&(w.comb==null||['PIN','FORK'].includes(w.comb)&&Number.isSafeInteger(w.combSet)&&w.combSet>0)&&
 (w.combTap==null||w.combTap===false||w.combTap===true&&w.comb&&w.from==null&&w.to!=null&&w.cableId==null&&w.lineId==null&&!w.clampId)&&
 ['from','to','clampId','lineId','cableId'].every(k=>equipmentBoardDataOptionalRef(w[k]))&&(w.from!=null||w.to!=null)&&
+(w.bends==null||Array.isArray(w.bends)&&w.bends.length<=128&&w.bends.every(pt=>Array.isArray(pt)&&pt.length===2&&pt.every(v=>Number.isFinite(v)&&Math.abs(v)<100000)))&&
 ['start','end','type','section','sectionNote','label','route','fromPin','toPin'].every(k=>w[k]==null||typeof w[k]==='string'));
 }
 
@@ -5094,6 +5095,54 @@ return JSON.stringify(savedViewCamera(before))!== JSON.stringify(savedViewCamera
 // src/strings.js
 const strings = {
 cabinet:{
+"quick":"Быстрые действия",
+"gestures":"Действия и клавиши",
+"keys":["Alt + перетаскивание или Ctrl/⌘ + D — копия без подключений","Ctrl/⌘ + щелчок — выбрать несколько аппаратов или проводов","Shift + щелчок — диапазон на рейке. Shift + рамка — выделение","Стрелки — перемещение. Пробел + мышь — сдвиг вида","Ctrl/⌘ + G — группа. Ctrl/⌘ + F — поиск. F — приблизить выбор","Щелчок по винту — связи. Потяните за винт для подключения","Потяните за кольцо на конце выбранного провода для переподключения. Shift — одна жила","Двойной щелчок по проводу — вся цепь. По маркеру участка — добавить изгиб","Правая кнопка — действия. Delete или Backspace — удалить. Esc — отменить"],
+"locked":"Положение заблокировано",
+"lock":"Заблокировать положение",
+"unlock":"Разблокировать положение",
+"details":"Монтаж и параметры",
+"copy":"Дублировать",
+"copyHint":"Копия без линий проекта и подключений",
+"groupEdit":"Создать группу",
+"ungroup":"Разгруппировать",
+"common":"Общие параметры",
+"unchanged":"Без изменений",
+"number":"Перенумеровать",
+"numberStart":"Первый номер",
+"numberHint":"Слева направо, сверху вниз. Занятые номера пропускаются. Текст примечаний и маркировку в проекте проверьте отдельно.",
+"wireGroup":"Выбранные проводники",
+"wireGroupHint":"Меняются заполненные поля. Кабельный журнал сохраняется без изменений.",
+"replace":"Заменить модель",
+"replaceHint":"Проверьте соответствие выводов, номинал и назначение аппарата. Устройства с несовместимыми связями можно заменить после переподключения.",
+"lost":"Нет подходящей клеммы",
+"previewPin":"Перенос подключений",
+"dirty":"Сохраните изменения или нажмите Esc для отмены.",
+"connectedPins":"Клеммы и подключения",
+"noPinLinks":"К этой клемме ничего не подключено",
+"showCircuit":"Показать цепь",
+"wholeBus":"Весь кабель",
+"splitBus":"Вставить в магистраль",
+"splitHint":"Проверьте шину, питание и возможность шлейфа на клеммах. Связи будут разделены на два участка.",
+"moveEnd":"Перетяните конец на другую клемму. Shift — только одна жила",
+"bend":"Перетащите участок. Двойной щелчок добавит изгиб",
+"addBend":"Добавить изгиб",
+"autoPath":"Вернуть автопрокладку",
+"manualPath":"Ручной маршрут",
+"findBoard":"В щит",
+"findCable":"В «Кабели»",
+"shared":"Общий винт",
+"review":"Проверить подключения",
+"missingPair":"Проверить пару A/B",
+"missingPower":"Проверить подвод питания",
+"before":"До",
+"after":"После",
+"locate":"Показать на щите",
+"placeDrag":"Перетащите на рейку или на аппарат для замены",
+"focus":"Приблизить выбор",
+"frame":"Выделить рамкой",
+"confirmWires":"Удалить выбранные проводники?",
+"resetChanges":"Отменить правки",
 "purchase":"Закупка",
 "purchaseTotal":"Итого",
 "purchaseMetres":"Итого проводов",
@@ -27240,8 +27289,11 @@ ids.set(item.unitId,id);
 item.unitId=id;
 }else{
 const unit=project.equipmentUnits?.find(u=>u.id===item.unitId);
-if(unit&&title&&title!==(unit.label||item.label||item.unitId)){
-units.push({...unit,label:title});
+const prior=previous("equipmentBoardAllocations").find(a=>a.unitId===item.unitId);
+const resize=unit?.mounting?.evidence?.status==="draft"&&item.spanModules!=null&&
+prior?.device?.code!==item.device?.code&&unit.mounting.widthModules===prior?.spanModules&&unit.mounting.widthMm==null;
+if(unit&&title&&(resize||title!==(unit.label||item.label||item.unitId))){
+units.push({...unit,label:title,...(resize?{mounting:{...unit.mounting,widthModules:item.spanModules}}:{})});
 if(item.label===unit.label)item.label=title;
 }
 }

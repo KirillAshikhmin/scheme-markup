@@ -78,6 +78,7 @@ export function cabinetFits(draft,item,rail,x,ignore=[]){
 export function cabinetMove(draft,item,rail,x,group=false){
   if(!rail||cabinetProduct(item.device.code).style==="clamp"||item.spanMm!=null&&rail.capacityModules!=null||item.spanMm==null&&rail.capacityModules==null)return false;
   const members=group&&item.device.group?[item,...draft.items.filter(r=>r!==item&&r.device.group===item.device.group)]:[item];
+  if(members.some(m=>m.device.locked&&(members.length>1||m.railId!==rail.id||Math.abs(cabinetPosition(m,rail).x-x)>1e-6)))return false;
   let at=x;
   for(const member of members){
     const origin=draft.rails.find(r=>r.id===member.railId);
@@ -110,7 +111,7 @@ export function cabinetDrop(draft,item,rail,x,selection=[],group=false,hit=x){
   });
   const blocked={moves,swap:false,next:null};
   const compatible=(i,r)=>r&&(i.spanMm!=null)===(r.capacityModules==null)&&at(i,r).width>0;
-  if(!origin||!rail||!Number.isFinite(x)||hit<0||hit>=cabinetSize(rail)||
+  if(members.some(m=>m.device.locked)||!origin||!rail||!Number.isFinite(x)||hit<0||hit>=cabinetSize(rail)||
     members.some(i=>!compatible(i,rail))||multi&&(members.length!==selection.length||members.some(i=>i.railId!==origin.id)))return blocked;
   if(item.spanMm!=null&&(!!origin.busMount!==!!rail.busMount||origin.modulePitchMm!==rail.modulePitchMm))return blocked;
   const same=members.every(i=>i.railId===origin.id);
@@ -132,6 +133,7 @@ export function cabinetDrop(draft,item,rail,x,selection=[],group=false,hit=x){
     for(let n=0;n<=Math.abs(delta)+1e-6;n+=step)attempts.push(pos.x+Math.sign(delta)*n);
     attempts.sort((a,b)=>Math.abs(a-x)-Math.abs(b-x));
   }
+  if(targets.some(t=>t.device.locked))return blocked;
   if(targets.length&&(!same||targets.some(t=>!compatible(t,origin))))return blocked;
   const ignore=[...members,...targets];
   for(const start of attempts){
@@ -240,7 +242,7 @@ function cabinetPlace(draft,item){
   return false;
 }
 export function cabinetArrange(draft){
-  const movable=draft.items.filter(i=>!i.device.pin&&i.spanModules>0);
+  const movable=draft.items.filter(i=>!i.device.pin&&!i.device.locked&&i.spanModules>0);
   const groups=[...new Set(movable.map(i=>i.device.group||""))];
   for(const item of movable)item.railId=null;
   for(const group of groups){

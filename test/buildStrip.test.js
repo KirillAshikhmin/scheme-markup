@@ -163,7 +163,7 @@ test("словарь потока — выжимка: разделы WORKER_STRI
 });
 
 test("словарь страницы восстанавливается полностью, текст не становится кодом",()=>{
-  for (const dict of [strings, "", {["__proto__"]:"ключ", "a'\\b":[null, "", {x:"тест"}]}, {номер:{"2":"", "1":"тест", a:[1,null,true,"тест",{"\uE000":"\uE001"}]}}, {test:["слово слово слово", "\ue000", "\uf8ff", "x'\\y", "</script>", "href=url("]}]) {
+  for (const dict of [strings, "", {["__proto__"]:"ключ", "a'\\b":[null, "", {x:"тест"}]}, {номер:{"2":"", "1":"тест", a:[1,null,true,"тест",{"\uE000":"\uE001"}]}}, {test:["слово слово слово", "\ue000", "\uf8ff", "\uA000", "\uCFFF", "ёж ЁЖ АЯ ая ЪЫЬЭЮЯ", "x'\\y", "</script>", "href=url("]}]) {
     const source=pageStringsSource(dict);
     assert.ok(!/<\/script|href=|url\(/i.test(source));
     assert.deepEqual(JSON.parse(vm.runInNewContext(source+";JSON.stringify(strings)")),dict);

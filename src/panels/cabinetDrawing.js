@@ -5,7 +5,7 @@ import {cabinetProduct} from "../cabinetCatalog.js";
 import {cabinetCableData,cabinetWireWidth,cabinetSpdStatus} from "../cabinetWires.js";
 import {cabinetCombs,cabinetCombPoles,cabinetCombTag} from "../cabinetCombs.js";
 
-import {cabinetConnections,cabinetPairs} from "../cabinetPorts.js";
+import {cabinetConnections,cabinetPairs,cabinetPorts} from "../cabinetPorts.js";
 
 import {cabBusExits,cabBusPath,cabPitch,cabLeft,cabHeight,cabPinY,cabinetLayout,cabinetEdges,cabinetPathPoints,cabinetCTTrace} from "../cabinetLayout.js";
 const cabInk="#18283c";
@@ -287,6 +287,7 @@ function cabDrawBus(parent,group,ctx){
   const bus=cabSvg(parent,"g",{"data-bus":group.length,opacity:dim&&!on ? .16 : 1});
   cabAction(bus,"wire",index,title);
   const {a,b,pts}=cabBusPath(group,ctx);
+  for(const w of group)ctx.paths.set(w,pts);
   const gauge=w=>Math.min(4,ctx.widths.get(w)*.92);
   const twist=Math.max(...group.map(gauge))*.68;
   const jacket=cabPath(pts),diameter=(twin?7:3)+twist*3;
@@ -392,9 +393,10 @@ export function cabinetDrawing(draft,view,project={}){
   });
   const wires=design?.wires||[],active=wires[view.wire],selected=view.unit;
   const widths=new Map(wires.map(w=>[w,cabinetWireWidth(w.section||(w.cableId?cabinetCableData(project,w).section:null))]));
-  const chosen=id=>id&&(id===selected||view.units?.includes(id));
+  const paths=new Map();
+  const chosen=id=>id&&(id===selected||view.units?.includes(id)||view.marked?.includes(id));
   const connections=cabinetConnections(draft),{data,assignments,uses}=connections;
-  const bundled=!view.filter||view.filter==="RS-485";
+  const bundled=!view.filter||view.filter==="RS-485"||view.filter.startsWith("RS-485 · ");
   const busLines=bundled?cabinetPairs(draft,connections):new Map();
   const pairs=view.pairs===false?new Map():busLines;
   const clamps=new Map();
@@ -412,14 +414,16 @@ export function cabinetDrawing(draft,view,project={}){
   const runs=cabinetCombs(draft).runs.filter(r=>r.kind);
   const allowComb=view.editCombs&&design?.kind==="power";
   const links=new Map(runs.flatMap(r=>r.wires.map(w=>[w,r])));
-  const lit=r=>r&&(r.wires.includes(active)||r.items.some(i=>chosen(i.unitId)));
+  const marked=new Set([...(view.indices||[]),...(view.trace||[])].map(i=>wires[i]));
+  const lit=r=>r&&(r.wires.includes(active)||r.wires.some(w=>marked.has(w))||r.items.some(i=>chosen(i.unitId)));
   const clampFeed=clamps.get(selected)?.primary;
-  const related=w=>w&&(w===active||w.clampId&&clamps.get(w.clampId)?.on||active?.clampId===w.from&&!!w.from||
+  const related=w=>w&&(marked.has(w)||w===active||w.clampId&&clamps.get(w.clampId)?.on||active?.clampId===w.from&&!!w.from||
     pairs.get(w)?.includes(active)||lit(links.get(w))||chosen(w.from)||chosen(w.to)||
     active&&w.cableId&&w.cableId===active.cableId);
-  const matches=w=>!view.filter||w.signal===view.filter||view.filter==="RS-485"&&
+  const matches=w=>view.busOnly?view.busOnly.has(wires.indexOf(w)):!view.filter||w.signal===view.filter||view.filter==="RS-485"&&
     (w.signal==="A"||w.signal==="B"||busLines.get(w)?.[0].signal==="A");
-  const dim=Boolean(selected||active);
+  const connected=new Set([...marked].flatMap(w=>[w?.from,w?.to]));
+  const dim=Boolean(selected||active||marked.size||view.marked?.length);
   const visible=wires.map((w,index)=>({w,index})).filter(({w})=>matches(w)&&view.wires);
   const edges=cabinetEdges(design,width),outputs=new Map();
   for(const {w,index} of visible){
@@ -437,6 +441,7 @@ export function cabinetDrawing(draft,view,project={}){
       const port=assignments.get(w).to;
       if(!port)return;
       const {x,y,sign,plus,pts}=cabinetCTTrace({clip,b,port,w,route,width});
+      paths.set(w,pts);
       const d=cabPath(pts);
       const on=related(w),color=plus?"#ed5a60":"#22252c";
       const g=cabSvg(svg,"g",{opacity:dim&&!on ? .18 : 1});
@@ -455,11 +460,12 @@ export function cabinetDrawing(draft,view,project={}){
     const edge=edges.get(w);
     const group=pairs.get(w);
     if(group){
-      if(w===group[0])cabDrawBus(buses,group,{widths,wires,assignments,exits,slots,...edge,rows:rails.length,index,width,height,route,active,dim,on:related(w)});
+      if(w===group[0])cabDrawBus(buses,group,{paths,widths,wires,assignments,exits,slots,...edge,rows:rails.length,index,width,height,route,active,dim,on:related(w)});
       return;
     }
     const {from,to}=assignments.get(w);
     const {pts,x1,y1,x2,y2,outA,outB}=cabinetPathPoints({a,b,w,route,index,width,height,...edge,from,to,rows:rails.length,clamp:clamps.get(w.clampId)});
+    paths.set(w,pts);
     const d=cabPath(pts),on=related(w),color=cabinetColor(w.signal);
     const g=cabSvg(svg,"g",{opacity:dim&&!on ? .12 : 1});
     cabAction(g,"wire",index,[w.signal,w.label||"",w.start,"→",w.end].join(" "));
@@ -487,7 +493,7 @@ export function cabinetDrawing(draft,view,project={}){
     const slot=slots.get(item.unitId);
     if(!slot)continue;
     const {x,y,w}=slot;
-    const on=chosen(item.unitId)||links.get(active)?.items.includes(item)||active&&[active.from,active.to].includes(item.unitId)||clampFeed&&[clampFeed.from,clampFeed.to].includes(item.unitId);
+    const on=chosen(item.unitId)||connected.has(item.unitId)||links.get(active)?.items.includes(item)||active&&[active.from,active.to].includes(item.unitId)||clampFeed&&[clampFeed.from,clampFeed.to].includes(item.unitId);
     const g=cabSvg(svg,"g",{transform:"translate("+(x+1)+" "+y+")",opacity:dim&&!on ? .58 : 1});
     if(view.devices){
       cabDeviceFace(g,item,w-2,slot.bus,data.get(item.unitId).ports);
@@ -511,6 +517,12 @@ export function cabinetDrawing(draft,view,project={}){
     if(view.devices){
       cabAction(g,"unit",item.unitId,tag+" · "+item.title);
       cabRect(g,0,0,w-2,slot.h,"transparent",4,on?"#006cef":"none").setAttribute("stroke-width",4);
+      if(item.device.locked){
+        const lock=cabSvg(g,"g",{"pointer-events":"none",transform:"translate("+(w-20)+" 28)"});
+        cabRect(lock,3,0,8,11,"none",4,"#153657").setAttribute("stroke-width",2);
+        cabRect(lock,0,6,14,10,"#153657",2);
+        cabDot(lock,7,10,1.5,"white");
+      }
       if(allowComb&&cabinetCombPoles(item)&&!runs.some(r=>r.items.includes(item))){
         const plus=cabSvg(g,"g",{"data-comb-start":item.unitId,class:view.drawing||chosen(item.unitId)?"cab-show":""});
         cabSvg(plus,"title",{},strings.cabinet.combHint);
@@ -582,10 +594,14 @@ export function cabinetDrawing(draft,view,project={}){
     for(const {item:member,rail,x,back} of moves){
       const row=rails.indexOf(rail);
       if(row<0)continue;
-      const slot=slots.get(member.unitId);
       const source=svg.querySelector('[data-unit="'+member.unitId+'"]');
-      if(!slot||!source)continue;
-      const copy=source.cloneNode(true),left=cabLeft+x*cabPitch;
+      const slot=slots.get(member.unitId)||{w:(member.spanModules??member.spanMm/(rail.modulePitchMm||18))*cabPitch,h:rail.busMount?40:cabHeight,bus:rail.busMount};
+      const copy=source?source.cloneNode(true):cabSvg(null,"g"),left=cabLeft+x*cabPitch;
+      if(!source){
+        const ports=cabinetPorts(member,rail.busMount);
+        cabDeviceFace(copy,member,slot.w-2,slot.bus,ports);
+        cabFacePorts(copy,member,slot,ports,true);
+      }
       if(!view.devices&&comb){
         cabDeviceFace(copy,member,slot.w-2,slot.bus,data.get(member.unitId).ports);
         cabFacePorts(copy,member,slot,data.get(member.unitId).ports,true);
@@ -713,7 +729,56 @@ export function cabinetDrawing(draft,view,project={}){
     }
     return g;
   }
-  return {svg,width,height,preview,connections,contact,highlight,lead,rangeItem,previewComb,comb:index=>links.get(wires[index]),locate(x,y){
+  const path=paths.get(active);
+  const group=pairs.get(active);
+  if(view.edit&&path&&!view.bar&&!view.drawing&&!view.trace&&(!view.indices?.length||view.bundle)){
+    const controls=cabSvg(svg,"g",{"data-wire":view.wire,class:"cab-handles"});
+    for(const end of ["from","to"]){
+      if(active.comb&&end==="to")continue;
+      const pin=assignments.get(active)?.[end];
+      const at=contacts.find(p=>p.unitId===active[end]&&p.pin===pin);
+      if(!at)continue;
+      const handle=cabDot(controls,at.x,at.y,Math.max(6,at.r+2),"#e2f5ff99","#005bd6");
+      handle.setAttribute("stroke-width",3);
+      handle.setAttribute("data-end",end);
+      cabSvg(handle,"title",{},strings.cabinet.moveEnd);
+    }
+    if(!group||view.bundle)for(let k=1;k<path.length;k++){
+      const a=path[k-1],b=path[k];
+      if(Math.hypot(a[0]-b[0],a[1]-b[1])<13)continue;
+      const horizontal=Math.abs(b[0]-a[0])>Math.abs(b[1]-a[1]);
+      const segment=cabSvg(controls,"g",{"data-segment":k-1,style:"cursor:"+(horizontal?"ns":"ew")+"-resize"});
+      const center=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+      const mark=cabRect(segment,center[0]-(horizontal?9:5),center[1]-(horizontal?5:9),horizontal?18:10,horizontal?10:18,"white",4,"#005bd6");
+      mark.setAttribute("stroke-width",2.5);
+      cabSvg(segment,"title",{},strings.cabinet.bend);
+    }
+    if(!group||view.bundle)for(let i=1;i<path.length-2;i++){
+      const [x,y]=path[i];
+      if(x===path[i+1][0]&&y===path[i+1][1]){
+        const bend=cabDot(controls,x,y,6,"#005bd6","white");
+        bend.setAttribute("data-segment",i-1);
+      }
+    }
+  }
+  if(view.pin){
+    const pin=contacts.find(p=>p.unitId===view.unit&&p.pin.key===view.pin);
+    if(pin)mark(hover,pin,"#005bd6");
+  }
+  function previewPath(pts,ok=true){
+    const g=cabSvg(svg,"g",{"pointer-events":"none","data-preview":"path"});
+    cabStroke(g,cabPath(pts),"white",8);
+    cabStroke(g,cabPath(pts),ok?"#00875d":"#dc263f",5,{"stroke-dasharray":"9 3"});
+    return g;
+  }
+  function frame(a,b){
+    const x=Math.min(a.x,b.x),y=Math.min(a.y,b.y),x2=Math.max(a.x,b.x),y2=Math.max(a.y,b.y);
+    const face=cabRect(svg,x,y,x2-x,y2-y,"#278bff30",2,"#1260c7");
+    face.setAttribute("pointer-events","none");
+    const units=[...slots].filter(([,s])=>s.x<x2&&s.x+s.w>x&&s.y<y2&&s.y+s.h>y).map(([id])=>id);
+    return {face,units};
+  }
+  return {svg,width,height,preview,connections,contact,highlight,lead,rangeItem,previewComb,slots,paths,previewPath,frame,busLines,contacts,comb:index=>links.get(wires[index]),locate(x,y){
     const row=tops.findIndex((t,i)=>y>=t-42&&y<t+(rails[i].busMount?62:232));
     return {rail:rails[row],x:Math.floor((x-cabLeft)/cabPitch)};
   }};

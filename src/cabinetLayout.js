@@ -66,7 +66,7 @@ export function cabinetPathPoints({a,b,w,route,index,width,height,edgeX,top=!a,f
   const pts=clamp&&!a?[[x1,y1],[x1,clamp.cy-19],[x2,clamp.cy-19],[x2,y2]]:
     clamp&&a?[[x1,y1],[x1,clamp.cy+(outA?24:-24)],[side,clamp.cy+(outA?24:-24)],[side,yB],[x2,yB],[x2,y2]]:
     route==="direct"?[[x1,y1],[x2,y2]]:sameGap&&route==="duct"?[[x1,y1],[x1,yA],[x2,yA],[x2,y2]]:[[x1,y1],[x1,yA],[side,yA],[side,yB],[x2,yB],[x2,y2]];
-  return {pts,x1,y1,x2,y2,outA,outB};
+  return {pts:cabManualPath(w,pts),x1,y1,x2,y2,outA,outB};
 }
 
 export function cabinetCTTrace({clip,b,port,w,route,width}){
@@ -80,7 +80,7 @@ export function cabinetCTTrace({clip,b,port,w,route,width}){
   const lane=b.y+(port.side?b.h+40:-48)+s*2.6;
   const trunk=rail+flank*s*2.6;
   const pts=route==="direct"?[inlet,[x,y]]:[inlet,[trunk,inlet[1]],[trunk,lane],[x,lane],[x,y]];
-  return {x,y,sign,plus,pts};
+  return {x,y,sign,plus,pts:cabManualPath(w,pts)};
 }
 
 // Give each jacket an exit ordered by the opposite end of the run.
@@ -129,5 +129,42 @@ export function cabBusPath(group,{assignments,slots,edgeX,index,width,height,rou
   const pts=route==="direct"?[a.joint,b.joint]:level&&route==="duct"?
     [a.joint,a.bend,[b.center,a.bend[1]],b.joint]:
     [a.joint,a.bend,[guide,a.bend[1]],[guide,b.bend[1]],b.bend,b.joint];
-  return {a,b,pts};
+  return {a,b,pts:cabManualPath(first,pts)};
+}
+
+// Only interior vertices are persisted. A moved terminal remains attached
+// to the same channel, independently of zoom, filters and cable index.
+function cabManualPath(w,pts){
+  if(!w.bends?.length)return pts;
+  const inner=w.bends.map(point=>[...point]);
+  const start=pts[0],end=pts.at(-1);
+  if(inner.length===1)return [start,...inner,end];
+  const axis=w.signal==="CT"?1:0;
+  inner[0][axis]=start[axis];
+  inner.at(-1)[0]=end[0];
+  return [start,...inner,end];
+}
+
+export function cabinetBend(points,segment,point,insert=false){
+  const pts=points.map(p=>[...p]);
+  const a=pts[segment],b=pts[segment+1];
+  if(!a||!b)return null;
+  const axis=Math.abs(b[0]-a[0])>Math.abs(b[1]-a[1])?1:0;
+  const coord=p=>[Math.round(p[0]),Math.round(p[1])];
+  if(insert){
+    const c=coord(point);
+    c[axis]=a[axis];
+    // Two coincident vertices let either half be moved independently.
+    pts.splice(segment+1,0,c,[...c]);
+  }else{
+    const v=Math.round(point[axis]);
+    if(segment===0)pts.unshift([...a],[...a]);
+    if(segment===points.length-2)pts.push([...b],[...b]);
+    if(segment===0)pts[1][1-axis]=a[1-axis]+(b[1-axis]-a[1-axis])*.2;
+    if(segment===points.length-2)pts.at(-2)[1-axis]=b[1-axis]+(a[1-axis]-b[1-axis])*.2;
+    if(segment===0)a[1-axis]=pts[1][1-axis];
+    if(segment===points.length-2)b[1-axis]=pts.at(-2)[1-axis];
+    a[axis]=b[axis]=v;
+  }
+  return pts.length<=130?pts.slice(1,-1):null;
 }

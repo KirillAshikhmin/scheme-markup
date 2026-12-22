@@ -6,7 +6,7 @@ import {cabinetWorkbook} from "../cabinetWorkbook.js";
 import {projectFileBase} from "../projectFile.js";
 import {exportDownload} from "../exporter.js";
 
-export function cabOrderDialog(project,boardId){
+export function cabOrderDialog(project,boardId,locate){
   const w=strings.cabinet,form=uiEl("div",{class:"cab-form"});
   const scope=uiEl("div",{class:"cab-scope",attrs:{role:"group","aria-label":w.purchaseScope}});
   const boards=project.equipmentBoards;
@@ -67,6 +67,18 @@ export function cabOrderDialog(project,boardId){
       const cells=cabinetOrder(row,Number(extra.value));
       const amount=n=>typeof n==="number"?n.toLocaleString("ru-RU")+" "+row.unit:n;
       const name=cell("td",cabTitle(row));
+      if(locate&&row.targets.length){
+        const ids=[...new Set(row.targets.map(t=>t.board))];
+        name.replaceChildren(...ids.map(id=>{
+          const hits=row.targets.filter(t=>t.board===id);
+          const title=cabTitle(row)+(ids.length===1?"":" · "+boards.find(b=>b.id===id).label);
+          const show=cabButton(title,()=>{
+            modal.close();
+            locate(id,hits.flatMap(t=>t.units||[]),hits.flatMap(t=>t.wires||[]),title);
+          },"cab-order-link",w.locate);
+          return show;
+        }));
+      }
       if(row.note)name.append(cell("small",row.note));
       body.append(uiEl("tr",{},[name,cell("td",amount(row.base??w.purchaseUnknown)),
         cell("td",valid||last!=="wire"?amount(cells[5]):"—"),cell("td",row.ref)]));

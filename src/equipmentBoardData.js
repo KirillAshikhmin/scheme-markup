@@ -42,7 +42,7 @@ export function equipmentBoardRecordValid(collection,row) {
   const hasMm=row.positionMm!=null||row.spanMm!=null;
   return (row.device==null||equipmentBoardDataObject(row.device)&&equipmentBoardDataText(row.device.code)&&equipmentBoardDataText(row.device.tag)&&equipmentBoardDataOptionalRef(row.device.lineId)&&(row.device.extraLineIds==null||Array.isArray(row.device.extraLineIds)&&row.device.extraLineIds.every(equipmentBoardDataOptionalRef))&&
     (row.device.pins==null||Array.isArray(row.device.pins)&&row.device.pins.length===2&&row.device.pins.every(s=>typeof s==='string'&&s.trim().split(/\s+/).length<=64))&&
-    (row.device.spdAuto==null||typeof row.device.spdAuto==='boolean')&&(row.device.off==null||typeof row.device.off==='boolean')&&['rating','note','group','phase','bus','display'].every(k=>row.device[k]==null||typeof row.device[k]==='string'))&&
+    (row.device.locked==null||typeof row.device.locked==='boolean')&&(row.device.spdAuto==null||typeof row.device.spdAuto==='boolean')&&(row.device.off==null||typeof row.device.off==='boolean')&&['rating','note','group','phase','bus','display'].every(k=>row.device[k]==null||typeof row.device[k]==='string'))&&
     equipmentBoardDataId(row.boardId)&&equipmentBoardDataId(row.unitId)&&equipmentBoardDataOptionalRef(row.railId)&&(row.label==null||typeof row.label==='string')&&!(hasModules&&hasMm)&&['startModule','spanModules','positionMm','spanMm'].every(key=>row[key]==null||equipmentBoardDataNumber(row[key]))&&(row.orientation==null||equipmentBoardDataText(row.orientation));
 }
 
@@ -54,5 +54,6 @@ function equipmentBoardDesignValid(design) {
     (design.busSupply==null||typeof design.busSupply==="boolean")&&(design.cooling==null||Number.isInteger(design.cooling)&&design.cooling>=0)&&Array.isArray(design.wires)&&design.wires.every(w=>equipmentBoardDataObject(w)&&edge(w.edge)&&equipmentBoardDataText(w.signal)&&(w.comb==null||['PIN','FORK'].includes(w.comb)&&Number.isSafeInteger(w.combSet)&&w.combSet>0)&&
       (w.combTap==null||w.combTap===false||w.combTap===true&&w.comb&&w.from==null&&w.to!=null&&w.cableId==null&&w.lineId==null&&!w.clampId)&&
       ['from','to','clampId','lineId','cableId'].every(k=>equipmentBoardDataOptionalRef(w[k]))&&(w.from!=null||w.to!=null)&&
+      (w.bends==null||Array.isArray(w.bends)&&w.bends.length<=128&&w.bends.every(pt=>Array.isArray(pt)&&pt.length===2&&pt.every(v=>Number.isFinite(v)&&Math.abs(v)<100000)))&&
       ['start','end','type','section','sectionNote','label','route','fromPin','toPin'].every(k=>w[k]==null||typeof w[k]==='string'));
 }
